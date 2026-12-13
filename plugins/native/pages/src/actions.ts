@@ -4,7 +4,7 @@ import { pagesDisplayTitle } from "./presentation.js";
 import { callerProject, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { type KeptVersionReader, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
@@ -65,7 +65,8 @@ const artifactDiffOutput = object({
   paragraphs: array(object({ kind: { enum: ["equal", "modified", "added", "removed"] },
     block_kind: text, before_index: nullableIndex, after_index: nullableIndex, before_text: nullableText, after_text: nullableText })),
 });
-const generation = object({ request_id: id, project_id: id, request_hash: id, status: { enum: ["running", "failed", "completed"] }, document_id: { type: ["string", "null"] }, inputs: array(snapshot), instructions: text, title: text, error: { type: ["string", "null"] }, updated_at: text });
+const generationFields = { request_id: id, project_id: id, request_hash: id, status: { enum: ["running", "failed", "completed"] }, document_id: { type: ["string", "null"] }, inputs: array(snapshot), instructions: text, title: text, error: { type: ["string", "null"] }, updated_at: text };
+const generation = object({ ...generationFields, mode: DOCUMENT_GENERATION_MODE }, Object.keys(generationFields));
 const read = ["pages:read"], write = ["pages:write"];
 /** Parsing uploaded files (Word, ZIP, text) is the platform's material reader, asked from inside the importing action. */
 const MATERIALS_READ = "materials:read";
@@ -378,7 +379,9 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.generate, (input, caller) => {
       // The new document keeps every material whole under the model's text, so materials one document cannot hold are refused before the paid call.
       if (input.inputs.reduce((sum, item) => sum + item.body.length, 0) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
-      const record: PagesGenerationRecord = { ...input, project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
+      // A card can carry the original preset while the person supplies their own requirements.
+      const { mode, ...draft } = input;
+      const record: PagesGenerationRecord = { ...draft, ...(!draft.instructions && mode ? { mode } : {}), project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
     }, () => ports.modelAvailability()),
     bind(pagesActions.ai, async (input, caller) => {

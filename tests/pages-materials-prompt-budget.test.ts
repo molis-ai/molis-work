@@ -14,8 +14,8 @@ import { pagesTestPorts } from "./fixtures/pages-actions.js";
 // The plugin text model has no size limit of its own: Pages hands it every material whole, and keeps every material whole in the
 // document it writes. The one real limit is the size one document can hold.
 const PROJECT = "prompt-budget-project";
-const snapshot = (body: string): PagesInputSnapshot => ({ entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: "entry", item_id: "item", revision: 1, title: "材料", body,
-  url: null, source_label: "来源", captured_at: "initial", provenance: [] });
+const snapshot = (body: string) => ({ entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: "entry", item_id: "item", revision: 1, title: "材料", body,
+  url: null, source_label: "来源", captured_at: "initial", provenance: [] } satisfies PagesInputSnapshot);
 
 async function fixture(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), "pages-prompt-budget-")), store = openPagesStore(home, PROJECT);

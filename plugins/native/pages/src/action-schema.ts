@@ -1,3 +1,4 @@
+import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_REQUIREMENTS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { arraySchema as array, objectSchema as object, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./ai.js";
@@ -42,7 +43,11 @@ export const importDocumentsInput = object({ ...requestIdentity, documents: { ..
 export type PagesImportDocuments = InferActionInput<typeof importDocumentsInput>;
 
 export const snapshot = object({ entry_plugin_uuid: { type: "string", pattern: UUID_PATTERN }, entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
-export const generateInput = object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: text, instructions: { type: "string", minLength: 1, pattern: "\\S" } });
+export const generateInput = {
+  ...object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: text,
+    instructions: text, mode: DOCUMENT_GENERATION_MODE }, ["request_id", "request_hash", "inputs", "title", "instructions"]),
+  anyOf: DOCUMENT_GENERATION_REQUIREMENTS,
+} as const;
 export type PagesGenerate = InferActionInput<typeof generateInput>;
 
 export const aiInput = object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" },

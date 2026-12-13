@@ -20,7 +20,6 @@
     "pages.offer.translate.hint": "在中英文之间翻译",
     "pages.offer.compare.hint": "并排比较两段、几段内容或几份材料的相同点、不同点和冲突",
     "pages.offer.merge.hint": "把几段内容合并成一段连贯的文字",
-    "pages.offer.synthesize.hint": "把几份材料提炼整合成一篇新文档，原材料不变",
     "pages.offer.proofread.hint": "检查整篇的错别字、语病和标点，给出改好的全文",
     "pages.offer.translate-new.hint": "把整篇翻译成另一种语言，确认后存为新文档，原文不变",
     "pages.attach.insert.verb": "插入到光标处",

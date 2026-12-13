@@ -33,6 +33,8 @@ Pages 的业务和标准动作由 `PAGES_ACTIONS` 声明，通过同一组处理
 
 内部与 MCP 的项目来自可信调用上下文；HTTP 的项目由 Runtime 实例所在项目绑定，query/body 中声明不同项目会拒绝。`pages.update` 带 `read_version`（与 `edited_blocks`）时按顶层块合并（路线书 75）：读后别处加的、改的块留下，两边都改了的块留这次的、紧跟着放别处那份作副本（`attrs.copy_of`，编辑器标「别处的修改」，一改就去掉标记）；标题照写这次的；不带 `read_version` 是整份替换。块 id 在顶层块的 `attrs.id`（嵌套块不带，粘贴的块发新 id），加入与改过的版本记在 `block_stamps_json`；Markdown 与助理发来的没带 id 的块先按顺序对上库里的块（内容相同或同位改过的沿用原 id），对不上的才发新 id。编辑器保存总带这两个字段，返回的正文按块收进编辑器，发出后又打的字留着；助理、流程和「放进左边」的修改记下原样，可用 `pages.revert` 撤回。发布（`pages.promote`）固定文档此刻的内容；发布结果里别处刚写的正文同样按块收进编辑器，之后的保存落在这个版本上。写作助手（`pages.ai`）只出候选，等模型时继续打字也保留结果，候选落在跟随编辑移动的冻结范围上。提取任务/知识页和删除文件夹各自在原 SQLite 库事务内完成。原表、文档 ID、导入请求和历史均保留。
 
+编辑器调用 `pages.ai` 只取写作候选，命令和样式传稳定枚举，选区在带来源的资料块里。确认前不改文档。生成文稿走 `pages.generate-from-materials`，原始快照和标题单独传给模型。`mode` 只在没有本人要求时随生成记录保存，用于恢复所选的整理、核查或合成。用户编辑后只存 `instructions` 原文。完成的请求再次提交只取原文稿，保留后续编辑。
+
 Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读写文稿；项目上下文采纳通过 `pages.documents.import` 保存来源与摘要。`request_id` 与 `request_hash` 表示调用方已确认的稳定意图，保留旧值以支持历史重试，不用它们证明权限或来源。文档按 canonical project_id 分区；库只认当前 schema 基线（`PAGES_DATABASE`）。
 
 `pages.promote` 在同一事务保存当前文稿的固定成果、原文稿引用及选定的 Goal。固定下来的版本归本机的人，执行固定的人、工作流、Agent 或 MCP 客户端记在 `created_by`。文稿移走又移回后，下一次固定接着项目成果库的最高版号，仍可续有 opaque 来源 revision 的固定版本。

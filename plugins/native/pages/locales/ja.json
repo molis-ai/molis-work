@@ -20,7 +20,6 @@
     "pages.offer.translate.hint": "中国語を英語に、英語を中国語に翻訳します。",
     "pages.offer.compare.hint": "複数の文章や資料を並べ、共通点、相違点、矛盾点を比較します。",
     "pages.offer.merge.hint": "複数の文章を、つながりのよい一つの段落にまとめます。",
-    "pages.offer.synthesize.hint": "複数の資料を一つの新しい文書にまとめます。元の資料は変更しません。",
     "pages.offer.proofread.hint": "文書全体の誤字、文法、句読点を直し、修正した全文を返します。",
     "pages.offer.translate-new.hint": "文書全体を翻訳し、確認後に新しい文書として保存します。原文は変更しません。",
     "pages.attach.insert.verb": "カーソル位置に挿入",

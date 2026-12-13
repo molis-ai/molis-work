@@ -94,6 +94,33 @@ test("Pages separates a writing preview from a saved draft, including language a
     assert.equal(model.requests.length, before + 1);
     assert.equal(prompt.uses(draftKey).length, model.requests.length - 4);
   }
+  const preset = { title, inputs, request_id: "draft-preset", request_hash: "selected-mode", instructions: "" };
+  const before = model.requests.length;
+  for (const invalid of [preset, { ...preset, instructions: "   " }, { ...preset, mode: "unexpected" }]) {
+    await assert.rejects(client.invoke(caller, pagesActions.generate, invalid), { code: "actions.input_invalid" });
+  }
+  assert.equal(model.requests.length, before);
+  assert.equal((await bound.invoke(pagesActions.generation, { request_id: preset.request_id })).record, null);
+  prompt.reset(draftKey, editor);
+  for (const mode of ["compose", "verify", "synthesize"] as const) {
+    const request = { ...preset, mode, request_id: "preset-" + mode };
+    const expected = bodies[draftId]!.trim();
+    const result = await runWithLocale("ja", () => bound.invoke(pagesActions.generate, request));
+    assert.ok(!result.replayed);
+    check(draftId, expected, JSON.stringify({ mode }), { title, inputs }, "ja");
+    const saved = (await bound.invoke(pagesActions.generation, { request_id: request.request_id })).record!;
+    assert.equal(saved.mode, mode);
+    assert.equal(saved.instructions, "");
+    assert.equal(saved.document_id, result.document.id);
+    assert.ok((await runWithLocale("zh", () => bound.invoke(pagesActions.generate, request))).replayed);
+  }
+  const custom = { ...preset, mode: "synthesize" as const, request_id: "edited-requirements", instructions };
+  await runWithLocale("en", () => bound.invoke(pagesActions.generate, custom));
+  check(draftId, bodies[draftId]!.trim(), instructions, { title, inputs }, "en");
+  const edited = (await bound.invoke(pagesActions.generation, { request_id: custom.request_id })).record!;
+  assert.equal(edited.instructions, instructions);
+  assert.equal(edited.mode, undefined);
+  assert.equal(model.requests.length, before + 4);
   // Saving a document can also trigger an independent knowledge extraction in this Home.
   assert.deepEqual(prompt.uses(notice).filter(row => row.caller === PAGES_PLUGIN_ID).map(row => row.call_id).sort(),
     [writeKey, draftKey].flatMap(key => prompt.uses(key).map(row => row.call_id)).sort());

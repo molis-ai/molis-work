@@ -52,7 +52,8 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   try {
     if (!complete) throw pagesErrors.unavailable("尚未配置写作模型，材料已保留。请配置模型后重试。");
     const prompt: PromptCall = {
-      prompt_id: "pages.generate-from-materials", data: request.instructions,
+      prompt_id: "pages.generate-from-materials",
+      data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
       materials: { source: "pages.generate-from-materials", title: request.title, inputs: request.inputs },
     };
     signal?.throwIfAborted();

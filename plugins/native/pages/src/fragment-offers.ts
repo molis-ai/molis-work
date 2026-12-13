@@ -36,7 +36,7 @@ const ai = { capability_id: "pages.ai" } as const;
 const text = ["word", "range", "block"] as const;
 const passages = ["range", "block", "blocks"] as const;
 
-const choices: readonly (FragmentOfferChoice & { hint_text: { key: string } })[] = [
+const choices: readonly FragmentOfferChoice[] = [
   { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "Explain the meaning, background and unstated assumptions of this word or passage.",
     hint_text: { key: "pages.offer.explain.hint" }, action: ai, granularities: [...text] },
   { offer_id: "counter", title: "提出反例", intent: "question", apply: "result", hint: "Challenge a claim with counterexamples, objections or risks.",
@@ -72,14 +72,14 @@ const choices: readonly (FragmentOfferChoice & { hint_text: { key: string } })[]
   { offer_id: "merge", title: "合并成一段", intent: "combine", apply: "replace", hint: "Combine the passages into one coherent paragraph.",
     hint_text: { key: "pages.offer.merge.hint" }, action: ai, granularities: ["blocks"] },
   { offer_id: "synthesize", title: "合成新文档", intent: "combine", apply: "record", hint: "Combine findings from several sources into a new document. Keep the originals unchanged.",
-    hint_text: { key: "pages.offer.synthesize.hint" }, action: { capability_id: "pages.generate" }, granularities: ["objects"] },
+    hint_text: { key: "pages.offer.synthesize-instructions" }, action: { capability_id: "pages.generate" }, granularities: ["objects"] },
   { offer_id: "proofread", title: "全文校对", intent: "rewrite", apply: "replace", hint: "Correct spelling, grammar and punctuation throughout the document and return the full corrected text.",
     hint_text: { key: "pages.offer.proofread.hint" }, action: ai, granularities: ["object"] },
   { offer_id: "translate_new", title: "整篇翻译成新文档", intent: "rewrite", apply: "result", hint: "Translate the whole document. Save the translation as a new document on confirmation and keep the original unchanged.",
     hint_text: { key: "pages.offer.translate-new.hint" }, action: ai, granularities: ["object"] },
 ];
 
-export const PAGES_FRAGMENT_CHOICES = choices.map(choice => ({
+export const PAGES_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = choices.map(choice => ({
   ...choice, title_text: { key: OFFER_TITLE_KEYS[choice.offer_id]! },
 }));
 
@@ -136,6 +136,5 @@ function synthesizeInput(input: FragmentOffersInput): PagesGenerate {
   const title = titles.length
     ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })
     : localized("pages.offer.synthesize-untitled", "综合文稿");
-  return { request_id: input.request_id, request_hash: input.request_id, inputs, title,
-    instructions: localized("pages.offer.synthesize-instructions", "提炼这些材料的共同结论、分歧和可执行建议，写成一篇结构清楚的新文档；引用时注明出自哪份材料。") };
+  return { request_id: input.request_id, request_hash: input.request_id, inputs, title, mode: "synthesize", instructions: "" };
 }

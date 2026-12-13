@@ -144,8 +144,20 @@ export async function inspectApiConnection(home: string, id: string, preview = f
   return withConnectorRequest(home, id, signal, async signal => {
   const control = connectorAccountControl(home, id, { signal, beforeEffect: beforeRead, current: assertCurrent });
   let access = await resolveApiConnection(home, id, control);
-  const fetchImpl: typeof fetch = controlledConnectorFetch((input, init) => (access.fetchImpl ?? globalThis.fetch)(input, init), control);
   const service = access.connection.service_id;
+  const fetchImpl: typeof fetch = controlledConnectorFetch((input, init) => {
+    const profile = declaredRequestService(service, home);
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!profile || url.protocol !== "https:") throw pluginRequestErrors.origin_refused("服务未声明这个请求地址");
+    if (profile.tenant) {
+      const site = withConnectorConnections(home, store => store.targetOrigin(id), "required");
+      const gateway = access.connection.auth_method === "oauth" && profile.tenant.gateway;
+      const base = site && gateway ? gatewayUrl(profile.tenant, service, new URL(site), site, access.authExtras) : null;
+      if (gateway ? !base || !url.href.startsWith(base.href) : url.origin !== site)
+        throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
+    } else reachable(profile, url, "检查账号");
+    return (access.fetchImpl ?? globalThis.fetch)(input, { ...init, redirect: "error" });
+  }, control);
   // An OAuth connection of the generic flow is read by its declaration, the way its authorization read it (W5-11 §2.2).
   if (apiOAuthConnectionId(access.connection.credential_ref ?? undefined)) {
     const account = await readApiOAuthAccount(home, id, control, async refresh => {
@@ -232,7 +244,7 @@ export async function checkCandidateKey(home: string, input: { serviceId: string
     }
   };
   const control: ConnectorCallControl = { signal, current, beforeEffect: async () => current() };
-  const fetchImpl: typeof fetch = controlledConnectorFetch((request, init) => globalThis.fetch(request, init), control);
+  const fetchImpl: typeof fetch = controlledConnectorFetch((request, init) => globalThis.fetch(request, { ...init, redirect: "error" }), control);
   const checked_at = () => new Date().toISOString();
   if (driver.check === "identity" && driver.identity) {
     const result = await driver.identity({ token, fetch: fetchImpl });
@@ -369,7 +381,7 @@ export interface PluginConnectionsPortOptions {
 /**
  * Requests reach only the slot's service origins, exactly; a tenant's service only the origin its bound connection was pinned to when it was
  * made (BL-595), never unbound. An unbound slot sends nothing but what the plugin wrote; a bound slot whose account is gone, disabled,
- * disconnected, of another service, made for another package's installation (T-134), pinned to another origin (or, for a tenant's service, to none), or of a kind whose secret the Host
+ * disconnected, of another service, awaiting confirmation, pinned to another origin (or, for a tenant's service, to none), or of a kind whose secret the Host
  * cannot send, is refused rather than sent without it. The person's credential is added here and nowhere else, written as the registry
  * says for the kind of connection. A redirect is followed only where the request itself may go (`followWithin`), every hop checked again,
  * and the credential stays behind once a hop leaves the origin; one to anywhere else comes back as it is, unfollowed.
@@ -388,7 +400,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
     },
     describe(target) {
       if (target.service_kind === "source") return homeIntegrationRegistry(home).then(registry =>
-        registry.hasSource(target.service_id) ? describeBinding(home, target, options, registry) : { bound: false });
+        registry.hasSource(target.service_id) ? describeBinding(home, target, options) : { bound: false });
       return describeBinding(home, target, options);
     },
     release(target) {
@@ -407,8 +419,7 @@ export interface SourceAccountCall {
   readonly origins?: readonly string[];
   /** Manifest-declared read-only HTTP methods allowed on this source (`GET` | `HEAD` | `POST`; defaults to `["GET", "HEAD"]`). */
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
-  /** The installation the call runs as; a connection pinned to another is refused (T-134). */
-  readonly install_id: string | undefined;
+  readonly install_id: string;
   granted(permission: string): boolean;
 }
 
@@ -422,7 +433,7 @@ function requireAccountGrant(scope: Pick<SourceAccountCall, "granted">): void {
  * began; nothing is looked up by slot and nothing is bound. The service's allowed origins, tenant domain, credential format and refresh
  * policy come exclusively from the declaring integration's Manifest (C-04). Everything else is a slot's rule: only declared origins,
  * only public addresses, redirects followed only where the request itself may go, and a connection that is gone, disabled, disconnected,
- * of another service or pinned to another installation refused rather than sent without its credential. The integration's installation
+ * of another service or awaiting confirmation is refused. The integration's installation
  * must hold `connections:use`, asked on every use.
  */
 export function sourceAccountRequests(home: string, call: SourceAccountCall, options: PluginConnectionsPortOptions = {}): SourceAccountPort {
@@ -432,7 +443,6 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       ?? (call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } : undefined);
   const allowedMethods = call.readMethods?.length ? new Set<string>(call.readMethods) : null;
   const granted = () => requireAccountGrant(call);
-  const install_id = call.install_id ?? "";
   return {
     async request(dispatch) {
       granted();
@@ -445,7 +455,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const what = "来源的账号", origin = reachable(service, dispatch.url, what);
       // A Home that has never saved an account has no connection to name; reading must not create its registry.
       if (!hasConnectorsStore(home)) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
-      const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin, install_id));
+      const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin));
       // The integration stopping (its instance let go, its permission turned off) is the call losing its authority, asked again at every
       // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
       const checked: PluginConnectionDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
@@ -464,7 +474,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
-        if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
+        if (!connection || store.addressChange(connection)) return { bound: true, state: "disconnected" as const };
         const state = connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
         const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
         return { bound: true, display_name: connection.display_name, state, ...(origin ? { origin } : {}) };
@@ -581,14 +591,13 @@ async function noteRequest(home: string, connection_id: string, revision: string
  * Whether the slot has an account, its name and how it stands, and for a tenant's service the origin its requests go to; never the
  * connection's id or anything about its credential.
  */
-function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}, sourceRegistry?: IntegrationRegistry): PluginConnectionDescription {
+function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}): PluginConnectionDescription {
   if (!hasConnectorsStore(home)) return { bound: false };
   const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
-    const accountOwner = sourceRegistry ? sourceRegistry.connectionDeclarer(target.service_id)?.install_id : target.install_id;
-    if (pinnedToAnother(store, connection.connection_id, accountOwner)) return { bound: true, state: "disconnected" };
+    if (store.addressChange(connection)) return { bound: true, state: "disconnected" };
     const state = connection.service_id === target.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
     const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
     const needsReconnect = state === "connected" && !origin && Boolean(service?.tenant);
@@ -620,24 +629,14 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const binding = store.binding(targetScope(target), target.plugin_id, target.slot_id);
-    return binding ? usableConnection(home, store, binding.connection_id, target.service_id, service, origin, target.install_id) : null;
+    return binding ? usableConnection(home, store, binding.connection_id, target.service_id, service, origin) : null;
   }, true) ?? null;
 }
 
-/** A connection bound to a plugin UUID may be used only by that installation (S-104). */
-export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string | undefined): boolean {
-  const pin = store.declarers.get(connection_id);
-  return pin !== null && pin.install_id !== install_id;
-}
-
-/**
- * A connection that can send to `origin` for `service_id` as it is, to the installation `install_id` the request runs as; any other is
- * refused, not sent without its credential. A pin to another installation is refused before anything of the credential is read (S-104).
- */
-function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string, install_id: string)
+/** A bound account awaiting the person's confirmation cannot even send an anonymous request. */
+function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string)
   : UsableConnection {
   const connection = store.get(connection_id);
-  if (connection && pinnedToAnother(store, connection.connection_id, install_id)) throw pluginRequestErrors.connection_unavailable("所绑定的账号不是为这个插件建的，请在设置里为它新建连接");
   const usable = connection && connection.service_id === service_id && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected"
     && (connection.auth_method === "token" || connection.auth_method === "oauth") && service.credential[connection.auth_method] !== undefined;
   if (!usable) throw pluginRequestErrors.connection_unavailable("所绑定的账号已不可用，请在设置里重新选择或解除绑定");
@@ -746,7 +745,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       requireSource(registry, request.integration_id, target.service_id);
       run.current();
       const source = pullClass(request.cursor, request.intent);
-      const account = accountOf(home, target, registry);
+      const account = accountOf(home, target);
       if (!account) {
         const receipt = refusal(request.integration_id);
         recordPull(home, target, null, request.integration_id, source, receipt);
@@ -761,7 +760,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         const current = () => {
           signal.throwIfAborted(); run.current();
           requireSource(registry, request.integration_id, target.service_id);
-          const now = accountOf(home, target, registry);
+          const now = accountOf(home, target);
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
@@ -843,7 +842,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       const pullable = new Set(registry.listIntegrations("source", options.partitionId).map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
-          && supportsAccountSource(row) && !pinnedToAnother(store, row.connection_id, registry.connectionDeclarer(id)?.install_id)
+          && supportsAccountSource(row)
           && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
         : new Set<string>();
       return Object.fromEntries(service_ids.map(id => {
@@ -903,12 +902,11 @@ function recordPull(home: string, target: PluginConnectionTarget, connectionId: 
 }
 
 /** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
-function accountOf(home: string, target: PluginConnectionTarget, registry: IntegrationRegistry): ConnectorConnectionRecord | null {
+function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
   if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
-    if (connection && target.service_kind === "source" && pinnedToAnother(store, connection.connection_id, registry.connectionDeclarer(target.service_id)?.install_id)) return null;
     return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at
       && supportsAccountSource(connection)
       && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected" ? connection : null;

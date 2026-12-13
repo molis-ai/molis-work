@@ -149,8 +149,7 @@ test("a selected registry contribution uses its own account and a detached provi
   const instance = (partition: string) => serviceInstance(manifest, "installed-archive", { partitionId: partition, contribution: () => contribution, granted: p => p === "connections:use" });
   const project = instance(DEMO_PROJECT_ID);
   registry.attach(project);
-  const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" },
-    registry.connectionDeclarer(service)).connection_id);
+  const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" }).connection_id);
   assert.equal((await search.settings()).sources.find(row => row.source_id === id)?.state, "ready");
   await search.choose(id);
   const results = [{ title: "Archive", url: "https://archive.example/", snippet: "水" }];
@@ -195,8 +194,7 @@ test("an installed search provider resolves in its partition and loads only for 
   loads.mock.resetCalls();
   await h.reopen();
   const registry = await homeIntegrationRegistry(h.home);
-  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "research-fixture" },
-    registry.connectionDeclarer(service)).connection_id);
+  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "research-fixture" }).connection_id);
   const expected = [{ title: "Research", url: "https://research.example/", snippet: "From the selected account" }];
   const sent = oauthNetwork(t, (url, init) => {
     assert.equal(new URL(url).searchParams.get("q"), "文");
@@ -224,7 +222,7 @@ test("an installed search provider resolves in its partition and loads only for 
   assert.deepEqual((await search.settings()).last_use, used);
 });
 
-test("one installed package opens its service, source, search, action, page and setting together and disabling closes all six", async t => {
+test("disabling an installed package closes its source, search, action, page and setting and keeps the service", async t => {
   const h = await openTestHome(t), project = await h.createProject("Library");
   const client = h.host.actionClient(project.reference), caller = person(project.project_id);
   const service = "library", base = integrationPackage(undefined, { serviceId: service, integrationId: "updates", connectionsUse: true }).payload.manifest;
@@ -273,8 +271,7 @@ test("one installed package opens its service, source, search, action, page and 
   const registry = await homeIntegrationRegistry(h.home);
   const listed = () => registry.connectionServices().some(item => item.declaration.service_id === service);
   assert.ok(listed());
-  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "library-fixture" },
-    registry.connectionDeclarer(service)).connection_id);
+  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "library-fixture" }).connection_id);
   const bind = () => registry.bind("updates", "source", { source_id: "my-books", connection_id: account, credential_ref: null, config: {} }, undefined, project.project_id);
   assert.equal((await (await bind()).connector_driver.health(connectorControl())).message, "my-books");
   const search = searchActions(h.host, project.reference);
@@ -303,7 +300,7 @@ test("one installed package opens its service, source, search, action, page and 
   assert.equal((await setting()).value, "Travel");
 
   await h.web.post(prefix + "/api/plugin-trust/installed/disable", { plugin_id });
-  assert.equal(listed(), false);
+  assert.equal(listed(), true);
   await assert.rejects(bind(), { code: "plugin.integration_unavailable" });
   await assert.rejects(search.query({ query: "maps" }), { code: "connector.web_search.source_unusable" });
   assert.deepEqual(await actions(), []);

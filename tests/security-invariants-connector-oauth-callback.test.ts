@@ -32,7 +32,6 @@ import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connect
 import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
-import { pinnedToAnother } from "../apps/local-host/dist/connectors/access.js";
 import type { PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallConfirmInput } from "../apps/local-host/dist/plugin-install-service.js";
 import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-installation-cleanup.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -55,7 +54,7 @@ const flow = (extra: Record<string, unknown> = {}) => ({ kind: "oauth", grant: "
 interface Sent { url: string; redirect: RequestRedirect | undefined }
 function harness(method: OAuthServiceOwner["method"] = flow()) {
   const directory = mkdtempSync(join(tmpdir(), "molis-oauth-callback-"));
-  const declared = { owner: { plugin_id: "bbf17499-9103-410e-a91d-7f34b49bffb7", install_id: "install-1", publisher_id: "io.molis", method } as OAuthServiceOwner | undefined };
+  const declared = { owner: { plugin_id: "bbf17499-9103-410e-a91d-7f34b49bffb7", install_id: "install-1", requestService: { origins: ["https://app.asana.com"], credential: { oauth: "bearer" }, refresh: "host" }, method } as OAuthServiceOwner | undefined };
   const owners: OAuthOwners = async () => declared.owner;
   const sent: Sent[] = [];
   /** The token endpoint and the identity endpoint; `onToken` runs while the token request is out. */
@@ -446,7 +445,7 @@ describe("Decision 92 installed connector authorization", () => {
     for (const name of ["client", "access", "oauth", "expires", "verifier"]) assert.equal(connectorProtocolSecrets(home, ref).get(name), null, name);
   };
 
-  test("S-101 G1 installed OAuth requires consent for changed sources, confines credentials, and withdraws them on disconnect or uninstall", async t => {
+  test("S-101 G1 installed OAuth requires consent for changed sources, confines credentials, and keeps connected accounts on uninstall", async t => {
     const host = await installation(t), { home, preview, confirm, registry } = host, pkg = bundle(oauth());
     const first = await preview(pkg);
     assert.deepEqual(first.auth_pins?.[0]?.addresses, [provider + "/authorize", provider + "/token", provider,
@@ -454,7 +453,7 @@ describe("Decision 92 installed connector authorization", () => {
     await confirm(first, true);
     const owner = registry.oauthOwner(serviceId)!;
     assert.equal(owner.plugin_id, pkg.payload.manifest.plugin_uuid);
-    assert.ok(owner.declarer);
+    assert.ok(owner.installation_generation);
     const start = (extra = {}) => startApiOAuth(home, { serviceId, displayName: "Work", clientId: "fixture-app", clientSecret, origin, ...extra });
     const complete = (state: string, extra = {}) => completeApiOAuth(home, { origin, state, code: "fixture-code", callback: apiCallback, ...extra });
     let challenge = "", pauseExchange: (() => Promise<void>) | undefined;
@@ -493,8 +492,7 @@ describe("Decision 92 installed connector authorization", () => {
       assert.equal(vault.includes(secret), false);
     }
     withConnectorConnections(home, store => {
-      assert.equal(pinnedToAnother(store, id, owner.install_id), false);
-      assert.equal(pinnedToAnother(store, id, "another-installation"), true);
+      assert.equal(store.addressChange(store.require(id)), undefined);
     });
     const bound = await registry.bind(serviceId, "source", { source_id: "probe", connection_id: id,
       credential_ref: stored.reference("access"), config: {} }, undefined, host.project_id);
@@ -530,14 +528,16 @@ describe("Decision 92 installed connector authorization", () => {
     await entering.promise;
     try {
       await host.uninstall();
-      expectEmptyVault(home, replacementId);
+      assert.equal(connectorProtocolSecrets(home, replacementId).get("access"), access);
+      assert.equal(connectorProtocolSecrets(home, replacementId).get("oauth"), refresh);
       expectEmptyVault(home, pendingStage);
       expectEmptyVault(home, inFlightStage);
     } finally { release.resolve(); }
     await refused;
     expectEmptyVault(home, inFlight.connection_id);
     await host.install(pkg);
-    assert.notEqual(registry.oauthOwner(serviceId)?.install_id, owner.install_id);
+    assert.notEqual(registry.oauthOwner(serviceId)?.installation_generation, owner.installation_generation);
+    assert.ok(withConnectorConnections(home, store => store.view(store.require(replacementId)).confirmation));
     await assert.rejects(complete(pendingState), /不存在|已使用/u);
   });
 
@@ -606,6 +606,8 @@ describe("Decision 92 installed connector authorization", () => {
     assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
       [{ type: "text", text: "tool result" }]);
     await host.uninstall();
-    expectEmptyVault(home, result.connectionId);
+    assert.equal(connectorProtocolSecrets(home, result.connectionId).get("access"), access);
+    assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
+      [{ type: "text", text: "tool result" }]);
   });
 });

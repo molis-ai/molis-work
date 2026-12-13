@@ -388,6 +388,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           await reload(scope.dataset.connectionService, { message: !replacing ? globalThis.t.text("workbench.connectors-settings.connection-name-updated") : globalThis.t.text(saved.verification ? "workbench.connectors-settings.new-key-checked-place" : "workbench.connectors-settings.new-key-place-check-where-used") });
         });
       }));
+      connectionAction('[data-confirm-addresses]', async (scope, button) => {
+        await api(connectionPath(scope.dataset.connectionScope), { confirm_addresses: button.dataset.confirmAddresses, revision: button.dataset.revision }, 'PATCH');
+        await reload(scope.dataset.connectionService, { id: scope.dataset.connectionScope, message: globalThis.t.text("workbench.connectors-settings.connection-status-updated") });
+      });
       connectionAction('[data-connection-disconnect], [data-connection-manage]', async (scope, button) => {
         const action = button.dataset.connectionManage;
         const result = await api(connectionPath(scope.dataset.connectionScope) + (action ? '/manage' : ''), action ? { action, expected_revision: scope.dataset.connectionRevision } : undefined, action ? 'POST' : 'DELETE');

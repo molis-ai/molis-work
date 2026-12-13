@@ -201,7 +201,7 @@ export {
   ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, CONNECTOR_PROTOCOLS_SCHEMA, CONNECTOR_AUTH_TTL_MS,
   ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
   parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
-  type ConnectorBindingKey, type ConnectorConnectionDeclarer, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
+  type ConnectorBindingKey, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
 } from "./connectors/index.js";
 export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
 export { listConnectorConnectionViews } from "./connectors/access.js";

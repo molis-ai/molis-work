@@ -113,14 +113,13 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
       method_options,
       setup_links: entry.setup_links?.length ? entry.setup_links : method_options.flatMap((method) => method.links),
       // The card says which package declared it: the name its Manifest gives it, the id only when there is no name.
-      declared_by: owner === PLATFORM_OWNER ? null : { plugin_id: owner, title: declarations.pluginName(owner) || owner },
+      declared_by: owner === PLATFORM_OWNER ? null : { plugin_id: owner, title: service.pluginName || declarations.pluginName(owner) || owner },
     };
   });
 }
 
 /**
- * The services a connection can be made to in this Home: what the Home's registry declares now, a built-in plugin's and an installed
- * integration package's alike. It is built on each call, so a package attached or detached is seen at once.
+ * The Home keeps its services available in settings even while no partition runs their plugins.
  */
 export async function homeConnectorDirectory(home: string): Promise<readonly ConnectorDirectoryEntryWithSource[]> {
   const list = async () => connectorDirectory(await homeIntegrationRegistry(home));

@@ -1,3 +1,5 @@
+import { startService } from "./fixtures/integration-plugins.js";
+import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -251,6 +253,7 @@ test("S-71 RAC-348 only the person binds a record's account, in the project they
   // One installation in the Home's install table, running in each partition (batch 109-3).
   const { install } = await grantPartitionFixture(f.host, one, records.id, records.permissions), { install: plainInstall } = await grantPartitionFixture(f.host, one, plain.id, plain.permissions);
   await grantPartitionFixture(f.host, two, records.id, records.permissions);
+  await startService(f.home, "github");
   const connection = withConnectorConnections(f.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   const input = { install_id: install.install_id, plugin_id: records.id, slot_id: "github", record_key: "src-1", service_id: "github", connection_id: connection.connection_id };
   const client = f.host.actionClient(one.reference), inOne = person(MANAGEMENT, one.project_id);
@@ -294,12 +297,12 @@ test("S-71 RAC-348 only the person binds a record's account, in the project they
   await assert.rejects(bind(loser, loser), code("connector.plugin_bindings.account_bound"));
   const raceRead = () => personActions.invoke(connectorPluginSlotActions.readRecord, { install_id: install.install_id, plugin_id: records.id, slot_id: "github", record_key: "race" });
   const unsuitable = withConnectorConnections(f.home, store => {
-    const pinned = store.createToken({ serviceId: "github", displayName: "Pinned", token: BEARER_VALUE });
-    store.declarers.pin(pinned.connection_id, { install_id: "another-install", plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", plugin_title: "Other" });
+    const pending = store.createToken({ serviceId: "github", displayName: "Check addresses", token: BEARER_VALUE });
     const reauth = store.createToken({ serviceId: "github", displayName: "Pending login", token: BEARER_VALUE, authMethod: "oauth" });
-    return { pinned, reauth };
+    return { pending, reauth };
   });
-  await assert.rejects(bind(unsuitable.pinned.connection_id, winner), code("connector.plugin_slots.connection_pinned"));
+  withConnectorsStore(f.home, db => db.prepare("DELETE FROM connector_connection_confirmations WHERE connection_id=?").run(unsuitable.pending.connection_id));
+  await assert.rejects(bind(unsuitable.pending.connection_id, winner), code("connector.switch.target_unavailable"));
   await assert.rejects(bind(unsuitable.reauth.connection_id, winner), code("connector.switch.target_unavailable"));
   assert.equal((await raceRead()).connection?.connection_id, winner);
   await client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, record_key: "race", connection_id: null });

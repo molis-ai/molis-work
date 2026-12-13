@@ -1,3 +1,4 @@
+import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
 import { serviceInstance } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,7 +13,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // RAC-2466 to RAC-2470 (BL-740, T-119): the settings cards and the new-connection paths read the Home's integration registry, so a service an
-// installed integration package declares has its card and can take a connection, and the card goes when the package is detached.
+// installed integration package declares has its card and can take a connection, even when no partition runs the package.
 
 const PLUGIN_ID = "bcb63822-a68c-486f-8808-80a875a7d22f";
 const SERVICE = "example-feed";
@@ -35,8 +36,12 @@ function packageManifest(serviceId = SERVICE): PluginManifest {
 }
 const attach = async (home: TestHome, serviceId = SERVICE) => (await homeIntegrationRegistry(home.home)).attach(serviceInstance(packageManifest(serviceId), "install-home-directory"));
 const detach = async (home: TestHome) => (await homeIntegrationRegistry(home.home)).detach(PLUGIN_ID);
+const uninstall = async (home: TestHome) => {
+  await detach(home);
+  uninstallConnectionServices(home.home, PLUGIN_ID);
+};
 const cards = async (home: TestHome) => (await home.web.get<{ connectors: Array<ConnectorDirectoryEntry & Record<string, unknown>> }>("/api/settings/connectors")).connectors;
-test("RAC-2466 a service an installed package declares has its settings card, and the card goes when the package is detached", async t => {
+test("RAC-2466 the settings card survives a partition closing and goes on uninstall without accounts", async t => {
   const home = await openTestHome(t);
   const builtinIds = (await cards(home)).map(card => card.connector_id);
   assert.ok(builtinIds.includes("github"));
@@ -49,7 +54,9 @@ test("RAC-2466 a service an installed package declares has its settings card, an
   assert.ok(card.method_options?.some(method => method.kind === "token" && method.support === "paste"), "its token can be pasted");
   assert.deepEqual(attached.map(entry => entry.connector_id).filter(id => id !== SERVICE), builtinIds, "the built-in cards are the same, in the same order");
   await detach(home);
-  assert.deepEqual((await cards(home)).map(entry => entry.connector_id), builtinIds, "detached: the card is gone");
+  assert.ok((await cards(home)).some(entry => entry.connector_id === SERVICE));
+  await uninstall(home);
+  assert.deepEqual((await cards(home)).map(entry => entry.connector_id), builtinIds, "the unclaimed service is gone");
 });
 
 test("RAC-2467 a connection can be made to a package's service by pasting a credential, and removing the package keeps the person's connection", async t => {
@@ -58,13 +65,15 @@ test("RAC-2467 a connection can be made to a package's service by pasting a cred
   const made = await home.web.post<{ connection: { connection_id: string; service_id: string } }>("/api/settings/connectors/connections",
     { service_id: SERVICE, display_name: "Probe account", token: probeToken(1) });
   assert.equal(made.connection.service_id, SERVICE);
-  await detach(home);
-  await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: SERVICE, display_name: "Again", token: probeToken(2) }), { status: 400 });
+  await uninstall(home);
+  const second = await connect(home);
   const kept = await home.web.get<{ connections: Array<{ connection_id: string }> }>(`/api/settings/connectors/connections?service_id=${SERVICE}`);
-  assert.deepEqual(kept.connections.map(row => row.connection_id), [made.connection.connection_id], "the connection record stays; only the service is gone");
+  assert.deepEqual(new Set(kept.connections.map(row => row.connection_id)), new Set([made.connection.connection_id, second]));
+  await home.web.post(`/api/settings/connectors/connections/${second}/manage`, { action: "remove" });
+  assert.ok((await cards(home)).some(entry => entry.connector_id === SERVICE));
 });
 
-test("RAC-2468 the connection-management catalog and the setup action know a package's service while it is attached", async t => {
+test("RAC-2468 the connection-management catalog and the setup action know a service until its last holder is gone", async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const catalog = async () => (await actions.invoke(caller, connectorManagementActions.catalog, { service_id: SERVICE }) as { services: Array<{ connector_id: string }> }).services;
   const prepare = () => actions.invoke(caller, connectorSetupAction, { service_id: SERVICE, method: "token", display_name: "Probe account" }) as Promise<{ authorization_id: string }>;
@@ -74,17 +83,22 @@ test("RAC-2468 the connection-management catalog and the setup action know a pac
   assert.deepEqual((await catalog()).map(row => row.connector_id), [SERVICE]);
   assert.ok((await prepare()).authorization_id, "a token setup can be prepared for it");
   await detach(home);
+  assert.deepEqual((await catalog()).map(row => row.connector_id), [SERVICE]);
+  assert.ok((await prepare()).authorization_id);
+  await uninstall(home);
   assert.deepEqual(await catalog(), []);
   await assert.rejects(prepare(), { code: "connector.setup.unsupported" });
 });
 
-test("RAC-2470 the connections page offers a package's service while it is attached", async t => {
+test("RAC-2470 the connections page offers a service until its last holder is gone", async t => {
   const home = await openTestHome(t);
   const page = async () => { const response = await fetch(`${home.origin}/settings/connections`); assert.equal(response.status, 200); return response.text(); };
   assert.doesNotMatch(await page(), new RegExp(`data-connector-item="${SERVICE}"`, "u"));
   await attach(home);
   assert.match(await page(), new RegExp(`data-connector-item="${SERVICE}"`, "u"));
   await detach(home);
+  assert.match(await page(), new RegExp(`data-connector-item="${SERVICE}"`, "u"));
+  await uninstall(home);
   assert.doesNotMatch(await page(), new RegExp(`data-connector-item="${SERVICE}"`, "u"));
 });
 
@@ -96,12 +110,14 @@ const connectionsPage = async (home: TestHome) => {
 };
 const connect = async (home: TestHome) => (await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
   { service_id: SERVICE, display_name: "Probe account", token: probeToken(3) })).connection.connection_id;
-/** A connection whose service is no longer declared is a row of its own: from it to the next row, or to the end of the page. */
+/** Account actions and advanced controls share the service panel. */
 const listedRow = (page: string, connectionId: string) => {
-  const from = page.indexOf(`data-connector-orphan="${connectionId}"`);
-  assert.ok(from >= 0, "the connection is listed");
-  const next = page.indexOf('data-connection-item', from + 1);
-  return page.slice(from, next >= 0 ? next : undefined);
+  const from = page.indexOf(`data-connector-detail="${SERVICE}"`);
+  assert.ok(from >= 0, "the service has a panel");
+  const next = page.indexOf("data-connector-item=", from);
+  const panel = page.slice(from, next >= 0 ? next : undefined);
+  assert.ok(panel.includes(`data-connection-row="${connectionId}"`), "the connection is under the service");
+  return panel;
 };
 
 test("RAC-2471 a package whose service id is an Object.prototype member still gets its card and a placeholder mark, and the connections page renders", async t => {
@@ -126,7 +142,7 @@ test("RAC-2473 a connection whose package was removed can still be removed from 
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   await attach(home);
   const connectionId = await connect(home);
-  await detach(home);
+  await uninstall(home);
   assert.match(listedRow(await connectionsPage(home), connectionId), /data-connection-manage="remove"/u, "the row carries a remove control");
   const listed = async () => (await actions.invoke(caller, connectorManagementActions.list, { service_id: SERVICE }) as { connections: Array<{ connection_id: string; revision: string }> }).connections;
   const [row] = await listed();
@@ -135,7 +151,7 @@ test("RAC-2473 a connection whose package was removed can still be removed from 
   assert.deepEqual(await listed(), [], "the connection is gone");
 });
 
-test("RAC-2474 that row lets the person replace the token, points to no detail panel and offers no re-authorization that has nowhere to go", async t => {
+test("RAC-2474 the retained service lets the person replace the token and offers only its declared methods", async t => {
   const home = await openTestHome(t);
   await attach(home);
   const connectionId = await connect(home);
@@ -146,13 +162,13 @@ test("RAC-2474 that row lets the person replace the token, points to no detail p
     withConnectorConnections(home.home, store => store.upsertOAuth({ connectionId: oauthId, serviceId: SERVICE, displayName: "Probe OAuth",
       accessRef: `${prefix}:access`, refreshRef: `${prefix}:refresh`, expiresRef: `${prefix}:expires_at` }));
   });
-  await detach(home);
+  await uninstall(home);
   const page = await connectionsPage(home);
   assert.match(listedRow(page, connectionId), new RegExp(`data-connection-replace="${connectionId}"`, "u"));
-  assert.doesNotMatch(page, new RegExp(`data-connector-item="${SERVICE}"`, "u"), "nothing opens the service's panel");
+  assert.match(page, new RegExp(`data-connector-item="${SERVICE}"`, "u"));
   const oauthRow = listedRow(page, oauthId);
   assert.match(oauthRow, /data-connection-manage="remove"/u, "an authorized connection can still be removed");
-  assert.doesNotMatch(oauthRow, /data-connection-reauthorize/u, "but there is no authorization to start for a service that is no longer declared");
+  assert.doesNotMatch(oauthRow, /data-connection-reauthorize/u, "there is no OAuth method on this service");
 });
 
 test("RAC-2475 while the package is attached the account is listed under its service's row, which carries the controls", async t => {
@@ -194,13 +210,13 @@ test("RAC-2424 a diagnostic request that never answers reports within its deadli
   assert.ok(Date.now() - started < deadlineMs + 3_000, `reported in ${Date.now() - started} ms`);
 });
 
-test("RAC-2424 an orphan connection from a removed plugin package replaces its token and removes itself cleanly via /api/settings/connectors/connections, persisting across reopen", async t => {
+test("RAC-2424 a retained connection from a removed plugin package replaces its token and removes itself cleanly via /api/settings/connectors/connections, persisting across reopen", async t => {
   const home = await openTestHome(t);
   assert.equal(await attach(home), true);
   const made = await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
-    { service_id: SERVICE, display_name: "Orphan probe account", token: probeToken(10) });
+    { service_id: SERVICE, display_name: "Retained probe account", token: probeToken(10) });
   const id = made.connection.connection_id;
-  await detach(home);
+  await uninstall(home);
 
   const listedToken = () => withConnectorConnections(home.home, store => store.resolveToken(id, SERVICE));
   const controlRequest = (path: string, method: "PATCH" | "DELETE", body?: object) => fetch(`${home.origin}${path}`, {
@@ -214,20 +230,18 @@ test("RAC-2424 an orphan connection from a removed plugin package replaces its t
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
-  // Orphan row is rendered without the removed package's service card or detail panel.
   const initialPage = await connectionsPage(home);
   const initialRow = listedRow(initialPage, id);
   assert.match(initialRow, new RegExp(`data-connection-row="${id}"`, "u"), "the removed package's connection is still listed");
-  assert.match(initialRow, new RegExp(`data-connection-replace="${id}"`, "u"), "orphan row exposes token replacement");
-  assert.match(initialRow, /data-connection-manage="remove"/u, "orphan row exposes removal");
-  assert.doesNotMatch(initialPage, new RegExp(`data-connector-item="${SERVICE}"`, "u"), "removed package has no service row");
-  assert.doesNotMatch(initialPage, new RegExp(`data-connector-detail="${SERVICE}"`, "u"), "removed package has no detail panel");
+  assert.match(initialRow, new RegExp(`data-connection-replace="${id}"`, "u"), "retained row exposes token replacement");
+  assert.match(initialRow, /data-connection-manage="remove"/u, "retained row exposes removal");
+  assert.match(initialPage, new RegExp(`data-connector-item="${SERVICE}"`, "u"));
 
   const before = (await home.web.get<{ revision: string }>(`/api/settings/connectors/connections/${id}`)).revision;
   assert.ok(before, "the connection reports its current revision");
   assert.equal(listedToken(), probeToken(10));
 
-  // Replace the orphan connection's token over HTTP.
+  // Replace the retained connection's token over HTTP.
   const replaced = await controlRequest(`/api/settings/connectors/connections/${id}`, "PATCH", { token: probeToken(11) });
   assert.equal(replaced.status, 200, await replaced.clone().text());
   const after = (await home.web.get<{ revision: string }>(`/api/settings/connectors/connections/${id}`)).revision;
@@ -240,15 +254,16 @@ test("RAC-2424 an orphan connection from a removed plugin package replaces its t
     "reopening the connections page keeps the replaced token's revision");
   assert.equal(listedToken(), probeToken(11));
 
-  // Remove the orphan connection over HTTP (same endpoint as data-connection-manage="remove") and confirm it stays gone across reopen.
+  // Remove the retained connection over HTTP (same endpoint as data-connection-manage="remove") and confirm it stays gone across reopen.
   const removed = await home.web.post<{ removed?: boolean }>(`/api/settings/connectors/connections/${id}/manage`, { action: "remove" });
   assert.ok(removed);
   assert.equal(withConnectorConnections(home.home, store => store.list()).some(connection => connection.connection_id === id), false);
   const afterRemoveList = await home.web.get<{ connections: Array<{ connection_id: string }> }>("/api/settings/connectors/connections");
   assert.equal(afterRemoveList.connections.some(connection => connection.connection_id === id), false);
   const missing = await fetch(`${home.origin}/api/settings/connectors/connections/${id}`, { headers: { "x-molis-work-control-token": home.controlToken } });
-  assert.equal(missing.status, 404, "the removed orphan connection is no longer readable");
+  assert.equal(missing.status, 404, "the removed connection is no longer readable");
   const finalPage = await connectionsPage(home);
-  assert.doesNotMatch(finalPage, new RegExp(`data-connection-row="${id}"`, "u"), "reopening the connections page no longer lists the removed orphan");
+  assert.doesNotMatch(finalPage, new RegExp(`data-connector-item="${SERVICE}"`, "u"), "the last removal releases the service");
+  assert.doesNotMatch(finalPage, new RegExp(`data-connection-row="${id}"`, "u"), "reopening the connections page no longer lists the removed account");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "the Home stores no connection");
 });

@@ -182,10 +182,8 @@ test("S-95 C7 RAC-895 S-104 RAC-2524 RAC-2527: a source with no account, or whos
     assert.equal(!receipt.result.ok && receipt.result.failure, "needs_auth");
     assert.equal(f.synced(), before, "the package's provider was not called");
   };
-  // Pinned to this very installation, so only its kind refuses it.
   const stdio = withConnectorConnections(f.home, store => {
     const saved = store.saveProtocol({ connectionId: randomUUID(), serviceId: SERVICE, displayName: "Local MCP", credentialRef: null, transport: "stdio" } as never);
-    store.declarers.pin(saved.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" });
     return saved.connection_id;
   });
   f.bind(stdio, f.account.connection_id);
@@ -278,31 +276,27 @@ test("S-95 C7 RAC-2464: an integration whose stop begins, or that is let go, whi
   }
 });
 
-test("S-95 C7 T-134 S-104 RAC-2524 RAC-2527: a connection pinned to another installation is refused, also when that installation declared an off-table service of the same name, and nothing is sent", { timeout: 60_000 }, async t => {
+test("S-95 C7 S-104 RAC-2524 RAC-2527: a source refuses an unconfirmed change before sending anything", { timeout: 60_000 }, async t => {
   const f = await rig(t);
-  // Another package declared the same off-table service id first and the connection was made for it; the person then chose it for this
-  // package's source. Its origins came from another installation: the credential does not go to this package's.
-  withConnectorConnections(f.home, store => store.declarers.pin(f.account.connection_id, { plugin_id: randomUUID(), install_id: "install-earlier-declarer", plugin_title: "Feed package" }));
-  const { error, value } = await f.within(async account => {
-    const described = await account.describe();
-    assert.deepEqual(described, { bound: true, state: "disconnected" });
-    return account.request({ url: `${ORIGIN}/feed` });
-  });
-  assert.equal(value, undefined);
-  assert.ok(code("connector.plugin_requests.connection_unavailable")(error), String(error));
+  await f.attachManifest({ ...f.manifest, connection_services: [{ ...f.manifest.connection_services![0]!, origins: [ORIGIN, "https://other.example-feed.com"] }] });
+  const receipt = await f.pull();
+  assert.equal(!receipt.result.ok && receipt.result.failure, "needs_auth");
+  assert.equal(f.synced(), 0, "the source did not receive the account");
+  const port = sourceAccountRequests(f.home, { connection_id: f.account.connection_id, service_id: SERVICE, origins: [ORIGIN], install_id: f.install_id, granted: () => true },
+    { lookup: f.lookup, allowAddress: () => true, testServer: f.testServer });
+  assert.deepEqual(await port.describe(), { bound: true, state: "disconnected" });
+  await assert.rejects(port.request({ url: new URL(ORIGIN + "/feed"), method: "GET", headers: {}, signal: new AbortController().signal,
+    current() {}, async beforeEffect() {} }), code("connector.plugin_requests.connection_unavailable"));
   assert.deepEqual([...f.seen], []);
-  // A connection pinned to this installation works: the pin is the installation's, not the service id's.
   const own = f.connect();
-  withConnectorConnections(f.home, store => store.declarers.pin(own.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" }));
   f.bind(own.connection_id, f.account.connection_id);
   const works = await f.within(async account => ({ described: await account.describe(), status: (await account.request({ url: `${ORIGIN}/feed` })).status }));
   assert.deepEqual(works.value, { described: { bound: true, display_name: "Work feed", state: "connected" }, status: 200 });
   assert.deepEqual(f.seen.map(row => row.authorization), [`Bearer ${BEARER}`]);
 });
 
-test("S-95 C7 S-104 RAC-2525: the same package attached again is the same installation, and its pinned connection works as before", { timeout: 60_000 }, async t => {
+test("S-95 C7 S-104 RAC-2525: the same package attached again is the same installation, and its confirmed connection works as before", { timeout: 60_000 }, async t => {
   const f = await rig(t);
-  withConnectorConnections(f.home, store => store.declarers.pin(f.account.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" }));
   await f.registry.detach(f.plugin_id);
   await assert.rejects(f.pull(), code("connector.source_pull.integration_unavailable"));
   await f.attach();
@@ -609,6 +603,14 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
   assert.deepEqual(f.seen.slice(-1).map(({ host, authorization }) => ({ host, authorization })), [{ host: new URL(ORIGIN).host, authorization: `Bearer ${BEARER}` }],
     "the installed origin still receives the person's credential while the upgrade waits");
   await install.confirm({ preview_id: preview.preview_id, consent: true }, who);
+  const count = f.seen.length;
+  const blocked = await f.pull();
+  assert.equal(!blocked.result.ok && blocked.result.failure, "needs_auth");
+  assert.equal(f.seen.length, count, "approving an upgrade alone never moves the account");
+  withConnectorConnections(f.home, store => {
+    const change = store.addressChange(store.require(f.account.connection_id))!;
+    store.confirmAddresses(f.account.connection_id, change.revision, change.generation);
+  });
   const confirmed = await request(`${ADDED}/feed`);
   assert.equal(confirmed.error, undefined, String(confirmed.error));
   assert.deepEqual(f.seen.slice(-1).map(({ host, authorization }) => ({ host, authorization })), [{ host: "other.example-feed.com", authorization: `Bearer ${BEARER}` }],

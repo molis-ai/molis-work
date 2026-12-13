@@ -14,14 +14,15 @@ export async function startFixture(registry: IntegrationRegistry, definition: Pl
   const { manifest } = definition, id = manifest.plugin_uuid;
   const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
   registerHostCode(definition);
-  registry.assertFree(manifest, definition);
   const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]) });
   runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });
-  await runtime.start(id);
   const reader = entry ? registeredBuiltinText(entry.manifest) : null;
-  registry.attach({ definition, installId: id, partitionId: partition,
-    contribution: () => runtime.contribution(id), current: () => runtime.get(id).state === "running", live: () => runtime.get(id).state === "running",
-    granted: permission => runtime.holds(id, permission) }, reader, entry?.iconDataUris);
+  const instance = { definition, installId: id, partitionId: partition,
+    contribution: () => runtime.contribution(id), current: () => runtime.get(id).state !== "uninstalled", live: () => runtime.get(id).state === "running",
+    granted: (permission: string) => runtime.holds(id, permission) };
+  registry.attach(instance, reader, entry?.iconDataUris);
+  try { await runtime.start(id); }
+  catch (error) { registry.detach(id, instance); throw error; }
   return runtime;
 }
 

@@ -12,6 +12,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
+import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
@@ -266,7 +267,7 @@ function servicePlatform(directory: string) {
   } };
 }
 
-test("RAC-490 switching a plugin back on refuses a service claimed while it was off, without leaving its action or instance",
+test("RAC-490 restarting a plugin after its released service was claimed refuses the conflict without leaving its action or instance",
   withDirectory(async directory => {
     const platform = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
     let stopped = 0;
@@ -275,6 +276,9 @@ test("RAC-490 switching a plugin back on refuses a service claimed while it was 
     try {
       assert.deepEqual((await platform.start([{ definition: first }])).running, [PROBE]);
       platform.supervisor.revoke(PROBE);
+      assert.equal(registry.connectionService("claimed")?.owner, PROBE);
+      uninstallConnectionServices(directory, PROBE);
+      assert.equal(registry.connectionService("claimed"), undefined);
       await platform.start([{ definition: serviceProbe(SECOND) }]);
       assert.equal(registry.connectionService("claimed")?.owner, SECOND);
       const state = await platform.supervisor.enable(PROBE);
@@ -321,14 +325,16 @@ test("RAC-490 revoking an old activation cannot detach the new instance in the s
     } finally { await prior.close(); await next.close(); }
   }));
 
-test("RAC-490 closing platform coordination releases the last service claim before storage closes",
+test("RAC-490 closing platform coordination keeps the service claim in the Home",
   withDirectory(async directory => {
     const platform = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
     try {
       await platform.start([{ definition: serviceProbe(PROBE) }]);
       assert.equal(registry.connectionService("claimed")?.owner, PROBE);
+      const generation = registry.connectionService("claimed")!.generation;
       await platform.closeCoordination();
-      assert.equal(registry.connectionService("claimed"), undefined);
+      assert.equal(registry.connectionService("claimed")?.owner, PROBE);
+      assert.equal(registry.connectionService("claimed")?.generation, generation);
     } finally { await platform.close(); }
   }));
 
@@ -362,7 +368,7 @@ test("a stop that interrupts a start after its code ran still stops that code",
       await assert.rejects(platform.runtime.start(PROBE, { beforeEffect: async () => {
         // The last check before the start is published, with the contribution already accepted.
         if (++checks === 3) stopping = platform.runtime.stop(PROBE);
-      } }));
+      } }), { code: "plugin.state_invalid" });
       await stopping;
       assert.equal(stopped, 1);
       assert.equal(platform.runtime.get(PROBE).state, "disabled");

@@ -1,3 +1,4 @@
+import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -89,7 +90,7 @@ const SETTINGS: Readonly<Record<string, readonly Record<string, string>[]>> = {
 test("RAC-1080 the Worker's copy of every service expands to what its declaration expands to", () => {
   assert.deepEqual(Object.keys(API_OAUTH_PROVIDERS).filter(id => !Object.hasOwn(DECLARED, id)), [], "a service the Worker has must be declared");
   for (const id of Object.keys(API_OAUTH_PROVIDERS)) for (const settings of SETTINGS[id] ?? [{}]) {
-    const worker = apiOAuthProvider(id, { ...settings }), declaration = DECLARED[id]!, resolved = resolveOAuthSettings(id, declaration, settings);
+    const worker = apiOAuthProvider(id, { ...settings }), declaration = DECLARED[id]!, resolved = resolveOAuthSettings(builtinIntegrationDeclarations().requestService(id), declaration, settings);
     const where = `${id} ${JSON.stringify(settings)}`;
     const authorize = new URL(oauthAuthorizationUrl(declaration, resolved, { clientId: "c", redirectUri: "https://auth.molis.test/callback", state: "s", codeChallenge: "x" }));
     assert.equal(authorize.origin + authorize.pathname, worker.authorize, where);

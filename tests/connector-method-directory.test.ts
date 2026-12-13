@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CATALOG_CONNECTORS, createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
@@ -10,9 +13,8 @@ import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
-// A Home's registry is keyed by its path and nothing here reads the disk; the directory is what a Home with no installed package lists,
-// without the three flags a listing adds from this machine's own settings.
-const HOME = "connector-method-directory-test-home";
+const HOME = mkdtempSync(join(tmpdir(), "connector-method-directory-"));
+after(() => rmSync(HOME, { recursive: true, force: true }));
 const directory = fixtureIntegrations(() => assert.fail("listing never binds"), undefined, await homeIntegrationRegistry(HOME));
 const listConnectorSettingsCards = async () => connectorDirectory(await directory);
 const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards());
@@ -206,15 +208,16 @@ test("composite credentials keep separate labeled inputs when adding and replaci
   assert.match(html, /<h4>工作 Jira<\/h4>/);
 });
 
-// T-134: a connection made for a signed package's service says which package it was made for, the only one that may use it.
-test("RAC-2528 a connection pinned to a package shows 建于 and its name through the translator; one that is not pinned shows nothing", () => {
-  const pinned = { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "example-feed", display_name: "Feed 账号", account_label: null, auth_method: "token" as const,
-    source: "managed" as const, enabled: true, state: "connected" as const, declared_by: { plugin_id: "827b09d4-862d-412c-a4c8-b6a7c10fc9c0", title: "Example <Feed>" } };
-  const plain = { ...pinned, connection_id: "33333333-3333-4333-8333-333333333333", service_id: "github", display_name: "GitHub 账号", declared_by: undefined };
-  const render = (locale: string) => renderDirectory({ connectors: [], connector_connections: [pinned, plain] }, locale);
-  const row = (html: string, id: string) => html.match(new RegExp(`data-connection-row="${id}"[\\s\\S]*?</div>`))![0];
-  const zh = render("zh");
-  assert.match(row(zh, pinned.connection_id), /<span data-connection-declared-by>[^<]* · 建于 · Example &lt;Feed&gt;<\/span>/);
-  assert.doesNotMatch(row(zh, plain.connection_id), /data-connection-declared-by/);
-  assert.match(row(render("en"), pinned.connection_id), /Made for · Example &lt;Feed&gt;/);
+test("RAC-2528 settings show the previous and proposed addresses and let the person confirm the displayed revision", () => {
+  const facts = { origins: ["https://api.example.com"], account_origins: [], tenant: [], credential: ["token · bearer"], oauth: [], mcp: [] };
+  const account = { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "example-feed", display_name: "Feed 账号", account_label: null,
+    auth_method: "token" as const, source: "managed" as const, enabled: true, state: "reauth_required" as const };
+  for (const locale of ["zh", "ja", "en"]) {
+    const html = renderDirectory({ connectors: [], connector_connections: [{ ...account, confirmation: {
+      revision: "current-account", generation: "new-service", previous: facts, current: { ...facts, origins: ["https://new.example.com"] },
+    } }] }, locale);
+    assert.ok(html.includes("https://api.example.com") && html.includes("https://new.example.com"));
+    assert.ok(html.includes('data-confirm-addresses="new-service"') && html.includes('data-revision="current-account"'));
+    assert.ok(!html.includes("data-connection-replace="));
+  }
 });

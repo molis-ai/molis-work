@@ -64,9 +64,9 @@ export function installedAuthPins(manifest: PluginManifest) {
   }));
 }
 
-export function assertInstalledCredentialVault(home: string): void {
+export function assertConnectorCredentialVault(home: string): void {
   const { kind } = runWithMolisWorkHome(home, () => createFileSecretStore().backend());
   if (kind !== "keychain+aes-gcm" && !(process.env.NODE_ENV === "test" && kind === "aes-gcm-file")) {
-    throw pluginErrors.declaration_invalid("外装连接器授权需要启用操作系统钥匙串");
+    throw pluginErrors.declaration_invalid("服务授权需要启用操作系统钥匙串");
   }
 }

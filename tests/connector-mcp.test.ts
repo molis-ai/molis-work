@@ -1,4 +1,6 @@
-import { fixtureIntegrations, startFixture } from "./fixtures/integration-plugins.js";
+import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { fixtureIntegrations, startFixture, startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -76,6 +78,7 @@ async function body(request: IncomingMessage): Promise<string> {
 }
 async function home() {
   const temp = mkdtempSync(join(tmpdir(), "molis-mcp-test-"));
+  prepareMemoryHome(temp);
   await fixtureIntegrations(() => assert.fail("MCP uses no source provider"), undefined, await homeIntegrationRegistry(temp));
   return temp;
 }
@@ -1121,11 +1124,15 @@ test("official Lark MCP stdio transport discovers and calls tools with environme
 });
 
 test("the Host starts the Feishu/Lark child with the launch it built, and the child sees none of the Host's other variables", async t => {
+  const temp = await home(), started: StdioServerParameters[] = [];
+  // Establish the isolated Home's test vault before introducing the sentinel environment.
+  const vault = connectorProtocolSecrets(temp, randomUUID());
+  vault.put("client", "fixture-client");
+  vault.delete("client");
   const hostSecrets = { MINIMAX_API_KEY: "minimax-secret", GITHUB_TOKEN: "github-secret", MOLIS_WORK_ENCRYPTION_KEY: "encryption-secret", MOLIS_WORK_TEXT_API_KEY: "text-secret" };
   const previous = Object.fromEntries(Object.keys(hostSecrets).map(name => [name, process.env[name]]));
   Object.assign(process.env, hostSecrets);
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
-  const temp = await home(), started: StdioServerParameters[] = [];
   const host = createConnectorMcpHost({ stdioTransport: larkChild(started) });
   t.after(async () => { await host.closeMcpConnections(temp); rmSync(temp, { recursive: true, force: true }); });
   const connected = await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin });
@@ -1172,11 +1179,11 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     assert.equal(remote.stats().refreshCount, 1);
     assert.ok(remote.stats().authorizationHeaders.includes("Bearer oauth-access-1"));
     assert.doesNotMatch(JSON.stringify(await library.list(owner)), /oauth-access|oauth-refresh/);
-    // RAC2885: a cached Agent connection cannot survive the declaration's disable/enable generation.
+    // RAC2885: a cached Agent connection cannot survive the service's uninstall and reinstall.
     const registry = await homeIntegrationRegistry(temp), source = registry.mcpOwner("notion")!;
     registry.detach(source.plugin_id);
-    await startFixture(registry, declaredMcpPlugin("notion", source.method, { pluginId: source.plugin_id,
-      label: "9.0.0" }));
+    new HomeServices(temp).uninstall(source.plugin_id);
+    await startService(temp, "notion");
     await assert.rejects(library.validate(owner, tools), /已改变|断开|不可用/);
     await library.control(owner, saved.id, "connect");
     await library.validate(owner, (await library.list(owner))[0]!.tools);
@@ -1953,6 +1960,29 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
   } finally { restore(); rmSync(temp, { recursive: true, force: true }); }
 });
 
+test("an MCP sign-in and an active operation survive the declaring partition closing and reopening", async t => {
+  const temp = await home(), restore = controlledConnectorEnvironment();
+  const remote = await fixture({ oauth: true, publicOrigin: "https://partition-mcp.example.test" });
+  routeDeclaredMcp(t, remote);
+  const serviceId = "partition-mcp", definition = declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "oauth" });
+  try {
+    const registry = await homeIntegrationRegistry(temp), host = createConnectorMcpHost();
+    await startFixture(registry, definition);
+    const pending = await host.startMcpConnection(temp, { serviceId, displayName: "Personal", origin: callbackOrigin });
+    const state = remote.authorize(pending.authorizationUrl!);
+    registry.detach(definition.manifest.plugin_uuid);
+    await startFixture(registry, definition);
+    await host.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin });
+    const { captureMcpOperationSource } = await import("../apps/local-host/dist/connectors/mcp-transport.js");
+    const operation = await captureMcpOperationSource(temp, pending.connectionId);
+    registry.detach(definition.manifest.plugin_uuid);
+    operation.check();
+    await startFixture(registry, definition);
+    operation.check();
+    assert.equal((await host.getMcpConnectionDescriptor(temp, pending.connectionId)).tools[0]?.name, "echo");
+  } finally { restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
 test("RAC2879 a new Host MCP declaration runs through directory, setup, authorization, tools and Agent without a service table", async t => {
   const restore = controlledConnectorEnvironment(), local = await openTestHome(t);
   const remote = await fixture({ publicOrigin: "https://declared-mcp.example.test" });
@@ -1962,7 +1992,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
   try {
     await startFixture(registry, definition);
     const source = registry.mcpOwner(serviceId)!;
-    assert.equal(source.state, "running");
+    assert.ok(source.installation_generation);
     const card = connectorDirectory(registry).find(row => row.connector_id === serviceId)!;
     assert.equal(card.method_options?.[0]?.mcp?.endpoint, remote.endpoint);
     assert.equal(card.method_options?.[0]?.support, "in_app");
@@ -1976,7 +2006,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     const config = withConnectorProtocols(local.home, store => store.get<McpConfiguration>(connected.connection_id))!;
     assert.equal(config.source?.plugin_id, source.plugin_id);
     assert.equal(config.source?.install_id, source.install_id);
-      assert.equal(config.source?.endpoint, remote.endpoint);
+    assert.equal(config.source?.endpoint, remote.endpoint);
     assert.equal(config.source?.mode, "none");
     assert.equal("sourceGeneration" in config, false, "active connections keep a stable pin, not an old operation generation");
     assert.equal(remote.stats().callCount, 0);
@@ -1991,7 +2021,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     await startFixture(registry, definition);
     const restarted = registry.mcpOwner(serviceId)!;
     assert.equal(restarted.install_id, source.install_id);
-    assert.notEqual(restarted.installation_generation, source.installation_generation);
+    assert.equal(restarted.installation_generation, source.installation_generation);
     assert.ok(await ports.resolveMcpConnection(connected.connection_id, remote.endpoint),
       "the stable connection remains valid for a new operation on the same source");
   } finally { restore(); await remote.close(); }
@@ -2014,6 +2044,7 @@ test("RAC2881 product MCP clients are read and sent only for the original runnin
         const registry = await homeIntegrationRegistry(temp);
         if (variant !== "original") {
           registry.detach(originalPlugin);
+          new HomeServices(temp).uninstall(originalPlugin);
           await startFixture(registry, declaredMcpPlugin("huggingface", { kind: "mcp", endpoint, auth: "either" }, {
             pluginId: variant === "other-plugin" ? "9b907683-a00c-43d2-a520-c1b64f2eebdc" : originalPlugin,
             publisherId: variant === "other-publisher" ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "io.adeptify",
@@ -2063,6 +2094,7 @@ test("RAC2882 an authorization cannot commit after source ABA, owner, endpoint, 
         const refusal = assert.rejects(completion, { code: "connector.mcp.configuration" });
         await entered.promise;
         registry.detach(definition.manifest.plugin_uuid);
+        if (change === "owner" || change === "reenable") new HomeServices(temp).uninstall(definition.manifest.plugin_uuid);
         const changed: PluginMcpMethodDeclaration = { ...method, ...(change === "endpoint" ? { endpoint: remote.endpoint + "/changed" } : {}),
           ...(change === "auth" ? { auth: "either" as const } : {}), ...(change === "registration" ? { registration: "manual" as const } : {}) };
         await startFixture(registry, declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "34a3ede6-ac87-4bf4-b6c1-841dda53edc2" : definition.manifest.plugin_uuid }));
@@ -2106,7 +2138,9 @@ test("RAC2882 a refresh retains its original source generation and cannot overwr
     const operation = host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "never dispatched" });
     const refused = assert.rejects(operation, { code: "connector.mcp.configuration" });
     await entered.promise;
-    registry.detach(definition.manifest.plugin_uuid); await startFixture(registry, definition);
+    registry.detach(definition.manifest.plugin_uuid);
+    new HomeServices(temp).uninstall(definition.manifest.plugin_uuid);
+    await startFixture(registry, definition);
     release.resolve(); await refused;
     assert.deepEqual(withConnectorConnections(temp, store => store.require(connected.connectionId)), before);
     assert.deepEqual(withConnectorProtocols(temp, store => store.get(connected.connectionId)), config);
@@ -2135,6 +2169,8 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
         if (change === "missing") {
           const { source: _removed, ...withoutPin } = config;
           withConnectorProtocols(temp, store => store.save(withoutPin));
+        } else if (change === "owner") {
+          withConnectorProtocols(temp, store => store.save({ ...config, source: { ...config.source!, plugin_id: "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" } }));
         } else {
           registry.detach(definition.manifest.plugin_uuid);
           const changed: PluginMcpMethodDeclaration = { ...method,
@@ -2142,7 +2178,7 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
             ...(change === "registration" ? { registration: "manual" as const } : {}),
             ...(change === "pattern" ? { endpoint_pattern: { source: "^https://stable-source\\.example\\.test/mcp$", flags: "iu" as const } } : {}) };
           await startFixture(registry, declaredMcpPlugin("stable-source", changed, {
-            pluginId: change === "owner" ? "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" : definition.manifest.plugin_uuid,
+            pluginId: definition.manifest.plugin_uuid,
             publisherId: definition.manifest.publisher!.publisher_id, label: "1.1.0",
           }));
         }
@@ -2305,6 +2341,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
           if (!validated || withdrawn) return;
           withdrawn = true;
           registry.detach(source.plugin_id);
+          new HomeServices(temp).uninstall(source.plugin_id);
           if (change === "reenable") await startFixture(registry, declaredMcpPlugin("notion", source.method, { pluginId: source.plugin_id,
             label: "9.0.0" }));
         },
@@ -2313,7 +2350,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
       assert.equal(withdrawn, true, "the real source changes in the awaited hook after production validation");
       assert.equal(business, 0);
       assert.equal(remote.stats().callCount, 0, "the cached credential must not send a business request after withdrawal");
-      if (change === "disable") assert.equal(registry.mcpOwner("notion"), undefined);
+      if (change === "disable") assert.notEqual(registry.mcpOwner("notion")?.installation_generation, source.installation_generation);
       else {
         const current = registry.mcpOwner("notion")!;
         assert.equal(current.install_id, source.install_id);
@@ -2364,10 +2401,11 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
     assert.equal(business, 1);
     assert.equal(remote.stats().callCount, 1, "withdrawal happens after the request actually reached the server");
     registry.detach(source.plugin_id);
+    new HomeServices(temp).uninstall(source.plugin_id);
     remote.releaseCall();
     await refused;
     assert.equal(outcomes.includes("succeeded"), false);
-    assert.equal(registry.mcpOwner("notion"), undefined);
+    assert.notEqual(registry.mcpOwner("notion")?.installation_generation, source.installation_generation);
   } finally { remote.releaseCall(); await adapter?.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 

@@ -1,3 +1,5 @@
+import { startService } from "./fixtures/integration-plugins.js";
+import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 // S-108: who may switch the account a consumer uses (spec assistant-service-connections §13.4): the contract every consumer's switch is
 // declared with, then the Host's aggregate and the two consumers it holds (model providers, plugin connection slots).
 import assert from "node:assert/strict";
@@ -112,6 +114,7 @@ test("S-108 RAC-2941 the page hears a consumer's refusal as its usage and code o
 /** A Home with two GitHub accounts and three plugin slots bound to the first; only `install-declared` declares its slot. */
 async function slotHome(t: TestContext, declareEverywhere = false) {
   const home = await mkdtemp(join(tmpdir(), "connection-switch-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "github");
   const [a, b] = withConnectorConnections(home, store => [
     store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-switch-github-a" }),
     store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-switch-github-b" }),
@@ -129,12 +132,11 @@ async function slotHome(t: TestContext, declareEverywhere = false) {
 }
 const usage = (install_id: string, plugin_id: string, slot_id: string, project_id: string | null = null) => JSON.stringify([install_id, plugin_id, slot_id, project_id]);
 
-test("S-108 RAC-2944 a plugin slot is switched only where binding it would pass: an undeclared slot, a record outside the caller's project and an account made for another package are refused alone", { timeout: 30_000 }, async t => {
+test("S-108 RAC-2944 a plugin slot is switched only where binding it would pass: an undeclared slot, a record outside the caller's project and an account awaiting address confirmation are refused", { timeout: 30_000 }, async t => {
   const { home, a, b, plugin_id, handler, bound } = await slotHome(t);
   const call = (caller: ActionCallContext, input: object) => Promise.resolve(handler.handle({ ...caller, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id, ...input })) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
-  withConnectorConnections(home, store => store.declarers.pin(b.connection_id, { plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "install-other", plugin_title: "Other" }));
-  const pinned = await call(user, { usage_ids: [usage("install-declared", plugin_id, "account")] });
-  assert.deepEqual(pinned, { switched: [], refused: [{ usage_id: usage("install-declared", plugin_id, "account"), code: "connector.plugin_slots.connection_pinned" }] });
+  withConnectorsStore(home, db => db.prepare("DELETE FROM connector_connection_confirmations WHERE connection_id=?").run(b.connection_id));
+  await assert.rejects(call(user, { usage_ids: [usage("install-declared", plugin_id, "account")] }), code("connector.switch.target_unavailable"));
   assert.equal(bound(), 3, "nothing moved");
   const [, c] = withConnectorConnections(home, store => [null, store.createToken({ serviceId: "github", displayName: "Another", token: "fixture-switch-github-c" })]);
   const report = await call(user, { to_connection_id: c!.connection_id });
@@ -163,24 +165,24 @@ test("S-108 RAC-2945 a switch called off part way changes nothing more: what was
   assert.equal(bound(), 2, "the first was switched before the call was called off; the second still has the first account");
 });
 
-test("S-108 RAC-2946 a consumer switch called directly does every check itself: two services, an account not connected and one made for another package are refused, and an Agent or MCP is refused by audience", { timeout: 60_000 }, async t => {
+test("S-108 RAC-2946 a consumer switch called directly does every check itself: two services, an account not connected and one awaiting address confirmation are refused, and an Agent or MCP is refused by audience", { timeout: 60_000 }, async t => {
   const { home, client, a, b, image, keyOf } = await modelHome(t);
-  const [work, pinned] = withConnectorConnections(home.home, store => [
+  await startService(home.home, "github");
+  const [work, pending] = withConnectorConnections(home.home, store => [
     store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-switch-direct-a" }),
-    store.createToken({ serviceId: "github", displayName: "Made for another package", token: "fixture-switch-direct-b" }),
+    store.createToken({ serviceId: "github", displayName: "Check addresses", token: "fixture-switch-direct-b" }),
   ]);
   withConnectorConnections(home.home, store => {
     store.bind({ scopeId: pluginBindingScope({ install_id: "install-direct" }), pluginId: "0fabadf2-c747-4678-a152-e7d7d729cb1e", slotId: "account", serviceId: "github", connectionId: work!.connection_id });
-    store.declarers.pin(pinned!.connection_id, { plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "install-other", plugin_title: "Other" });
   });
+  withConnectorsStore(home.home, db => db.prepare("DELETE FROM connector_connection_confirmations WHERE connection_id=?").run(pending!.connection_id));
   const direct = (consumer: typeof modelProviderSwitch, from: string, to: string, caller: ActionCallContext = user) =>
     client.invoke(caller, { capability_id: consumer.capability_id, provider_id: "system.connectors" }, { from_connection_id: from, to_connection_id: to }) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
   for (const consumer of [modelProviderSwitch, connectorPluginSlotSwitch]) {
     for (const audience of ["agent", "mcp"] as const) await assert.rejects(direct(consumer, a.connection_id, b.connection_id, { ...user, audience }), code("actions.forbidden"), `${consumer.capability_id} for ${audience}`);
     await assert.rejects(direct(consumer, a.connection_id, image.connection_id), code("connector.switch.service_mismatch"));
   }
-  const slot = await direct(connectorPluginSlotSwitch, work!.connection_id, pinned!.connection_id);
-  assert.deepEqual(slot, { switched: [], refused: [{ usage_id: usage("install-direct", "0fabadf2-c747-4678-a152-e7d7d729cb1e", "account"), code: "connector.plugin_slots.connection_pinned" }] });
+  await assert.rejects(direct(connectorPluginSlotSwitch, work!.connection_id, pending!.connection_id), code("connector.switch.target_unavailable"));
   assert.equal(withConnectorConnections(home.home, store => store.pluginBindings(work!.connection_id).length), 1, "the slot keeps its account");
   withConnectorConnections(home.home, store => store.disconnect(b.connection_id));
   for (const consumer of [modelProviderSwitch, connectorPluginSlotSwitch]) await assert.rejects(direct(consumer, a.connection_id, b.connection_id), code("connector.switch.target_unavailable"));

@@ -22,25 +22,30 @@ test("a failed first load withdraws the actions until a successful retry clears 
     return load.apply(this, args);
   });
   const { supervisor } = lifecycle();
-  await assert.rejects(h.client.invoke(caller, list, {}));
+  await assert.rejects(h.client.invoke(caller, list, {}), { message: "fixture entrypoint unavailable" });
   assert.equal(supervisor.state(PACKAGE_PLUGIN_ID)?.status, "failed");
   const [failed] = await h.plugins();
   assert.equal(failed?.state, "crashed");
   assert.equal(failed.recovery_error, "plugin.executor_failed");
-  await assert.rejects(h.client.invoke(caller, list, {}));
+  await assert.rejects(h.client.invoke(caller, list, {}), { code: "actions.missing" });
   assert.equal(attempts, 1);
   const served = await serveTestHost(null, { home: h.home, host: h.host });
   try {
     const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
     try {
       const page = await browser.page();
-      const url = served.origin + "/projects/" + h.reference.project_id + "/settings/plugins?installation=" + failed.install_id;
-      const row = `[data-plugin-trust-list] .plugin-trust-item:has(#plugin-trust-description-project-${failed.install_id})`;
+      const url = served.origin + "/projects/" + h.reference.project_id + "/settings/plugins";
+      const item = `#plugin-trust-description-project-${failed.install_id}`;
+      const group = `[data-plugin-trust-list] > li > details:has(${item})`;
+      const row = `[data-plugin-trust-list] .plugin-trust-item:has(${item})`;
       const retry = row + " .plugin-trust-body > button";
       await page.viewport(1280, 850);
       await page.command("Page.enable");
       await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url })]);
-      await page.wait(`document.querySelector('${row} .settings-form-error')?.getClientRects().length > 0`);
+      await page.wait(`document.querySelector('${group} ${item}')`);
+      await page.click(group + " > summary");
+      await page.click(row + " > summary");
+      await page.wait(`document.querySelector('${row} .settings-form-error')?.checkVisibility()`);
       for (const width of [1280, 390]) {
         await page.viewport(width, 850);
         await page.wait(`document.querySelector('${retry}')?.getClientRects().length > 0`);

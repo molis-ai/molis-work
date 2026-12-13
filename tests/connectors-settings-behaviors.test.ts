@@ -315,7 +315,7 @@ test("RAC-2440: a card's source line cuts a package name to whole characters", (
   assert.ok(shown.isWellFormed(), "no half of a two-unit character is left over");
 });
 
-test("BL-987: views outside the card cut a package's declared name and source to the card's limit", () => {
+test("BL-987: the request and the service card cut a package's declared name and source to the card's limit", () => {
   const wide = (count: number) => "🟢".repeat(count);
   const cut = `${wide(119)}…`, past = wide(121);
   const primitives = { readText: (text: string) => text, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
@@ -325,10 +325,22 @@ test("BL-987: views outside the card cut a package's declared name and source to
     setup: { service_id: "example", method: "oauth", display_name: "Work" }, presentation: { user_code: "ABCD-EFGH" } }, [card], primitives);
   assert.ok(request.includes(cut), "the request page names the service by the card's cut name");
   assert.equal(request.includes(past), false, "no part of the request page shows the name past its limit");
+  const cardWithSource = { connector_id: "example", title: "Example", summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [], declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: wide(200) } };
+  const service = renderConnectorsSettings({ connectors: [cardWithSource as never] }, primitives);
+  assert.ok(service.includes(cut), "the service names its declaring package by the cut name");
+  assert.equal(service.includes(past), false, "the package name is never shown past its limit");
+});
+
+test("S-104: the account shows both sets of addresses and lets the person confirm without signing in again", () => {
+  const primitives = { readText: (text: string) => text, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+  const facts = { origins: ["https://before.example.org"], account_origins: [], tenant: [], credential: ["bearer"], oauth: [], mcp: [] };
   const account = renderConnectionAccount({ connection_id: "connection", service_id: "example", display_name: "Work", auth_method: "oauth", source: "user", enabled: true,
-    state: "connected", declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: wide(200) } } as never, card, primitives as never);
-  assert.ok(account.includes(cut), "the connection details say who made it by the cut package name");
-  assert.equal(account.includes(past), false, "the connection details never show the package name past its limit");
+    state: "reauth_required", confirmation: { revision: "first", generation: "new", previous: facts, current: { ...facts, origins: ["https://after.example.org"] } } } as never,
+    { method_options: [{ kind: "oauth" }] } as never, primitives as never);
+  assert.ok(account.includes("https://before.example.org"));
+  assert.ok(account.includes("https://after.example.org"));
+  assert.ok(account.includes('data-confirm-addresses="new"'));
+  assert.ok(!account.includes("data-connection-reauthorize"));
 });
 
 test("RAC-2441: a card without a declaring package shows no source line, while null still reads as the platform's own", () => {

@@ -1,3 +1,4 @@
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -192,15 +193,15 @@ test("RAC-1081 endpoints are held to the endpoint rule, not to the request table
 
 const packs = chinesePagePacks();
 const resolved = (serviceId: string, declaration: PluginOAuthMethodDeclaration, raw: Record<string, string> = {}) =>
-  withPagePacks("zh", packs, () => resolveOAuthSettings(serviceId, declaration, raw));
+  withPagePacks("zh", packs, () => resolveOAuthSettings(accountScope(serviceId).requestService, declaration, raw));
 
 test("RAC-1082 the tenant is checked against the table's domain after the template is filled in", () => {
-  assert.equal(oauthTenantOrigin("salesforce", "https://acme.my.salesforce.com"), "https://acme.my.salesforce.com");
+  assert.equal(oauthTenantOrigin(accountScope("salesforce").requestService, "https://acme.my.salesforce.com"), "https://acme.my.salesforce.com");
   for (const bad of ["http://acme.salesforce.com", "https://acme.salesforce.com:8443", "https://u:p@acme.salesforce.com", "https://acme.salesforce.com/path",
     "https://salesforce.com.evil.example", "https://evilsalesforce.com", "https://acme.salesforce.com?x=1"]) {
-    assert.throws(() => oauthTenantOrigin("salesforce", bad), { code: "connector.oauth_declarations.target_refused" }, bad);
+    assert.throws(() => oauthTenantOrigin(accountScope("salesforce").requestService, bad), { code: "connector.oauth_declarations.target_refused" }, bad);
   }
-  assert.throws(() => oauthTenantOrigin("slack", "https://slack.com"), { code: "connector.oauth_declarations.target_refused" });
+  assert.throws(() => oauthTenantOrigin(accountScope("slack").requestService, "https://slack.com"), { code: "connector.oauth_declarations.target_refused" });
   const salesforce = method({
     authorize_url: "{tenant}/services/oauth2/authorize", token_url: "{tenant}/services/oauth2/token",
     settings: [{ key: "login_origin", label: "登录地址", default: "https://login.salesforce.com", use: "tenant" }],
@@ -209,8 +210,8 @@ test("RAC-1082 the tenant is checked against the table's domain after the templa
   assert.equal(oauthEndpoint(salesforce.token_url, resolved("salesforce", salesforce)), "https://login.salesforce.com/services/oauth2/token");
   assert.equal(oauthEndpoint(salesforce.token_url, resolved("salesforce", salesforce, { login_origin: "https://test.salesforce.com" })), "https://test.salesforce.com/services/oauth2/token");
   assert.throws(() => resolved("salesforce", salesforce, { login_origin: "https://login.example.com" }), { code: "connector.oauth_declarations.target_refused" });
-  assert.deepEqual(oauthKept("salesforce", salesforce.keep, { instance_url: "https://acme.my.salesforce.com" }), { instance: "https://acme.my.salesforce.com" });
-  assert.throws(() => oauthKept("salesforce", salesforce.keep, { instance_url: "https://acme.example.com" }), { code: "connector.oauth_declarations.target_refused" });
+  assert.deepEqual(oauthKept(accountScope("salesforce").requestService, salesforce.keep, { instance_url: "https://acme.my.salesforce.com" }), { instance: "https://acme.my.salesforce.com" });
+  assert.throws(() => oauthKept(accountScope("salesforce").requestService, salesforce.keep, { instance_url: "https://acme.example.com" }), { code: "connector.oauth_declarations.target_refused" });
   // The fingerprint keeps the template: changing the login origin is not a change of owner.
   assert.equal(oauthEndpointFingerprint(salesforce), oauthEndpointFingerprint({ ...salesforce }));
   assert.notEqual(oauthEndpointFingerprint(salesforce), oauthEndpointFingerprint({ ...salesforce, token_url: "https://other.example.com/token" }));
@@ -228,8 +229,13 @@ test("RAC-1082 a path setting is one segment: no slash, dot-dot or encoded slash
   for (const bad of ["..", "a/b", "%2e%2e"]) assert.throws(() => resolved("vercel", loose, { slug: bad }), { code: "connector.oauth_declarations.setting_invalid" }, bad);
 });
 
+function accountScope(serviceId: string) {
+  const registry = builtinIntegrationDeclarations();
+  return { serviceId, requestService: registry.requestService(serviceId), accountOrigins: registry.accountOrigins(serviceId) };
+}
+
 test("RAC-1082 identity and context requests go only where the platform's table says, with the table's credential", () => {
-  const scope = (serviceId: string, extra: object = {}) => ({ serviceId, method: method(), accessToken: "access-1", clientId: "client-1", context: {}, settings: { values: {} }, ...extra });
+  const scope = (serviceId: string, extra: object = {}) => ({ ...accountScope(serviceId), method: method(), accessToken: "access-1", clientId: "client-1", context: {}, settings: { values: {} }, ...extra });
   const slack = oauthAccountRequest({ url: "{service}/api/auth.test" }, scope("slack"));
   assert.equal(slack.url, "https://slack.com/api/auth.test");
   assert.equal(slack.headers.authorization, "Bearer access-1");
@@ -294,12 +300,12 @@ test("RAC-1082 the interpreter pins the tenant itself: the kept instance, never 
     identity: { url: "{tenant}/services/oauth2/userinfo", account_id: [["identity:/organization_id"], ["identity:/sub", "identity:/user_id"]], label: ["identity:/name"] },
   });
   const settings = resolved("salesforce", salesforce);
-  const scope = (context: Record<string, string>) => ({ serviceId: "salesforce", method: salesforce, accessToken: "access-1", clientId: "client-1", context, settings });
+  const scope = (context: Record<string, string>) => ({ ...accountScope("salesforce"), method: salesforce, accessToken: "access-1", clientId: "client-1", context, settings });
   const userinfo = { url: salesforce.identity.url! };
-  const kept = oauthKept("salesforce", salesforce.keep, { instance_url: "https://acme.my.salesforce.com" });
+  const kept = oauthKept(accountScope("salesforce").requestService, salesforce.keep, { instance_url: "https://acme.my.salesforce.com" });
   assert.equal(oauthAccountRequest(userinfo, scope(kept)).url, "https://acme.my.salesforce.com/services/oauth2/userinfo", "the instance, not the login origin");
   // A token response without the instance fails the authorization; a connection that lost it is refused, not sent to the login origin.
-  assert.throws(() => oauthKept("salesforce", salesforce.keep, { access_token: "access-1" }), { code: "connector.oauth_declarations.account_missing" });
+  assert.throws(() => oauthKept(accountScope("salesforce").requestService, salesforce.keep, { access_token: "access-1" }), { code: "connector.oauth_declarations.account_missing" });
   assert.throws(() => oauthPinnedTenant(scope({})), { code: "connector.oauth_declarations.target_refused" });
   assert.throws(() => oauthAccountRequest(userinfo, scope({})), { code: "connector.oauth_declarations.target_refused" });
   // A tenant kept from the identity response is not there yet for the identity request itself, which goes to the login setting.
@@ -373,20 +379,20 @@ async function catalogReading(serviceId: string, fixture: IdentityFixture) {
     seen = String(url);
     return new Response(JSON.stringify(fixture.response), { status: 200, headers: { "content-type": "application/json" } });
   };
-  const context = { ...fixture.context, ...(fixture.token ? oauthKept(serviceId, fixture.keep, fixture.token) : {}) };
+  const context = { ...fixture.context, ...(fixture.token ? oauthKept(accountScope(serviceId).requestService, fixture.keep, fixture.token) : {}) };
   const reading = await catalogWhoami({ connectorId: serviceId, token: "access-1", authExtras: { auth_method: "oauth", ...context }, fetchImpl: fetchImpl as typeof fetch });
   return { reading, seen };
 }
 
 for (const [serviceId, fixture] of Object.entries(identities)) {
   test(`RAC-1080 ${serviceId}: the declared identity reads the account §2.1.1 writes down`, async () => {
-    const context = { ...fixture.context, ...(fixture.token ? oauthKept(serviceId, fixture.keep, fixture.token) : {}) };
-    const after = oauthAccount(serviceId, fixture.identity, { identity: fixture.identity.url ? fixture.response : undefined, context });
+    const context = { ...fixture.context, ...(fixture.token ? oauthKept(accountScope(serviceId).requestService, fixture.keep, fixture.token) : {}) };
+    const after = oauthAccount(accountScope(serviceId).requestService, fixture.identity, { identity: fixture.identity.url ? fixture.response : undefined, context });
     assert.deepEqual({ account_id: after.account_id, label: after.label }, fixture.expected);
     const { reading, seen } = await catalogReading(serviceId, fixture);
     assert.ok(reading.ok, JSON.stringify(reading));
     if (fixture.identity.url) {
-      const scope = { serviceId, method: method({ identity: fixture.identity, ...(fixture.keep ? { keep: fixture.keep } : {}) }), accessToken: "access-1", clientId: "client-1", context, settings: { values: {} } };
+      const scope = { ...accountScope(serviceId), method: method({ identity: fixture.identity, ...(fixture.keep ? { keep: fixture.keep } : {}) }), accessToken: "access-1", clientId: "client-1", context, settings: { values: {} } };
       const request = new URL(oauthAccountRequest({ ...fixture.identity, url: fixture.identity.url }, scope).url);
       assert.equal(request.origin + request.pathname, new URL(seen).origin + new URL(seen).pathname, "the same address as today");
     }
@@ -407,14 +413,14 @@ test("RAC-1080 the fixtures read with the identity and keep the catalog ships fo
 test("RAC-1080 the intended tightenings: x with no name, clickup and supabase with no id, and no authorized workspace fail", async () => {
   const x = identities.x!;
   const nameless = { ...x, response: { data: { id: "x-1" } } };
-  assert.throws(() => oauthAccount("x", x.identity, { identity: nameless.response, context: {} }), { code: "connector.oauth_declarations.account_missing" });
+  assert.throws(() => oauthAccount(accountScope("x").requestService, x.identity, { identity: nameless.response, context: {} }), { code: "connector.oauth_declarations.account_missing" });
   const namelessReading = (await catalogReading("x", nameless)).reading;
   assert.ok(namelessReading.ok);
   assert.equal(namelessReading.login, "X", "today shows the fallback X");
   for (const serviceId of ["clickup", "supabase"]) {
     const fixture = identities[serviceId]!;
     const idless = { ...fixture, response: { user: { username: "ada" }, primary_email: "ada@example.com" } };
-    assert.throws(() => oauthAccount(serviceId, fixture.identity, { identity: idless.response, context: fixture.context ?? {} }), { code: "connector.oauth_declarations.account_missing" }, serviceId);
+    assert.throws(() => oauthAccount(accountScope(serviceId).requestService, fixture.identity, { identity: idless.response, context: fixture.context ?? {} }), { code: "connector.oauth_declarations.account_missing" }, serviceId);
     const today = (await catalogReading(serviceId, idless)).reading;
     assert.ok(today.ok && !today.account_id, `${serviceId}: today reads no account id and does not fail`);
   }
@@ -426,19 +432,19 @@ test("RAC-1080 the intended tightenings: x with no name, clickup and supabase wi
 
 test("RAC-1080 the account fails when a segment other than the prefix is empty, and the label when nothing is found", () => {
   const identity: OAuthIdentityDeclaration = { url: "{service}/me", account_id: [["identity:/team"], ["identity:/id"]], label: ["identity:/name"] };
-  assert.equal(oauthAccount("slack", identity, { identity: { id: 1, name: "a" }, context: {} }).account_id, ":1", "an empty prefix");
-  assert.throws(() => oauthAccount("slack", identity, { identity: { team: "t", name: "a" }, context: {} }), { code: "connector.oauth_declarations.account_missing" });
-  assert.throws(() => oauthAccount("slack", identity, { identity: { id: 1 }, context: {} }), { code: "connector.oauth_declarations.account_missing" });
+  assert.equal(oauthAccount(accountScope("slack").requestService, identity, { identity: { id: 1, name: "a" }, context: {} }).account_id, ":1", "an empty prefix");
+  assert.throws(() => oauthAccount(accountScope("slack").requestService, identity, { identity: { team: "t", name: "a" }, context: {} }), { code: "connector.oauth_declarations.account_missing" });
+  assert.throws(() => oauthAccount(accountScope("slack").requestService, identity, { identity: { id: 1 }, context: {} }), { code: "connector.oauth_declarations.account_missing" });
   const x: OAuthIdentityDeclaration = { url: "{service}/2/users/me", account_id: [[], ["identity:/data/id"]], label: ["identity:/data/username", "identity:/data/name"], label_prefix: "@" };
   // The prefix is put before the label as written: a response already off (no username, a name starting with @) shows @@, RAC-1080's intended difference.
-  assert.equal(oauthAccount("x", x, { identity: { data: { id: "1", name: "@ada" } }, context: {} }).label, "@@ada");
+  assert.equal(oauthAccount(accountScope("x").requestService, x, { identity: { data: { id: "1", name: "@ada" } }, context: {} }).label, "@@ada");
   const sentry: OAuthIdentityDeclaration = { url: "{service}/api/0/organizations/", list: { min_by: "/id" }, account_id: [[], ["identity:/id"]], label: ["identity:/slug"] };
   const orgs = [{ id: "9", slug: "beta" }, { id: "10", slug: "alpha" }];
-  assert.equal(oauthAccount("sentry", sentry, { identity: orgs, context: { org: "beta" } }).label, "alpha", "the context's org picks nothing");
+  assert.equal(oauthAccount(accountScope("sentry").requestService, sentry, { identity: orgs, context: { org: "beta" } }).label, "alpha", "the context's org picks nothing");
   // By code point, the same on every machine: "B" (U+0042) comes before "a" (U+0061), whatever the locale's collation says.
-  assert.equal(oauthAccount("sentry", sentry, { identity: [{ id: "a", slug: "lower" }, { id: "B", slug: "upper" }], context: {} }).label, "upper");
+  assert.equal(oauthAccount(accountScope("sentry").requestService, sentry, { identity: [{ id: "a", slug: "lower" }, { id: "B", slug: "upper" }], context: {} }).label, "upper");
   const notion: OAuthIdentityDeclaration = { account_id: [["context:workspace_id"]], label: ["context:workspace_name"] };
-  assert.deepEqual(oauthAccount("notion", notion, { context: { workspace_id: "w-1", workspace_name: "Acme" } }), { account_id: "w-1", label: "Acme", kept: {} });
+  assert.deepEqual(oauthAccount(accountScope("notion").requestService, notion, { context: { workspace_id: "w-1", workspace_name: "Acme" } }), { account_id: "w-1", label: "Acme", kept: {} });
 });
 
 test("RAC-1082 context picks: the ids of a list in code-point order, and the id of the entry on the tenant setting's origin", () => {
@@ -457,11 +463,11 @@ test("RAC-1082 context picks: the ids of a list in code-point order, and the id 
 test("RAC-1082 an Atlassian authorization adds the site and its base on the gateway, and refuses a gateway id that is not one path segment", () => {
   for (const serviceId of ["jira", "confluence"]) {
     const method = catalogOAuthMethod(serviceId)!;
-    const settings = resolveOAuthSettings(serviceId, method, { site_url: "https://acme.atlassian.net" });
-    assert.deepEqual(oauthAuthorizationContext(serviceId, method, settings, { cloud_id: "0f6a3c1e-0000-4000-8000-000000000001" }),
+    const settings = resolveOAuthSettings(accountScope(serviceId).requestService, method, { site_url: "https://acme.atlassian.net" });
+    assert.deepEqual(oauthAuthorizationContext(accountScope(serviceId), method, settings, { cloud_id: "0f6a3c1e-0000-4000-8000-000000000001" }),
       { site_url: "https://acme.atlassian.net", base: `https://api.atlassian.com/ex/${serviceId}/0f6a3c1e-0000-4000-8000-000000000001` }, serviceId);
     for (const cloudId of [undefined, "", ".", "../x", "a/b", "a\\b", "a%2Fb"]) {
-      assert.throws(() => oauthAuthorizationContext(serviceId, method, settings, cloudId === undefined ? {} : { cloud_id: cloudId }),
+      assert.throws(() => oauthAuthorizationContext(accountScope(serviceId), method, settings, cloudId === undefined ? {} : { cloud_id: cloudId }),
         { code: "connector.oauth_declarations.context_missing" }, `${serviceId} ${cloudId}`);
     }
   }

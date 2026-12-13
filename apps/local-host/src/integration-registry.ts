@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { BoundSource, PluginContribution, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -24,7 +23,7 @@ import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plug
 import { registeredBuiltinText } from "./ui-text-provider.js";
 import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
-import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
+import { HomeServices } from "./connectors/service-records.js";
 import { anonymousWebSearch } from "./anysearch-web-search.js";
 import { homeKey } from "./permission-host.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
@@ -47,19 +46,16 @@ export interface OAuthServiceOwner {
   readonly install_id: string;
   readonly method: PluginAuthMethodDeclaration | null;
   readonly word?: ConnectorWordReader;
-  readonly declarer?: ConnectorConnectionDeclarer;
   readonly installation_generation?: string;
   readonly requestService?: ConnectorRequestService;
   readonly accountOrigins?: readonly string[];
 }
 
-/** The actual running Host instance that contributes a remote MCP method. */
+/** The service record that authorizes a remote MCP operation. */
 export interface McpServiceOwner {
   readonly plugin_id: string;
   readonly install_id: string;
   readonly installation_generation: string;
-  readonly state: "running";
-  readonly declarer?: ConnectorConnectionDeclarer;
   readonly method: PluginMcpMethodDeclaration;
 }
 
@@ -77,7 +73,7 @@ interface PackageInstance {
 /**
  * What one source call's account may reach (S-95, C7), read from the Home's registry and never from anything the integration says:
  * the service it pulls, its Manifest-declared request profile (`origins` / `tenant` / `request_credential` / `refresh`) and allowed
- * read methods, the installation the call runs as (a connection pinned to another one is refused for it, T-134), and whether that
+ * read methods, the installation the call runs as, and whether that
  * installation holds a permission now.
  */
 export interface SourceAccountScope {
@@ -85,7 +81,7 @@ export interface SourceAccountScope {
   readonly origins?: readonly string[];
   readonly requestService?: ConnectorRequestService;
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
-  readonly install_id: string | undefined;
+  readonly install_id: string;
   /** Whether the integration this scope was read for still runs: the same driver, its instance not let go (stopped, disabled, uninstalled). */
   live(): boolean;
   granted(permission: string): boolean;
@@ -98,7 +94,6 @@ function handedBinding(binding: IntegrationSourceBinding): IntegrationBinding {
 
 interface Registration {
   readonly install_id: string;
-  readonly installation_generation: string;
   readonly instances: Map<string, PackageInstance>;
   readonly declared: string;
 }
@@ -116,15 +111,15 @@ export class IntegrationRegistry {
   private readonly declarations: IntegrationDeclarations;
   private readonly registrations = new Map<string, Registration>();
 
-  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}) {
-    this.declarations = new IntegrationDeclarations(options.platform);
+  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, home?: string) {
+    this.declarations = new IntegrationDeclarations(options.platform, home ? new HomeServices(home) : undefined);
   }
 
   /** One declaration per installation. Each partition answers only for its own live activation. */
   attach(instance: PackageInstance, reader: PluginLocaleReader | null = null, iconDataUris?: Readonly<Record<string, string>>): boolean {
     const { definition, installId, partitionId } = instance;
     const { manifest } = definition;
-    // S-75 / S-104: only the definition registered by the Host carries its authorization.
+    // S-75: only the definition registered by the Host carries its authorization.
     const confirmed = registeredByHost(definitionOrigin(definition));
     if (!confirmed) this.assertFree(manifest);
     const id = manifest.plugin_uuid, held = this.registrations.get(id);
@@ -144,9 +139,8 @@ export class IntegrationRegistry {
     if (!instance.current()) return false;
     this.declarations.assertFree(manifest);
     if (held) this.declarations.release(id);
-    const declarer = confirmed ? undefined : { plugin_id: id, install_id: installId, plugin_title: manifest.name };
-    this.declarations.declare(manifest, source, iconDataUris, declarer);
-    this.registrations.set(id, { install_id: installId, installation_generation: randomUUID(), instances, declared });
+    this.declarations.declare(manifest, source, iconDataUris, installId);
+    this.registrations.set(id, { install_id: installId, instances, declared });
     return true;
   }
 
@@ -163,8 +157,7 @@ export class IntegrationRegistry {
   }
 
   /** C-02 / S-95: the build's names belong to it even while no partition runs their owner. */
-  assertFree(manifest: PluginManifest, definition?: PluginDefinition): void {
-    if (definition && definition.manifest === manifest && registeredByHost(definition)) return this.declarations.assertFree(manifest);
+  assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
     if (builtinPluginByManifestId(parsed.plugin_uuid)) {
       throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的插件占用；请给这个包换一个插件 ID`);
@@ -174,35 +167,24 @@ export class IntegrationRegistry {
     this.declarations.assertFree(parsed);
   }
 
-  /**
-   * The enabled integration that declares a service now, the installation it runs as and its `oauth` method if it declares one
-   * (W5-11 §3.2, S-101). An authorization is pinned to this when it starts and refused at its callback once any of it changed.
-   */
+  /** Authorizations follow the service in the Home, independently of the partitions providing executable code. */
   oauthOwner(serviceId: string, grant: OAuthGrant = "authorization_code"): OAuthServiceOwner | undefined {
-    const service = this.declarations.connectionService(serviceId), owner = service && this.authOwner(service);
-    if (!service || !owner) return undefined;
-    const method = service.declaration.auth.methods.find(entry => entry.kind === "oauth" && entry.grant === grant) ?? null;
-    return { ...owner, method, word: service.word, ...(owner.declarer ? { requestService: connectorRequestServiceFrom(service.declaration), accountOrigins: service.declaration.account_origins } : {}) };
+    const service = this.connectionService(serviceId);
+    if (!service) return undefined;
+    const { auth, account_origins: declaredAccountOrigins } = service.declaration;
+    const method = auth.methods.find(entry => entry.kind === "oauth" && entry.grant === grant) ?? null;
+    return { ...this.authOwner(service), method, word: service.word, requestService: connectorRequestServiceFrom(service.declaration),
+      accountOrigins: declaredAccountOrigins };
   }
 
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
-    const service = this.declarations.connectionService(serviceId), owner = service && this.authOwner(service);
+    const service = this.connectionService(serviceId);
     const method = service?.declaration.auth.methods.find(declaredMcpMethod);
-    return owner && method ? { ...owner, method, state: "running" } : undefined;
+    return service && method ? { ...this.authOwner(service), method } : undefined;
   }
 
-  private authOwner({ owner: plugin_id, declarer }: RegisteredConnectionService) {
-    const held = this.registrations.get(plugin_id);
-    if (!held || ![...held.instances.values()].some(instance => instance.live())) return undefined;
-    const { install_id, installation_generation } = held;
-    return { plugin_id, install_id, installation_generation, declarer };
-  }
-
-  /**
-   * The attached package that declares a service now, which a connection made for it is pinned to (T-134).
-   */
-  connectionDeclarer(serviceId: string): ConnectorConnectionDeclarer | undefined {
-    return this.declarations.connectionService(serviceId)?.declarer;
+  private authOwner({ owner: plugin_id, generation, installId }: RegisteredConnectionService) {
+    return { plugin_id, install_id: installId ?? plugin_id, installation_generation: generation ?? plugin_id };
   }
 
   /**
@@ -216,6 +198,7 @@ export class IntegrationRegistry {
     const service_id = entry.declaration.service_id;
     const service = this.declarations.connectionService(service_id);
     const held = this.registrations.get(entry.plugin_id), instance = held?.instances.get(partitionId);
+    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`插件 ${entry.plugin_id} 在个人空间未启用`);
     if (!held || !instance) return undefined;
     const live = () => this.registrations.get(entry.plugin_id)?.instances.get(partitionId) === instance && instance.live();
     const granted = (permission: string) => live() && instance.granted(permission);
@@ -240,8 +223,9 @@ export class IntegrationRegistry {
       const id = declaration.integration_id;
       const service = this.connectionService(declaration.service_id);
       const instance = this.registrations.get(plugin_id)?.instances.get(partitionId);
+      if (!instance || !service) continue;
       const account = this.sourceAccount(id, partitionId);
-      if (!instance || !service || !account?.live()) continue;
+      if (!account?.live()) continue;
       const searches = instance.contribution()?.web_search;
       const search = searches && Object.hasOwn(searches, id) ? searches[id] : undefined;
       if (typeof search?.search !== "function") continue;
@@ -325,6 +309,7 @@ export class IntegrationRegistry {
 
   private capture(pluginId: string, partitionId: string) {
     const instance = this.registrations.get(pluginId)?.instances.get(partitionId);
+    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`插件 ${pluginId} 在个人空间未启用`);
     const contribution = instance?.contribution();
     return () => {
       if (!instance || !contribution || this.registrations.get(pluginId)?.instances.get(partitionId) !== instance
@@ -361,7 +346,7 @@ export function integrationRegistryFor(home: string): IntegrationRegistry {
   const key = homeKey(home);
   let registry = registries.get(key);
   if (!registry) {
-    registry = new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES });
+    registry = new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES }, home);
     registries.set(key, registry);
   }
   return registry;
@@ -369,13 +354,7 @@ export function integrationRegistryFor(home: string): IntegrationRegistry {
 
 /** Resolves a service's Manifest-declared outbound request profile from the Home's live registry (including attached packages) or shipped Manifests. */
 export function declaredRequestService(serviceId: string, home?: string): ConnectorRequestService | undefined {
-  return syncIntegrationRegistry(home)?.requestService(serviceId) ?? builtinIntegrationDeclarations().requestService(serviceId);
-}
-
-/** Resolves a service's Manifest-declared OAuth identity/context origins (`{account}`), never exposed to plugin `services.connections` requests (S-69). */
-export function declaredAccountOrigins(serviceId: string, home?: string): readonly string[] {
-  const fromHome = syncIntegrationRegistry(home)?.accountOrigins(serviceId);
-  return fromHome?.length ? fromHome : builtinIntegrationDeclarations().accountOrigins(serviceId);
+  return (home ? integrationRegistryFor(home) : builtinIntegrationDeclarations()).requestService(serviceId);
 }
 
 /** A running partition uses its own instances. Global settings open personal space even before the first project. */

@@ -199,13 +199,23 @@ export interface ConnectorConnectionRecord {
   readonly updated_at: string;
 }
 
+/** Public declaration fields only. No account values, saved client settings or credentials. */
+export interface ConnectorAddressFacts {
+  readonly origins: readonly string[];
+  readonly account_origins: readonly string[];
+  readonly tenant: readonly string[];
+  readonly credential: readonly string[];
+  readonly oauth: readonly string[];
+  readonly mcp: readonly string[];
+}
+
 /** Safe for settings and plugin selectors. */
 export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
   "connection_id" | "service_id" | "display_name" | "account_label" | "auth_method" | "source" | "enabled"> & {
     readonly state: ConnectorConnectionState;
     readonly target_origin?: string;
-    /** The installed package a connection for its service was made for, and only it may use (T-134); none for a built-in or platform service. */
-    readonly declared_by?: { readonly plugin_id: string; readonly title: string };
+    /** Only settings can accept the displayed service addresses, for this revision and service generation. */
+    readonly confirmation?: { readonly revision: string; readonly generation: string; readonly previous: ConnectorAddressFacts | null; readonly current: ConnectorAddressFacts };
     readonly mcp_endpoint?: string;
     readonly mcp_authentication?: "oauth" | "bearer" | "none";
     readonly agent_available?: boolean;

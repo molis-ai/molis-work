@@ -20,7 +20,7 @@ import {
   ownedTextRef,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
+import type { HomeServices } from "./connectors/service-records.js";
 import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
 import { WORKBENCH_LANGUAGES } from "./web-locale.js";
 
@@ -46,7 +46,7 @@ export function connectorWords(owner: TextOwner, reader: PluginTextReader | null
 export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
-/** These declarations reserve names in the Home for as long as the plugin is enabled. */
+/** Declarations supplied at registration, before any code is called. */
 export function hasIntegrationDeclarations(manifest: PluginManifest): boolean {
   return !!(manifest.connection_services || manifest.integrations || manifest.source_presentations);
 }
@@ -96,8 +96,9 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
 ];
 
 export interface RegisteredConnectionService {
-  /** S-104: a service and the installation a new connection must be pinned to are one snapshot. */
-  readonly declarer?: ConnectorConnectionDeclarer;
+  readonly installId?: string;
+  readonly generation?: string;
+  readonly pluginName?: string;
   readonly markUri?: string;
   readonly declaration: PluginConnectionServiceDeclaration;
   /** A plugin id, or `platform`. */
@@ -130,7 +131,7 @@ export class IntegrationDeclarations {
   /** The display name each declaring plugin's Manifest gives it, for the cards that say where a service comes from. */
   private readonly names = new Map<string, () => string>();
 
-  constructor(platform: readonly PluginConnectionServiceDeclaration[] = []) {
+  constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`平台声明了重复的连接服务 ${declaration.service_id}`);
       this.services.set(declaration.service_id, { declaration, owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
@@ -144,7 +145,7 @@ export class IntegrationDeclarations {
       if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("来源展示", id, holder.plugin_id);
     }
     for (const service of manifest.connection_services ?? []) {
-      const holder = this.services.get(service.service_id);
+      const holder = this.connectionService(service.service_id);
       if (holder && holder.owner !== manifest.plugin_uuid) throw conflict("连接服务", service.service_id, holder.owner);
     }
     // T-302 二审登记 (T-330): a document import is known by its document_source, which the Home's `documentImports` reads as a table.
@@ -171,11 +172,11 @@ export class IntegrationDeclarations {
     }
   }
 
-  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>,
-    declarer?: ConnectorConnectionDeclarer): void {
+  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>, installId = manifest.plugin_uuid): void {
     if (this.declared.has(manifest.plugin_uuid)) return;
     this.assertFree(manifest);
-    const services = manifest.connection_services ?? [];
+    this.home?.register(manifest, installId, source?.reader ?? null, icons);
+    const services = this.home ? [] : manifest.connection_services ?? [];
     const integrations = manifest.integrations ?? [];
     const presentations = manifest.source_presentations ?? [];
     const held = { services: services.map(item => item.service_id), integrations: integrations.map(item => item.integration_id), presentations };
@@ -185,14 +186,14 @@ export class IntegrationDeclarations {
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri, declarer });
+      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });
     this.declared.set(manifest.plugin_uuid, held);
   }
 
-  /** The ids this plugin held are free again. */
+  /** A partition releases live integrations and presentations. Home services have their own lifetime. */
   release(pluginId: string): void {
     const held = this.declared.get(pluginId);
     if (!held) return;
@@ -214,23 +215,23 @@ export class IntegrationDeclarations {
 
   /** Every registered service: the platform's first, then each plugin's in the order they were declared. */
   connectionServices(): readonly RegisteredConnectionService[] {
-    return [...this.services.values()];
+    return [...this.services.values(), ...this.home?.list() ?? []];
   }
 
   /** One registered service by id, or undefined when undeclared. */
   connectionService(serviceId: string): RegisteredConnectionService | undefined {
-    return this.services.get(serviceId);
+    return this.services.get(serviceId) ?? this.home?.get(serviceId);
   }
 
   /** Manifest-declared outbound HTTP request profile (`origins`/`tenant`/`request_credential`/`refresh`), or undefined. */
   requestService(serviceId: string): ConnectorRequestService | undefined {
-    const declaration = this.services.get(serviceId)?.declaration;
+    const declaration = this.connectionService(serviceId)?.declaration;
     return declaration ? connectorRequestServiceFrom(declaration) : undefined;
   }
 
   /** Manifest-declared OAuth identity/context origins (`{account}`), kept strictly separate from plugin request origins (S-69). */
   accountOrigins(serviceId: string): readonly string[] {
-    return this.services.get(serviceId)?.declaration.account_origins ?? [];
+    return this.connectionService(serviceId)?.declaration.account_origins ?? [];
   }
 
   /** Whether a Feed can pull from this service's account. */

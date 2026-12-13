@@ -19,6 +19,7 @@
     "zoom.oauth.note": "Zoom アプリでユーザー、ミーティング、録画の読み取りを許可してください。予約するにはミーティングの作成を許可して再接続してください。",
     "zoom.setup.open-zoom-app-marketplace": "Zoom App Marketplace を開く",
     "zoom.permission.network.reason": "Zoom のミーティングと録画情報を読み取り、許可を得てミーティングを予約します",
+    "zoom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "zoom.permission.secret.reason": "安全に保存された Zoom の接続資格情報を使用します"
   }
 }

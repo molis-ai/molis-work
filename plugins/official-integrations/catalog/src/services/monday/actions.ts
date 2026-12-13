@@ -1,11 +1,9 @@
-import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-
-const str = { type: "string", minLength: 1 } as const;
+import { authAndRateFailures, cursor, deliverMutation, str } from "../action-helpers.js";
 
 const account = { service_id: "monday", methods: ["oauth", "token"] } as const;
 const item = objectSchema({ id: str, name: str });
-const cursor = { type: ["string", "null"] } as const;
 const find = { path: "/v2", parameters: ["board", "filter", "cursor"],
   graphql: `query Search($board: ID!, $filter: ItemsQuery, $cursor: String) {
     boards(ids: [$board]) { items_page(limit: 50, query_params: $filter, cursor: $cursor) { cursor items { id name } } }
@@ -49,16 +47,11 @@ const read = serviceAction("monday.task.read", {
   return { id: row.id, name: row.name, comments: row.updates, next_cursor: row.updates.length === 50 ? cursor.next(String(page + 1)) : null };
 });
 
-const send = { method: "POST", path: "/v2", definite_failures: { "401": "reauth_required", "429": "rate_limited" } } as const;
+const send = { method: "POST", path: "/v2", definite_failures: authAndRateFailures } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: receipt }) });
 
-// Only the declared mutation and its variables may be submitted for review.
-async function deliver(input: unknown, { request }: ServiceCall) {
-  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(input), response });
-  return { id: data.data.result.id };
-}
+const deliver = deliverMutation(send.path, response, data => data.data.result.id);
 
 const create = serviceAction("monday.task.create", {
   title: "monday · Create an item", description: "Add an item to the specified monday board.",

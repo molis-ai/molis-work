@@ -1,7 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const sent = objectSchema({ channel: str, ts: str });
 const status = { ok: { type: "boolean" }, error: str } as const;
 const response = objectSchema({ ...status, ...sent.properties }, ["ok"]);
@@ -10,7 +10,6 @@ const failures = new Map<string, Parameters<ServiceCall["refuse"]>[0]>([
   ["token_revoked", "reauth_required"], ["token_expired", "reauth_required"], ["not_in_channel", "forbidden"], ["ratelimited", "rate_limited"],
 ]);
 const account = { service_id: "slack", methods: ["oauth", "token"] } as const;
-const cursor = { type: ["string", "null"] } as const;
 const channel = objectSchema({ id: str, name: str });
 const post = objectSchema({ ts: str, text: { type: "string" }, user: str }, ["ts", "text"]);
 const match = objectSchema({ ...post.properties, channel: objectSchema({ id: str }), permalink: str }, ["ts", "text", "channel", "permalink"]);
@@ -72,7 +71,7 @@ const history = serviceAction("slack.channel.messages", {
 
 const send = { method: "POST", path: "/api/chat.postMessage", definite_failures: {
   msg_too_long: "invalid", channel_not_found: "not_found", not_in_channel: "forbidden", missing_scope: "scope_required",
-  invalid_auth: "reauth_required", token_revoked: "reauth_required", token_expired: "reauth_required", ratelimited: "rate_limited",
+  invalid_auth: "reauth_required", token_revoked: "reauth_required", token_expired: "reauth_required", ratelimited: "rate_limited", 429: "rate_limited",
 } } as const;
 const scopes = ["chat:write"];
 const message = serviceAction("slack.message.send", {

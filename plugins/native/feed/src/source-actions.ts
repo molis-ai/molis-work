@@ -33,7 +33,7 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
 export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
-  register: define<FeedSourceRegistered>()("register", "添加来源", "添加研究库、RSS、网页查询、YouTube 频道或自定义 RSS 来源；已有同一来源时返回原来源", "local_write",
+  register: define<FeedSourceRegistered>()("register", "添加来源", "添加目录中的来源或网页查询。已添加过的来源会直接返回。", "local_write",
     registerInput,
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "为一个服务添加账号来源（service 是集成目录中可按账号拉取的服务 id）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",

@@ -17,6 +17,7 @@
     "clickup.guide.oauth-link": "ClickUp OAuth を見る",
     "clickup.setup.open-clickup-apps-settings": "ClickUp Apps 設定を開く",
     "clickup.permission.network.reason": "許可した ClickUp ワークスペースでタスクを閲覧、作成、更新し、コメントします",
+    "clickup.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "clickup.permission.secret.reason": "安全に保存された ClickUp の接続資格情報を使用します",
     "clickup.task.create": "ClickUp · タスクを作成",
     "clickup.task.create.help": "指定したリストにタスクを作成します。期限は Unix 時間のミリ秒で指定します。",

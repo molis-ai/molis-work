@@ -18,6 +18,7 @@
     "huggingface.guide.oauth-link": "查看 Hugging Face OAuth",
     "huggingface.setup.create-hugging-face-access-token": "创建 Hugging Face Access Token",
     "huggingface.permission.network.reason": "读取 Hugging Face 账号信息与最新动态",
+    "huggingface.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "huggingface.permission.secret.reason": "使用已安全保存的 Hugging Face 连接凭据"
   }
 }

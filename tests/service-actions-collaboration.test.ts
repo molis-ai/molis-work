@@ -113,6 +113,14 @@ test("Slack worker separates bot channel grants from user search and refuses Sla
   assert.deepEqual(await call("slack.message.search", { account: user, query: "draft & spec" }), { items: [], next_cursor: null, omitted: 0 });
 });
 
+test("Slack HTTP throttling is a definite refusal without a second send", async t => {
+  const { call, token } = await setup(t);
+  token("slack");
+  const sent = oauthNetwork(t, () => new Response(null, { status: 429 }));
+  await assert.rejects(call("slack.message.send", { channel: "C1", text: "One copy" }), { code: "service.rate_limited" });
+  assert.deepEqual(sent, ["https://slack.com/api/chat.postMessage"]);
+});
+
 test("Teams worker reads a chat with an opaque cursor and ignores the origin and path of nextLink", async t => {
   const { call, oauth } = await setup(t);
   await oauth("teams", { id: "U1", userPrincipalName: "editor@example.org" });
@@ -126,7 +134,7 @@ test("Teams worker reads a chat with an opaque cursor and ignores the origin and
   assert.deepEqual(page.items, [post]);
   assert.ok(page.next_cursor);
   assert.deepEqual(await call("teams.chat.messages", { ...chat, cursor: page.next_cursor }), { items: [], next_cursor: null });
-  assert.deepEqual(sent, [path, path + "?$skiptoken=next%2Bpage"]);
+  assert.deepEqual(sent, [path, path + "?%24skiptoken=next%2Bpage"]);
 });
 
 test("Discord worker only uses the bot for guild channels and keeps messages with unavailable content", async t => {

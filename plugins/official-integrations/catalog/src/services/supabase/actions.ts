@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const count = { type: "integer", minimum: 0 } as const;
 const account = { service_id: "supabase", methods: ["oauth", "token"] } as const;
 const project = objectSchema({ ref: str, name: str, region: str, status: str });

@@ -17,6 +17,7 @@
     "sentry.guide.oauth-link": "View Sentry OAuth app",
     "sentry.setup.create-sentry-auth-token": "Create Sentry auth token",
     "sentry.permission.network.reason": "Read Sentry account data and perform the external actions you approve",
+    "sentry.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "sentry.permission.secret.reason": "Use your securely stored Sentry connection credentials",
     "sentry.issue.status": "Sentry · Change issue status",
     "sentry.issue.status.help": "Resolve, ignore or reopen a Sentry issue."

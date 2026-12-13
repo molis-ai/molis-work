@@ -26,7 +26,8 @@
     "salesforce.guide.token-note": "Salesforce のインスタンス URL とアクセストークンを入力してください。",
     "salesforce.oauth.login-origin": "Salesforce ログイン URL",
     "salesforce.setup.view-salesforce-connected-app-guide": "Salesforce Connected App ガイドを見る",
-    "salesforce.permission.network.reason": "Salesforce のアカウント情報と最新の更新を読み取ります",
+    "salesforce.permission.network.reason": "Salesforce のレコードを検索し、確認を得てレコードを作成・更新します",
+    "salesforce.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "salesforce.permission.secret.reason": "安全に保存された Salesforce の接続資格情報を使用します"
   }
 }

@@ -1,4 +1,3 @@
-import { services } from "../../service-actions.js";
 import { siteReaders } from "../../material-sites/index.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -50,7 +49,7 @@ export function createRssIntegrationPlugin() {
   return definePlugin({
     manifest: rssIntegrationManifest,
     async start() {
-      return { actions: services.get("rss")?.actions.map(action => action.handler), site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     },
   });
 }

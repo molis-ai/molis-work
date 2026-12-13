@@ -1,9 +1,9 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { definite_failures, str } from "../action-helpers.js";
 
 // Intercom grants Read conversations and Read people in Developer Hub, not via OAuth scope parameters.
 const account = { service_id: "intercom", methods: ["oauth", "token"], headers: { "intercom-version": "2.13" } } as const;
-const str = { type: "string", minLength: 1 } as const;
 const id = { ...str, pattern: "^[0-9]+$" };
 const nullable = { type: ["string", "null"] } as const;
 const part = objectSchema({ id: str, part_type: str });
@@ -71,10 +71,9 @@ const contacts = serviceAction("intercom.contact.list", {
 
 // Write conversations is configured on the app. A pasted token may not report its grants.
 const scopes = ["write_conversations"];
-const definite_failures = { "400": "invalid", "401": "reauth_required", "403": "forbidden", "404": "not_found",
-  "422": "invalid", "429": "rate_limited" } as const;
-const replyPath = { method: "POST", path: "/conversations/{id}/reply", definite_failures } as const;
-const parts = { method: "POST", path: "/conversations/{id}/parts", definite_failures } as const;
+const failures = { ...definite_failures, 422: "invalid" } as const;
+const replyPath = { method: "POST", path: "/conversations/{id}/reply", definite_failures: failures } as const;
+const parts = { method: "POST", path: "/conversations/{id}/parts", definite_failures: failures } as const;
 const admin = { type: "string", const: "admin" } as const;
 const receipt = objectSchema({ id: str, state: str });
 

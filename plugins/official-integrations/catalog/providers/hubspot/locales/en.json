@@ -37,7 +37,8 @@
     "hubspot.guide.oauth-link": "View HubSpot OAuth",
     "hubspot.guide.token-note": "Create a read-only Service Key under Settings › Integrations › Service Keys. Existing Private App Tokens still work.",
     "hubspot.setup.view-hubspot-service-key-setup": "View HubSpot Service Key setup",
-    "hubspot.permission.network.reason": "Read your HubSpot account info and latest updates",
+    "hubspot.permission.network.reason": "Look up HubSpot records and, with your confirmation, create and update records",
+    "hubspot.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "hubspot.permission.secret.reason": "Use your securely stored HubSpot connection credentials"
   }
 }

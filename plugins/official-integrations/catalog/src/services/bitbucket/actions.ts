@@ -1,9 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
-const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 const id = { type: "integer", minimum: 1 } as const;
 const repo = { workspace: segment, repository: segment };
 const account = { service_id: "bitbucket", methods: ["oauth", "token"], scopes: ["pullrequest"] } as const;
@@ -45,12 +43,12 @@ const read = serviceAction("bitbucket.pull.read", {
 });
 
 const send = { method: "POST", path: "/2.0/repositories/{workspace}/{repository}/pullrequests/{id}/comments",
-  definite_failures: { "400": "invalid", "401": "reauth_required", "404": "not_found", "429": "rate_limited" } } as const;
+  definite_failures } as const;
 const receipt = objectSchema({ id });
 const post = serviceAction("bitbucket.pull.comment", {
   title: "Bitbucket · Comment on a pull request", description: "Post a comment on the specified Bitbucket pull request.",
   title_text: { key: "bitbucket.pull.comment" }, description_text: { key: "bitbucket.pull.comment.help" },
-  account: { ...account, send }, effect: "external_send",
+  account: { ...account, scopes: ["pullrequest:write"], send }, effect: "external_send",
   input: objectSchema({ ...repo, id, content: { ...objectSchema({ raw: str }), additionalProperties: false } }), output: receipt,
 }, async ({ content }, { request }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
@@ -58,4 +56,4 @@ const post = serviceAction("bitbucket.pull.comment", {
   return { id: data.id };
 });
 
-export default { actions: [list, read, post], additional_scopes: ["pullrequest"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [list, read, post], additional_scopes: ["pullrequest", "pullrequest:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;

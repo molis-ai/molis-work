@@ -16,6 +16,7 @@
     "dropbox.guide.token-note": "Dropbox App Console でアプリを作成し、アクセストークンを取得して貼り付けてください。",
     "dropbox.setup.open-dropbox-app-console": "Dropbox App Console を開く",
     "dropbox.permission.network.reason": "Dropbox ファイルを検索、ダウンロードし、許可を得てアップロードや名前の変更を行います",
+    "dropbox.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "dropbox.permission.secret.reason": "安全に保存された Dropbox の接続資格情報を使用します",
     "dropbox.file.search": "Dropbox ファイルを検索",
     "dropbox.file.search.description": "名前や内容で検索します。Dropbox の検索結果はフォルダを含めて最大 10,000 件です。",

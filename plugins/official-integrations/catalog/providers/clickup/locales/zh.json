@@ -17,6 +17,7 @@
     "clickup.guide.oauth-link": "查看 ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "打开 ClickUp Apps 设置",
     "clickup.permission.network.reason": "读取 ClickUp 任务，在已授权的工作区新建、修改任务和发表评论",
+    "clickup.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "clickup.permission.secret.reason": "使用已安全保存的 ClickUp 连接凭据",
     "clickup.task.create": "ClickUp · 新建任务",
     "clickup.task.create.help": "在指定列表中新建任务。到期时间用 Unix 毫秒时间戳填写。",

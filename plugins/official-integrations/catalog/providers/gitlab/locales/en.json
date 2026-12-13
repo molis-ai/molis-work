@@ -31,6 +31,7 @@
     "gitlab.guide.token-note": "Create a PAT with read_api or read_user access.",
     "gitlab.setup.create-gitlab-personal-access-token": "Create GitLab personal access token",
     "gitlab.permission.network.reason": "Read GitLab account data and perform the external actions you approve",
+    "gitlab.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "gitlab.permission.secret.reason": "Use your securely stored GitLab connection credentials"
   }
 }

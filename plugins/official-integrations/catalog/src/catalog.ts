@@ -369,11 +369,11 @@ const CATALOG = [
     auth_help: { key: "gitlab.connection.auth-help" },
     permission_host: "gitlab.com",
     identity: {
-      request: (ctx) => get("https://gitlab.com/api/v4/user", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
+      request: (ctx) => get("https://gitlab.com/api/v4/user", { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
       read: (json) => text(asRecord(json)?.username, asRecord(json)?.name),
     },
     feed: {
-      request: (ctx) => get("https://gitlab.com/api/v4/events?per_page=20", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
+      request: (ctx) => get("https://gitlab.com/api/v4/events?per_page=20", { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
       nextPage: (_json, headers) => {
         const page = headers.get("x-next-page")?.trim();
         if (!page) return null;
@@ -428,9 +428,8 @@ const CATALOG = [
     auth_help: { key: "cloudflare.connection.auth-help" },
     permission_host: "api.cloudflare.com", additional_permission_hosts: ["dash.cloudflare.com"],
     identity: {
-      request: (ctx) => get(ctx.extra.auth_method === "oauth" ? "https://dash.cloudflare.com/oauth2/userinfo" : "https://api.cloudflare.com/client/v4/user/tokens/verify", bearer(ctx)),
-      read: (json, ctx) => {
-        if (ctx.extra.auth_method === "oauth") return text(asRecord(json)?.email, asRecord(json)?.sub);
+      request: (ctx) => get("https://api.cloudflare.com/client/v4/user/tokens/verify", bearer(ctx)),
+      read: (json) => {
         const result = asRecord(asRecord(json)?.result);
         if (asRecord(json)?.success !== true || result?.status !== "active") throw new CatalogLiveError("needs_auth", 401, "Cloudflare API Token 已失效");
         return text(result.id);
@@ -438,11 +437,15 @@ const CATALOG = [
     },
     feed: {
       request: (ctx) => get("https://api.cloudflare.com/client/v4/zones?per_page=20", bearer(ctx)),
-      read: (json) => mapList(asRecord(json)?.result, "cloudflare", (row) => item({
-        externalId: `cloudflare-${text(row.id)}`,
-        title: text(row.name) || "Cloudflare Zone",
-        summary: text(row.status),
-      })),
+      read: (json) => {
+        const zones = asRecord(json);
+        if (zones?.success !== true || !Array.isArray(zones.result)) throw new CatalogLiveError("provider", 200, "Invalid Cloudflare zone list");
+        return mapList(zones.result, "cloudflare", (row) => item({
+          externalId: `cloudflare-${text(row.id)}`,
+          title: text(row.name) || "Cloudflare Zone",
+          summary: text(row.status),
+        }));
+      },
     },
   }),
   spec("huggingface", "Hugging Face", "code", { key: "huggingface.connection.summary" }, { key: "huggingface.connection.inbound" }, {
@@ -451,9 +454,9 @@ const CATALOG = [
     auth_help: { key: "huggingface.connection.auth-help" },
     permission_host: "huggingface.co",
     identity: {
-      request: (ctx) => get(ctx.extra.auth_method === "oauth" ? "https://huggingface.co/oauth/userinfo" : "https://huggingface.co/api/whoami-v2", bearer(ctx)),
+      request: (ctx) => get("https://huggingface.co/api/whoami-v2", bearer(ctx)),
       read: (json, ctx) => {
-        const name = ctx.extra.auth_method === "oauth" ? text(asRecord(json)?.preferred_username) : text(asRecord(json)?.name);
+        const name = text(asRecord(json)?.name);
         if (name) ctx.extra.name = name;
         return name;
       },
@@ -522,11 +525,11 @@ const CATALOG = [
     auth_help: { key: "linear.connection.auth-help" },
     permission_host: "api.linear.app",
     identity: {
-      request: (ctx) => post("https://api.linear.app/graphql", linearHeaders(ctx), { query: "{ viewer { id name email } }" }),
+      request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), { query: "{ viewer { id name email } }" }),
       read: (json) => text(nestedText(asRecord(json), ["data", "viewer", "name"]), nestedText(asRecord(json), ["data", "viewer", "email"])),
     },
     feed: {
-      request: (ctx) => post("https://api.linear.app/graphql", linearHeaders(ctx), {
+      request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), {
         query: "{ issues(first: 20) { nodes { id identifier title url updatedAt assignee { name } } } }",
       }),
       read: (json) => mapList(nestedTextList(asRecord(json), ["data", "issues", "nodes"]), "linear", (row) => item({
@@ -618,16 +621,16 @@ const CATALOG = [
     auth_help: { key: "clickup.connection.auth-help" },
     permission_host: "api.clickup.com",
     identity: {
-      request: (ctx) => get("https://api.clickup.com/api/v2/user", clickupHeaders(ctx)),
+      request: (ctx) => get("https://api.clickup.com/api/v2/user", bareHeaders(ctx)),
       read: (json) => text(nestedText(asRecord(json), ["user", "username"]), nestedText(asRecord(json), ["user", "email"])),
     },
     feed: {
       collect: async (ctx, http) => {
-        const teams = await http.json(get("https://api.clickup.com/api/v2/team", clickupHeaders(ctx)));
+        const teams = await http.json(get("https://api.clickup.com/api/v2/team", bareHeaders(ctx)));
         const team = asRecord(asList(asRecord(teams.json)?.teams)[0]);
         const teamId = text(team?.id);
         if (!teamId) return [];
-        const tasks = await http.json(get(`https://api.clickup.com/api/v2/team/${encodeURIComponent(teamId)}/task?page=0`, clickupHeaders(ctx)));
+        const tasks = await http.json(get(`https://api.clickup.com/api/v2/team/${encodeURIComponent(teamId)}/task?page=0`, bareHeaders(ctx)));
         return mapList(asRecord(tasks.json)?.tasks, "clickup", (row) => item({
           externalId: `clickup-${text(row.id)}`,
           title: text(row.name) || catalogFallback("catalog.fallback.clickup-task", undefined, ctx.locale),
@@ -688,7 +691,7 @@ const CATALOG = [
     auth_help: { key: "figma.connection.auth-help" },
     permission_host: "api.figma.com",
     identity: {
-      request: (ctx) => get("https://api.figma.com/v1/me", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "X-Figma-Token": ctx.accessToken, "User-Agent": USER_AGENT }),
+      request: (ctx) => get("https://api.figma.com/v1/me", { "X-Figma-Token": ctx.accessToken, "User-Agent": USER_AGENT }),
       read: (json) => text(asRecord(json)?.handle, asRecord(json)?.email),
     },
     source_available: false,
@@ -867,13 +870,11 @@ function nestedTextList(record: Record<string, unknown> | null, path: string[]):
 }
 
 function discordHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  if (ctx.extra.auth_method === "oauth") return bearer(ctx);
   const token = ctx.accessToken.startsWith("Bot ") ? ctx.accessToken : `Bot ${ctx.accessToken}`;
   return { Authorization: token, "User-Agent": USER_AGENT };
 }
 
-function clickupHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  if (ctx.extra.auth_method === "oauth") return bearer(ctx);
+function bareHeaders(ctx: CatalogAuthContext): Record<string, string> {
   return { Authorization: ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT };
 }
 
@@ -901,10 +902,6 @@ export const CATALOG_CONNECTORS: readonly (CatalogConnectorSpec & { id: CatalogC
 
 const BY_ID = new Map<string, typeof CATALOG_CONNECTORS[number]>(CATALOG_CONNECTORS.map((entry) => [entry.id, entry]));
 
-export function isCatalogConnectorId(id: string): boolean {
-  return BY_ID.has(id);
-}
-
 export function getCatalogSpec(id: string): typeof CATALOG_CONNECTORS[number] {
   const spec = BY_ID.get(id);
   if (!spec) throw new Error(`unsupported_catalog_connector:${id}`);
@@ -915,9 +912,6 @@ export function catalogConnectorIds(): readonly string[] {
   return CATALOG_CONNECTORS.map((entry) => entry.id);
 }
 
-function linearHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  return ctx.extra.auth_method === "oauth" ? bearer(ctx) : { Authorization: ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT };
-}
 function vercelUrl(path: string, ctx: CatalogAuthContext): string {
   const url = new URL(path, "https://api.vercel.com");
   if (ctx.extra.team_id) url.searchParams.set("teamId", ctx.extra.team_id);

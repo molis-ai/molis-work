@@ -19,6 +19,7 @@
     "monday.setup.open-monday-developer-dashboard": "Open monday developer dashboard",
     "monday.setup.view-monday-com-authentication-guide": "View monday.com authentication guide",
     "monday.permission.network.reason": "Read monday account data and perform the external actions you approve",
+    "monday.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "monday.permission.secret.reason": "Use your securely stored monday.com connection credentials",
     "monday.task.search": "monday · Search items",
     "monday.task.search.help": "Find items by name on a monday board.",

@@ -1,9 +1,8 @@
 import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { accessFailures, cursor, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const id = { ...str, pattern: "^[0-9]+$" };
-const cursor = { type: ["string", "null"] } as const;
 const account = { service_id: "x", methods: ["oauth"], scopes: ["tweet.read", "users.read"] } as const;
 const post = objectSchema({ id: str, text: str });
 const wire = objectSchema({ ...post.properties, note_tweet: objectSchema({ text: str }) }, ["id", "text"]);
@@ -40,7 +39,7 @@ const read = serviceAction("x.post.read", {
 });
 
 const send = { method: "POST", path: "/2/tweets",
-  definite_failures: { "400": "invalid", "401": "reauth_required", "403": "forbidden", "429": "rate_limited" } } as const;
+  definite_failures: accessFailures } as const;
 const additional_scopes = ["tweet.write"];
 const publish = serviceAction("x.post.publish", {
   title: "Post or reply on X", description: "Publish text on X or reply to the specified post.",

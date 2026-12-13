@@ -1,9 +1,9 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { str } from "../action-helpers.js";
 
 // Either configured Connect scope (read_only or read_write) permits reads. Restricted keys are checked by Stripe.
 const account = { service_id: "stripe", methods: ["oauth", "token"] } as const;
-const str = { type: "string", minLength: 1 } as const;
 const nullable = { type: ["string", "null"] } as const;
 const amount = { type: "integer" } as const;
 const money = { id: str, currency: str };

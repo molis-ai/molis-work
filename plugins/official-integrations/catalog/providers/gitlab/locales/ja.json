@@ -31,6 +31,7 @@
     "gitlab.guide.token-note": "read_api または read_user 権限を持つ PAT を作成してください。",
     "gitlab.setup.create-gitlab-personal-access-token": "GitLab Personal Access Token を作成",
     "gitlab.permission.network.reason": "GitLab のアカウントデータを読み、承認された外部操作を実行します",
+    "gitlab.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "gitlab.permission.secret.reason": "安全に保存された GitLab の接続資格情報を使用します"
   }
 }

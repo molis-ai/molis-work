@@ -19,6 +19,7 @@
     "monday.setup.open-monday-developer-dashboard": "打开 monday 开发者后台",
     "monday.setup.view-monday-com-authentication-guide": "查看 monday.com 认证说明",
     "monday.permission.network.reason": "读取 monday 账号数据，并执行你确认的外部操作",
+    "monday.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "monday.permission.secret.reason": "使用已安全保存的 monday.com 连接凭据",
     "monday.task.search": "monday · 搜索任务",
     "monday.task.search.help": "在指定的 monday 看板上按名称搜索任务。",

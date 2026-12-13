@@ -1,9 +1,7 @@
 import { arraySchema, isRecord, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
-const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 const account = { service_id: "asana", methods: ["oauth", "token"] } as const;
 const task = objectSchema({ gid: str, name: str, completed: { type: "boolean" } });
 const result = objectSchema({ ...task.properties, created_at: str });
@@ -49,7 +47,6 @@ const read = serviceAction("asana.task.read", {
     next_cursor: isRecord(next) && typeof next.offset === "string" ? cursor.next(next.offset) : null };
 });
 
-const definite_failures = { "400": "invalid", "401": "reauth_required", "403": "forbidden", "404": "not_found", "429": "rate_limited" } as const;
 const send = { method: "POST", path: "/api/1.0/tasks", definite_failures } as const;
 const receipt = objectSchema({ gid: str });
 

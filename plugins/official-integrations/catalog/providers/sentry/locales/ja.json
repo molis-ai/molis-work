@@ -17,6 +17,7 @@
     "sentry.guide.oauth-link": "Sentry OAuth アプリを見る",
     "sentry.setup.create-sentry-auth-token": "Sentry Auth Token を作成",
     "sentry.permission.network.reason": "Sentry のアカウントデータを読み、承認された外部操作を実行します",
+    "sentry.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "sentry.permission.secret.reason": "安全に保存された Sentry の接続資格情報を使用します",
     "sentry.issue.status": "Sentry · 問題の状態を変更",
     "sentry.issue.status.help": "Sentry の問題を解決済み、無視または未解決に変更します。"

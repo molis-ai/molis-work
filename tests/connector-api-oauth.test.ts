@@ -12,7 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/dist/connectors/oauth.js";
-import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connectors/access.js";
+import { checkCandidateKey, inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connectors/access.js";
 import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connectors/oauth.js";
 import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
@@ -261,21 +261,35 @@ test("expired and denied authorization removes temporary app credentials; HTTPS 
     assert.equal(withConnectorConnections(directory, store => store.list()).length, 0);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
-test("PAT and OAuth headers differ where official API requires it; OAuth bypasses app credential parsing", async () => {
-  for (const [service, header, pat, oauth, payload] of [
-    ["linear", "authorization", "sample-access", "Bearer sample-access", { data: { viewer: { id: "linear-user", name: "User" } } }],
-    ["discord", "authorization", "Bot sample-access", "Bearer sample-access", { id: "discord-user", username: "User" }],
-    ["clickup", "authorization", "sample-access", "Bearer sample-access", { user: { id: "clickup-user", username: "User" } }],
-  ] as const) {
-    for (const method of ["token", "oauth"]) {
-      const result = await catalogWhoami({ connectorId: service, token: "sample-access", ...(method === "oauth" ? { authExtras: { auth_method: "oauth" } } : {}), fetchImpl: async (_url, init) => {
-        assert.equal(new Headers(init?.headers).get(header), method === "oauth" ? oauth : pat); return json(payload);
-      } }); assert.equal(result.ok, true, service);
+test("the Host sends the service's token header and uses bearer credentials for OAuth", async t => {
+  const directory = await home("linear", "discord", "clickup", "feishu");
+  let payload: unknown;
+  const headers: string[] = [];
+  const urls = oauthNetwork(t, (url, init) => {
+    if (url.endsWith("/token")) return json({ access_token: "sample-access" });
+    if (url.endsWith("/team")) return json({ teams: [{ id: "team" }] });
+    headers.push(init.headers.authorization!);
+    return json(payload);
+  });
+  try {
+    for (const [serviceId, tokenHeader, identity] of [
+      ["linear", "sample-access", { data: { viewer: { id: "linear-user", name: "User" } } }],
+      ["discord", "Bot sample-access", { id: "discord-user", username: "User" }],
+      ["clickup", "sample-access", { user: { id: "clickup-user", username: "User" } }],
+      ["feishu", null, { code: 0, data: { name: "User", open_id: "ou_123" } }],
+    ] as const) {
+      payload = identity;
+      if (tokenHeader) {
+        assert.equal((await checkCandidateKey(directory, { serviceId, token: "sample-access" }))?.account?.login, "User");
+        assert.deepEqual(headers.splice(0), [tokenHeader]);
+      }
+      const started = await startApiOAuth(directory, { serviceId, displayName: "Work", clientId: "app", clientSecret: "secret", origin });
+      const { connection } = await completeApiOAuth(directory, callback(started.authorization_url));
+      assert.equal(connection.account_label, "User");
+      assert.deepEqual(headers.splice(0), ["Bearer sample-access"]);
     }
-  }
-  const urls: string[] = [];
-  const result = await catalogWhoami({ connectorId: "feishu", token: "user-access", authExtras: { auth_method: "oauth" }, fetchImpl: async url => { urls.push(url); return json({ code: 0, data: { name: "User", open_id: "ou_123" } }); } });
-  assert.equal(result.ok, true); assert.deepEqual(urls, ["https://open.feishu.cn/open-apis/authen/v1/user_info"]);
+    assert.equal(urls.at(-1), "https://open.feishu.cn/open-apis/authen/v1/user_info");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("invalid identity payload cannot report connected and identity-only APIs never manufacture Feed items", async () => {
   const invalid = await catalogWhoami({ connectorId: "notion", token: "invalid-test-token", fetchImpl: async () => new Response("<html>sign in</html>") });

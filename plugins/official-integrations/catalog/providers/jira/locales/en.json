@@ -23,6 +23,7 @@
     "jira.setup.create-atlassian-api-token": "Create Atlassian API token",
     "jira.setup.view-jira-cloud-authentication-guide": "View Jira Cloud authentication guide",
     "jira.permission.network.reason": "Read Jira account data and perform the external actions you approve",
+    "jira.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "jira.permission.secret.reason": "Use your securely stored Jira connection credentials",
     "jira.task.update": "Jira · Edit a task",
     "jira.task.update.help": "Change a Jira issue's summary, assignee or due date.",

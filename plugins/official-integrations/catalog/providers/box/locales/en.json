@@ -22,6 +22,7 @@
     "box.oauth.note": "Set read permissions in the Box app dashboard.",
     "box.setup.open-box-developer-console": "Open Box Developer Console",
     "box.permission.network.reason": "Search and download Box files and, with permission, upload and rename them",
+    "box.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "box.permission.secret.reason": "Use your securely stored Box connection credentials",
     "box.file.read": "Read a Box file",
     "box.file.read.description": "Download the selected Box file as a material.",

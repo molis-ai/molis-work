@@ -1,8 +1,8 @@
 import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { str } from "../action-helpers.js";
 
 const account = { service_id: "wechat", methods: ["token"] } as const;
-const str = { type: "string", minLength: 1 } as const;
 const text = { type: "string" } as const;
 const errcode = { type: "integer" } as const;
 const member = objectSchema({ userid: str, name: text }, ["userid"]);

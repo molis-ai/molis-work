@@ -23,6 +23,7 @@
     "jira.setup.create-atlassian-api-token": "Atlassian API Token を作成",
     "jira.setup.view-jira-cloud-authentication-guide": "Jira Cloud 認証ガイドを見る",
     "jira.permission.network.reason": "Jira のアカウントデータを読み、承認された外部操作を実行します",
+    "jira.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "jira.permission.secret.reason": "安全に保存された Jira の接続資格情報を使用します",
     "jira.task.update": "Jira · タスクを編集",
     "jira.task.update.help": "Jira 課題の要約、担当者、期限を変更します。",

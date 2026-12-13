@@ -1,14 +1,14 @@
 import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { file, filePage, graphFailures, searchDrive, segment, upload, uploadFile } from "../microsoft-graph.js";
+import { file, filePage, searchDrive, upload, uploadFile } from "../microsoft-graph.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "onedrive", methods: ["oauth", "token"] } as const;
-const str = { type: "string", minLength: 1 } as const;
 const search = serviceAction("onedrive.file.search", {
   title: "Search OneDrive files", description: "Search files in the selected account's OneDrive.",
   title_text: { key: "onedrive.file.search" }, description_text: { key: "onedrive.file.search.description" },
   account: { ...account, scopes: ["Files.Read.All"] }, effect: "read",
-  input: objectSchema({ query: str, cursor: { type: ["string", "null"] } }, ["query"]), output: filePage,
+  input: objectSchema({ query: str, cursor }, ["query"]), output: filePage,
 }, ({ query }, call) => searchDrive(call, "me/drive", query));
 
 const scopes = ["Files.ReadWrite"];
@@ -23,7 +23,7 @@ const create = serviceAction("onedrive.file.upload", {
   return { id: data.id, name: data.name, webUrl: data.webUrl };
 });
 
-const send = { method: "PATCH", path: "/v1.0/me/drive/items/{itemId}", definite_failures: graphFailures } as const;
+const send = { method: "PATCH", path: "/v1.0/me/drive/items/{itemId}", definite_failures } as const;
 const rename = serviceAction("onedrive.file.rename", {
   title: "Rename a OneDrive file", description: "Change the file name in its current OneDrive folder.",
   title_text: { key: "onedrive.file.rename" }, description_text: { key: "onedrive.file.rename.description" },

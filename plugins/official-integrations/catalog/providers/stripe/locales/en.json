@@ -23,6 +23,7 @@
     "stripe.oauth.stripe-scope": "App authorization scope: read_only for Extension, read_write for standard Connect",
     "stripe.setup.open-stripe-api-keys": "Open Stripe API keys",
     "stripe.permission.network.reason": "Read your Stripe account info and latest updates",
+    "stripe.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "stripe.permission.secret.reason": "Use your securely stored Stripe connection credentials"
   }
 }

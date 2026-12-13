@@ -1,4 +1,5 @@
 import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import { accountFetch } from "./accounts.js";
 import { getCatalogSpec } from "./catalog.js";
 import { CatalogLiveError, createCatalogHttp } from "./http.js";
 
@@ -9,15 +10,8 @@ export function catalogWebSearchReaders(connectorId: string): Record<string, Web
   return {
     [`${connectorId}-web`]: {
       async search({ query, count }, control) {
-        const account = control.account;
-        if (!account) return { ok: false, kind: "needs_auth" };
-        const http = createCatalogHttp(async (url, init) => {
-          const response = await account.request({
-            url, method: search.read_method, headers: Object.fromEntries(new Headers(init?.headers)),
-            ...(typeof init?.body === "string" ? { body: init.body } : {}),
-          });
-          return new Response(response.body, { status: response.status, headers: response.headers });
-        }, () => new Date(), control.signal);
+        if (!control.account) return { ok: false, kind: "needs_auth" };
+        const http = createCatalogHttp(accountFetch(control), () => new Date(), control.signal);
         const limit = search.max_results === undefined ? count : Math.min(count, search.max_results);
         try {
           const { json } = await http.json(search.request({ q: query, count: limit }));

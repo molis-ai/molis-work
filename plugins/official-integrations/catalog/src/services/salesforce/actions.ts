@@ -1,11 +1,10 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { accessFailures, cursor, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const name = { ...str, pattern: "^[A-Za-z][A-Za-z0-9_]*$" };
 const id = { ...str, pattern: "^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$" };
 const fields = { ...arraySchema(name), minItems: 1 };
-const cursor = { type: ["string", "null"] } as const;
 const account = { service_id: "salesforce", methods: ["oauth"], scopes: ["api"] } as const;
 const base = "/services/data/v60.0";
 const record = objectSchema({ Id: str });
@@ -44,7 +43,7 @@ const result = objectSchema({ success: { type: "boolean" }, errors: arraySchema(
 const results = { ...arraySchema(result), minItems: 1, maxItems: 1 } as const;
 // The collection endpoint can reject an individual record even with HTTP 200.
 const definite_failures = {
-  "400": "invalid", "401": "reauth_required", "403": "forbidden", "429": "rate_limited",
+  ...accessFailures,
   INVALID_FIELD: "invalid", REQUIRED_FIELD_MISSING: "invalid", FIELD_CUSTOM_VALIDATION_EXCEPTION: "invalid",
   DUPLICATE_VALUE: "invalid", INSUFFICIENT_ACCESS_OR_READONLY: "forbidden",
 } as const;

@@ -1,10 +1,9 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
 const account = { service_id: "zoom", methods: ["oauth", "token"] } as const;
-const str = { type: "string", minLength: 1 } as const;
 const id = { type: "integer", minimum: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const path = "/v2/users/me/meetings";
 const meetings = "meeting:read:list_meetings", files = "cloud_recording:read:list_recording_files", write = "meeting:write:meeting";
 const meeting = objectSchema({ id, topic: str, start_time: str }, ["id", "topic"]);
@@ -37,7 +36,7 @@ const recordings = serviceAction("zoom.recording.list", {
 });
 
 const send = { method: "POST", path,
-  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
+  definite_failures } as const;
 const receipt = objectSchema({ id, join_url: str });
 const create = serviceAction("zoom.meeting.create", {
   title: "Schedule a Zoom meeting", description: "Schedule a Zoom meeting with a UTC start time and duration in minutes.",

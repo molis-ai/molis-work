@@ -79,6 +79,7 @@ test("development and task actions reach the provider through the selected accou
         replies.push({});
         await assert.rejects(invoke(id, input), { code: "actions.outcome_unknown" });
         assert.deepEqual(calls.splice(0), [{ ...delivery, url: origin + path }]);
+        return input;
       },
     };
   }
@@ -116,8 +117,12 @@ test("development and task actions reach the provider through the selected accou
       [path + "/3/activity?page=1", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
     ], { ...pull, description: "Ready", comments: [{ id: 5, body: "Good" }], next_cursor: null });
     const content = { raw: "Thanks!" };
-    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest", { ...repo, id: 3, content },
+    const input = { ...repo, id: 3, content };
+    await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.scope_required" });
+    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest:write", input,
       { id: 6, content }, { id: 6 }, { method: "POST", body: { content } });
+    bitbucket.replies.push(new Response(null, { status: 403 }));
+    await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.forbidden" });
   });
 
   await t.test("Vercel combines build events with a deployment and redeploys it", async context => {
@@ -202,8 +207,13 @@ test("development and task actions reach the provider through the selected accou
       { searchIssues: { nodes: [task], pageInfo } }, { items: [task], next_cursor: null });
     await linear.query("linear.task.read", { id: "abc" }, [], "/graphql", { id: "abc" },
       { issue: { ...task, comments: { nodes: [comment], pageInfo } } }, { ...task, comments: [comment], next_cursor: null });
-    await linear.send("linear.task.update", "/graphql", "issues:create", { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } },
+    const variables = { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } };
+    const update = await linear.send("linear.task.update", "/graphql", "write", variables,
       { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
+    for (const [status, code] of [[400, "service.invalid"], [403, "service.scope_required"]] as const) {
+      linear.replies.push(new Response(null, { status }));
+      await assert.rejects(linear.invoke("linear.task.update", update), { code });
+    }
   });
 
   await t.test("Jira pins JQL and creation to the connected site", async context => {

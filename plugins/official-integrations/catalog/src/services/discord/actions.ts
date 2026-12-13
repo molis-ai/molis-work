@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 // Discord checks the bot's guild and channel permissions, not the user's identify and guilds scopes.
 const account = { service_id: "discord", methods: ["token"] } as const;
 const channel = objectSchema({ id: str, name: str, type: { type: "integer" } });
@@ -31,7 +30,7 @@ const history = serviceAction("discord.channel.messages", {
 });
 
 const send = { method: "POST", path: "/api/v10/channels/{channel_id}/messages",
-  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
+  definite_failures } as const;
 const receipt = objectSchema({ id: str, channel_id: str });
 const scopes = ["SEND_MESSAGES"];
 const post = serviceAction("discord.message.send", {

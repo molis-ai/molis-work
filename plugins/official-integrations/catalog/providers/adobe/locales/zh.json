@@ -15,6 +15,7 @@
     "adobe.oauth.note": "Adobe Console 中启用 User Authentication；产品 API 权限取决于应用获准范围。",
     "adobe.setup.open-adobe-developer-console": "打开 Adobe Developer Console",
     "adobe.permission.network.reason": "读取 Adobe 账号信息与最新动态",
+    "adobe.permission.connections.reason": "检查你选择的账号的连接状态",
     "adobe.permission.secret.reason": "使用已安全保存的 Adobe 连接凭据"
   }
 }

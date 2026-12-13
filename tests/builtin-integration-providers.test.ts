@@ -189,6 +189,65 @@ test("RAC-2663 plugins-06 each shipped account source dispatches through Extensi
   });
 });
 
+test("GitHub notifications return an empty successful poll when the account answers 304", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const { connection_id } = withConnectorConnections(home.directory, store =>
+      store.createToken({ serviceId: "github", displayName: "Work", token: FIXTURE }));
+    const modified = "Sun, 01 Nov 2026 12:00:00 GMT";
+    const validators: (string | undefined)[] = [];
+    oauthNetwork(t, (url, init) => {
+      if (new URL(url).pathname === "/user") return accountResponse("github", url);
+      validators.push(headerOf(init.headers, "if-modified-since"));
+      if (validators.length > 1) return new Response(null, { status: 304 });
+      const response = accountResponse("github", url);
+      response.headers.set("last-modified", modified);
+      return response;
+    });
+    const source = (await registry.bind("github", "source", binding({ connection_id }))).connector_driver;
+    const poll = (cursor: unknown) => source.poll({ cursor }, accountControl(home.directory, registry, "github", connection_id));
+    const first = await poll(null);
+    assert.ok(first.ok && first.events.length > 0);
+    assert.ok(first.cursor_after && typeof first.cursor_after === "object");
+    const second = await poll({ ...first.cursor_after, next_poll_at: new Date(0).toISOString() });
+    assert.deepEqual(validators, [undefined, modified]);
+    assert.ok(second.ok);
+    assert.deepEqual(second.events, []);
+  });
+});
+
+test("Cloudflare and Hugging Face sources read with both OAuth and token connections", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const origin = "http://127.0.0.1:19404";
+    const sent = oauthNetwork(t, (url, init) => {
+      if (url.endsWith("/token")) return Response.json({ access_token: "fixture-access" });
+      if (url === "https://dash.cloudflare.com/oauth2/userinfo") return Response.json({ sub: "cf-user", email: "ada@example.test" });
+      if (url === "https://huggingface.co/oauth/userinfo") return Response.json({ sub: "hf-user", preferred_username: "ada" });
+      assert.equal(headerOf(init.headers, "authorization"), "Bearer fixture-access");
+      if (url === "https://api.cloudflare.com/client/v4/zones?per_page=20") return Response.json({ success: true, result: [{ id: "zone", name: "example.org", status: "active" }] });
+      if (url === "https://huggingface.co/api/whoami-v2") return Response.json({ name: "ada" });
+      if (url === "https://huggingface.co/api/models?author=ada&limit=20") return Response.json([{ id: "ada/demo" }]);
+      throw new Error("unexpected request " + url);
+    });
+    for (const serviceId of ["cloudflare", "huggingface"]) {
+      const started = await startApiOAuth(home.directory, { serviceId, displayName: "Work", clientId: "app", clientSecret: "fixture-secret", origin,
+        ...(serviceId === "cloudflare" && { settings: { api_scopes: "zone.read", client_auth: "basic" } }) });
+      await completeApiOAuth(home.directory, { state: new URL(started.authorization_url).searchParams.get("state")!, code: "fixture-code", origin });
+      const pasted = withConnectorConnections(home.directory, store => store.createToken({ serviceId, displayName: "Personal", token: "fixture-access" }));
+      for (const connection_id of [started.connection_id, pasted.connection_id]) {
+        const source = (await registry.bind(serviceId, "source", binding({ connection_id }))).connector_driver;
+        const control = () => accountControl(home.directory, registry, serviceId, connection_id);
+        assert.ok((await source.health(control())).ok);
+        sent.length = 0;
+        const result = await source.poll({ cursor: null }, control());
+        assert.ok(result.ok && result.events.length === 1);
+        assert.deepEqual(sent.map(url => new URL(url).pathname), serviceId === "cloudflare" ? ["/client/v4/zones"] : ["/api/whoami-v2", "/api/models"]);
+      }
+    }
+  });
+});
+
 const CURRENT_SERVICES = ["github", "gmail", "google-drive"] as const;
 
 /** Only the HTTP response is scripted: registry binding, resolver, secret owner and protocol mapping remain production code. */

@@ -70,7 +70,7 @@ test("Notion import uses fixed API endpoints, current markdown version, complete
       requested.push(String(input));
       assert.ok(init?.signal);
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer notion-secret");
-      assert.equal(new Headers(init?.headers).get("Notion-Version"), "2026-03-11");
+      assert.equal(new Headers(init?.headers).get("Notion-Version"), "2026-12-01");
       return json(String(input).endsWith("/markdown") ? markdown() : page());
     },
   });

@@ -14,7 +14,7 @@ export interface FeedSourcePorts {
   acquireSync?(projectId: string, sourceId: string): () => void;
   feed: FeedApplication;
   /** The platform owns planning and fetching; Feed owns the source and the references its runs hold. */
-  sourcePull?: Pick<PluginSourcePullClient, "plan" | "pull" | "connector">;
+  sourcePull?: Pick<PluginSourcePullClient, "plan" | "pull" | "connector" | "vocabulary">;
   transaction<T>(operation: () => T): T;
   /**
    * One write that may wait for the caller's authority first (the Runtime: `createFeedWriter().commit`). Absent, a write is `transaction`.

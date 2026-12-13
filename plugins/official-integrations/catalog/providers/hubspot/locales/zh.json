@@ -37,7 +37,8 @@
     "hubspot.guide.oauth-link": "查看 HubSpot OAuth",
     "hubspot.guide.token-note": "在 Settings › Integrations › Service Keys 创建只读 Service Key；既有 Private App Token 仍可使用。",
     "hubspot.setup.view-hubspot-service-key-setup": "查看 HubSpot Service Key 创建方式",
-    "hubspot.permission.network.reason": "读取 HubSpot 账号信息与最新动态",
+    "hubspot.permission.network.reason": "查询 HubSpot 记录，经你确认后创建和更新记录",
+    "hubspot.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "hubspot.permission.secret.reason": "使用已安全保存的 HubSpot 连接凭据"
   }
 }

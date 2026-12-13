@@ -2,9 +2,8 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const file = objectSchema({ id: str, name: str });
 const count = { type: "integer", minimum: 0 } as const;
 const response = objectSchema({ entries: arraySchema(file), total_count: count, offset: count, limit: { type: "integer", minimum: 1 } });
@@ -38,8 +37,8 @@ const read = serviceAction("box.file.read", {
   return { file: data };
 });
 
-const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 409: "invalid", 429: "rate_limited" } as const;
-const create = { method: "POST", path: "/api/2.0/files/content", origin: "https://upload.box.com", definite_failures,
+const failures = { ...definite_failures, 409: "invalid" } as const;
+const create = { method: "POST", path: "/api/2.0/files/content", origin: "https://upload.box.com", definite_failures: failures,
   upload: { field: "file", content_type: "application/octet-stream", metadata_part: "attributes" } } as const;
 const upload = serviceAction("box.file.upload", {
   title: "Upload to Box", description: "Upload the selected file under a new name in the specified Box folder.",
@@ -54,7 +53,7 @@ const upload = serviceAction("box.file.upload", {
   return { id: entry.id, name: entry.name };
 });
 
-const send = { method: "PUT", path: "/2.0/files/{fileId}", definite_failures } as const;
+const send = { method: "PUT", path: "/2.0/files/{fileId}", definite_failures: failures } as const;
 const rename = serviceAction("box.file.rename", {
   title: "Rename a Box file", description: "Change the file name in its current Box folder.",
   title_text: { key: "box.file.rename" }, description_text: { key: "box.file.rename.description" },

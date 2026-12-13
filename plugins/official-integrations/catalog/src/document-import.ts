@@ -3,6 +3,7 @@ import { ActionError, createExecutionLifetime, defineErrorCodes, type ExecutionL
 import type { DocumentReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { NOTION_VERSION } from "./services/notion/version.js";
 import { catalogFallback } from "./fallback-text.js";
 
 export type ExternalDocumentSource = "notion" | "feishu" | "lark" | "google-docs";
@@ -30,7 +31,6 @@ export const externalDocumentErrors = defineErrorCodes("catalog_integration", {
 type ExternalDocumentImportErrorCode = keyof typeof externalDocumentErrors;
 
 const DEADLINE_MS = 30_000;
-const NOTION_VERSION = "2026-03-11";
 const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
 const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
 

@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const account = { service_id: "confluence", methods: ["oauth"] } as const;
 const summary = objectSchema({ id: str, title: str, type: str });
 const results = objectSchema({ results: arraySchema(summary), _links: objectSchema({ next: str }, []) });
@@ -38,7 +37,6 @@ const writer = { ...account, methods: ["oauth", "token"] } as const;
 const body = { ...objectSchema({ representation: { type: "string", const: "storage" }, value: str }), additionalProperties: false } as const;
 const receipt = objectSchema({ id: str });
 const headers = { "content-type": "application/json" };
-const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
 const pages = { definite_failures, method: "POST", path: "/wiki/api/v2/pages" } as const;
 const create = serviceAction("confluence.page.create", {
   title: "Create a Confluence page", description: "Publish a Confluence page in the selected space, optionally under a parent page.",

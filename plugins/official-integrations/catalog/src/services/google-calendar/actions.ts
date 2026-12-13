@@ -1,12 +1,11 @@
 import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
 const account = { service_id: "google-calendar", methods: ["oauth", "token"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/calendar.readonly"] };
 const scopes = ["https://www.googleapis.com/auth/calendar.events.owned"];
-const str = { type: "string", minLength: 1 } as const;
 const timestamp = { ...str, format: "date-time" } as const;
-const cursor = { type: ["string", "null"] } as const;
 const when = objectSchema({ date: str, dateTime: str, timeZone: str }, []);
 const event = objectSchema({ id: str, status: str, summary: { type: "string" }, description: { type: "string" },
   location: { type: "string" }, start: when, end: when }, ["id", "status"]);
@@ -41,7 +40,6 @@ const get = serviceAction("google-calendar.event.read", {
   return details(data);
 });
 
-const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
 const send = { method: "POST", path, definite_failures } as const;
 const time = { ...objectSchema({ dateTime: timestamp }), additionalProperties: false };
 const fieldsToWrite = { summary: str, start: time, end: time, location: str, description: str };

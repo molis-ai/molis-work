@@ -372,7 +372,7 @@ const identities: Record<string, IdentityFixture> = {
     expected: { account_id: "w-1", label: "Acme" }, intended: "§2.4：account_id 是令牌响应的 workspace，不再接 bot id（今天是 workspace:bot-id）" },
 };
 
-/** The catalog's reading of the same response, the way today's flow calls it. */
+/** Compare the token reader where both forms use the same identity endpoint. */
 async function catalogReading(serviceId: string, fixture: IdentityFixture) {
   let seen = "";
   const fetchImpl = async (url: string | URL | Request) => {
@@ -380,7 +380,7 @@ async function catalogReading(serviceId: string, fixture: IdentityFixture) {
     return new Response(JSON.stringify(fixture.response), { status: 200, headers: { "content-type": "application/json" } });
   };
   const context = { ...fixture.context, ...(fixture.token ? oauthKept(accountScope(serviceId).requestService, fixture.keep, fixture.token) : {}) };
-  const reading = await catalogWhoami({ connectorId: serviceId, token: "access-1", authExtras: { auth_method: "oauth", ...context }, fetchImpl: fetchImpl as typeof fetch });
+  const reading = await catalogWhoami({ connectorId: serviceId, token: "access-1", authExtras: context, fetchImpl: fetchImpl as typeof fetch });
   return { reading, seen };
 }
 
@@ -389,6 +389,11 @@ for (const [serviceId, fixture] of Object.entries(identities)) {
     const context = { ...fixture.context, ...(fixture.token ? oauthKept(accountScope(serviceId).requestService, fixture.keep, fixture.token) : {}) };
     const after = oauthAccount(accountScope(serviceId).requestService, fixture.identity, { identity: fixture.identity.url ? fixture.response : undefined, context });
     assert.deepEqual({ account_id: after.account_id, label: after.label }, fixture.expected);
+    if (serviceId === "cloudflare") {
+      const scope = { ...accountScope(serviceId), method: catalogOAuthMethod(serviceId)!, accessToken: "access-1", clientId: "client-1", context, settings: { values: {} } };
+      assert.equal(oauthAccountRequest({ ...fixture.identity, url: fixture.identity.url! }, scope).url, "https://dash.cloudflare.com/oauth2/userinfo");
+      return;
+    }
     const { reading, seen } = await catalogReading(serviceId, fixture);
     assert.ok(reading.ok, JSON.stringify(reading));
     if (fixture.identity.url) {

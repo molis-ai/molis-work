@@ -24,6 +24,8 @@
     "gmail.setup.enable-the-gmail-api": "启用 Gmail API",
     "gmail.setup.get-a-token-in-oauth-playground": "在 OAuth Playground 获取令牌",
     "gmail.permission.network.reason": "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件",
+    "gmail.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
+    "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "使用按账号隔离保存的 Gmail 连接凭据",
     "gmail.mail.no-body": "没有可读取的邮件正文，附件未读取",
     "gmail.mail.no-subject": "无主题邮件",

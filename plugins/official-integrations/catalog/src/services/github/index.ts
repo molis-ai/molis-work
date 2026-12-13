@@ -24,9 +24,9 @@ export const githubIntegrationManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
-    { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },
+    { permission: "network:github.com", reason: "读取 GitHub 账号数据，并执行你确认的外部操作", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
-    { permission: "connections:use", reason: "通过本人选好的 GitHub 账号读取通知" },
+    { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "github.permission.connections.reason" } },
   ],
   capabilities: {
     provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
@@ -76,7 +76,7 @@ export const githubIntegrationManifest = {
     capabilities: [{ label: { key: "github.repository.library" }, fulfillment: "live" }],
   }],
   integrations: [
-    { integration_id: "github", kind: "source", service_id: "github" },
+    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" } },
     { integration_id: "research-library", kind: "source", service_id: "github-repositories", setup: {
       fields: [
         { key: "repository", label: { key: "github.repository.name" }, default: "molis-ai/research-library" },

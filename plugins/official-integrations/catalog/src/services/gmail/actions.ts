@@ -3,12 +3,11 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { messageText } from "./message-text.js";
+import { accessFailures, cursor, definite_failures, str } from "../action-helpers.js";
 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } as const;
-const str = { type: "string", minLength: 1 } as const;
 const text = { type: "string" } as const;
-const cursor = { type: ["string", "null"] } as const;
 const ref = objectSchema({ id: str, threadId: str });
 const search = serviceAction("gmail.message.search", {
   title: "Search Gmail", description: "Find message and thread IDs using a Gmail search query.",
@@ -46,7 +45,7 @@ const thread = serviceAction("gmail.thread.read", {
 const scopes = ["https://www.googleapis.com/auth/gmail.compose"];
 const send = { method: "POST", path: "/upload/gmail/v1/users/me/drafts", query: { uploadType: "media" },
   upload: { field: "file", content_type: "message/rfc822" },
-  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 429: "rate_limited" } } as const;
+  definite_failures: accessFailures } as const;
 const receipt = objectSchema({ id: str });
 const draft = serviceAction("gmail.draft.create", {
   title: "Save a Gmail draft", description: "Save the selected .eml message to Gmail Drafts without sending it.",
@@ -59,7 +58,7 @@ const draft = serviceAction("gmail.draft.create", {
 });
 
 const deliver = { method: "POST", path: "/gmail/v1/users/me/messages/send", encoding: "rfc5322",
-  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
+  definite_failures } as const;
 const writer = { ...account, scopes: ["https://www.googleapis.com/auth/gmail.send"], send: deliver };
 const mail = { to: str, cc: str, subject: str, text };
 const message = serviceAction("gmail.message.send", {

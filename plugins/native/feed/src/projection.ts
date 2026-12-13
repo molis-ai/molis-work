@@ -86,6 +86,6 @@ export function feedItemContext(item: FeedItemRecord): string {
 export interface FeedSourceCatalogView {
   id: string;
   name: string;
-  setup: import("@molis-ai/molis-work-contracts/platform/plugin-integrations").SourceSetup<string>;
+  setup?: import("@molis-ai/molis-work-contracts/platform/plugin-integrations").SourceSetup<string>;
   presentation?: string;
 }

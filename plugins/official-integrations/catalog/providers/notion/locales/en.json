@@ -19,6 +19,7 @@
     "notion.setup.create-notion-integration": "Create Notion integration",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth setup guide",
     "notion.permission.network.reason": "Read Notion pages and data sources and, with permission, edit pages and post comments",
+    "notion.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "notion.permission.secret.reason": "Use your securely stored Notion connection credentials",
     "notion.page.read": "Read a Notion page",
     "notion.page.read.description": "Read Notion page content as Markdown. Use returned block IDs to read omitted sections.",

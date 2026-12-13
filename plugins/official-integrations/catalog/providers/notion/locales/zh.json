@@ -19,6 +19,7 @@
     "notion.setup.create-notion-integration": "创建 Notion Integration",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth 配置说明",
     "notion.permission.network.reason": "读取 Notion 页面和数据源，经授权后编辑页面、发表评论",
+    "notion.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "notion.permission.secret.reason": "使用已安全保存的 Notion 连接凭据",
     "notion.page.read": "读取 Notion 页面",
     "notion.page.read.description": "以 Markdown 读取 Notion 页面，可用返回的块 ID 继续读取省略的部分。",

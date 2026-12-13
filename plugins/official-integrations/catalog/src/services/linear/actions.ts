@@ -1,11 +1,10 @@
-import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { authAndRateFailures, cursor, deliverMutation, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
 const task = objectSchema({ id: str, identifier: str, title: str, url: str });
-const cursor = { type: ["string", "null"] } as const;
 const pageInfo = objectSchema({ hasNextPage: { type: "boolean" } });
 const account = { service_id: "linear", methods: ["oauth", "token"] } as const;
 const find = { path: "/graphql", parameters: ["term", "after"],
@@ -50,16 +49,11 @@ const read = serviceAction("linear.task.read", {
   return { ...issue, comments: comments.nodes, next_cursor: comments.pageInfo.hasNextPage ? cursor.next(end) : null };
 });
 
-const send = { method: "POST", path: "/graphql", definite_failures: { "401": "reauth_required", "429": "rate_limited" } } as const;
+const send = { method: "POST", path: "/graphql", definite_failures: { ...authAndRateFailures, 400: "invalid", 403: "scope_required" } } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
 
-// Only the declared mutation and its variables may be submitted for review.
-async function deliver(input: unknown, { request }: ServiceCall) {
-  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(input), response });
-  return { id: data.data.result.record.id };
-}
+const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
 
 const create = serviceAction("linear.task.create", {
   title: "Linear · Create a task", description: "Create an issue for a Linear team.",
@@ -74,7 +68,7 @@ const create = serviceAction("linear.task.create", {
 const update = serviceAction("linear.task.update", {
   title: "Linear · Edit a task", description: "Change a Linear issue title, state, assignee or due date.",
   title_text: { key: "linear.task.update" }, description_text: { key: "linear.task.update.help" },
-  account: { ...account, scopes: ["issues:create"], send }, effect: "external_send",
+  account: { ...account, scopes: ["write"], send }, effect: "external_send",
   input: objectSchema({
     query: { type: "string", const: "mutation($id:String!,$input:IssueUpdateInput!){result:issueUpdate(id:$id,input:$input){success record:issue{id}}}" },
     variables: { ...objectSchema({ id: str, input: { ...objectSchema(fields, []), minProperties: 1, additionalProperties: false } }), additionalProperties: false },
@@ -91,4 +85,4 @@ const comment = serviceAction("linear.task.comment", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, read, create, update, comment], additional_scopes: ["issues:create", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, read, create, update, comment], additional_scopes: ["issues:create", "write", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;

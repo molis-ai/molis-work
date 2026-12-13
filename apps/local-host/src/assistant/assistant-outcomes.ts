@@ -8,7 +8,7 @@ import { type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { changeIdentity, type AssistantStore, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
@@ -215,7 +215,7 @@ export class AssistantOutcomes {
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     const undoId = typeof adoptionId === "string" ? adoptionId : randomUUID();
     if (adoptionId && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === undoId)) return;
-    this.store.saveUndo(this.actorId, { undo_id: undoId, work_id: work.work_id, title: `${view.provider.title} · ${view.action.title}`, state: "available",
+    this.store.saveUndo(this.actorId, { undo_id: undoId, work_id: work.work_id, ...changeIdentity(view), state: "available",
       created_at: this.now().toISOString(), ...undo });
   }
 

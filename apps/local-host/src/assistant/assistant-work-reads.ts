@@ -12,7 +12,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectAssistantReview } from "./assistant-review-words.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -235,9 +235,9 @@ export class AssistantWorkReads {
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
     const skills = results.filter(result => result.ok);
     const scope_ref = workPartition(work);
-    return { skills, handoff: { assertCurrent: () => {}, accepted: () => {
+    return { skills, handoff: { assertCurrent: () => {}, accepted: runId => {
       const at = this.now().toISOString();
-      for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", at });
+      for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", run_ref: runId, at });
     } } };
   }
 
@@ -398,7 +398,7 @@ export class AssistantWorkReads {
         const name = rest.method && labels?.get(methodKey(rest.method));
         return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
       }),
-      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
+      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, view.stop_category, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -373,7 +373,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       const overflow = request.onContextOverflow;
       const fits = (parts: string[]) => fitsModelInput(config.context_tokens, maxOutputTokens, parts);
       const inline = { prompt, text_materials: request.text_materials };
-      const initial = overflow && !fits([request.system ?? "", prompt]) ? overflow()
+      const system = overflow && request.prepared
+        ? composePrompt("", ...request.prepared.instructionParts().map(instructionBudgetText)) : request.system;
+      const initial = overflow && !fits([system ?? "", prompt]) ? overflow()
         : request.prepared && !fits([prompt]) ? referencedInput(prompt, request.text_materials)
         : inline;
       let completed: PrologueTextResult;

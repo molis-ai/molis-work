@@ -4,6 +4,8 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { sceneRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { notRunning } from "./agent-definitions/agent-declarations.js";
@@ -33,8 +35,15 @@ function newerThan(row: HeldVersion, previous: HeldVersion | undefined): boolean
   return !previous || row.order > previous.order;
 }
 
-/** The content a definition runs: its package's digest, or its Manifest's when it has no package. */
-const contentOf = (definition: PluginDefinition) => definition.package_digest ?? pluginManifestDigest(definition.manifest);
+/** Track the declarations held here, independently of the Runtime's installation identity.
+ * A package digest covers every file. A native Manifest omits Prompt and method bodies. */
+function contentOf({ package_digest, manifest, prompt_bodies, methods }: PluginDefinition): string {
+  if (package_digest) return package_digest;
+  const digest = pluginManifestDigest(manifest);
+  if (!manifest.prompts?.length && !manifest.methods?.length) return digest;
+  const bodies = canonicalJsonText([prompt_bodies, methods?.map(({ skill_id, body }) => [skill_id, body])], "null");
+  return `${digest}:${promptHash(bodies)}`;
+}
 
 function newestHeld(installation: Installation): HeldVersion | undefined {
   let newest: HeldVersion | undefined;
@@ -47,14 +56,14 @@ function newestHeld(installation: Installation): HeldVersion | undefined {
 
 function showDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
   const registry = homeAgentDefinitions(home.directory);
-  if (!registration) { registry.unregister(owner, installId); return; }
   const concurrent: PromptDefinition[] = [];
   for (const content of holders.get(installationKey(home, installId))?.versions.values() ?? []) {
     if (content.registration && content.registration !== registration && [...content.holds].some(hold => hold.pendingGeneration === undefined)) {
       concurrent.push(...content.registration.prompts);
     }
   }
-  registry.register(registration, installId, concurrent);
+  if (registration) registry.register(registration, installId, concurrent);
+  else registry.unregister(owner, installId, concurrent);
 }
 
 function rememberDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {

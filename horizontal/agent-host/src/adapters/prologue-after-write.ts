@@ -64,8 +64,8 @@ export function afterWriteExecutor(round: AfterWriteRound): ToolRunner {
   let checks = 0;
   return async (call) => {
     const about = call.afterWriteCheck;
-    if (!about) throw new Error("写后检查只由 SDK 在写入之后发起");
-    const select = round.selectPrompt(about.run?.id);
+    const select = round.selectPrompt(about?.run?.id);
+    if (!about) throw new Error(toolReply(TOOL_PROMPTS.checksOrigin, select));
     const unchecked = (why: string) => JSON.stringify({ unchecked: why });
     if (checks >= CHECKS_PER_ROUND) return unchecked(fillPrompt(toolReply(TOOL_PROMPTS.checksLimit, select), { limit: CHECKS_PER_ROUND }));
     try { await round.beforeDispatch?.(); } catch { return unchecked(toolReply(TOOL_PROMPTS.checksRound, select)); }

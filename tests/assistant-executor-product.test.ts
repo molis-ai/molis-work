@@ -106,7 +106,7 @@ test("a due request keeps its scheduled source on handover to a plugin executor"
 const provider = builtinPluginUuid("todo");
 const organizer = `${provider}/todo-organizer`;
 const editorial = allowedEditor("role-author");
-const selectedRole = () => [{ material_id: randomUUID(), kind: "method", title: "整理",
+const selectedRole = (id: string = randomUUID()) => [{ material_id: id, kind: "method", title: "整理",
   method: { kind: "role", plugin_id: provider, role_id: "organizer" }, explicit: true }];
 
 for (const executor of ["assistant", "plugin"] as const) {
@@ -162,7 +162,7 @@ test("A role handed to an executor at start keeps its original body and shares t
   register.save(organizer, draft, editorial);
   const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", {
     text: "Check my handoff.", scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss",
-    request_id: randomUUID(), materials: selectedRole(),
+    request_id: randomUUID(), materials: selectedRole("长标识".repeat(250) + "甲"),
   }, "ja");
   assert.equal(sent.status, 200);
   await untilSetup(async () => {
@@ -196,7 +196,7 @@ test("An executor reading a page of the person's request cannot charge a quoted 
     calls = 0;
     const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", {
       text: `The quoted part of my task: ${tail}`, scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss",
-      request_id: randomUUID(), materials: selectedRole(),
+      request_id: randomUUID(), materials: selectedRole("🧩".repeat(240) + page),
     });
     assert.equal(sent.status, 200);
     await untilSetup(async () => {

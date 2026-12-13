@@ -38,14 +38,14 @@ export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
   PLUGIN_STUDIO_STANDARDS,
   prompt(PLUGIN_STUDIO_ROLE_ID),
   prompt(PLUGIN_STUDIO_REVIEWER_ROLE_ID),
-  prompt("plugin-studio-compaction", { purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
+  prompt("plugin-studio-compaction", { reply_language: "none", purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
 ];
 
 const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-file"];
 
 /**
- * The Studio's Agent block. The builder writes in the draft's folder (`workspace-write`: the same file tools as Coding, every write
- * reviewed as Coding's are); its checks run in the Isolated Test Sandbox through the Studio's own actions, never as shell commands.
+ * The builder writes in the draft's folder (`workspace-write`) using the same file tools and Host permission checks as Coding.
+ * Its checks run through the Studio's own actions in the isolated sandbox. The role has no shell access.
  * It may hand a review to a read-only member; members are Characters the person picks (`characters`), so a later Studio team adds
  * members without a new kind of role.
  */

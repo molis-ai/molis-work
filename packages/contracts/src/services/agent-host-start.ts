@@ -450,7 +450,8 @@ export interface AgentDeliveryReport {
 
 /** A delegated work with requirements records its delivery through this, on its own object and as itself; the Host names the object and the round. */
 export interface AgentDelivery {
-  report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<AgentDelegatedAcceptance & { note: string }>;
+  /** Authoritative standing and number of checks actually recorded. The tool owns the model-facing explanation. */
+  report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<readonly [standing: AgentDelegatedAcceptance, recorded: number]>;
 }
 
 export interface AgentDelegatedWork {

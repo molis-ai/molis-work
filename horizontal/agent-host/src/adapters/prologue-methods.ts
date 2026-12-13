@@ -1,4 +1,4 @@
-import type { InstructionPart } from "./prologue-role-materials.js";
+import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { createHash } from "node:crypto";
 import { prepareSkillIntent, type Runtime, type Skill } from "@prologue/sdk";
 import type { AgentRoundSkill } from "@molis-ai/molis-work-contracts/services/agent-host";

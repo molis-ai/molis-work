@@ -113,9 +113,9 @@ export class AgentDefinitions {
     this.refreshOwner(registration.owner_id);
   }
 
-  unregister(ownerId: string, scope = ""): void {
+  unregister(ownerId: string, scope = "", concurrent: readonly PromptDefinition[] = []): void {
     this.scopes.get(ownerId)?.delete(scope);
-    this.prompts.unregister(ownerId, scope);
+    this.prompts.unregister(ownerId, scope, concurrent);
     this.refreshOwner(ownerId);
   }
 

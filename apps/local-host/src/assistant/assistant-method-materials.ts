@@ -5,7 +5,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AssistantMethod, AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 
 /** Per-send source checks end when the runtime accepts the input, not when the round completes. */
-export interface MethodHandoff { assertCurrent(): void; accepted(): void }
+export interface MethodHandoff { assertCurrent(): void; accepted(runId: string): void }
 /** A running Plugin's role material as one round is handed it. */
 export type ReadRoleMaterial = Extract<AssistantMethod, { kind: "role" }> & { body: string; effective: "default" | "user"; user_revision: number | null; use: PromptUse; assertCurrent(): void };
 

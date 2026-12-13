@@ -8,7 +8,7 @@ import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies } from "./assistant-action-policies.js";
 import { AssistantPermissionTransitions } from "./assistant-permission-transitions.js";
 import { AssistantRequests } from "./assistant-requests.js";
-import type { ActionResultPresentation, EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionResultPresentation, ActionView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
@@ -73,10 +73,21 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   step_answer?: { request_key: string; decision: "approve" | "reject" };
 }
 
+/** Preserve the original action separately from both its display label and the command that undoes it. */
+export function changeIdentity(view: Omit<ActionView, "availability">) {
+  return {
+    action: { provider_id: view.provider.provider_id, capability_id: view.capability_id },
+    title: `${view.provider.title} · ${view.action.title}`,
+  };
+}
+
+type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference };
+
 /** A change that can be taken back: the public view plus the exact undo to run. */
 interface StoredUndo extends AssistantUndoable {
   work_id: string;
-  reference: { capability_id: string; provider_id: string };
+  action: ExactActionReference;
+  reference: ExactActionReference;
   input: Record<string, unknown>;
   /** Told to the next round once undone. */
   told?: boolean;
@@ -420,12 +431,12 @@ export class AssistantStore {
   }
 
   /** Changes left running when a round ended, newest last; `untold` only those the next round has not been told of. */
-  unsettled(actorId: string, workId: string, untold = false): AssistantUnsettledChange[] {
+  unsettled(actorId: string, workId: string, untold = false): StoredUnsettled[] {
     return this.db.prepare(`SELECT body FROM assistant_unsettled WHERE actor_id=? AND work_id=?${untold ? " AND told=0" : ""} ORDER BY rowid`).all(actorId, workId)
-      .map(row => JSON.parse(String(row.body)) as AssistantUnsettledChange);
+      .map(row => JSON.parse(String(row.body)) as StoredUnsettled);
   }
 
-  saveUnsettled(actorId: string, change: AssistantUnsettledChange): void {
+  saveUnsettled(actorId: string, change: StoredUnsettled): void {
     this.db.prepare("INSERT INTO assistant_unsettled(change_id,actor_id,work_id,body) VALUES (?,?,?,?) ON CONFLICT(change_id) DO UPDATE SET body=excluded.body")
       .run(change.change_id, actorId, change.work_id, JSON.stringify(change));
     this.#changed(change.work_id);

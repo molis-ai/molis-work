@@ -14,8 +14,10 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { installMolisWorkHome, prepareDesktopHome, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-app-local-host";
+import { pageText } from "./fixtures/page-text.js";
 
 const execFileAsync = promisify(execFile);
+const zh = pageText("zh");
 
 async function fixtureSource(root: string, version: string): Promise<string> {
   const source = join(root, `source-${version}`);
@@ -544,7 +546,7 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
       assert.equal(installed.written_paths.includes(memoryPath), !interrupted);
       if (beforeRetry) assert.deepEqual(await readFile(memoryPath), beforeRetry, "retry leaves initialized prefs untouched");
-      else assert.match(installed.next_steps.message, /初始化了需确认后记住的记忆偏好/);
+      assert.equal(installed.next_steps.message.split("\n").includes(zh("workbench.cli.install-next-memory")), !interrupted);
       const ledger = openMemoryLedger({ homeDirectory: home });
       try {
         assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")?.auto, false);
@@ -1280,11 +1282,12 @@ test("public install command is human-readable by default and JSON when requeste
     const output = await execFileAsync(
       process.execPath,
       [join(process.cwd(), "dist", "cli", "main.js"), "install", "--home", home, "--source", source],
-      { cwd: directory },
+      { cwd: directory, env: { ...process.env, MOLIS_WORK_LOCALE: "zh" } },
     );
-    assert.match(output.stdout, /Molis Work 安装完成/);
-    assert.match(output.stdout, /初始化了需确认后记住的记忆偏好/);
-    assert.match(output.stdout, /没有创建项目，也没有修改外部 Runtime 配置或用户项目文件/);
+    const lines = output.stdout.split("\n");
+    assert.equal(lines[0], zh("workbench.cli.install-summary", { status: zh("workbench.cli.install-installed"), version: "1.0.0" }));
+    assert.ok(lines.includes(zh("workbench.cli.install-next-memory")));
+    assert.ok(lines.includes(zh("workbench.cli.install-next")));
     assert.doesNotMatch(output.stdout, /^\s*\{/);
 
     const jsonOutput = await execFileAsync(

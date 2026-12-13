@@ -188,7 +188,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
       await new Promise((resolve) => setTimeout(resolve, 10));
       pendingReviews = queue.list("proj-card", "pending");
     }
-    assert.match(observedIndexOutput, /symbol greet in src\/a\.ts/);
+    assert.match(observedIndexOutput, /Definitions and references · greet · src\/a\.ts/);
     assert.match(observedIndexOutput, /src\/a\.ts:3:10/);
     assert.match(readFileSync(join(root, "src/a.ts"), "utf8"), /return 'hi'/, "file on disk is untouched while awaiting Host review");
     const realPending: CodingPendingReview[] = pendingReviews.map((review) => ({

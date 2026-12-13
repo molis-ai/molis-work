@@ -3,9 +3,60 @@ import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-pr
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { toolReply } from "./tool-prompts.js";
 
+const DELEGATION_REFUSALS = {
+  reportRange: internalPrompt("system:agent-host", "tool.feedback.report-range",
+    "Invalid report range. Start at offset 0 or the previous next offset. Stop when next is null."),
+  noReport: internalPrompt("system:agent-host", "tool.feedback.no-report",
+    "No completed report is available for that request and run. Check the reference from the delegated work before reading again."),
+  delegateRequirements: internalPrompt("system:agent-host", "tool.feedback.delegate-requirements",
+    "No subtask started. This work cannot record individual requirements. Omit requirements and include them in the acceptance criteria instead."),
+  deliveryUnavailable: internalPrompt("system:agent-host", "tool.feedback.delivery-unavailable",
+    "This work cannot record a delivery now. Nothing was recorded. Describe what was actually done in your reply."),
+  deliveryRequirement: internalPrompt("system:agent-host", "tool.feedback.delivery-requirement",
+    "The assigned requirements do not include one of these IDs. Nothing was recorded. Use the IDs from this work’s requirements."),
+  deliveryTouched: internalPrompt("system:agent-host", "tool.feedback.delivery-touched",
+    "Nothing was recorded. You must include touched on a later delivery to identify which requirements changed in this round."),
+  deliveryChecks: internalPrompt("system:agent-host", "tool.feedback.delivery-checks",
+    "None of these checks covers a touched requirement. Nothing was recorded. List the changed requirements in touched and provide a check for each."),
+  delegateRoleMissing: internalPrompt("system:agent-host", "tool.feedback.delegate-role-missing",
+    "Choose a role by its exact ID from Available delegates. No other role was substituted."),
+  delegateRoleUnavailable: internalPrompt("system:agent-host", "tool.feedback.delegate-role-unavailable",
+    "The selected role is unavailable. Check the available delegates again. Do not substitute another role."),
+  delegateScope: internalPrompt("system:agent-host", "tool.feedback.delegate-scope",
+    "This work did not delegate that task. Use a task belonging to this work."),
+  delegateMaterials: internalPrompt("system:agent-host", "tool.feedback.delegate-materials",
+    "No subtask started. Pass at most {{limit}} materials in one delegation. Select what this subtask needs or combine related passages without dropping information."),
+  delegateCapacity: internalPrompt("system:agent-host", "tool.feedback.delegate-capacity",
+    "The limit of {{limit}} concurrent delegated tasks has been reached. This one has not started. Tell the person it is waiting and delegate it after a slot opens."),
+  delegateEvents: internalPrompt("system:agent-host", "tool.feedback.delegate-events",
+    "The work line is unavailable. No subtask was attached to an event."),
+  delegateEventMissing: internalPrompt("system:agent-host", "tool.feedback.delegate-event-missing",
+    "This work cannot see the requested event. No subtask started. Use the kind and ID of an event returned by the work line."),
+  delegateTakenBack: internalPrompt("system:agent-host", "tool.feedback.delegate-taken-back",
+    "The person took this task back. It has stopped and prior outputs are retained. Finish it here and do not send it further requests."),
+  delegateArchived: internalPrompt("system:agent-host", "tool.feedback.delegate-archived",
+    "The person archived this task. Do not follow up. If needed, ask the person to restore it first."),
+  delegateRunning: internalPrompt("system:agent-host", "tool.feedback.delegate-running",
+    "This task is still running. Wait for its result with check-delegated-work before requesting further changes against the acceptance criteria."),
+  delegateFollowUps: internalPrompt("system:agent-host", "tool.feedback.delegate-follow-ups",
+    "The limit of {{limit}} follow-ups has been reached. If the work still falls short, stop it and tell the person what is missing."),
+  delegateEnded: internalPrompt("system:agent-host", "tool.feedback.delegate-ended",
+    "The original work ended or was transferred. No further delegation is available from it."),
+  delegateBoard: internalPrompt("system:agent-host", "tool.feedback.delegate-board",
+    "This runtime has no work graph. It cannot delegate or track subtasks."),
+} as const;
+
+export type DelegationRefusal = keyof typeof DELEGATION_REFUSALS;
+
+export const isDelegationRefusal = (reason: unknown): reason is DelegationRefusal =>
+  typeof reason === "string" && Object.hasOwn(DELEGATION_REFUSALS, reason);
+
 /** Only the correction or receipt actually returned to the SDK belongs on the next send.
  * Schemas, argument excerpts and owner diagnostics stay separate in the tool result. */
 export const GATEWAY_FEEDBACK = {
+  ...DELEGATION_REFUSALS,
+  deliveryRecorded: internalPrompt("system:agent-host", "tool.feedback.delivery-recorded",
+    "Checks recorded: {{recorded}}. Submitted checks skipped because their requirements were unchanged: {{skipped}}. See the returned version and item statuses. The person reviews each item. Hand back your result in one or two sentences without declaring it accepted."),
   readOnly: internalPrompt("system:agent-host", "tool.feedback.read-only",
     "This role may only read."),
   readRequired: internalPrompt("system:agent-host", "tool.feedback.read-required",
@@ -19,9 +70,9 @@ export const GATEWAY_FEEDBACK = {
   removed: internalPrompt("system:agent-host", "tool.feedback.removed",
     "That capability is not offered here any more (switched off for you, removed, or no longer offered to agents); nothing ran. Do not use a different capability to do the same thing: tell the person it was not done and why, and let them decide."),
   missing: internalPrompt("system:agent-host", "tool.feedback.missing",
-    "No capability with that exact identity is offered here (this round never found it; it may not exist under that name); nothing ran. Look it up with find-capabilities and use the identity it returns."),
+    "No capability with that exact identity is offered here (this round never found it; it may not exist under that name); nothing ran."),
   providerMismatch: internalPrompt("system:agent-host", "tool.feedback.provider-mismatch",
-    "offers no capability with that id; nothing ran. It is offered here by provider"),
+    "The requested provider offers no capability with that id. Nothing ran. The matching providers are listed in offered_by."),
   lookup: internalPrompt("system:agent-host", "tool.feedback.lookup",
     "Look it up with find-capabilities and use the exact identity (capability_id, provider_id) it returns."),
   unavailable: internalPrompt("system:agent-host", "tool.feedback.unavailable",
@@ -82,10 +133,6 @@ export const GATEWAY_FEEDBACK = {
     "Give for_event or track, not both."),
   requirements: internalPrompt("system:agent-host", "tool.feedback.requirements",
     "\"requirements\" must be a list."),
-  reportRange: internalPrompt("system:agent-host", "tool.feedback.report-range",
-    "Invalid report range"),
-  noReport: internalPrompt("system:agent-host", "tool.feedback.no-report",
-    "Report unavailable"),
   memoryUnavailable: internalPrompt("system:agent-host", "tool.feedback.memory-unavailable",
     "This work has no {{tool}} tool. Tell the person or the delegating work that no memory was kept or forgotten."),
   idList: internalPrompt("system:agent-host", "tool.feedback.id-list",

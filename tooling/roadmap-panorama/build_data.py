@@ -6,7 +6,7 @@ from pathlib import Path
 
 G, R, OUT = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(G))
-from data import N, L, M1_HARD, M1_PART, FINAL, M1, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
+from data import N, L, M1_HARD, M1_PART, FINAL, M1, LATER_BATCHES, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
 from roadmap import USES_COMMON, assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
 
 sha = sys.argv[4]
@@ -66,7 +66,11 @@ if M1 in nodes and nodes[M1]['reviewedSource']:
     if new_stage_two:
         note(nodes[M1],'阶段 2 新增交付项，请核对阶段关口应等待的步骤：'+'、'.join(new_stage_two))
 if FINAL in nodes and nodes[FINAL]['reviewedSource']:
-    nodes[FINAL]['deps'] = [u for u in nodes if u != FINAL and not u.startswith(('SRV','REL')) and not (u in MOVED and nodes[u]['reviewedSource'])]
+    nodes[FINAL]['deps'] = [
+        u for u, node in nodes.items()
+        if u != FINAL and not u.startswith(('SRV','REL')) and node['b'] not in LATER_BATCHES
+        and not (u in MOVED and node['reviewedSource'])
+    ]
 for u, labels in DECISION_78_ORDER.items():
     if u not in nodes or nodes[u].get('cross'):
         continue

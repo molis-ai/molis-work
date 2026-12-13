@@ -123,7 +123,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
   let closed = false;
   // A deleted project's entries leave the index with it; the index is derived, so this needs no label in the dialog.
-  projectDeletedHooksFor(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); } });
+  const disposeProjectOwner = projectDeletedHooksFor(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); } });
   const read = async (projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]) => {
     const reference = ports.project(projectId);
     if (!reference) return picked.map(() => null);
@@ -150,6 +150,6 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
     knowledgeCatalog: (projectId, views, words, access) => knowledge.catalog(projectId, views, words, access),
     knowledgeSettled: projectId => knowledge.settled(projectId),
-    close: async () => { closed = true; stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
+    close: async () => { closed = true; disposeProjectOwner(); stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
   };
 }

@@ -10,7 +10,7 @@ import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from
 import type { WebRequestContext } from "./web-route-table.js";
 import { molisWorkHostProjectReference } from "./project-host.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";
 
 const historyLimit = 100;
@@ -107,7 +107,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
         ...(url.searchParams.has("project") ? { project_id: projectId } : {}) });
     } else { sendLocalWebJson(response, 405, { error: "不支持此方法" }); }
   } catch (error) {
-    if (!response.destroyed) respondLocalWebRefusal({ respond: (status, body) => sendLocalWebJson(response, status, body) }, error);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
 }

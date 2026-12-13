@@ -353,7 +353,7 @@ function safeEndpointPatternProblem(source: string): string | null {
   }
   const readBraceQuantifier = (index: number): { end: number; repeatsMultiple: boolean } | "too_large" | null => {
     if (source[index] !== "{") return null;
-    const match = /^\{(\d+)(?:,(\d*))?\}/u.exec(source.slice(index));
+    const match = /^\{(\d+)(?:,(\d*))?\}\??/u.exec(source.slice(index));
     if (!match) return null;
     const min = Number(match[1]);
     const maxRaw = match[2];
@@ -373,19 +373,23 @@ function safeEndpointPatternProblem(source: string): string | null {
       if (!next) return "正则表达式转义不完整";
       if (!inClass && ((next >= "1" && next <= "9") || next === "k")) return "正则表达式不能使用反向引用";
       i += 1;
-      if (!inClass) lastAtom = "char";
+      if (!inClass) { lastAtom = "char"; lastGroup = null; }
       continue;
     }
     if (inClass) {
-      if (ch === "]") { inClass = false; lastAtom = "char"; }
+      if (ch === "]") { inClass = false; lastAtom = "char"; lastGroup = null; }
       continue;
     }
     if (ch === "[") { inClass = true; lastGroup = null; continue; }
     if (ch === "(") {
       if (source[i + 1] === "?") {
         const marker = source[i + 2];
-        if (marker === "=" || marker === "!" || (marker === "<" && (source[i + 3] === "=" || source[i + 3] === "!"))) {
-          return "正则表达式不能使用环视断言";
+        if (marker === ":") {
+          i += 2;
+        } else if (marker === "<" && source[i + 3] !== "=" && source[i + 3] !== "!") {
+          i += 2;
+        } else {
+          return "正则表达式不能使用环视断言或扩展分组";
         }
       }
       stack.push({ hasQuantifier: false, hasAlternation: false });
@@ -413,18 +417,18 @@ function safeEndpointPatternProblem(source: string): string | null {
       if (ch === "{") {
         const brace = readBraceQuantifier(i);
         if (brace === "too_large") return "正则表达式重复次数超过安全上限";
-        if (!brace) { lastAtom = "char"; continue; }
+        if (!brace) { lastAtom = "char"; lastGroup = null; continue; }
         i = brace.end;
         repeatsMultiple = brace.repeatsMultiple;
+      } else if (source[i + 1] === "?") {
+        i += 1;
       }
-      if (lastAtom === "quantifier" && ch === "?") continue;
-      if (lastAtom === "quantifier") return "正则表达式包含连续量词";
-      if (repeatsMultiple) {
-        if (lastAtom === "group" && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
-          return "正则表达式包含嵌套量词或重复分支，存在性能风险";
-        }
-        stack[stack.length - 1]!.hasQuantifier = true;
+      if (lastAtom === "quantifier" || lastAtom === "none") return "正则表达式包含连续量词";
+      if (repeatsMultiple && lastAtom === "group" && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
+        return "正则表达式包含嵌套量词或重复分支，存在性能风险";
       }
+      // Mark ANY quantifier (including `?` and `{0,1}`) so repeated groups like `(a?a)+` cannot bypass nesting detection.
+      stack[stack.length - 1]!.hasQuantifier = true;
       lastAtom = "quantifier";
       lastGroup = null;
       continue;
@@ -432,6 +436,7 @@ function safeEndpointPatternProblem(source: string): string | null {
     lastAtom = "char";
     lastGroup = null;
   }
+  if (inClass || stack.length !== 1) return "正则表达式括号不匹配";
   return null;
 }
 

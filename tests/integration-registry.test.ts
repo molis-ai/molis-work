@@ -851,11 +851,14 @@ test("P1-27 parsePluginManifest rejects ReDoS mcp.endpoint_pattern and C-06 stdi
     })],
   });
 
-  // ReDoS endpoint_pattern patterns must be rejected
+  // ReDoS endpoint_pattern patterns (including optional-inside-repeat exponential backtracking) must be rejected
   for (const badPattern of [
     "^https://(a+)+\\.example\\.com$",
     "^https://([a-z]+)*\\.example\\.com$",
     "^https://(a|aa)+\\.example\\.com$",
+    "^https://(a?a)+\\.example\\.com$",
+    "^https://(a{0,1}a)+\\.example\\.com$",
+    "^https://([a-z]?[a-z])+\\.example\\.com$",
     "^https://(?=evil)a\\.example\\.com$",
     "^https://(a)\\1\\.example\\.com$",
     "^https://" + "a".repeat(260) + "\\.example\\.com$",
@@ -867,8 +870,9 @@ test("P1-27 parsePluginManifest rejects ReDoS mcp.endpoint_pattern and C-06 stdi
     );
   }
 
-  // Linear endpoint_pattern is accepted
+  // Linear endpoint_pattern (including non-repeated optional non-capturing group) is accepted
   assert.doesNotThrow(() => parsePluginManifest(mcpEndpointService("^https://[a-z0-9-]+\\.example\\.com/mcp$")));
+  assert.doesNotThrow(() => parsePluginManifest(mcpEndpointService("^https://(?:sandbox/)?[a-z0-9-]+\\.example\\.com/mcp$")));
 
   // C-06 startup-code env vars and relative/templated PATH in stdio.environment must be rejected
   const badEnvs: Array<Record<string, string>> = [

@@ -11,6 +11,8 @@ export interface ProjectWorkspaceHttpContext {
   actions: BoundActionClient;
   readBody(): Promise<Record<string, unknown>>;
   respond(status: number, body: unknown): void;
+  /** Raw JSON responder for already-localized `respondLocalWebRefusal` bodies, avoiding double localization. */
+  respondRefusal?(status: number, body: unknown): void;
   /** Opens the system folder window on the computer running this host. */
   pickDirectory(): ReturnType<typeof pickLocalDirectory>;
   /** What the page draws besides the directories: the project's default location and whether it is made yet (`directoryPage`), from the directories already read for this request. */
@@ -73,7 +75,7 @@ async function directories(context: ProjectWorkspaceHttpContext) {
     if (!definition || Object.keys(body).some(key => key !== "change" && key !== "input")) { context.respond(400, { error: "目录改动无效" }); return; }
     context.respond(200, await answer(await context.actions.invoke(definition, body.input as never)));
   } catch (error) {
-    respondLocalWebRefusal(context, error);
+    respondLocalWebRefusal({ respond: (status, body) => (context.respondRefusal ?? context.respond)(status, body) }, error);
   }
 }
 

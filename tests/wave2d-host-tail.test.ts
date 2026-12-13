@@ -38,6 +38,10 @@ import { effectivePageDirectory, pagePluginDirectory } from "../apps/local-host/
 import { registeredInstallationText } from "../apps/local-host/dist/ui-text-provider.js";
 import { declaredProjectOwners } from "../apps/local-host/dist/project-deleted-owners.js";
 import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { assertSafeRegexPattern } from "../apps/local-host/dist/plugin-package.js";
+import { sendDeletionFailure } from "../apps/local-host/dist/web-project-deletion.js";
+import { handleProjectWorkspaceHttp } from "../apps/local-host/dist/project-workspace-http.js";
+import { sendLocalWebJson, writeLocalJson } from "../apps/local-host/dist/web-http.js";
 import { createOfficialIntegration } from "../plugins/official-integrations/catalog/dist/extension-entry.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
 import { catalogPluginUuid } from "../plugins/official-integrations/catalog/dist/plugin-uuids.js";
@@ -142,6 +146,20 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
   assert.equal(described.bound, true);
   assert.equal(described.auth_method, "oauth");
   assert.deepEqual(described.auth_context, { account_id: "acct-42", org_slug: "acme" });
+
+  // Cross-service OAuth lookup must NOT leak auth_method, auth_context, or origin from another service's connection.
+  const crossServicePort = sourceAccountRequests(home, {
+    connection_id: connId,
+    service_id: "github",
+    origins: ["https://api.github.com"],
+    install_id: undefined,
+    granted: () => true,
+  });
+  const crossDescribed = await crossServicePort.describe();
+  assert.equal(crossDescribed.state, "disconnected");
+  assert.equal(crossDescribed.auth_method, undefined);
+  assert.equal(crossDescribed.auth_context, undefined);
+  assert.equal(crossDescribed.origin, undefined);
 
   // Token connections preserve exact S-95 shape without auth_method / auth_context keys.
   const tokenConn = withConnectorConnections(home, store =>
@@ -277,20 +295,54 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "account switch prevented onboarding dismiss write");
 });
 
-test("P2 sendUnhandledWebError does not double-localize a keyed refusal body", () => {
-  const res = fakeResponse();
-  runWithLocale("en", () => {
-    const specific = new ActionError("account.switched", "raw internal", {
-      kind: "conflict",
-      text_key: "workbench.onboarding.confirm-which-onboarding-section-want-dismiss",
-    });
-    sendUnhandledWebError(res.response, specific);
+test("P2 sendUnhandledWebError, sendDeletionFailure, and project-workspace refusals do not double-localize keyed refusals", async () => {
+  const specific = new ActionError("account.switched", "raw internal", {
+    kind: "conflict",
+    text_key: "workbench.onboarding.confirm-which-onboarding-section-want-dismiss",
   });
+  const res = fakeResponse();
+  runWithLocale("en", () => { sendUnhandledWebError(res.response, specific); });
   assert.equal(res.status(), 409);
-  const body = res.json();
-  assert.equal(body.code, "account.switched");
-  // Must preserve the specific workbench key sentence instead of overwriting it with generic account.switched wording
-  assert.match(String(body.error), /onboarding/i);
+  assert.equal(res.json().code, "account.switched");
+  assert.match(String(res.json().error), /onboarding/i);
+
+  const delRes = fakeResponse();
+  runWithLocale("en", () => { sendDeletionFailure(delRes.response, specific); });
+  assert.equal(delRes.status(), 409);
+  assert.equal(delRes.json().code, "account.switched");
+  assert.match(String(delRes.json().error), /onboarding/i);
+
+  const wsRes = fakeResponse();
+  await runWithLocale("en", () => handleProjectWorkspaceHttp({
+    method: "GET",
+    pathname: "/api/project-settings/directories",
+    hasProject: true,
+    actions: {
+      discover: async () => [],
+      discoverOne: async () => undefined,
+      invoke: async () => { throw specific; },
+    },
+    readBody: async () => ({}),
+    respond: (status, body) => sendLocalWebJson(wsRes.response, status, body),
+    respondRefusal: (status, body) => writeLocalJson(wsRes.response, status, body),
+    pickDirectory: async () => ({ status: "cancelled" }),
+    defaultOutput: async () => ({ workspace_id: "out", made: true }),
+  }));
+  assert.equal(wsRes.status(), 409);
+  assert.equal(wsRes.json().code, "account.switched");
+  assert.match(String(wsRes.json().error), /onboarding/i);
+});
+
+test("P1-27 assertSafeRegexPattern blocks optional-inside-repeat exponential ReDoS while allowing non-repeated optional groups", () => {
+  for (const bad of [
+    "^https://(a?a)+\\.example\\.com$",
+    "^https://(a{0,1}a)+\\.example\\.com$",
+    "^https://([a-z]?[a-z])+\\.example\\.com$",
+    "^https://(a+)+\\.example\\.com$",
+  ]) {
+    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid" }, bad);
+  }
+  assert.doesNotThrow(() => assertSafeRegexPattern("^https://(?:sandbox/)?[a-z0-9-]+\\.example\\.com$", "test"));
 });
 
 test("P2 external plugin localePacks work in inactive/home directories and dynamic project deletion hooks", async t => {

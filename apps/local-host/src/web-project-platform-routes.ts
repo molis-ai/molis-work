@@ -52,7 +52,7 @@ import { handlePluginTrustHttp } from "./plugin-trust-http.js";
 import { handlePlacementHttp } from "./placement-http.js";
 import { handleContextualHttp } from "./contextual/contextual-http.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
+import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, requestHeader, writeLocalJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { assistantPortsFor } from "./web-catalog-index-routes.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -151,6 +151,7 @@ export const workspaceMembershipRoute: WebRoute<ProjectRuntimeContext> = { id: "
   handleProjectWorkspaceHttp({ method: request.method, pathname: url.pathname, hasProject: Boolean(options.project),
     actions: bindLocalWebActions(localHost, hostReference, ["projects:settings"]),
     readBody: () => readBody(request), respond: (status, body) => sendJson(response, status, body),
+    respondRefusal: (status, body) => writeLocalJson(response, status, body),
     pickDirectory: () => pickLocalDirectory(),
     defaultOutput: read => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => defaultOutputOf(catalog, options.project!.project_id, read)) }) };
 

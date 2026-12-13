@@ -465,14 +465,16 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
         if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
-        const state = connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
-        const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
-        const rawOAuthContext = connection.auth_method === "oauth" ? apiOAuthContext(home, connection.connection_id) : undefined;
+        const matchesService = connection.service_id === call.service_id;
+        const state = matchesService ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
+        const origin = matchesService && service?.tenant ? store.targetOrigin(connection.connection_id) : null;
+        const isOAuth = matchesService && connection.auth_method === "oauth";
+        const rawOAuthContext = isOAuth ? apiOAuthContext(home, connection.connection_id) : undefined;
         const safeContext = rawOAuthContext ? safePublicOAuthContext(rawOAuthContext) : undefined;
         return {
           bound: true, display_name: connection.display_name, state,
           ...(origin ? { origin } : {}),
-          ...(connection.auth_method === "oauth" ? { auth_method: "oauth" as const } : {}),
+          ...(isOAuth ? { auth_method: "oauth" as const } : {}),
           ...(safeContext ? { auth_context: safeContext } : {}),
         };
       }, true) ?? { bound: true, state: "disconnected" };

@@ -511,6 +511,31 @@ test("fixed model instructions cannot slip into a host message, a child, a steer
   assert.deepEqual(inlineInstructions(path, 'port.steer({ text: input }); send({ role: "user", content: message });'), []);
 });
 
+test("tool hints, parameter examples and denied receipts count even when their text is local to a helper", () => {
+  const path = "horizontal/example/src/pack.ts";
+  for (const expression of [
+    'add({ registration: { name, description: raw, parameters, effectKind: "read" } })',
+    'add({ name, description, parameters: { properties: { field: option } }, effectKind })',
+    'add({ name, description, parameters: options, effectKind: "external_send" })',
+    'const offer = parameters => ({ name, parameters, effectKind }); offer(options)',
+    'function offer(parameters) { return { name, parameters, effectKind }; } offer({ properties: { item: option } })',
+    'add({ kind: "deny" as const, why: hidden })', 'answer({ admit: false, code, note: hidden })',
+    'throw createPrologueError("TOOL_ARGUMENTS_INVALID", hidden)',
+    'return JSON.stringify({ result, note: hidden })', 'return JSON.stringify({ unchecked: raw })',
+  ]) {
+    const result = inlineInstructions(path, `function run() {
+      const raw = "Use only this value", hidden = raw, option = { type: "string", description: hidden };
+      const options = { properties: { item: { type: "string", examples: [raw] } } };
+      ${expression};
+    }`);
+    assert.equal(result.length, 1, expression);
+  }
+  assert.deepEqual(inlineInstructions(path, `
+    const display = { name, description: "A button for the person" };
+    add({ name, description: view.description, parameters: { properties: { id: { type: "string", enum: ["read"] } } }, effectKind });
+    return JSON.stringify({ note: userInput, code: "skipped" });`), []);
+});
+
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
   "plugins/native/inbox/src/pages.ts · createInboxPagesHandlers · instructions": "127-2b(pages) after 91-0c",

@@ -2010,6 +2010,8 @@ test("system directory, blocked action and round report use the same model contr
     assert.ok(!JSON.stringify(sent).includes(title));
     assert.equal(catalog.candidates[0].provider_id, provider.provider_id);
     assert.equal(catalog.capabilities.find((item: { available?: boolean }) => item.available === false).reason, "actions.connection_required");
+    assert.ok(tool.description.includes(provider.provider_id) && tool.description.includes(report.capability_id));
+    assert.ok(tool.description.includes("Submit the result."));
     assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: { type: "string", description: "Task name" } }, examples: schema.examples });
     assert.equal(report.action.input_schema.title, title);
     modelViews.push(sent);

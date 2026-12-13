@@ -72,7 +72,7 @@ export interface ImagesState {
   listSeq: number;
   loadSeq: number;
   resultSignature: string;
-  copyDraft?: { field: HTMLTextAreaElement; form: FormDraft; restored: Promise<boolean> };
+  copyDraft?: { key: string; field: HTMLTextAreaElement; form: FormDraft; restored: Promise<boolean> };
   connectionCardSignal?: AbortSignal;
 }
 

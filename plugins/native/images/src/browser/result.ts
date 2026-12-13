@@ -130,8 +130,9 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
     const status = text("p", "", "images-result-meta");
     status.hidden = true;
     el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
-    const form = formDraft(new DraftStore(page.host.drafts), `copy:${s.context}:${job.id}`, el.result, { status });
-    s.copyDraft = { field: caption, form, restored: form.restore() };
+    const key = `copy:${s.context}:${job.id}`;
+    const form = formDraft(new DraftStore(page.host.drafts), key, el.result, { status });
+    s.copyDraft = { key, field: caption, form, restored: form.restore() };
   } else el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
     el.result.append(text("p", `${job.aspect_ratio ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));

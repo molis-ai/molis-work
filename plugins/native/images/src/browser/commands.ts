@@ -76,10 +76,14 @@ async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string)
     field.readOnly = true;
     try {
       const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt });
-      // A refresh may already have redrawn the copy. Its draft can still be loading, and a later edit must survive.
-      const open = page.s.context === context && page.s.jobId === id ? page.s.copyDraft : undefined;
-      await open?.restored;
-      const editor = open && page.s.copyDraft === open ? open : submitted;
+      // A refresh or a return to this copy can replace its editor during restoration.
+      // Wait for that editor's existing read so clearing also updates the baseline of the next edit.
+      const current = () => page.s.copyDraft?.key === submitted.key ? page.s.copyDraft : submitted;
+      let editor;
+      do {
+        editor = current();
+        await editor.restored;
+      } while (editor !== current());
       if (editor.field.value === prompt) await editor.form.clear();
       if (!page.life.alive || page.projectId() !== context) return;
       rememberJob(page, job);

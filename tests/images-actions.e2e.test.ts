@@ -193,6 +193,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
         if (!lateDraft && kind === "generated_image") await input("[data-images-copy-text]", next);
         if (lateDraft) await waitFor("!!window.imageSave.read");
         await evaluate("window.imageSave.finish()");
+        // Leave and reopen the recipe while the previous editor is still awaiting its read.
+        if (lateDraft && kind === "image_job") await reopen(title);
         if (lateDraft) await evaluate("window.imageSave.read()");
         await waitFor("!window.imageSave.button.disabled && !document.querySelector('[data-images-note]').hidden && !document.querySelector('[data-images-note]').classList.contains('is-error')");
       };
@@ -203,6 +205,12 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
       await saveAfterRefresh(next, true);
       assert.equal(await evaluate("window.imageDrafts.read(window.imageSave.key)"), null, "a late draft read does not resurrect submitted text");
+      if (kind === "image_job") {
+        const continued = label + " 3";
+        await input("[data-images-copy-text]", continued);
+        await reopen(continued);
+        await saveAfterRefresh(continued, false);
+      }
       await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
       await click("[data-images-workspace] [data-images-refresh]");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");

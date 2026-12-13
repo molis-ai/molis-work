@@ -122,6 +122,7 @@ test("Workflows example uses a registered preset until its instructions are edit
   });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser;
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
   const source = createLocalFeedSourceService(browser.store.db, projectId!).register({
     kind: "research_library", repository: "molis-ai/research-library", research_source: "workflow-example",
@@ -136,18 +137,43 @@ test("Workflows example uses a registered preset until its instructions are edit
   const words = (locale: string) => pageTextForPacks(locale, [shippedPagePack("workflows", locale)]);
   const example = (locale: string) => words(locale)("workflows.example.instructions");
   const field = "[data-wf-link-field=instructions]";
-  let id = "";
-  for (const [locale, operation] of [["zh", "create"], ["en", "edit-prompt"], ["ja", "recreate"], ["ja", "edit-link"], ["zh", "reopen"]] as const) {
-    if (operation === "edit-prompt") register.save(key, edited, editor);
-    if (operation === "recreate") {
-      register.reset(key, editor);
-      // The sample is offered in an empty list. Start a new one with a different creation language.
-      await web.post(path + "/" + id + "/delete", {});
-      id = "";
-    }
+  let activeLocale = "";
+  const openList = async (locale: string) => {
+    if (activeLocale === locale) return;
     const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}`);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${next}` }, sessionId));
     await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+    activeLocale = locale;
+  };
+  const checkRecord = async (locale: string, instructions?: string) => {
+    await waitFor("document.querySelector('[data-wf-frame-slot]:not(.is-loading)')");
+    await click('[data-wf-vchain] [data-wf-step="1"]');
+    await waitFor("document.querySelector('[data-testid=handoff-rule]')?.checkVisibility()");
+    const text = words(locale);
+    const [label, value, record] = await evaluate<[string, string, string]>(`[
+      document.querySelector('[data-testid=handoff-rule-label]').innerText,
+      document.querySelector('[data-testid=handoff-rule]').innerText,
+      document.querySelector('[data-wf-handoff]').innerText
+    ]`);
+    if (instructions === undefined) {
+      assert.equal(label, text("workflows.handoff.preset"));
+      assert.equal(value, text("workflows.example.one-page-brief"));
+      assert.ok(!record.includes(example(locale)) && !record.includes(edited));
+    } else {
+      assert.equal(label, text("workflows.handoff.instruction"));
+      assert.equal(value, instructions);
+    }
+    await click("[data-wf-action=back-to-flow]");
+    await waitFor("document.querySelector('.wf-editor')");
+  };
+  const backToList = async () => {
+    await click("[data-wf-action=back]");
+    await waitFor("document.querySelector('[data-workflows=workbench]').dataset.wfMode === 'list'");
+  };
+  let id = "";
+  for (const [locale, operation] of [["zh", "create"], ["en", "edit-prompt"], ["ja", "recreate"], ["ja", "edit-link"], ["zh", "reopen"]] as const) {
+    if (operation === "edit-prompt") register.save(key, edited, editor);
+    await openList(locale);
     const button = id ? `[data-wf-open="${id}"]` : "[data-wf-action=example]";
     await waitFor(`document.querySelector('${button}')`);
     if (!id) assert.deepEqual(await evaluate("[...document.querySelectorAll('.wf-example i')].map(i => i.textContent)"),
@@ -169,8 +195,9 @@ test("Workflows example uses a registered preset until its instructions are edit
       await waitFor("document.querySelector('[data-wf-readiness]').dataset.ready === 'true'");
     }
     await click("[data-wf-action=start]");
-    const radio = `input[name=start][value="${item.item_id}"]`;
-    await waitFor(`document.querySelector('${radio}')`);
+    // A previous run's closed dialog keeps its options while the newly edited link is being saved.
+    const radio = `dialog[open] input[name=start][value="${item.item_id}"]`;
+    await waitFor(`document.querySelector('${radio}')?.checkVisibility()`);
     await click(radio);
     await click("[data-wf-dialog-submit]");
     const first = '[data-wf-action=continue][data-index="0"]', second = '[data-wf-action=continue][data-index="1"]';
@@ -186,10 +213,8 @@ test("Workflows example uses a registered preset until its instructions are edit
     assert.equal(model!.requests.length, before);
     await click(second);
     await waitFor("document.querySelector('[data-wf-stage-head] .wf-muted')?.textContent === 'Brief'", 20_000);
-    await waitFor("document.querySelector('[data-wf-frame-slot]:not(.is-loading)')");
-    await click('[data-wf-vchain] [data-wf-step="1"]');
-    await waitFor("document.querySelector('.wf-record .wf-rule')");
-    assert.equal(await evaluate("document.querySelector('.wf-record .wf-rule').innerText"), displayed);
+    await checkRecord(locale, preset ? undefined : displayed);
+    await backToList();
     const saved = (await web.get<{ instance: WorkflowInstance }>(path + "/instances/" + run)).instance;
     assert.equal(saved.status, "done");
     assert.equal(saved.steps[0]?.handoff?.actor, "function");
@@ -208,9 +233,25 @@ test("Workflows example uses a registered preset until its instructions are edit
     assert.deepEqual(notices.map(row => row.call_id), calls.map(row => row.call_id));
     assert.equal(calls[0]!.user_revision !== null, operation === "edit-prompt");
     assert.doesNotMatch(JSON.stringify([calls, notices]), /PRIVATE_MESSAGE|PRIVATE_BODY|fixture-local-model-key/u);
-    await click("[data-wf-action=back-to-flow]");
-    await waitFor("document.querySelector('.wf-editor')");
-    await click("[data-wf-action=back]");
-    await waitFor("document.querySelector('[data-workflows=workbench]').dataset.wfMode === 'list'");
+
+    // Reopen the same delivered handoff after restoring the prompt or switching away from the language the person typed in.
+    if (operation === "edit-prompt" || operation === "edit-link") {
+      if (operation === "edit-prompt") register.reset(key, editor);
+      const language = operation === "edit-prompt" ? "ja" : "zh";
+      await openList(language);
+      await click(`[data-wf-open="${id}"]`);
+      await click(`[data-wf-open-instance="${run}"]`);
+      await waitFor(`document.querySelector('.wf-run')?.dataset.id === '${run}'`);
+      await checkRecord(language, preset ? undefined : displayed);
+      assert.equal(model!.requests.length, before + 1);
+      assert.deepEqual(register.uses(key), calls);
+      if (operation === "edit-prompt") {
+        // The sample is offered in an empty list. Create the next one in the new language.
+        await click("[data-wf-action=delete]");
+        await click("[data-wf-dialog-submit]");
+        await waitFor("document.querySelector('[data-wf-action=example]')");
+        id = "";
+      } else await backToList();
+    }
   }
 });

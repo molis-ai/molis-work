@@ -93,7 +93,7 @@ export interface WorkflowHandoff {
   readonly input: WorkflowPayload;
   /** What arrived at the next step. For AI this is what it organised; people can read it here. */
   readonly output: WorkflowPayload;
-  /** AI: the instruction it followed. Function: the rule. Manual: nothing. */
+  /** AI: the selected preset or the person’s own instructions. Function: the rule. Manual: nothing. */
   readonly rule?: string | { readonly preset: typeof BRIEF_PRESET } | Pick<WorkflowLink, "title_template" | "body_template">;
   /** Judgment: the rule's answer; the content only went on because the answer was one of `pass`. */
   readonly verdict?: WorkflowVerdict;

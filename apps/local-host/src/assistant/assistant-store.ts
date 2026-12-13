@@ -277,15 +277,14 @@ export class AssistantStore {
     return work;
   }
 
-  /** Only a Host-opened report may be retried. A first turn by a person always takes the conversation out of this set. */
-  pendingReport(actorId: string, projectId: string): { work: StoredWork; recorded: boolean } | null {
-    const row = this.db.prepare(`SELECT w.body, r.run_id FROM assistant_works w
-      LEFT JOIN assistant_rounds r ON r.work_id=w.work_id AND r.position=1
-      WHERE w.actor_id=? AND w.archived=0 AND json_extract(w.body,'$.scope.project_id')=?
-        AND json_extract(w.body,'$.executor.kind')='assistant' AND json_type(w.body,'$.report.pending')='array'
-        AND (r.run_id IS NULL OR (json_extract(r.body,'$.report_only')=1 AND json_array_length(w.body,'$.report.pending')>0))
-      ORDER BY w.updated_at DESC LIMIT 1`).get(actorId, projectId);
-    return row ? { work: readStoredWork(row.body), recorded: row.run_id !== null } : null;
+  /** A pending receipt belongs to the accepted run, even after archiving, executor changes or a later user turn. */
+  pendingReports(actorId: string, projectId: string): Array<{ work: StoredWork; first?: "report" | "ordinary" }> {
+    return this.db.prepare(`SELECT w.body,
+      (SELECT CASE WHEN json_extract(r.body,'$.report_only')=1 THEN 'report' ELSE 'ordinary' END
+        FROM assistant_rounds r WHERE r.work_id=w.work_id ORDER BY position LIMIT 1) AS first
+      FROM assistant_works w WHERE w.actor_id=? AND json_extract(w.body,'$.scope.project_id')=?
+        AND json_type(w.body,'$.report.pending')='array' ORDER BY w.updated_at DESC`).all(actorId, projectId)
+      .map(({ body, first }) => ({ work: readStoredWork(body), ...(first === "report" || first === "ordinary" ? { first } : {}) }));
   }
 
   get(actorId: string, workId: string): StoredWork {
@@ -331,8 +330,9 @@ export class AssistantStore {
     return next;
   }
 
-  addRound(workId: string, round: StoredRound): void {
-    const position = Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
+  addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
+    // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
+    const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
     this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(round)));
     this.#changed(workId);
   }

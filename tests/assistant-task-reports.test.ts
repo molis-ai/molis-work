@@ -119,7 +119,7 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
   const started: Array<{ work: string; text: string; facts: {title:string; outcome:string; detail?:string}[] }> = [], followed = new Set<string>(), opened: StoredWork[] = [];
-  const rounds = (on: AssistantStore) => new AssistantReportRounds({ latest: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
+  const rounds = (on: AssistantStore) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
     start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => followed });
   const reportRounds = rounds(store);
   const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
@@ -183,17 +183,22 @@ for (const [race, name] of [
   ["page", "a page with the same surface keeps its own caption, work and authority"],
   ["round", "a restart after runtime acceptance repairs the missing report round and sends only new tasks"],
   ["notice", "a restart during notices never starts an accepted report again"],
+  ["archive", "a restart after archiving an interrupted report does not replay it"],
+  ["speaking", "a restart after the person continued a report restores its first turn in order"],
+  ["live", "a restart while the accepted report is still running keeps the person out of that round"],
+  ["empty", "a restart reconciles a report even if the task table is empty"],
   ["none", "the report's round, started the real way (the service's own report, the Host's start), is stored marked as one that only reports"],
 ] as const) test(`RRC-01 ${name}`, { timeout: 90_000 }, async t => {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), "molis-report-real-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const calls: string[] = [];
-  const releaseModel = Promise.withResolvers<void>();
+  const releaseModel = Promise.withResolvers<void>(), inReport = Promise.withResolvers<void>();
   t.signal.addEventListener("abort", () => releaseModel.resolve(), { once: true });
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     calls.push(JSON.stringify(body.messages));
+    if (race === "live" && calls.length === 1) { inReport.resolve(); await releaseModel.promise; }
     if (calls.at(-1)!.includes("PERSON_RUNNING")) await releaseModel.promise;
     return reply(undefined, "整理周报已经办完。");
   }));
@@ -206,8 +211,10 @@ for (const [race, name] of [
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
     const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
-    if (race === "round" || race === "notice") {
-      const fault = t.mock.method(store, race === "round" ? "addRound" : "raiseNotice", () => { throw new Error("report interrupted"); });
+    if (race !== "page" && race !== "ordinary turn" && race !== "none") {
+      const speaks = race === "speaking" || race === "live";
+      const missingRound = race === "round" || speaks;
+      const fault = t.mock.method(store, missingRound ? "addRound" : "raiseNotice", () => { throw new Error("report interrupted"); });
       try { await assert.rejects(service.reports.report(report, P), /report interrupted/u); }
       finally { fault.mock.restore(); }
       const [first] = store.list("user");
@@ -215,27 +222,48 @@ for (const [race, name] of [
       const ref = { runtime_id: "prologue", session_id: first.session_id };
       const started = (await adapter.readSession(ref)).latest_run!;
       assert.equal(started.frozen.role_id, ASSISTANT_REPORT_ROLE_ID);
-      for (let i = 0; i < 300 && (await adapter.read(started.ref)).phase === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
-      assert.equal(store.rounds(first.work_id).length, race === "round" ? 0 : 1);
+      if (race === "live") await inReport.promise;
+      else for (let i = 0; i < 300 && (await adapter.read(started.ref)).phase === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(store.rounds(first.work_id).length, missingRound ? 0 : 1);
       assert.equal(store.openNotices("user").length, 0);
       const again = new AssistantStore(db);
       const restarted: AssistantService = new AssistantService(again, { personalSpace, pages: async () => ["home"], host: async () => host,
         authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, restarted.delegation(work)) }, "user");
       try {
+        const notices = () => db.prepare("SELECT work_id FROM assistant_notices WHERE dedupe LIKE 'task-report-%'").all().map(item => item.work_id).sort();
+        if (race === "archive") await restarted.archive(first.work_id, true);
+        if (speaks) {
+          const sent = await restarted.send({ work_id: first.work_id, text: "MY_NEXT_661", request_id: "report-later-person" }, { project_ref: P });
+          releaseModel.resolve();
+          assert.equal(sent.outcome, "started");
+          for (let i = 0; i < 300 && (await restarted.read(first.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        if (race === "empty") {
+          let changed!: (id: string) => void;
+          const watcher = new AssistantTaskReports({ changes: next => { changed = next; return () => {}; },
+            table: async () => table(), report: read => restarted.reports.report(read, P) });
+          watcher.start();
+          try { changed("p"); await watcher.idle(); } finally { watcher.close(); }
+          assert.deepEqual(notices(), [first.work_id], "the interrupted report's own receipt was missing");
+        }
+        const before = calls.length;
         // A new result can be in the same read. Never replace the original title or tell the first story twice.
         const next: TaskReport = { project_id: "p", tasks: [{ row: ended("FOLLOWING_661"), end: "done" }, ...report.tasks] };
         assert.equal(await restarted.reports.report(next, P), "reported");
         assert.equal(await restarted.reports.report(next, P), "none");
-        assert.deepEqual(again.rounds(first.work_id).map(round => [round.run_id, round.written_by, round.report_only, round.text]),
-          [[started.ref.run_id, "host", true, "整理周报"]]);
+        const original = again.rounds(first.work_id);
+        assert.deepEqual(original.map(round => round.text), speaks ? ["整理周报", "MY_NEXT_661"] : ["整理周报"]);
+        assert.deepEqual([original[0]!.run_id, original[0]!.written_by, original[0]!.report_only], [started.ref.run_id, "host", true]);
+        assert.equal(again.get("user", first.work_id).archived, race === "archive");
         const old = await runWithLocale("ja", () => restarted.read(first.work_id));
         assert.equal(old.work.title, "整理周报");
         assert.ok(old.rounds[0]?.text.includes(ORIGIN.title));
         const second = again.list("user").find(item => item.work_id !== first.work_id)!;
         assert.deepEqual(again.rounds(second.work_id).map(round => round.text), ["任务FOLLOWING_661"]);
-        assert.deepEqual(again.openNotices("user").map(item => item.work_id).sort(), [first.work_id, second.work_id].sort());
+        assert.deepEqual(notices(), [first.work_id, second.work_id].sort());
         for (let i = 0; i < 300 && (await restarted.read(second.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
-        assert.equal(calls.filter(messages => messages.includes("整理周报")).length, 1);
+        assert.equal(calls.length, before + 1);
+        assert.ok(!calls.at(-1)?.includes("整理周报"));
         assert.equal(calls.filter(messages => messages.includes("FOLLOWING_661")).length, 1);
       } finally { restarted.continuations.close(); }
       return;
@@ -306,7 +334,7 @@ for (const [race, name] of [
       runWithLocale(locale, async () => (await service.read(work.work_id)).work.origin!.title!)));
     assert.ok(calls.every(messages => !origins.some(title => messages.includes(title))));
     assert.equal(new Set(origins).size, 3);
-  } finally { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+  } finally { releaseModel.resolve(); service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test("RRC-01 RRC-02 rounds that only report neither use up nor start again what a work may do on its own, across a restart: it still stops at the cap", async () => {
@@ -407,7 +435,7 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
   const started: Array<{ work: string; text: string; facts: {title:string; outcome:string; detail?:string}[] }> = [], opened: StoredWork[] = [];
-  const rounds = (on: AssistantStore) => new AssistantReportRounds({ latest: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
+  const rounds = (on: AssistantStore) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
     start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => new Set() });
   const reportRounds = rounds(store);
   const notices = () => (db.prepare("SELECT work_id, body FROM assistant_notices ORDER BY created_at").all() as Array<{ work_id: string; body: string }>)
@@ -600,7 +628,7 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
   const store = new AssistantStore(db);
   let startError: Error | undefined;
   const startedTexts: string[] = [];
-  const rounds = new AssistantReportRounds({ latest: async () => assert.fail("no session created in this fixture"),
+  const rounds = new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"),
     store,
     actorId: "user",
     open: opener(store),
@@ -658,7 +686,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   try {
-    const rounds = new AssistantReportRounds({ latest: async () => assert.fail("no session created in this fixture"),
+    const rounds = new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"),
       store,
       actorId: "user",
       open: opener(store),
@@ -748,7 +776,7 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), opened: StoredWork[] = [];
   const refuse = Object.assign(new Error("no model"), { code: "agent.model_not_configured" });
   let starts: string[] = [];
-  const rounds = (start: (work: StoredWork) => Promise<void>) => new AssistantReportRounds({ latest: async () => assert.fail("no session created in this fixture"), store, actorId: "user", open: opener(store, opened), start, followed: async () => new Set() });
+  const rounds = (start: (work: StoredWork) => Promise<void>) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store, actorId: "user", open: opener(store, opened), start, followed: async () => new Set() });
   try {
     const open = { kind: "item" as const, surface: "demo", id: "t1", title: "整理周报", label: "打开" };
     assert.equal(await rounds(async () => { throw refuse; }).report({ project_id: "p", tasks: [{ row: row({ open }), end: "done" }] }, P), "noticed");

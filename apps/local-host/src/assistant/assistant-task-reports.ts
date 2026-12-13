@@ -151,9 +151,10 @@ export class AssistantTaskReports {
           });
         }
         if (this.#closed) return;
+        const reconcile = !this.#lastAt.has(projectId) || this.#pending.has(projectId);
         this.#lastAt.set(projectId, Date.now());
         try {
-          await this.#lookAt(projectId);
+          await this.#lookAt(projectId, reconcile);
           this.#clearRetry(projectId);
           this.#failures.delete(projectId);
         } catch {
@@ -171,7 +172,7 @@ export class AssistantTaskReports {
     });
   }
 
-  async #lookAt(projectId: string): Promise<void> {
+  async #lookAt(projectId: string, reconcile: boolean): Promise<void> {
     const table = await this.ports.table(projectId);
     // What ended in one read goes in one report (bounded per batch): the same end of the same task is reported once,
     // by this process, then by the notice the report raises for it (across restarts).
@@ -180,7 +181,11 @@ export class AssistantTaskReports {
       const key = JSON.stringify([projectId, row.id, end, row.updated_at]);
       return end && !this.#told.has(key) ? [{ row, end, key }] : [];
     });
-    if (!ended.length || this.#closed) {
+    if (this.#closed) return;
+    if (!ended.length) {
+      // On the first read after restart (or a failed batch) a provider may already have retired its row.
+      // Go through the same open-project gate. An empty batch only reconciles receipts and cannot start a run.
+      if (reconcile && await this.ports.report({ project_id: projectId, tasks: [] }) === "later") this.#lastAt.delete(projectId);
       this.#pending.delete(projectId);
       return;
     }
@@ -217,12 +222,12 @@ export interface ReportFact {
 export type ReportNotice = Pick<ReportFact, "title" | "origin" | "outcome"> & { key: string };
 
 interface ReportRoundPorts {
-  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "pendingReport" | "get" | "addRound" | "update">;
+  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "pendingReports" | "get" | "addRound" | "update">;
   actorId: string;
   /** A new conversation the system opens for the person in the project, titled by what ended. */
   open(project: LocalHostProjectReference, title: string, pending: ReportNotice[]): Promise<StoredWork>;
   /** The runtime may have accepted the first round just before the Host stopped. */
-  latest(work: StoredWork): Promise<AgentRunView | null>;
+  firstRun(work: StoredWork): Promise<AgentRunView | null>;
   /** Start the round that only reports, as the Host (`report_only`). */
   start(work: StoredWork, text: string, facts: ReportFact[]): Promise<unknown>;
   /** The jobs this person's works in the project follow: a row about one is that conversation's news. Read once per report. */
@@ -250,27 +255,28 @@ export class AssistantReportRounds {
   /** Reconcile an accepted round before deciding what is still news. Never replay it, retitle it or steer it. */
   async #waiting(projectId: string): Promise<StoredWork | null> {
     const { actorId, store } = this.ports;
-    const prior = store.pendingReport(actorId, projectId);
-    if (!prior) return null;
-    const { work, recorded } = prior;
-    const pending = work.report?.pending;
-    if (!pending) throw assistantErrors.state("汇报缺少原来的任务记录");
-    if (!recorded) {
-      if (!work.session_id) return work;
-      const run = await this.ports.latest(work);
-      const held = store.get(actorId, work.work_id);
-      if (held.revision !== work.revision) throw assistantErrors.conflict("汇报对话已更新，请重新读取");
-      if (!run) return work;
-      if (run.frozen.role_id !== ASSISTANT_REPORT_ROLE_ID || !pending.length) {
-        store.update(actorId, work.work_id, held.revision, { report: {} }, false);
-        return null;
+    let waiting: StoredWork | null = null;
+    for (const { work, first } of store.pendingReports(actorId, projectId)) {
+      const pending = work.report?.pending;
+      if (!pending) throw assistantErrors.state("汇报缺少原来的任务记录");
+      if (first === "report") {
+        this.#finish(work, pending);
+        continue;
       }
-      const tasks = pending.map(({ title, outcome, origin }) => ({ title, outcome, origin }));
-      store.addRound(work.work_id, { run_id: run.ref.run_id, written_by: "host", report_only: true, started_at: run.started_at,
-        text: tasks.map(task => task.title).join("\n"), opening: { kind: "report", tasks }, materials: [], context: null });
+      const run = work.session_id ? await this.ports.firstRun(work) : null;
+      if (store.get(actorId, work.work_id).revision !== work.revision) throw assistantErrors.conflict("汇报对话已更新，请重新读取");
+      if (run?.frozen.role_id === ASSISTANT_REPORT_ROLE_ID && pending.length) {
+        const tasks = pending.map(({ title, outcome, origin }) => ({ title, outcome, origin }));
+        store.addRound(work.work_id, { run_id: run.ref.run_id, written_by: "host", report_only: true, started_at: run.started_at,
+          text: tasks.map(task => task.title).join("\n"), opening: { kind: "report", tasks }, materials: [], context: null }, "restore-first");
+        this.#finish(work, pending);
+      } else if (run || first || work.archived || work.executor.kind !== "assistant") {
+        store.update(actorId, work.work_id, work.revision, { report: {} }, false);
+      } else {
+        waiting ??= work;
+      }
     }
-    this.#finish(work, pending);
-    return null;
+    return waiting;
   }
 
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {

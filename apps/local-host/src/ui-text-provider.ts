@@ -14,7 +14,6 @@ import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-import { effectiveManifestText } from "./effective-plugin-manifests.js";
 import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
 export { workbenchPlatformText };
@@ -233,11 +232,11 @@ export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?:
 
 /**
  * A plugin's name in the language of the scope under way (its `name_text`), built-in, installed or made in the studio alike: a built-in
- * reads the build's language files, any other the running release's own. The Manifest's `name` where no language is active or the
- * plugin gave no word for it. Display only.
+ * reads the build's language files, any other the running release's own (`running`, `effectiveManifestText`). The Manifest's `name`
+ * where no language is active or the plugin gave no word for it. Display only.
  */
-export function pluginDisplayName(manifest: PluginManifest): string {
-  return pluginNameWords(manifest, manifestWordResolver(registeredBuiltinText(manifest) ?? effectiveManifestText(manifest))).name;
+export function pluginDisplayName(manifest: PluginManifest, running: PluginTextReader | null): string {
+  return pluginNameWords(manifest, manifestWordResolver(registeredBuiltinText(manifest) ?? running)).name;
 }
 
 /** Safe resolver for optional Manifest `*_text` fields when the Host text provider and a display locale are active. */

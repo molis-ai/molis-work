@@ -148,9 +148,12 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_digest: value.digest, text: "伪造正文" });
     assert.equal((await request("/goals/foreign")).status, 400);
     await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never), { code: "goals.not_found" });
-    // A Goal too large for one material is refused as too large (413, agent.material_too_large), not as malformed input.
+    // Inline capacity does not restrict preview or the immutable snapshot.
     const oversized = await request("/goals/oversized");
-    assert.equal(oversized.status, 413, JSON.stringify(oversized.body));
+    assert.equal(oversized.status, 200);
+    assert.equal(oversized.body.material.delivery, "on-demand");
+    assert.equal(oversized.body.snapshot.goal.outcome, "长".repeat(21_000));
+    assert.deepEqual(requestData(oversized.body.material.text, "goal_snapshot"), oversized.body.snapshot);
     assert.equal(sessionCount(), 0);
     const choices = (await request("/goals")).body;
     assert.ok(choices.goals.some((item: any) => item.goal_id === "original"));

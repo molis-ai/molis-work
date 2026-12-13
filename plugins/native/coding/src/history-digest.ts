@@ -2,8 +2,8 @@ import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contra
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
-import { roundTaskText, type CodingRunView } from "./rounds.js";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
+import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLeafSteps } from "./recovery-parts.js";
 
 /**
@@ -62,7 +62,7 @@ export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextM
   const supplements = standingSupplements(runs);
   const sections = runs.flatMap((run, index) => [`## Round ${index + 1}`, joinMaterialText("Request:\n", roundTaskText(run)),
     ...supplements.filter(turn => turn.round === index + 1).map(turn => `Supplement (input ${turn.input_id}):\n${turn.text}`)]);
-  return { material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, ...paragraphs(sections) };
+  return planTextMaterial({ material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, ...paragraphs(sections) });
 }
 
 const changedFiles = (run: AgentRunView) =>
@@ -130,7 +130,11 @@ function round(run: CodingRunView, number: number, detailed: boolean, carried: b
 function standingSupplements(runs: readonly AgentRunView[]): Array<{ round: number; input_id: string; text: string }> {
   const latest = new Map<string, { round: number; input_id: string; text: string; state: string }>();
   runs.forEach((run, index) => {
-    for (const turn of run.turns) if (turn.kind === "user" && turn.steer && turn.text.trim()) latest.set(turn.steer.id, { round: index + 1, input_id: turn.steer.id, text: turn.text.trim(), state: turn.steer.state });
+    for (const turn of run.turns) {
+      if (!turn.steer) continue;
+      const text = personalSupplement(turn) ?? latest.get(turn.steer.id)?.text;
+      if (text?.trim()) latest.set(turn.steer.id, { round: index + 1, input_id: turn.steer.id, text, state: turn.steer.state });
+    }
   });
   return [...latest.values()].filter(entry => entry.state === "applied" || entry.state === "read").map(({ state: _state, ...entry }) => entry);
 }
@@ -232,15 +236,22 @@ export interface HistoryDigest extends MaterialText {
  */
 export async function writeHistoryDigest(runs: readonly CodingRunView[], task: MaterialText, draft: (material: string) => Promise<AgentDraftTextResult>,
   beforeWrite: () => Promise<void>, recordUsage: (usage: { input: number; output: number }) => void): Promise<HistoryDigest> {
-  const told = (account: MaterialText) => ({ account: account.text, rounds: runs.length, ...withDigest(account, task) });
-  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount(runs)), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
+  // Keep the visible account (also the seed for a future summary) free of injected evidence.
+  // The actual dispatch retains complete quoted material and its original attribution.
+  const told = (make: (source: readonly CodingRunView[]) => MaterialText) => {
+    const sent = make(runs);
+    const account = sent.material_notice_offsets?.length
+      ? make(runs.map(run => run.round?.model_origin ? { ...run, round: { ...run.round, model_origin: undefined } } : run)) : sent;
+    return { account: account.text, rounds: runs.length, ...withDigest(sent, task) };
+  };
+  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
   let answer: AgentDraftTextResult | undefined, failure: unknown;
   try { answer = await draft(historySummaryMaterial(runs)); } catch (error) { failure = error; }
   await beforeWrite();
   if (!answer) return fromRecords(failure);
   try {
     if (answer.usage) recordUsage(answer.usage);
-    return { ...told(modelAccount(runs, answer.text)), source: "model", truncated: answer.truncated, ...(answer.usage ? { usage: answer.usage } : {}) };
+    return { ...told(source => modelAccount(source, answer.text)), source: "model", truncated: answer.truncated, ...(answer.usage ? { usage: answer.usage } : {}) };
   } catch (error) { return fromRecords(error); }
 }
 

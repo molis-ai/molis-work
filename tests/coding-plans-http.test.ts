@@ -91,11 +91,12 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const makeRun = (id: string, role = "planner", text = JSON.stringify(content), submitted_result?: Record<string, unknown>): AgentRunView => ({
     ref: { session_id: "sdk-app", run_id: id }, phase: "completed", started_at: new Date().toISOString(), ended_at: new Date().toISOString(),
     ...(submitted_result ? { submitted_result } : {}),
-    turns: [{ turn_id: "u", kind: "user", text: "检查并修复边界", at: null, sequence: 1 }, { turn_id: "a", kind: "assistant", text, at: null, sequence: 2 }], activity: [], awaiting_input: [],
+    original_input: { written_by: "person", text: id === "proposal" ? "追加检查中文标点。" : "检查并修复边界" },
+    turns: [{ turn_id: "u", kind: "user", text: id === "proposal" ? "追加检查中文标点。" : "检查并修复边界", at: null, sequence: 1 }, { turn_id: "a", kind: "assistant", text, at: null, sequence: 2 }], activity: [], awaiting_input: [],
     frozen: { role_id: role, execution: role === "planner" ? "read-only" : "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: role === "planner" ? ["read-file", "submit-result"] : ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
     usage: { tokens: { input: 0, output: 0 } },
   } as unknown as AgentRunView);
-  const runs = [makeRun("proposal", "planner", "已核对文件。", { ...content, blockers: [] }), makeRun("malformed", "planner", JSON.stringify(content), { ...content, steps: [], blockers: [] }), makeRun("ordinary", "reader")];
+  const runs = [makeRun("initial"), makeRun("proposal", "planner", "已核对文件。", { ...content, blockers: [] }), makeRun("malformed", "planner", JSON.stringify(content), { ...content, steps: [], blockers: [] }), makeRun("ordinary", "reader")];
   runs.push(makeRun("ambiguous-prose", "planner", "说明\n" + JSON.stringify(content) + "\n" + JSON.stringify(content)), makeRun("trailing", "planner", "说明\n" + JSON.stringify(content) + "\n不是唯一正文"));
   const starts: AgentStartRequest[] = [];
   // The one writer directory the Host lists; the other writer actions are not asked here.
@@ -154,6 +155,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const localFixed = structuredClone(response.body.plan);
     confirmedUuid = localFixed.confirmed.version_uuid;
     assert.equal((await start({ plan_version_uuid: undefined })).status, 400, "the revision alone cannot identify the confirmed plan");
+    assert.equal(localFixed.source.task, "检查并修复边界");
+    assert.deepEqual(localFixed.source.notes, ["追加检查中文标点。"]);
     const { workspace_path: localPath, ...portableSource } = localFixed.source;
     const fixed = { ...localFixed, source: portableSource };
     assert.equal(localPath, home);
@@ -208,7 +211,9 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(starts.length, 0, "an authorized directory alone cannot replace the original planning Run");
     assert.equal((await request("", "PATCH", { draft: "未发送的独立要求",expected_input_revision:0 })).status,200);
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
-    assert.deepEqual(starts[0].budget, {max_turns:60});assert.equal(starts[0].task, "检查并修复边界");assert.equal(starts[0].role_id, "builder");
+    assert.deepEqual(starts[0].budget, {max_turns:60});assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
+    assert.deepEqual(starts[0].material_notice_offsets, ["检查并修复边界\n\n".length]);
+    assert.deepEqual(requestData(starts[0].task, "planning_notes"), ["追加检查中文标点。"]);assert.equal(starts[0].role_id, "builder");
     assert.deepEqual(starts[0].text_materials![0].material_notice_offsets, [0]);
     const pinned = requestData(starts[0].text_materials![0].text, "confirmed_plan");
     assert.equal(pinned.grants_permissions, false);
@@ -229,7 +234,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start({...parallel,writer_assignments:[]})).status,400);assert.equal(starts.length,1);
     response = await start(parallel);assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 2);
     assert.equal(starts[1].role_id,"writers");assert.equal(starts[1].subagent_workspaces?.[0]?.directory.canonical_path,home+"-other");
-    assert.deepEqual(starts[1].material_notice_offsets, ["检查并修复边界\n\n".length]);
+    assert.deepEqual(starts[1].material_notice_offsets, ["检查并修复边界\n\n".length, starts[0].task.length + 2]);
+    assert.deepEqual(requestData(starts[1].task.slice(0, starts[1].material_notice_offsets![1]! - 2), "planning_notes"), ["追加检查中文标点。"]);
     assert.ok(starts[1].task.startsWith("检查并修复边界"));assert.ok(starts[1].task.includes(parallel.writer_assignments[0].task));
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
     assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");

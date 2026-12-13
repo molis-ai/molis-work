@@ -414,6 +414,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     ended_at: "2026-11-15T00:01:00.000Z",
     usage: { tokens: { input: 10, output: 10 } },
     awaiting_input: [],
+    original_input: { ref: { session_id: "s-audit", input_id: "initial", version: 1 }, written_by: "person", text: "验证历史摘要与断点续接", occurred_at: "2026-11-15T00:00:00.000Z" },
     turns: [{ turn_id: "t1", kind: "user", text: "验证历史摘要与断点续接", at: null }],
     activity: [
       { call_id: "sc-ok", name: "start-command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },

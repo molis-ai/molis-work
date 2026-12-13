@@ -168,7 +168,7 @@ function roundRow(input: TreeInput, index: number, entry: PlanEntry | undefined,
   // Parent containers, skipped steps and scope-removed steps leave the leaf count altogether.
   const activeLeaves = activeLeafSteps(nodes);
   const doneSteps = activeLeaves.filter(settled).length, counted = activeLeaves.length;
-  const asked = run.round?.request ?? run.turns?.find(turn => turn.kind === "user" && !turn.steer)?.text ?? "";
+  const asked = run.round?.request ?? (run.original_input?.written_by === "person" ? run.original_input.text : "");
   const name = entry?.plan?.content.title || clip(firstLine(run.task ?? asked), 90) || uiText.text("coding.turn.number", { number: index + 1 });
   const first = runs[span[0]!]!, turns = span.map(at => "#" + (at + 1));
   const weighted = board?.progress_summary;

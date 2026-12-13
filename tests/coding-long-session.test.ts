@@ -9,6 +9,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 const run = (index: number, over: Partial<AgentRunView> & { task?: string; answer?: string } = {}) => ({
   ref: { session_id: "s", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-25T00:00:00.000Z", ended_at: "2026-09-25T00:01:00.000Z",
   frozen: { role_id: "reader", model_id: "m", text_materials: [], model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
+  original_input: { written_by: "person", text: over.task ?? `第 ${index} 个问题` },
   turns: [{ turn_id: "u", kind: "user", text: over.task ?? `第 ${index} 个问题`, at: null }, { turn_id: "a", kind: "assistant", text: over.answer ?? `第 ${index} 个结论`, at: null }],
   activity: [
     { call_id: `read-${index}`, name: "read", target: "src/a.ts", state: "completed", summary: "", at: null, output: Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n") },
@@ -112,9 +113,11 @@ test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时�
   const read = withRound({ services: { storage } } as never, composed);
   assert.equal(roundRequest(read), "修好 f4");
   assert.equal(roundTask(read), "修好登录");
-  const unrecorded = withRound({ services: { storage } } as never, run(5, { task: codingHistoryDigest([run(1)], "再看看") }));
+  const unrecorded = withRound({ services: { storage } } as never, run(5, { task: codingHistoryDigest([run(1)], "再看看"), original_input: undefined }));
   assert.equal(unrecorded.round, undefined);
-  assert.ok(roundRequest(unrecorded).startsWith(HISTORY_DIGEST_MARKER), "without a record the text is shown as the model read it, never searched for its parts");
+  assert.equal(roundRequest(unrecorded), "", "a missing receipt cannot make a model transcript a personal request");
+  const accepted = { ...unrecorded, original_input: { written_by: "person" as const, text: "再看看 @mine.ts" } };
+  assert.equal(roundRequest(accepted), "再看看 @mine.ts");
 });
 
 test("何时整理：上一轮结束时上下文过六成，或本人要求；窗口未知时不猜", () => {
@@ -186,7 +189,7 @@ test("RAC-2430: the tool output sent to the page is cut between whole characters
 
 test("digest delivery preserves notice positions in exact source quotes and the current task, excluding model quotes", async () => {
   const own = "📄 First task.\n\n", prior = joinMaterialText(own, fencedMaterialText({ source: "supplement", selection: "quoted material" }));
-  const earlier = { ...run(1), round: { request: prior.text, origin_task: prior.text, origin_material_notice_offsets: prior.material_notice_offsets } };
+  const earlier = { ...run(1), round: { request: own, origin_task: own, model_origin: prior } };
   const current = joinMaterialText("🧭 Next task.\n\n", fencedMaterialText({ source: "continuation", phase: "stopped" }));
   const words = earlierWordsMaterial([earlier])!;
   assert.deepEqual(words.material_notice_offsets, [words.text.indexOf(own) + own.length]);
@@ -196,8 +199,24 @@ test("digest delivery preserves notice positions in exact source quotes and the 
       return { text: MATERIALS_NOTICE.body, truncated: false, usage: null };
     }, async () => {}, () => {});
     assert.equal(summary.source, fail ? "records" : "model");
+    assert.ok(summary.account.includes(own) && !summary.account.includes("quoted material"), "visible history quotes the person, not the model envelope");
     assert.ok(summary.text.includes(prior.text) && summary.text.endsWith(current.text));
     assert.deepEqual(summary.material_notice_offsets, [summary.text.indexOf(own) + own.length, summary.text.lastIndexOf(MATERIALS_NOTICE.body)]);
     for (const at of summary.material_notice_offsets!) assert.equal(summary.text.slice(at).split("\n")[0], MATERIALS_NOTICE.body);
   }
+});
+
+test("The standing history carries long personal originals from app steers once and drops withdrawn or purely app input", () => {
+  const tail = "补充原话".repeat(5_400) + "结束🌏", joined = "  看这个选择\n    只要原件  ";
+  const app = (id: string, text: string, state: string, own?: string) => ({ turn_id: id, kind: "notice", text, at: null,
+    steer: { id, source: "host", state, ...(own ? { original: { source: "person", text: own } } : {}) } });
+  const earlier = run(1, { turns: [app("a", "pointer-only", "read", tail), app("b", "wrapped-material", "applied", joined),
+    app("c", "not-for-history", "read"), app("d", "queued", "received", "未送达"), app("e", "applied", "read", "已被撤回")] } as never);
+  const last = run(2, { turns: [app("e", "retracted", "withdrawn")] } as never);
+  const words = earlierWordsMaterial([earlier, last])!;
+  assert.equal(words.delivery, "on-demand");
+  assert.equal(words.text.split(tail).length, 2);
+  assert.ok(words.text.includes(joined));
+  for (const excluded of ["pointer-only", "wrapped-material", "not-for-history", "未送达", "已被撤回"]) assert.ok(!words.text.includes(excluded));
+  assert.ok(historySummaryMaterial([earlier, last]).includes(joined));
 });

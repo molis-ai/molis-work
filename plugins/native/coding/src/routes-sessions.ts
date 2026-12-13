@@ -9,7 +9,7 @@ import { codingActions, codingActionControl, type CodingBeforeWrite } from "./ro
 import { codingError, codingFailure, codingText } from "./words.js";
 import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
-import { roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
+import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
@@ -26,7 +26,8 @@ import { ActionError, defineErrorCodes, parseExactActionReferences } from "@moli
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { searchEntriesPage, QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { noticeFields, requestWords } from "./model-data.js";
+import { searchEntriesPage } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
 const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found", round_ended: "conflict" });
@@ -127,7 +128,8 @@ const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: Co
   const directory = directoryOverride ?? await directoryOf(api, body.workspace_id);
   const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
   const plan = planForExecution(context, record.session_id, body, draft, body.continue_plan_of !== undefined);
-  const text = [typeof body.task === "string" ? body.task : "", plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
+  const task = typeof body.task === "string" ? requestWords({ text: body.task, ...noticeFields(body.material_notice_offsets) }) : "";
+  const text = [task, plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
   const found = await codingActions(context, beforeWrite).invoke(agent.readProjectBoard, [record.runtime_id, { ...(record.runtime_session_id ? { session_id: record.runtime_session_id } : {}), directory, text }]);
   const sessions = execution.sessions.list(projectId);
   return { directory, text, overlaps: found.overlaps.map(overlap => {
@@ -275,6 +277,9 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
+        // Only the activation's own wake loop can supply a stored origin or a wait outcome.
+        if (body.resumes !== undefined)
+          throw codingFailure("coding.server.no-run-record");
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
           if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
@@ -283,6 +288,7 @@ const ROUTES: RouteMaker[] = [
         if (wait) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
         // "等它完成后再开始": the round is held as an item waiting on the other work, and starts on its own when it is done.
         if (typeof body.wait_for === "string") {
+          checkRoundNotices(body);
           if (["running", "paused", "waiting-answer", "waiting-approval"].includes(record.state)) throw codingError(codingSessionErrors.wait_round_open, "coding.server.wait-round-open");
           const role = roleForIntent(body.intent);
           const savedInput = execution.sessions.inputs.read(record.session_id);
@@ -290,7 +296,9 @@ const ROUTES: RouteMaker[] = [
           const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
           const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
           const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
+          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again")
+            : requestWords({ text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined),
+              ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
           const workspaces = await projectFolders(api!);
           const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
           if (!workspace?.realpath_verified) throw codingError(codingSessionErrors.choose_workspace, "coding.server.choose-workspace");
@@ -345,7 +353,9 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.scope-check", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      const { overlaps } = await overlapsFor(a, api!, execution, record, bodyOf(request), beforeWrite);
+      const body = bodyOf(request);
+      checkRoundNotices(body);
+      const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite);
       return { overlaps };
     });
   },

@@ -1,6 +1,6 @@
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { recordDigestUsage } from "./session-window.js";
-import { type CodingRound, readRound, saveRound, withRound } from "./rounds.js";
+import { type CodingRound, readRound, roundTaskText, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -15,7 +15,7 @@ import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, taskFields, noticeFields } from "./model-data.js";
+import { codingData, requestWords, taskFields, noticeFields } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
@@ -23,7 +23,7 @@ import { materialSelection, resolveMaterials, savedMaterials } from "./materials
 import { modelUnavailableMessage } from "./models.js";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
 import { executionSteps } from "./plan-content.js";
-import { planForExecution, planMaterial } from "./plans.js";
+import { planExecutionTask, planForExecution, planMaterial } from "./plans.js";
 import { reaskMaterial } from "./reask.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { requireLocalPlanningRun } from "./plan-execution.js";
@@ -34,7 +34,7 @@ import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
 import { nameUntitledSession } from "./session-naming.js";
-import { filled, roundImages, chosenEffort, text } from "./run-inputs.js";
+import { checkRoundNotices, filled, roundImages, chosenEffort, text } from "./run-inputs.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -120,7 +120,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
 /** A protected entry's exact raw words, before mentions/digests; derived modes never create personal input. */
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
-  if (!original || original.text !== body.task || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
+  if (!original || original.text !== body.task || body.material_notice_offsets !== undefined || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
     || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
@@ -214,6 +214,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // A round woken by the activation's own loop (an answer arrived, a wait ended) answers to that loop's job (wake-loop.ts).
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context, projectId } = a;
+  checkRoundNotices(body);
   // Pictures the person added in the composer: references to this installation's attachments, which the Agent Host reads again.
   const image_materials = roundImages(body.images);
   const savedInput=execution.sessions.inputs.read(record.session_id);
@@ -222,15 +223,24 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-  // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
-  const planned = plan && { text: plan.source.task, ...noticeFields(plan.source.material_notice_offsets) };
+  // Carry the authority-checked task separately from the request shown in plans and timelines.
+  const prior = continued_from ?? (body.repeat_run_id !== undefined && record.runtime_session_id
+    ? { session_id: record.runtime_session_id, run_id: text(body.repeat_run_id, "coding.field.continued-run") } : undefined);
+  const stored = prior && readRound(context.services?.storage, prior);
+  const previous = stored ? roundTaskText({ round: stored }) : prior
+    ? roundTaskText(await codingActions(context, beforeWrite).invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: prior.session_id }, prior]))
+    : undefined;
+  if (body.repeat_run_id !== undefined && !previous?.text) throw codingFailure("coding.turn.request-unavailable");
+  const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
   const opening: MaterialText = planned && continueOf === undefined ? planned : body.reask !== undefined ? { text: QUESTION_REASK.task }
-    : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
-  // Store the request before adding the digest or mentions. A resumed round also needs its original request's own coordinates.
-  const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again") : opening.text;
-  const continued = continued_from && readRound(context.services?.storage, continued_from);
-  const origin = continued ? { text: continued.origin_task, ...noticeFields(continued.origin_material_notice_offsets) }
-    : typeof body.origin_task === "string" ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening;
+    : body.repeat_run_id !== undefined ? previous!
+    : continued_from && previous && typeof body.nudge_reply === "string"
+      ? joinMaterialText(previous, "\n\n", codingData("resume_event", { event: "nudge", previous_reply: body.nudge_reply }))
+      : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
+  const origin = previous ?? (body.resumes && typeof body.origin_task === "string"
+    ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
+  const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again")
+    : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
   const savedOrigin = { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
   if (plan && record.runtime_session_id && continueOf === undefined) {
@@ -254,7 +264,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let task = opening, attached: readonly string[] = [];
   if (!tree) {
     // An attachment, continuation receipt or previous model reply cannot add workspace references.
-    const words = continued_from && !continued ? "" : origin.text.slice(0, origin.material_notice_offsets?.[0]);
+    const words = body.reask !== undefined ? "" : request;
     const mentions = await attachMentions(workspaceFileReader(context, control), workspace.workspace_id, opening,
       path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path }, control), words, control.signal);
     task = { text: mentions.task, ...noticeFields(mentions.material_notice_offsets) };
@@ -395,10 +405,12 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     const line = body.continuation_line === undefined || continued_from === undefined ? undefined : text(body.continuation_line, "coding.field.task", 500);
     const folders = attached.filter(path => path.endsWith("/")).length;
-    saveRound(context.services!.storage!, run.ref, { request, ...savedOrigin,
-      ...(opening.material_notice_offsets ? { request_material_notice_offsets: opening.material_notice_offsets } : {}), ...(line ? { continues: { line } } : {}),
+    saveRound(context.services!.storage!, run.ref, { request, origin_task: request,
+      ...(origin.material_notice_offsets?.length ? { model_origin: origin } : {}),
+      ...(line ? { continues: { line } } : {}),
+      ...(body.resumes === "wait" || body.resumes === "parked_question_answered" ? { resumes: body.resumes } : {}),
       ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
-      ...(attached.length ? { mentions: { files: attached.length - folders, folders } } : {}), ...(writers ? { writers } : {}) });
+      ...(attached.length ? { mentions: { files: attached.length - folders, folders, paths: attached } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),

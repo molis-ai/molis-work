@@ -1,5 +1,4 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { noticeFields } from "./model-data.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -11,10 +10,11 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 export interface CodingRound {
   /** What this round was asked, before Coding added the digest of earlier rounds or the files named with @. */
   readonly request: string;
-  readonly request_material_notice_offsets?: readonly number[];
   /** The person's task this round serves: its own request, or the one a continuation, a nudge or a plan carries on. */
   readonly origin_task: string;
-  readonly origin_material_notice_offsets?: readonly number[];
+  /** Exact dispatch text for a later continuation. The task and request above are always for people. */
+  readonly model_origin?: MaterialText;
+  readonly resumes?: "wait" | "parked_question_answered";
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
   /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */
@@ -23,7 +23,7 @@ export interface CodingRound {
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;
   /** Files and folders named with @ travelled after the request, as they were when sent. */
-  readonly mentions?: { readonly files: number; readonly folders: number };
+  readonly mentions?: { readonly files: number; readonly folders: number; readonly paths?: readonly string[] };
   /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
   readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
 }
@@ -50,19 +50,37 @@ export function withRound(context: Pick<PluginStartContext, "services">, run: Ag
   return round ? { ...run, round } : run;
 }
 
-/** A run as any of Coding's readers holds it: the Host's view, or the page's copy of it. */
-type RoundRun = { readonly turns: ReadonlyArray<{ readonly kind: string; readonly text: string; readonly steer?: unknown }>; readonly round?: CodingRound };
-
-/** The text the round opened with, as the model read it. */
-const opening = (run: RoundRun) => run.turns.find(turn => turn.kind === "user" && !turn.steer)?.text ?? "";
-
-/** What the round was asked, without what Coding put around it; a round Coding has no record of shows its text as it was. */
-export const roundRequest = (run: RoundRun): string => run.round?.request ?? opening(run);
+/** Host input is a safe fallback when a run was accepted but its Coding receipt was cancelled.
+ * A user-channel turn may instead be the complete model input, including an attachment or a digest. */
+type RoundRun = { readonly round?: CodingRound; readonly original_input?: { readonly text: string; readonly written_by: string } };
+export const roundRequest = (run: RoundRun): string => run.round?.request
+  ?? (run.original_input?.written_by === "person" ? run.original_input.text : "");
 
 /** The person's task the round serves (a continuation's original task, not its own wording). */
 export const roundTask = (run: RoundRun): string => run.round?.origin_task ?? roundRequest(run);
 
-/** Preserve the original coordinates when the next round carries a request or quotes an earlier one. */
-export const roundTaskText = (run: RoundRun): MaterialText => ({
-  text: roundTask(run), ...noticeFields(run.round?.origin_material_notice_offsets),
-});
+/** Preserve marked evidence when the next round carries a request or quotes an earlier one. */
+export const roundTaskText = (run: RoundRun): MaterialText => run.round?.model_origin ?? { text: roundTask(run) };
+
+/** Routed attachments and long supplements can arrive on the app channel. Only the Host's
+ * original establishes personal authorship there. Never reclassify an ordinary host note. */
+export function personalSupplement(turn: AgentRunView["turns"][number]): string | undefined {
+  const input = turn.steer;
+  if (!input || turn.kind !== "user" && turn.kind !== "notice") return undefined;
+  if (input.original?.source === "person") return input.original.text;
+  return turn.kind === "user" && (input.source === undefined || input.source === "person") ? turn.text : undefined;
+}
+
+/** A model transcript is neither the display task nor text the person can resubmit as their own.
+ * Keep the dispatch copy in the local round record. Render views from the independent receipt. */
+export function visibleRun<T extends CodingRunView>(run: T): T {
+  const first = run.turns.find(turn => turn.kind === "user" && !turn.steer);
+  const turns = run.turns.map(turn => {
+    if (turn === first) return { ...turn, text: roundRequest(run) };
+    const original = personalSupplement(turn);
+    return original === undefined ? turn : { ...turn, kind: "user" as const, text: original };
+  });
+  if (!run.round) return { ...run, turns };
+  const { model_origin: _private, ...round } = run.round;
+  return { ...run, turns, round };
+}

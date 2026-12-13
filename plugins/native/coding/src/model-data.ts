@@ -12,6 +12,12 @@ export function noticeFields(offsets: unknown): MaterialNotices {
   return offsets.length ? { material_notice_offsets: offsets } : {};
 }
 
+/** A checked, marked task starts with the request, followed by evidence. Never scan its contents. */
+export function requestWords(input: MaterialText): string {
+  const end = input.material_notice_offsets?.[0];
+  return end === undefined ? input.text : input.text.slice(0, end).trimEnd();
+}
+
 export type CodingTask = MaterialNotices & { readonly task: string };
 export function taskFields(value: MaterialText): CodingTask {
   return { task: value.text, ...noticeFields(value.material_notice_offsets) };

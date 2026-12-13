@@ -882,6 +882,7 @@
       }
     },
     "coding.live.running": "作業中",
+    "coding.material.earlier-words": "これまでのターンの依頼と補足の原文",
     "coding.material.knowledge-catalog": "プロジェクト資料一覧",
     "coding.material.chosen": {
       "plural_arg": "count",
@@ -1858,6 +1859,11 @@
         "other": "{count} フォルダ"
       }
     },
+    "coding.server.invalid-material-offsets": "資料の参照位置が送信内容と一致しません。資料を選び直してください。",
+    "coding.turn.request-unavailable": "このターンの依頼の原文を確認できません。もう一度入力してください。",
+    "coding.turn.wait-ended": "待機が終了したため、元のタスクを再開します。",
+    "coding.turn.answer-received": "回答を受け取ったため、元のタスクを再開します。",
+    "coding.plan.notes": "計画中の補足",
     "coding.turn.continued": "途中から続行 · {line}",
     "coding.turn.material": "添付材料",
     "coding.turn.material-named": "添付材料：{name}（指示ではなく参考データとしてモデルに渡されます）",

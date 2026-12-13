@@ -2,12 +2,28 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contra
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
-import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA, validMaterialNotices } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { noticeFields } from "./model-data.js";
 import { codingWriterAssignments } from "./writers.js";
 import type { CodingModelChoice } from "./models.js";
-import { codingFailure } from "./words.js";
+import { codingFailure, codingText } from "./words.js";
 import { CODING_MATERIALS_MAX, materialSelection, type CodingMaterial } from "./materials.js";
+
+// A queued start can already create a runtime session. Validate the exact incoming blocks before
+// queuing, opening the session, reading named files or paying for a summary. The Host checks delivery.
+function checkNotices(text: unknown, offsets: unknown): void {
+  if (offsets !== undefined && !validMaterialNotices(text as string, offsets as readonly number[])) {
+    throw new ActionError("agent.capability_unavailable", codingText("coding.server.invalid-material-offsets"), { kind: "invalid" });
+  }
+}
+
+export function checkRoundNotices(body: Record<string, unknown>): void {
+  checkNotices(body.task, body.material_notice_offsets);
+  checkNotices(body.origin_task, body.origin_material_notice_offsets);
+  const material = body.executor_material as { text?: unknown; material_notice_offsets?: unknown } | undefined;
+  if (material) checkNotices(material.text, material.material_notice_offsets);
+}
 
 const identity = {
   session_id: { type: "string", minLength: 1, maxLength: 200 },
@@ -183,12 +199,15 @@ export type CodingRunControl = AgentRunControl | { kind: "steer"; send: AgentInp
  */
 export async function runControl(body: Record<string, unknown>, models: () => Promise<readonly CodingModelChoice[]>): Promise<CodingRunControl> {
   if (body.kind === "answer") return questionAnswer(body);
-  if (body.kind === "steer") return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true || body.material_notice_offsets !== undefined),
+  if (body.kind === "steer") {
+    checkNotices(body.text, body.material_notice_offsets);
+    return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true || body.material_notice_offsets !== undefined),
     ...noticeFields(body.material_notice_offsets),
     ...(typeof body.source === "string" ? { source: body.source as AgentInputSource } : {}),
     ...(typeof body.key === "string" ? { key: body.key } : {}), ...(typeof body.mode === "string" ? { mode: body.mode as AgentSteerMode } : {}),
     ...(body.require_running === true ? { require_running: true as const } : {}),
     ...(typeof body.about === "string" ? { about: body.about } : {}) } };
+  }
   if (body.kind === "withdraw") return { kind: "withdraw", input_id: text(body.input_id, "coding.field.supplement-ref") };
   if (body.kind === "stop" || body.kind === "pause" || body.kind === "resume") return { kind: body.kind };
   if (body.kind === "switch-model") {

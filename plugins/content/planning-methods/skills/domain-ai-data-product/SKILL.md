@@ -1,57 +1,57 @@
 ---
 name: domain-ai-data-product
-summary: "同时覆盖数据、评测、运行成本、安全和用户干预。"
-description: "同时覆盖数据、评测、运行成本、安全和用户干预。领域；适用于：AI 功能、Agent 产品、数据产品。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「AI 与数据产品」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Plan AI features, AI products that carry out tasks for people, or data products. Break down the goal, map dependencies and decide what will show each part is done. Cover data, evaluation, running costs, safety and when people need to step in."
+description: "Plan AI features, AI products that carry out tasks for people, or data products. Break down the goal, map dependencies and decide what will show each part is done. Cover data, evaluation, running costs, safety and when people need to step in."
+when_to_use: "You want a goal of the kind “AI and data products” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# AI 与数据产品
+# AI and data products
 
-同时覆盖数据、评测、运行成本、安全和用户干预。
+Cover data, evaluation, operating costs, safety and user intervention together.
 
-适用于：AI 功能、Agent 产品、数据产品。
+For: AI features, Agent products, Data products.
 
-## 规划路径
+## Planning path
 
-1. 定义 AI 角色和消费上下文
-2. 建立数据与评测基线
-3. 设计产物、观察和干预位置
-4. 验证成本、安全、失败与恢复
+1. Define the AI's role and the context it consumes
+2. Establish data and evaluation baselines
+3. Design outputs and points for observation and intervention
+4. Verify cost, safety, failures and recovery
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| ai_data_sources_quality | 数据来源与质量 | 输入来自哪里，质量和许可如何保证？ |
-| ai_evaluation | 评测与效果边界 | 如何衡量好坏和知道不能做什么？ |
-| ai_runtime_cost | 运行方式与成本 | 延迟、成本、超时和重试怎样约束？ |
-| ai_safety_governance | 安全与治理 | 用户怎样观察、干预和恢复低质量结果？ |
+| ai_data_sources_quality | Data sources and quality | Where do inputs come from, and how are quality and permission assured? |
+| ai_evaluation | Evaluation and limits | How do we measure quality and identify limits? |
+| ai_runtime_cost | Operation and cost | How are latency, cost, timeouts and retries bounded? |
+| ai_safety_governance | Safety and governance | How can a person observe, intervene and recover from bad results? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| ai-after-eval-baseline | AI 实现依赖数据边界与可复现评测基线。 | runtime capability depends_on data and evaluation |
-| rollout-after-safety | 真实上线依赖成本、权限、安全、人工干预和失败恢复已经验证。 | rollout depends_on safety and recovery evidence |
+| ai-after-eval-baseline | AI implementation needs defined data boundaries and a repeatable evaluation baseline. | runtime capability depends_on data and evaluation |
+| rollout-after-safety | A real release requires verified costs, permissions, safety, human intervention and recovery. | rollout depends_on safety and recovery evidence |
 
-## 完成证据
+## Completion evidence
 
-- 代表性评测集
-- 质量/成本/延迟结果
-- 失败和恢复演练
+- Representative evaluation set
+- Quality, cost and latency results
+- Failure and recovery drill
 
-## 收口检查
+## Closeout checks
 
-- AI 产生可用产物或状态变化
-- 低质量和超时有恢复
+- AI creates a usable artifact or state change
+- Poor quality and timeouts have a recovery path
 
-## 常见误拆
+## Common mistakes
 
-- 把 AI 简化成聊天框
-- 只看演示样例
-- 没有人类干预位置
+- Reducing AI to a chat box
+- Testing only demos
+- No point for human intervention
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

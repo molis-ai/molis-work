@@ -135,7 +135,7 @@ const materialFields = { material_id: { type: "string", minLength: 1 }, subject:
   overflow_materials: { type: "array", items: materialOverflowItem } } as const;
 const materialSource = { source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid } as const;
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
-  role_id: string, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, model_id: string, budget: { type: ["object", "null"] },
+  role_id: string, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   workspace: { enum: ["required", "none", "business"] }, directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
@@ -169,7 +169,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
     files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, byte_length: number, digest: string, checkpoint_id: string })) })),
   sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }),
-  submitted_result: object, model_switch: shape([], { now: string, requested: string }), offers: list(offerOutput),
+  submitted_result: object, model_switch: shape([], { now: string, now_provider_id: string, requested: string, requested_provider_id: string }), offers: list(offerOutput),
   skill_reads: list(shape(["ref", "name"], { ref: skillSelectionSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {
   workspace: { enum: ["required", "none", "business"] }, checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },

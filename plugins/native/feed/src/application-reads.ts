@@ -16,7 +16,7 @@ export class FeedReads {
   messagePage(projectId: string, page: FeedItemPage) {
     const column = feedSortColumn[page.sort ?? "newest"];
     return pageOf(this.page(projectId, { ...page, limit: page.limit + 1 }), page.limit,
-      item => JSON.stringify([item[column], item.item_id]));
+      item => JSON.stringify([item[column] ?? item.source_created_at ?? item.imported_at, item.item_id]));
   }
 
   *items(projectId: string, sourceId?: string) {

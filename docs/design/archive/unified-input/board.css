@@ -588,9 +588,6 @@ html[data-resolved-theme="dark"]{
     --press-shade: color-mix(in srgb, var(--ink) 7%, transparent);
   }
 .mw-popover{ background-color: var(--popover); }
-    0% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; }
-    100% { transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(.4); opacity: 0; }
-  }
 .mw-receipt{display:block;margin:6px 0 0;max-width:100%;color:var(--muted);font-size:12px;line-height:1.5;text-align:left}
 .mw-receipt>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;list-style:none;cursor:pointer;border-radius:var(--r-tag)}
 .mw-receipt>summary::-webkit-details-marker{display:none}

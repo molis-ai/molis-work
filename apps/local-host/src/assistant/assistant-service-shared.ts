@@ -131,7 +131,7 @@ export function checkText(value: unknown, field: string): string {
 }
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
-export interface RoundMaterials { knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+export interface RoundMaterials { deliveredJobs?: string[]; knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
 /**
  * An object that says it belongs to another partition (including `"personal"` for a project work, or a project for personal work):

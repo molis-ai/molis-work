@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
 import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -139,6 +140,37 @@ test("the motion script rests under reduced motion and automation, and types by 
   // Only opacity and transform are animated.
   const keyframes = [...ARRIVAL_MOTION_CLIENT_SCRIPT.matchAll(/\.animate\(\[([^\]]*)\]/g)].map((match) => match[1]!);
   for (const frames of keyframes) assert.doesNotMatch(frames, /\b(width|height|left|top|margin|padding)\s*:/, frames);
+});
+
+test("a replay owns the wordmark until it finishes, even after the old animations reject", async () => {
+  const animate = () => {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    return { finished: promise, finish: () => resolve(), cancel: () => reject(new Error("cancelled")) };
+  };
+  const el = { dataset: { state: "" }, querySelectorAll: () => [{ animate }], querySelector: () => ({ animate }), getAnimations: () => [] };
+  const window = {} as { molisArrival: {
+    typeWordmark(element: typeof el, options: { onDone(): void }): { finish: Promise<void>; skip(): void };
+    settleWordmark(element: typeof el): void;
+  } };
+  runInNewContext(ARRIVAL_MOTION_CLIENT_SCRIPT, {
+    window, navigator: {}, document: { documentElement: { hasAttribute: () => false } },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false }),
+  });
+  const done: string[] = [];
+  const play = (id: string) => window.molisArrival.typeWordmark(el, { onDone: () => done.push(id) });
+  const first = play("old"), next = play("new");
+  await first.finish;
+  assert.equal(el.dataset.state, "typing");
+  assert.deepEqual(done, []);
+  next.skip();
+  await next.finish;
+  assert.equal(el.dataset.state, "done");
+  assert.deepEqual(done, ["new"]);
+  const stopped = play("stopped");
+  window.molisArrival.settleWordmark(el);
+  await stopped.finish;
+  assert.equal(el.dataset.state, "done");
+  assert.deepEqual(done, ["new"]);
 });
 
 test("the component board lists the arrival components, each with a specimen", () => {

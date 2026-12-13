@@ -100,7 +100,7 @@ interface DraftReader {
 }
 /** What the model proposes. Anything outside these bounds is cut; a section anchor the piece does not have is dropped. */
 /** What a model wrote for one piece: only a title and a brief are certain; keywords and section notes may be missing or partial. */
-export interface KnowledgeDraft { title: string; brief: string; keywords?: string[]; sections?: Array<{ anchor?: string; summary?: string }> }
+export interface KnowledgeDraft { unstructured_reply?: true; title: string; brief: string; keywords?: string[]; sections?: Array<{ anchor?: string; summary?: string }> }
 export type KnowledgeWriter = (input: KnowledgeDraftInput, signal?: AbortSignal, beforeDispatch?: () => void, reader?: DraftReader) => Promise<KnowledgeDraft>;
 
 export interface KnowledgeSource { provider_id: string; plugin_id: string; source_key: string; state_required?: true }
@@ -218,7 +218,7 @@ export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftIn
     outline.push({ anchor, title, summary });
   }
   const kept = (field: KnowledgeEditableField) => card.edited.includes(field);
-  const next: KnowledgeCardRecord = { ...card, outline, organized_revision: card.revision, state: "ready", error: null, organized_at: at,
+  const next: KnowledgeCardRecord = { ...card, outline, unstructured_reply: draft.unstructured_reply === true, organized_revision: card.revision, state: "ready", error: null, organized_at: at,
     title: kept("title") ? card.title : proposed.title, brief: kept("brief") ? card.brief : proposed.brief, keywords: kept("keywords") ? card.keywords : proposed.keywords };
   const suggestion: Partial<KnowledgeCardFields> = {};
   if (kept("title") && card.title !== proposed.title) suggestion.title = proposed.title;

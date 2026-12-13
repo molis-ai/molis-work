@@ -272,7 +272,7 @@ type Item = Omit<Parameters<FeedApplication["ingestItem"]>[0], "source"> & { ver
 function* itemsOf(source: FeedSourceRecord, result: PullResult): Generator<Item> {
   for (const material of result.materials) {
     yield { externalId: source.source_id + ":" + material.candidate_id, title: material.title,
-      summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320), body: cutHead(material.preview, 1_600),
+      summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320), body: null,
       url: material.canonical_url, kind: "update", priority: "medium", tags: [source.kind], author: material.source_name,
       occurredAt: material.captured_at, material: {
         material_id: material.id, canonical_url: material.canonical_url, title: material.title, source_name: material.source_name,

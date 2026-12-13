@@ -1,3 +1,4 @@
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -1488,7 +1489,7 @@ export async function observeConnectionCall<T>(home: string, id: string, action:
 /** Calling a tool of an external MCP server; granted like any other action. */
 export { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability };
 export const mcpInputFingerprint = (schema: Record<string, unknown>) =>
-  createHash("sha256").update(JSON.stringify(schema)).digest("hex");
+  createHash("sha256").update(canonicalJsonText(schema, "null")).digest("hex");
 
 export const connectionSwitchErrors = defineErrorCodes("connector.switch", {
   same_connection: "invalid", connection_missing: "not_found", service_mismatch: "invalid", target_unavailable: "conflict", consumer_unavailable: "conflict", consumer_failed: "conflict",

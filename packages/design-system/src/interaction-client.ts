@@ -208,6 +208,8 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
   };
   type Parts = NonNullable<ReturnType<typeof parts>>;
   const close = (p: Parts, say = "") => {
+    clearTimeout(timer);
+    ++asked;
     p.list.hidden = true;
     p.list.replaceChildren();
     p.input.ariaExpanded = "false";
@@ -252,7 +254,7 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
   };
   const input = (target: Element) => {
     const p = target.matches("[data-ix-ref-query]") && parts(target);
-    if (p) { clearTimeout(timer); timer = setTimeout(() => search(p), 250); }
+    if (p) { close(p); timer = setTimeout(() => search(p), 250); }
     return !!p;
   };
   const click = (target: Element) => {
@@ -281,7 +283,7 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
     const p = from instanceof Element && parts(from);
     if (p && !(next instanceof Node && p.box.contains(next))) close(p, p.status.textContent!);
   };
-  return { input, click, key, focusOut, stop: () => clearTimeout(timer) };
+  return { input, click, key, focusOut, stop: () => { clearTimeout(timer); ++asked; } };
 }
 
 /** Turns the card's events into the host's callbacks. Keeps no values: the consumer owns them. */

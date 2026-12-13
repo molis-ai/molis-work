@@ -11,6 +11,7 @@ import type { ImagesStore, StoredConnection } from "./store.js";
 
 interface JobRun extends Pick<ImagesServiceOptions, "files" | "imageGeneration"> {
   job: ImageJob;
+  staging: Set<string>;
   connection: StoredConnection;
   binding: PluginImageConnectionState;
   control: ImagesControl;
@@ -24,6 +25,7 @@ interface JobRun extends Pick<ImagesServiceOptions, "files" | "imageGeneration">
 
 export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupted"> {
   const { job, connection, control } = run;
+  const staged: string[] = [];
   const target = { slot_id: connection.id, base_url: connection.base_url };
   let sent = false;
   const check = () => {
@@ -54,6 +56,8 @@ export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupte
         const id = randomUUID(), extension = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[image.mime];
         const filename = `${id}.${extension}`;
         requireSynchronous(guarded.assert_authority_current?.());
+        staged.push(filename);
+        run.staging.add(filename);
         writer.writeFile(`${IMAGES_ASSETS}/${filename}`, image.bytes, "create");
         saved.push({ id, filename, mime_type: image.mime, byte_length: image.bytes.length });
       }
@@ -63,7 +67,10 @@ export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupte
     // Revocation or cancellation also disallows writing a failure for the old run.
     try { await guarded.beforeEffect(); } catch { return "interrupted"; }
     await run.write(guarded, store => store.finish(job.id, "failed", [], failureReason(error)));
-  } finally { lifetime.dispose(); }
+  } finally {
+    for (const filename of staged) run.staging.delete(filename);
+    lifetime.dispose();
+  }
   // Unreferenced files from a partial write are reclaimed during the next authorized plugin start.
   return "recorded";
 }

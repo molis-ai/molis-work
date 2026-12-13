@@ -37,19 +37,19 @@ export interface PluginEvidenceClient {
   /** Records that this holder holds these bodies. Done before the bodies are written; only after it returns may a write go ahead. */
   hold(holderKey: string, contentRefs: readonly string[]): Promise<{ readonly held: number }>;
   /**
-   * This holder's hold on exactly these bodies goes, then each nobody else holds is deleted, in one transaction: for the holds a failed,
-   * cancelled or interrupted write left behind, which the caller vouches none of its rows points at. Only in the plugin's own running action
-   * that declares `evidence:collect`.
+   * Release just the holds left by an interrupted write and queue the bodies for collection in one transaction.
+   * Collection rechecks holds before each deletion and retries failed deletions on a later pass.
+   * Only in the plugin's own running action that declares `evidence:collect`.
    */
   reclaim(holderKey: string, contentRefs: readonly string[]): Promise<PluginEvidenceRelease>;
-  /** Every hold this holder has goes, then each candidate nobody else holds is deleted, in one transaction; same conditions as `reclaim`. */
+  /** Release every hold of this holder and queue the candidates for collection under the same conditions as `reclaim`. */
   release(holderKey: string, candidates: readonly string[]): Promise<PluginEvidenceRelease>;
 }
 
 /** What a plugin holds to pull an account source (GitHub, Gmail, a directory connector) through the person's bound account (`services.sourcePull.connector`). */
 export const PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION = "sources:pull_connector";
 
-/** Each caller limit overrides just that field of limits.source_pull. */
+/** Request fields override the caller's limits.source_pull. The provider's declared limits still apply. */
 export interface SourcePullLimits {
   /** The most materials the pull keeps. */
   readonly max_items?: number;
@@ -155,7 +155,8 @@ export interface ConnectorPullReceipt {
 /** A signal draft the integration's adapter made of one raw event. The owner of the source adds the source, the dedupe and raw event ids and the adapter. */
 export interface ConnectorSignalDraft {
   kind: string;
-  occurred_at: string;
+  /** Provider event time. A poll without source time still has an observation timestamp. */
+  occurred_at: string | null;
   observed_at: string;
   payload: Record<string, unknown>;
   content_refs?: string[];

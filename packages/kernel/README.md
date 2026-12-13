@@ -134,4 +134,4 @@ node scripts/run-tests.mjs tests/local-host.test.ts
 
 已知场景的 `discoverScenes` / `usages` 可由可信 Host 传场景引用，在 availability/bindings 回调前选择；普通固定结果兼容性现读原判断及实际依赖，只有 `subject-offers` 消费者查询完整推荐目录。声明选择不保留执行资格，等待后的绑定、注册、授权及取消检查不变；舞台元数据仍走专用权限投影。回归：QEA-90/91、`tests/action-service.test.ts`、`tests/inbox-action-scenes.test.ts` 与原场景拒绝测试。
 
-A registered action receives `execution_signal` for cooperative work such as page traversal. Caller cancellation, the declared timeout and disposal of this registration stop the traversal. `ActionCallContext.signal` retains the caller’s credential and identity semantics. Finishing a traversal leaves the provider usable by subsequent calls.
+A registered action receives `execution_signal` for cooperative work such as page traversal. Caller cancellation, the declared timeout and disposal of this registration stop the caller waiting and abort that signal. A traversal must observe the signal to stop its own work. `ActionCallContext.signal` retains the caller’s credential and identity semantics. Finishing a traversal leaves the provider usable by subsequent calls.

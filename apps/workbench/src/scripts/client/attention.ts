@@ -187,7 +187,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
       lastAttention = data; dirtyLine.clear();
       showTasks(data.background_tasks, sequence);
       again ||= data.background_tasks?.updating === true;
-      document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: Object.assign(data, { started, sequence }) }));
+      document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: Object.assign(data, { started, sequence, lineRoute: route("/api/attention"), lineItem: document.body.dataset.workLineScope === "project" ? null : currentWorkItemId }) }));
       heard = new Date().toISOString();
     } catch (error) {
       if (reading !== current || address !== readAddress()) return;

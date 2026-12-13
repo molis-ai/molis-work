@@ -127,6 +127,14 @@ export function configuredSources(options: {
         if (result.ok) {
           let bytes = 0;
           if (limits.max_items && result.events.length > limits.max_items) throw invalid();
+          // The provider sees the whole response and knows whether it omitted a tail. Only the Host knows which limit came from its declaration.
+          const details = result.details;
+          const capped = details?.outcome === "partial" && result.events.length === ceilings?.max_items
+            && (request.limits?.max_items ?? Infinity) > result.events.length;
+          const shorter = request.limits?.deadline_ms !== undefined && limits.deadline_ms! < request.limits.deadline_ms;
+          if (details && (capped || shorter) && !details.warnings.includes("provider_limit_applied")) {
+            result.details = { ...details, warnings: [...details.warnings, "provider_limit_applied"] };
+          }
           for (const event of result.events) {
             if (event.evidence !== undefined) throw invalid();
             const { material, payload } = event;

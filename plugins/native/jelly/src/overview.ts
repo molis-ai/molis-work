@@ -15,15 +15,18 @@ const seriesPrefix = (id: string) => overviewId(id) + "@";
 export function jellyOverviewRow(item: JellyItem, rowId = overviewId(item.id)): OverviewEventRow | null {
   if (item.completed_at !== null) return null;
   const starts_at = instant(item.start_date, item.start_time ?? 0, item.time_zone);
+  const ends_at = instant(item.end_date, item.end_time ?? 1439, item.time_zone);
+  // A nonexistent wall time during a clock change has no instant to put on the reminder calendar.
+  if (!starts_at || !ends_at) return null;
   return { row_id: rowId, title: item.title.trim() || item.id, updated_at: item.updated_at,
-    starts_at, ends_at: instant(item.end_date, item.end_time ?? 1439, item.time_zone),
+    starts_at, ends_at,
     all_day: item.start_time === null, time_zone: item.time_zone || null, remind_at: item.reminder_minutes == null ? null : new Date(Date.parse(starts_at) - item.reminder_minutes * 60_000).toISOString() };
 }
 
-/** A day and a minute of it in the entry's zone, as an instant; a time the zone's clock skips is read as the process's local time. */
-function instant(date: string, minute: number, zone: string): string {
+/** A day and a minute of it in the entry's zone, as an instant, or null if the clock skips it. */
+function instant(date: string, minute: number, zone: string): string | null {
   const time = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-  return instantIn(date, time, zone || undefined) ?? new Date(`${date}T${time}:00`).toISOString();
+  return instantIn(date, time, zone || undefined);
 }
 
 /** Writes (or removes) the overview row of `item` in the transaction `db` belongs to. */
@@ -42,7 +45,11 @@ export function removeJellyOverview(db: OverviewRowsWriter, id: string): void {
 
 /** Only recurring series need to advance their projection with civil time. */
 export function jellyWindowNeeded(database: Pick<OverviewRowsWriter, "get">, today: string): boolean {
-  return Boolean(database.get("SELECT 1 FROM jelly_series WHERE until IS NULL OR until >= ? LIMIT 1", [today]));
+  return Boolean(database.get(`SELECT 1 FROM jelly_series
+    WHERE until IS NULL OR julianday(until) + julianday(end_date) - julianday(start_date) >= julianday(?)
+       OR EXISTS (SELECT 1 FROM json_each(exceptions) AS moved
+         WHERE json_extract(moved.value, '$.patch.start_date') >= ? OR json_extract(moved.value, '$.patch.end_date') >= ?)
+    LIMIT 1`, [today, today, today]));
 }
 
 export function jellyWindowPending(due: PluginDueClient): boolean {

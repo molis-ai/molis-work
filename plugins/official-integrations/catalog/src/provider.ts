@@ -63,8 +63,22 @@ async function readFeed(
 ): Promise<IntegrationProviderItem[]> {
   if ("collect" in spec.feed) return spec.feed.collect(ctx, http);
   const request = await spec.feed.request(ctx);
-  const result = await http.json(request);
-  return spec.feed.read(result.json, ctx);
+  const items = new Map<string, IntegrationProviderItem>();
+  const seen = new Set<string>();
+  let url = request.url;
+  while (true) {
+    if (seen.has(url)) throw new CatalogLiveError("provider", undefined, "服务返回了重复的下一页");
+    seen.add(url);
+    const result = await http.json({ ...request, url });
+    const page = spec.feed.read(result.json, ctx);
+    if (!spec.feed.nextPage) return page;
+    for (const item of page) if (!items.has(item.externalId)) items.set(item.externalId, item);
+    const more = spec.feed.nextPage(result.json, result.headers);
+    if (!more) return [...items.values()];
+    const next = new URL(request.url);
+    for (const [key, value] of Object.entries(more)) next.searchParams.set(key, value);
+    url = next.href;
+  }
 }
 
 export async function catalogWhoami(input: {

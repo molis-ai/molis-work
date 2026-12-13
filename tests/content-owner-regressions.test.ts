@@ -277,3 +277,31 @@ test("W2-18-PPT-03: title-only slides survive append; a genuinely empty starter 
   const filled = await f.bound.invoke(pptActions.outline, { id: empty.id, text: "## First\n- one", replace: false });
   assert.equal(filled.presentation.slides.length, 1); assert.equal(filled.presentation.slides[0]!.title, "First");
 });
+
+test("form conversion keeps duplicate headings, translated metadata and numeric answers in their original columns", async t => {
+  const f = await owners(t);
+  const form = f.forms.receive("cold-rooms", "温度", [{ id: "first", title: "温度" }, { id: "second", title: "温度" }]);
+  const send = async (request_id: string, translate: boolean) => {
+    const reply = await f.bound.invoke(formActions.csv, { id: form.id, dataset: true });
+    assert.equal(reply.mime_type, "application/json");
+    const table = JSON.parse(reply.content);
+    if (translate) { table.header[1] = "Time"; table.header[2] = "Source"; }
+    const result = await f.bound.invoke(datasetContentActions.receive, {
+      title: "答卷", url: "molis-source://form/" + form.id, body: JSON.stringify(table), request_id,
+    });
+    return f.datasets.get(result.subject.id);
+  };
+  f.forms.submit(form.id, { first: "-18", second: "10" }, { source: "preview", requestId: "a" });
+  const first = await send("one", false);
+  assert.equal(first.columns[3]!.type, "number");
+  assert.equal(first.rows[0]!.cells[first.columns[3]!.id], "-18");
+  assert.match((await f.bound.invoke(formActions.csv, { id: form.id })).content, /'-18/u);
+  assert.match((await f.bound.invoke(datasetActions.export, { id: first.id })).csv, /'-18/u);
+  await f.bound.invoke(formActions.update, { id: form.id, questions: [...form.questions].reverse() });
+  f.forms.submit(form.id, { first: "-20", second: "11" }, { source: "preview", requestId: "b" });
+  const again = await send("two", true);
+  assert.equal(again.id, first.id);
+  assert.deepEqual(again.columns, first.columns);
+  assert.equal(again.rows.length, 2);
+  assert.deepEqual(first.columns.slice(3).map(column => again.rows[1]!.cells[column.id]), ["-20", "11"]);
+});

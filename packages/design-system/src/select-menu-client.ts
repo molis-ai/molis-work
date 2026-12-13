@@ -122,6 +122,7 @@ export const SELECT_MENU_CLIENT_SCRIPT = `
       item.append(check, text);
       item.addEventListener("click", () => {
         if (select.matches(":disabled") || optionDisabled(option)) return;
+        if (select.selectedIndex === option.index) { closeMenu(select, menu, true); return; }
         select.selectedIndex = option.index;
         select.dispatchEvent(new Event("input", { bubbles: true }));
         select.dispatchEvent(new Event("change", { bubbles: true }));

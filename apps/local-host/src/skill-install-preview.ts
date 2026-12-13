@@ -19,16 +19,19 @@ export interface PackagedSkillSet {
   readonly agentBodies?: readonly PluginAgentBody[];
 }
 
-type Skill = { declaration: PluginMethodDeclaration; body: string; reader: PluginLocaleReader | null };
+type Skill = { declaration: PluginMethodDeclaration; body: string; translations: string; reader: PluginLocaleReader | null };
 
-const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => new Map((pkg.manifest.methods ?? []).map(declaration => [declaration.skill_id,
-  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: declaresOnly(pkg.manifest) ? pkg.localePacks ?? null : null }]));
+const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => new Map((pkg.manifest.methods ?? []).map(declaration => {
+  const source = pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id);
+  const translations = JSON.stringify(Object.entries(source?.body_by_locale ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  return [declaration.skill_id, { declaration, body: source?.body ?? '', translations, reader: declaresOnly(pkg.manifest) ? pkg.localePacks ?? null : null }];
+}));
 
 const resourceKey = (skill: Skill) => JSON.stringify((skill.declaration.resources ?? []).map(item => [item.path, item.sha256]).sort());
 
 /** What a Skill replacement changed: its body, else its resources (path or digest), else nothing (Decision 70: Skills are versionless). */
 function changeOf(next: Skill, installed: Skill): 'body_changed' | 'resources_changed' | undefined {
-  return next.body !== installed.body ? 'body_changed' : resourceKey(next) !== resourceKey(installed) ? 'resources_changed' : undefined;
+  return next.body !== installed.body || next.translations !== installed.translations ? 'body_changed' : resourceKey(next) !== resourceKey(installed) ? 'resources_changed' : undefined;
 }
 
 function preview(skill: Skill, change?: SkillInstallPreview['change']): SkillInstallPreview {

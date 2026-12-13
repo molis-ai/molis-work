@@ -1,4 +1,5 @@
 import { startService } from "./fixtures/integration-plugins.js";
+import { goalApplicationFor } from "./fixtures/goal-application.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
@@ -7,7 +8,7 @@ import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -400,9 +401,20 @@ test('empty project is real, idempotent, and has no implicit root Goal',async t=
   assert.equal(readProjectArrival(dir).projects[result.project_id]?.description??null,null,'a blank start has no introduction to show');
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.equal(catalog.listProjects()[0]!.display_name,'从空白开始');});
   // There is no goal command in the new flow; inspect the actual project database and Goals' partition store (Batch 113-4).
-  const {existsSync}=await import('node:fs');
-  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(join(dir,'projects',result.project_id,'molis-work.db'));try{const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();assert.equal(table,undefined,'project database no longer owns a goals table');}finally{db.close();}
-  assert.equal(existsSync(join(dir,'projects',result.project_id,'plugins','1bb0edb2-133e-4ec8-a8aa-f6461b1ba891','plugin.db')),false,'blank project creates no implicit Goals partition store or root Goal');
+  const projectId = result.project_id!;
+  const storage = new LocalProjectDatabase(join(dir, "projects", projectId, "molis-work.db"));
+  try {
+    assert.equal(storage.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get(), undefined,
+      "the project database does not own Goals");
+    const app = goalApplicationFor(storage, projectId);
+    assert.notEqual(app.goalsStore, storage, "read the partition owned by Goals");
+    app.projectOpened(projectId);
+    const goals = () => app.goalEvents.listGoals({ project_id: projectId }).goals;
+    assert.deepEqual(goals(), [], "a blank project has no implicit goal");
+    const explicit = app.goalEvents.createIntent({ project_id: projectId, title: "手动新增", outcome: "仅核对本人创建的目标",
+      actor_id: "web-user", actor_kind: "user", idempotency_key: "explicit-root", source_kind: "web" });
+    assert.deepEqual(goals().map(goal => goal.goal_id), [explicit.goal.goal_id]);
+  } finally { storage.close(); }
 });
 
 test('failed source read retains input and retry stages exactly one immutable snapshot',async t=>{

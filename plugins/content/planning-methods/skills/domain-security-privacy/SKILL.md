@@ -1,61 +1,61 @@
 ---
 name: domain-security-privacy
-summary: "从资产、信任边界和威胁建立预防、检测、响应与数据治理闭环。"
-description: "从资产、信任边界和威胁建立预防、检测、响应与数据治理闭环。领域；适用于：安全设计、隐私治理、高风险功能。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「安全与隐私」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Build prevention, detection, response and data governance around assets, trust boundaries and threats. Domain; for: Security design, Privacy governance, High-risk features. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Build prevention, detection, response and data governance around assets, trust boundaries and threats. Domain; for: Security design, Privacy governance, High-risk features. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Security and privacy” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 安全与隐私
+# Security and privacy
 
-从资产、信任边界和威胁建立预防、检测、响应与数据治理闭环。
+Build prevention, detection, response and data governance around assets, trust boundaries and threats.
 
-适用于：安全设计、隐私治理、高风险功能。
+For: Security design, Privacy governance, High-risk features.
 
-## 规划路径
+## Planning path
 
-1. 盘点资产、主体、敏感数据、权限和信任边界
-2. 建立威胁、滥用、隐私影响和风险优先级
-3. 设计最小权限、数据最小化和关键控制
-4. 补齐检测、审计、响应、恢复和通知流程
-5. 用攻击路径、权限边界和恢复演练验证控制
+1. Inventory assets, principals, sensitive data, permissions and trust boundaries
+2. Assess threats, abuse, privacy impact and priorities
+3. Design least privilege, data minimization and key controls
+4. Provide detection, audit, response, recovery and notification
+5. Verify controls against attacks, permission boundaries and recovery drills
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| protected_assets | 受保护资产 | 哪些数据、能力、凭据和业务结果一旦受损影响最大？ |
-| actors_trust_boundaries | 主体与信任边界 | 谁能访问什么，身份、权限和系统边界在哪里变化？ |
-| threats_abuse | 威胁与滥用 | 哪些攻击、误用和内部滥用路径现实可行？ |
-| privacy_lifecycle | 隐私生命周期 | 数据为何收集、如何使用、共享、保留和删除？ |
-| controls_assurance | 控制与验证 | 哪些预防、检测和审计控制降低了具体风险？ |
-| incident_recovery | 事件与恢复 | 发现问题后如何限制影响、恢复可信状态并通知？ |
+| protected_assets | Protected assets | Which data, powers, credentials and outcomes would cause most harm if compromised? |
+| actors_trust_boundaries | Principals and trust boundaries | Who can access what, and where does identity, privilege or the system boundary change? |
+| threats_abuse | Threats and abuse | Which attacks, mistakes and insider abuse are plausible? |
+| privacy_lifecycle | Data lifecycle | Why collect it, how use and share it, and when retain or delete it? |
+| controls_assurance | Controls and tests | Which prevention, detection and audit controls reduce a concrete risk? |
+| incident_recovery | Incidents and recovery | How do we contain harm, restore a trusted state and notify people? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| controls-after-risk-model | 安全和隐私控制消费已经识别的资产、信任边界、威胁与影响。 | controls depend_on risk model |
-| release-after-assurance | 高风险能力发布消费权限检查、攻击路径验证和事件恢复准备。 | high-risk release depends_on assurance evidence |
+| controls-after-risk-model | Controls consume identified assets, boundaries, threats and impact. | controls depend_on risk model |
+| release-after-assurance | Releasing a high-risk feature needs verified access, attack paths and prepared recovery. | high-risk release depends_on assurance evidence |
 
-## 完成证据
+## Completion evidence
 
-- 资产、数据流、信任边界和权限清单
-- 与具体风险对应的控制和验证记录
-- 事件响应与恢复演练结果
+- Assets, data flows, boundaries and privileges
+- Controls and tests tied to concrete risks
+- Incident and recovery drill
 
-## 收口检查
+## Closeout checks
 
-- 每项高风险数据和能力都有明确所有者
-- 控制能对应具体威胁而非只满足清单
-- 最小权限、删除和恢复路径实际可执行
+- A named owner for each high-risk asset and capability
+- Controls address actual threats
+- Least privilege, deletion and recovery can be exercised
 
-## 常见误拆
+## Common mistakes
 
-- 上线前才统一做安全检查
-- 把合规清单当成威胁模型
-- 只防外部攻击不处理误用和权限漂移
+- Leaving security until release
+- Treating a compliance checklist as the threat model
+- Ignoring mistakes and permission drift
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

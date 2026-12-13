@@ -68,7 +68,7 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
-// `summary` is the package's short listing line (the SDK takes at most 300 characters): display-only, the description is kept whole
+// `summary` is the package's short listing line: display-only, the description is kept whole
 // next to it, and the form, the catalog and the model read that.
 const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
   skill_id: skillId, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,

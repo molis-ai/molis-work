@@ -80,8 +80,8 @@ export function declaredCapabilities(gateway: Gateway) {
     // Drop the oldest found until everything fits in one request.
     for (let from = 0; from < rows.length; from++) {
       const per = new Map(tools.map(tool => [tool, rows.slice(from).filter(row => fits(tool, row)).map(branch)
-        .filter(one => JSON.stringify(one).length <= PER_BRANCH).slice(-PER_TOOL)] as const));
-      if ([...per.values()].flat().reduce((bytes, one) => bytes + JSON.stringify(one).length, 0) <= PER_REQUEST) return per;
+        .filter(one => Buffer.byteLength(JSON.stringify(one), "utf8") <= PER_BRANCH).slice(-PER_TOOL)] as const));
+      if ([...per.values()].flat().reduce((bytes, one) => bytes + Buffer.byteLength(JSON.stringify(one), "utf8"), 0) <= PER_REQUEST) return per;
     }
     return new Map();
   };

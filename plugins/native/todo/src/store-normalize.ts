@@ -1,6 +1,6 @@
 import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoEditableField, TodoItem, TodoSource } from "./contract.js";
-import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { storedTextRefOf, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoSourceRef } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
@@ -54,11 +54,11 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
 }
 
 export function normalizeSources(input: TodoCreateInput["sources"], access: TodoAccess, at: string): TodoSource[] {
+  const createdBy = access.actor === "assistant" ? "todo.source.created-by-assistant" : "todo.source.created-manually";
   const manual: TodoSource = { source_id: crypto.randomUUID(), ...todoSourceRef(access.actor === "assistant" ? "todo.source.assistant" : "todo.source.manual"),
     manually_entered: access.actor !== "assistant",
-    title: access.actor === "assistant" ? "助理按你的要求创建" : "你手动记下", excerpt: "", reason: "", subject: null, open: null, added_at: at };
+    title: tryUiText(createdBy) ?? (access.actor === "assistant" ? "助理按你的要求创建" : "你手动记下"), excerpt: "", reason: "", subject: null, open: null, added_at: at };
   if (!input?.length) return [manual];
-  if (input.length > 20) throw invalid("来源最多 20 项");
   return input.map(source => {
     const { plugin_id } = source;
     const label_ref = storedTextRefOf(source.label_ref, plugin_id);

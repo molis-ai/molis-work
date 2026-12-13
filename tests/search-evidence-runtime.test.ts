@@ -7,6 +7,11 @@ import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { payloadOf } from "./fixtures/code-package.js";
+import { createTestSourcePull } from "./fixtures/source-pull.js";
+import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -124,4 +129,32 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   assert.deepEqual(after.sources, before.sources);
   for (const source_id of ids) await client().invoke(owner, feedSourceActions.delete, { source_id, history_decision: "delete_local_history" });
   assert.ok((await stage()).snapshot.items.every(item => !item.source_id || !ids.includes(item.source_id)));
+});
+
+test("a full capped RSS batch keeps usable evidence without claiming the feed ended", async t => {
+  const home = mkdtempSync(join(tmpdir(), "rss-budget-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const content = runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }));
+  const ceiling = rssIntegrationManifest.limits.source_pull;
+  const items = Array.from({ length: ceiling.max_items + 1 }, (_, index) =>
+    `<item><guid>https://example.com/posts/${index}</guid><title>Story ${index}</title><link>https://example.com/posts/${index}</link><description>Read the whole story numbered ${index}.</description></item>`).join("");
+  const { connector } = createTestSourcePull({ home, content, fetch: async () =>
+    new Response(`<rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>${items}</channel></rss>`, { headers: { "content-type": "application/rss+xml" } }) });
+  const pull = async (limits?: { max_items: number; deadline_ms: number }) => {
+    const { result } = await connector.pull({ integration_id: "custom-rss", record_key: "research", operation_id: crypto.randomUUID(),
+      preset_id: rss.id, values: rss.values, cursor: {}, limits });
+    assert.ok(result.ok);
+    assert.equal(result.details?.requirement_met, true);
+    assert.match(content.read(result.events.at(-1)!.evidence!.content_ref), /Read the whole story/);
+    return result;
+  };
+  for (const limits of [undefined, { max_items: ceiling.max_items + 1, deadline_ms: ceiling.deadline_ms + 1 }]) {
+    const result = await pull(limits);
+    assert.equal(result.details?.outcome, "partial");
+    assert.ok(result.details.warnings.includes("provider_limit_applied"));
+    assert.equal(result.events.length, result.details.budget.max_items);
+  }
+  const smaller = await pull({ max_items: 1, deadline_ms: ceiling.deadline_ms });
+  assert.equal(smaller.details?.outcome, "partial");
+  assert.deepEqual(smaller.details.warnings, ["budget_exhausted"]);
 });

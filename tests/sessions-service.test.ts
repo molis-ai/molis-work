@@ -295,19 +295,23 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       assert.equal(leftUnfiled.attribution.state === "unfiled" ? leftUnfiled.attribution.reason : undefined, "left_unfiled");
       assert.equal(leftUnfiled.attribution_revision, 2);
 
+      const restored = await svc.attributionSet({ session_key: targetRow.session_key, decision: { kind: "undo" } }, PERSON_CALLER);
+      assert.equal(restored.attribution.state === "confirmed" && restored.attribution.project.project_id, "proj-b");
+      assert.equal(restored.attribution_revision, 3);
+
       const cleared = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "clear" } },
         PERSON_CALLER,
       );
       assert.equal(cleared.attribution.state === "unfiled" ? cleared.attribution.reason : undefined, "no_relation");
-      assert.equal(cleared.attribution_revision, 3, "clear never resets attribution_revision to 0");
+      assert.equal(cleared.attribution_revision, 4, "clear never resets attribution_revision to 0");
 
       const noCas = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" } },
         PERSON_CALLER,
       );
       assert.equal(noCas.attribution.state, "confirmed", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
-      assert.equal(noCas.attribution_revision, 4);
+      assert.equal(noCas.attribution_revision, 5);
 
       // Confirm `targetRow` to `proj-b` at 11:00, then run a suggestion at 12:00 pointing to `proj-a`: surfaces `later_suggestion` without altering `confirmed`!
       const reconfirmed = await svc.attributionSet(

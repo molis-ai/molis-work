@@ -287,7 +287,7 @@ flowchart TB
 | --- | --- |
 | `C-05` 指令与数据分层 | `fencedMaterials` 与材料声明、会话间传信的封套说明、Character 导入前言都登记为 `internal`，改成英文后语义不变；记忆写入不向 `horizontal/memory/src/text.ts:87-98`（`INSTRUCTION_SHAPES`，已按决定 78 排入 `116-2` 整删）增补日文脆正则，改为验证中/英/日文不可信输入均严格走结构化来源分级＋模型永不自批（仅入 `candidate`）守 `C-05` |
 | `C-02` 密钥隔离 | 提示词正文和改写里不放密钥；导出、同步沿用现有过滤 |
-| `C-09` 取消后零写入 | 被取消的调用不记 `prompt_uses` 之外的业务写入，沿用现有 `beforeEffect()` 规则 |
+| `C-09` 取消后零写入 | 被取消的调用不再写入 `prompt_uses` 或其他业务数据。例外仅限 C-09 已列明的项目，沿用现有 `beforeEffect()` 规则 |
 | `S-prompt-commands` | `/命令` 文件仍只读、不跟随链接，不进新包 |
 | `S-protected-prompt-override` | 改名并入 `internal` 的规则：不展示、不导出，写入一律拒绝；安全测试改断言「不展示」 |
 | `S-13`、`S-66` | 双通道上线时同步更新这两条的测试断言（104-1 已列） |

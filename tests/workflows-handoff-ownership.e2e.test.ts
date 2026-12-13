@@ -370,3 +370,51 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.waitFor("window.__wfListReads.started > 0 && window.__wfListReads.finished === window.__wfListReads.started");
   assert.equal(await b.frame.evaluate("window.__wfRows.length > 0 && window.__wfRows.every(row => row.isConnected)"), true, "the reread kept the rows a press may be on");
 });
+
+test("a late starting list cannot own the next workflow, and an empty search cannot submit hidden items", async t => {
+  const b = await handoffs(t);
+  await b.frame.evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.__startPosts = []; window.__startReads = 0;
+    window.molisWorkRequest = Object.assign(async (url, init = {}) => {
+      const path = new URL(String(url), "http://plugin.invalid").pathname;
+      if (path.endsWith("/stations/feed/items")) {
+        const name = ++window.__startReads === 1 ? "A" : "B";
+        if (name === "A") await new Promise(resolve => { window.__finishStart = resolve; });
+        if (name === "A") requestAnimationFrame(() => requestAnimationFrame(() => { window.__lateStartDone = true; }));
+        return { items: Array.from({ length: 8 }, (_, i) => ({ item_id: name+i, title: name+i, caption: "", at: new Date().toISOString() })), can_start_blank: true, next_cursor: null };
+      }
+      if (init.method === "POST" && path.endsWith("/instances")) {
+        window.__startPosts.push({ path, body: init.body });
+        throw new Error("captured at the request boundary");
+      }
+      return original(url, init);
+    }, original);
+  })()`);
+  const pick = async (index: number) => {
+    await b.directory();
+    await b.frame.click(`[data-wf-open="${b.flows[index]!.workflow_id}"]`);
+    await b.frame.waitFor("document.querySelector('[data-wf-action=start]')");
+    await b.frame.click("[data-wf-action=start]");
+  };
+  await pick(0);
+  await b.frame.waitFor("window.__finishStart");
+  await b.frame.click("[data-wf-action=dialog-close]");
+  await pick(1);
+  await b.frame.waitFor("document.querySelector('input[name=start][value=B0]')");
+  await b.frame.evaluate("window.__finishStart()");
+  await b.frame.waitFor("window.__lateStartDone");
+  assert.equal(await b.frame.evaluate("document.querySelector('input[name=start]:checked')?.value"), "B0");
+  const filter = (needle: string) => b.frame.evaluate(`(() => {
+    const node = document.querySelector("[data-wf-pick-filter]");
+    node.value = ${JSON.stringify(needle)};
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector("[data-wf-dialog-submit]").click();
+  })()`);
+  await filter("nothing");
+  assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-dialog-submit]').disabled"), true);
+  assert.equal(await b.frame.evaluate("window.__startPosts.length"), 0);
+  await filter("B7");
+  await b.frame.waitFor("window.__startPosts.length");
+  assert.deepEqual(await b.frame.evaluate("window.__startPosts"), [{ path: `${b.path}/${b.flows[1]!.workflow_id}/instances`, body: { item_id: "B7" } }]);
+});

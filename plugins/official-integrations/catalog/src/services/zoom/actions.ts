@@ -11,10 +11,11 @@ const meeting = objectSchema({ id, topic: str, start_time: str }, ["id", "topic"
 const list = serviceAction("zoom.meeting.list", {
   title: "List meetings", description: "List meetings scheduled by the selected Zoom account.",
   title_text: { key: "zoom.meeting.list" }, description_text: { key: "zoom.meeting.list.description" },
-  account: { ...account, scopes: [meetings] }, effect: "read", input: objectSchema({ cursor }, []),
+  account: { ...account, scopes: [meetings] }, effect: "read",
+  input: objectSchema({ type: { type: "string", enum: ["scheduled", "live", "upcoming", "previous_meetings"] }, cursor }, ["type"]),
   output: objectSchema({ items: arraySchema(meeting), next_cursor: cursor }),
-}, async (_, { request, cursor }) => {
-  const params = new URLSearchParams({ type: "scheduled" });
+}, async ({ type }, { request, cursor }) => {
+  const params = new URLSearchParams({ type });
   const page = cursor.read();
   if (page) params.set("next_page_token", page);
   const response = objectSchema({ meetings: arraySchema(meeting), next_page_token: { type: "string" } }, ["meetings"]);

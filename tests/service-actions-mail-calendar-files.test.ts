@@ -127,7 +127,8 @@ test("Zoom keeps private recording and host links out of results and never repea
   const { call, sent, answer, grant, write } = await worker(t, "zoom", "meeting:read:list_meetings cloud_recording:read:list_recording_files");
   const meeting = { id: 123, topic: "Design", start_time: start };
   answer({ meetings: [meeting], next_page_token: "" });
-  assert.deepEqual(await call("zoom.meeting.list", {}), { items: [meeting], next_cursor: null });
+  assert.deepEqual(await call("zoom.meeting.list", { type: "upcoming" }), { items: [meeting], next_cursor: null });
+  assert.equal(sent[0]!.url.searchParams.get("type"), "upcoming");
   const file = { id: "f1", file_type: "TRANSCRIPT", status: "completed" };
   answer({ recording_files: [{ ...file, download_url: "https://example.org/private" }] });
   assert.deepEqual(await call("zoom.recording.list", { meetingId: 123 }), { items: [file] });

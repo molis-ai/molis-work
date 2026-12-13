@@ -10,14 +10,14 @@ import { withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from 
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { requireSynchronous, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantUnsettledChange, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
 import { replyLanguage } from "../reply-language.js";
 import { runBackgroundWork } from "../web-locale.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { agentActions } from "./assistant-directory.js";
 import { ExecutorSessions } from "./assistant-executor-session.js";
 import { identity } from "./assistant-relations.js";
-import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
+import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assertStoredCharacter } from "./assistant-characters.js";
@@ -508,8 +508,8 @@ export class AssistantDispatch {
    * A change still running at its owner when its round stopped or ran out of time. Nothing is re-sent: the Host waits
    * for the owner's answer and keeps it, so the person sees what really happened and the next round is told.
    */
-  trackUnsettled(work: StoredWork, title: string, call: Promise<unknown>): void {
-    const change: AssistantUnsettledChange = { change_id: `chg-${randomUUID()}`, work_id: work.work_id, title, started_at: this.now().toISOString(), state: "pending" };
+  trackUnsettled(work: StoredWork, view: Omit<ActionView, "availability">, call: Promise<unknown>): void {
+    const change = { change_id: `chg-${randomUUID()}`, work_id: work.work_id, ...changeIdentity(view), started_at: this.now().toISOString(), state: "pending" as const };
     this.store.saveUnsettled(this.actorId, change);
     void call.then(() => ({ state: "completed" as const }), (error: unknown) => {
       // Refused at its own check before any effect (the stop reached it first): it did not happen.

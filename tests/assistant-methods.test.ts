@@ -632,7 +632,8 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   }));
   let capturedMaterials: AgentTextMaterial[] = [];
   const joinedParts = (id: string) => capturedMaterials.filter(item => item.material_id === id || item.material_id.startsWith(id + ".")).map(item => item.text).join("");
-  const deliveredUndoTitles = () => JSON.parse(joinedParts("undone")).map((item: { title: string }) => item.title);
+  const actionFor = (idx: number | string) => ({ capability_id: `demo.add.${idx}`, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" });
+  const deliveredActions = () => JSON.parse(joinedParts("undone")).map((item: { action: ReturnType<typeof actionFor> }) => item.action);
   const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(20_001, "做") + "最后一句";
   let currentMethods: SkillCatalogEntry[] = manyMethods;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("收到。")));
@@ -667,7 +668,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     // Case A: read every advertised handle from the method chunks that reached the runtime.
     const workA = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额半静态测试", origin: null });
     store.saveUndo("web-user", {
-      undo_id: "undo-a", work_id: workA.work_id, title: "已撤销的改动", state: "undone",
+      undo_id: "undo-a", action: actionFor("single"), work_id: workA.work_id, title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
       reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
     });
@@ -682,7 +683,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const rows = catalog.flatMap(item => JSON.parse(item.text.split("\n").at(-1)!) as Array<{ name: string; handle: string }>);
     assert.deepEqual(rows.map(row => [row.name, row.handle]), manyMethods.map((method, index) => [method.name, `s${index + 1}`]));
     assert.ok(situationIdx >= 0 && idsA.indexOf("undone") > situationIdx && idsA.indexOf("material-m1") > idsA.indexOf("undone"));
-    assert.deepEqual(deliveredUndoTitles(), ["已撤销的改动"]);
+    assert.deepEqual(deliveredActions(), [actionFor("single")]);
     assert.ok(joinedParts("material-m1").endsWith("\n\n必须看到的本轮材料"));
     assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told, true, "undo is marked told when actually included");
 
@@ -692,28 +693,28 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const longUndoTitle = "undo-detail-".repeat(45);
     for (let idx = 0; idx < 1100; idx++) {
       store.saveUndo("web-user", {
-        undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
+        undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
     for (const state of ["pending", "completed"] as const) {
-      store.saveUnsettled("web-user", { change_id: `change-${state}`, work_id: workB.work_id, title: `变更 ${state}`,
+      store.saveUnsettled("web-user", { change_id: `change-${state}`, work_id: workB.work_id, title: `变更 ${state}`, action: actionFor(state),
         started_at: "2026-11-24T00:00:00.000Z", state });
     }
     const sentB = await service.send({ work_id: workB.work_id, text: "继续处理", request_id: "overflow-dynamic-1" }, {});
     await until(async () => (await service.read(sentB.work.work_id)).work.state === "completed", "case B");
-    assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 1100 }, (_, idx) => `${longUndoTitle}-${idx}`));
+    assert.deepEqual(deliveredActions(), Array.from({ length: 1100 }, (_, idx) => actionFor(idx)));
     assert.ok(store.undos("web-user", workB.work_id).every(u => u.told), "all delivered undos are marked told");
-    assert.match(joinedParts("unsettled"), /变更 pending/u);
-    assert.match(joinedParts("unsettled"), /变更 completed/u);
+    assert.deepEqual(JSON.parse(joinedParts("unsettled")), ["pending", "completed"].map(state => ({ action: actionFor(state), state })));
+    assert.ok(!joinedParts("undone").includes(longUndoTitle), "display names stay on the work view");
     assert.deepEqual(store.unsettled("web-user", workB.work_id, true).map(change => change.change_id), ["change-pending"]);
 
     // Case C: split attachments and undo notices arrive together.
     const workC = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "满额材料测试", origin: null });
     for (let idx = 0; idx < 300; idx++) {
       store.saveUndo("web-user", {
-        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
+        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
@@ -723,7 +724,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
     await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
     for (const material of full) assert.ok(joinedParts(`material-${material.material_id}`).endsWith("\n\n" + material.text), material.material_id);
-    assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 300 }, (_, idx) => `${longUndoTitle}-${idx}`));
+    assert.deepEqual(deliveredActions(), Array.from({ length: 300 }, (_, idx) => actionFor(idx)));
     assert.ok(store.undos("web-user", workC.work_id).every(u => u.told));
 
     // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round

@@ -84,7 +84,12 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     if (review) return reply(undefined, review);
     requests.push(body);
     const next = script[turn++] ?? (() => reply());
-    return next(body, init);
+    // A failed fixture assertion becomes HTTP 500. A successful SDK retry must not hide it.
+    try { return await next(body, init); }
+    catch (error) {
+      if (error instanceof assert.AssertionError) t.after(() => { throw error; });
+      throw error;
+    }
   }, options.chatCompletions ? "/v1/chat/completions" : undefined);
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({
@@ -98,7 +103,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
-      (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
+      (view, call) => service.dispatcher.trackUnsettled(work, view, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };
   const service: AssistantService = new AssistantService(store, ports, "web-user", options.now);
   return { home, service, ports, store, host, adapter, queue, notes, seen, calls, requests, project, local, unregister, async close() { service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); } };
@@ -840,14 +845,21 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
 });
 
 test("APR-07 BL-360: upgrading the provider leaves the old approval unavailable and the next search finds the new version", { timeout: 60_000 }, async t => {
-  const upgraded: ActionDefinition = { ...write, action: { ...write.action, title: "Save a note (v2)" } };
+  const upgraded: ActionDefinition = { ...write, action: { ...write.action,
+    title: "保存笔记（新版）", description: "Store a note with the new project writer" } };
   const reason = "插件已升级，旧调用不要执行";
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "old call" } } }),
     body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply({ name: "find-capabilities", input: {} }); },
     body => {
-      const found = JSON.stringify(body.messages);
-      assert.match(found, /"version\\":2/, "the upgraded capability is found");
+      const result = body.messages.flatMap((message: { content: unknown }) => Array.isArray(message.content) ? message.content : [])
+        .filter((block: { type: string }) => block.type === "tool_result").at(-1);
+      const { capabilities } = JSON.parse(result.content);
+      const matches = capabilities.filter((item: { provider_id: string; capability_id: string }) =>
+        item.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && item.capability_id === write.capability_id);
+      // The live Action contract pins the provider; the changed description identifies the upgraded registration.
+      assert.deepEqual(matches.map((item: { description: string }) => item.description), [upgraded.action.description]);
+      assert.ok(!result.content.includes(upgraded.action.title), "the new display title stays out of the tool result");
       return reply(undefined, "插件已升级，旧的调用没有执行；需要的话我用新版本重新提交。");
     },
   ]);
@@ -911,7 +923,7 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "completed");
     const work = f.store.get("web-user", sent.work.work_id);
     const tracked: Array<[string, Promise<unknown>]> = [];
-    const authority = assistantRoundActions(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call); });
+    const authority = assistantRoundActions(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, view, call); });
     const client = await authority.actions!("prologue");
     const stopped = new AbortController(); stopped.abort();
     await assert.rejects(client.invoke({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }, { text: "late" }, stopped.signal), { code: "actions.cancelled" });
@@ -919,6 +931,7 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
     assert.deepEqual(tracked.map(([id]) => id), ["fixture.notes.write"]);
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "not-run" ? v : undefined; }, "not run");
     assert.equal(settled.unsettled![0]!.title, "Notes · Save a note");
+    assert.ok(!("action" in settled.unsettled![0]!), "the private receipt stays in the host");
   } finally { await f.close(); }
 });
 
@@ -934,7 +947,10 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     body => {
       // ADH-12: the round hears how the change ended, as a fact; not sending it again is the role's to say.
       const { data, role } = roundParts(body);
-      assert.match(data, /上一轮停止时仍在执行的修改/); assert.match(data, /「Slow · Save slowly」：停止后已完成/); assert.doesNotMatch(data, /不要再次提交/);
+      assert.deepEqual(roundMaterial(data, "unsettled"), [{
+        action: { provider_id: "4827fbc7-49e1-4763-b1a2-ef33b7036f57", capability_id: "fixture.slow.write" }, state: "completed",
+      }]);
+      assert.doesNotMatch(data, /不要再次提交|never resubmit it|Slow · Save slowly/);
       assert.match(role, /verify what was already done and resume from there without redoing it/);
       return reply(undefined, "上次停止时那条保存后来已完成，不再重复。");
     },
@@ -2245,7 +2261,9 @@ test("the steps a round keeps for itself reach the work view, the latest list as
 test("a card a page prepared from the person's selection is checked like the Assistant's own, placed once, runs only when clicked, and the next round sees the selection", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [body => {
     // The following round is told what the person selected on that page, as data.
-    assert.match(JSON.stringify(body.messages), /用户在页面上选中的内容[\s\S]*「Pages」页面为操作卡「记到笔记」带来的选中内容[\s\S]*会后 24 小时内发纪要/);
+    assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "page-selection"), [{
+      source: source.title, card: card.title, materials: card.materials,
+    }]);
     return reply(undefined, "好的。");
   }]);
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },

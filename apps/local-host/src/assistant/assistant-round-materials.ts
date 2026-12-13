@@ -173,7 +173,7 @@ export class AssistantRoundMaterials {
     const undone = this.store.undos(this.actorId, work.work_id).filter(item => item.state === "undone" && !item.told);
     if (undone.length) {
       dynamic.push(...chunked({ title: "Changes undone by the person" }, "undone",
-        JSON.stringify(undone.map(({ title, undone_at }) => ({ title, undone_at })))));
+        JSON.stringify(undone.map(({ action, undone_at }) => ({ action, undone_at })))));
       told.undos = undone.map(item => item.undo_id);
     }
     // Sub-tasks the person took back since the last round (the work layer says this work finishes those parts itself).
@@ -215,7 +215,7 @@ export class AssistantRoundMaterials {
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
     if (unsettled.length) {
       dynamic.push(...chunked({ title: "Changes in progress when the round stopped" }, "unsettled",
-        JSON.stringify(unsettled.map(({ title, state, detail }) => ({ title, state, detail })))));
+        JSON.stringify(unsettled.map(({ action, state, detail }) => ({ action, state, detail })))));
       told.unsettled = unsettled.filter(change => change.state !== "pending").map(change => change.change_id);
     }
     const objects = await this.link.workObjects(work);

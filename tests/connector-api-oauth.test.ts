@@ -309,14 +309,18 @@ test("disconnect cancels an API preview already waiting on the provider", async 
 // BM-1117 C-09 (113 P co-review): the account read's guard holds the authorization the read started on. Disconnecting and connecting
 // again, or putting a new token in, while the read waits is the person withdrawing what it used: the read is refused and hands nothing back.
 test("BM-1117 C-09 an account read refuses its answer when the connection was reconnected or given a new token meanwhile", async t => {
-  for (const change of ["disconnect-and-reconnect", "new-token"] as const) await t.test(change, async () => {
-    const directory = await home("asana"), originalFetch = globalThis.fetch;
+  for (const change of ["disconnect-and-reconnect", "new-token"] as const) await t.test(change, async t => {
+    const directory = await home("asana");
     let entered!: () => void, release!: () => void, answered = 0;
     const started = new Promise<void>(resolve => { entered = resolve; });
     const blocked = new Promise<void>(resolve => { release = resolve; });
     try {
       const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
-      globalThis.fetch = async () => { entered(); await blocked; answered++; return json({ data: { gid: "a", name: "A" } }); };
+      oauthNetwork(t, async url => {
+        entered(); await blocked;
+        assert.equal(url, "https://app.asana.com/api/1.0/users/me");
+        answered++; return json({ data: { gid: "a", name: "A" } });
+      });
       const pending = inspectApiConnection(directory, connection.connection_id);
       await started;
       withConnectorConnections(directory, store => {
@@ -328,7 +332,7 @@ test("BM-1117 C-09 an account read refuses its answer when the connection was re
       await assert.rejects(pending, /连接已改变/u);
       assert.equal(answered, 1, "the request that was out came back and its answer was not used");
       assert.equal(withConnectorConnections(directory, store => store.resolveToken(connection.connection_id, "asana")), "another-private-token");
-    } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
+    } finally { release?.(); rmSync(directory, { recursive: true, force: true }); }
   });
 });
 

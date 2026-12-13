@@ -14,10 +14,11 @@ import { HOST_SEARCH_PATH_ENV, hostSearchPath, hostSearchPathNow, resolveLocalEx
 
 // C-06: a client on PATH gets the Host's environment without C-06's launch group, an inherited *_SECRET, the Host's own MOLIS_WORK_* settings
 // or a relative PATH entry; the redirect group the person set (their gitconfig, cargo home, npmrc: user decisions 95 and 96) and the rest,
-// and a variable its driver sets, reach it.
+// and a variable its method declares, reach it.
 test("C-06 a CLI client gets the Host's environment without C-06's launch group, an inherited *_SECRET or MOLIS_WORK_* settings; the person's redirect settings are kept", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-env-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  await startService(home, "github");
   const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE", "GIT_CONFIG_GLOBAL",
     "CARGO_HOME", "NPM_CONFIG_USERCONFIG"] as const;
   const prior = Object.fromEntries(names.map(name => [name, process.env[name]]));

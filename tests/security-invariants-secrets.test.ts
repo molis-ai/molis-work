@@ -7,6 +7,7 @@
 //     one, one turned away before its handler and a read that failed are produced on purpose, so the log has records to sweep)
 //   - every file of the Home, whatever its format (SQLite files and their journals, JSON, logs, the secret store itself)
 // The control token is not a secret in this sense: the host hands it to the page it serves (to loopback Hosts only, S-02).
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { tokenCard } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -89,9 +90,10 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   resetSecretStoreCache();
   const output = captureOutput(t);
   // The key is checked with GitHub before it is saved (§13.6 ④d): a stand-in GitHub accepts it, and nothing leaves the machine.
-  const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://api.github.com/user"
-    ? Response.json({ login: "fixture-octocat", id: 7 }) : realFetch(input, init));
+  oauthNetwork(t, url => {
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json({ login: "fixture-octocat", id: 7 });
+  });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(() => host.close());
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: CONTROL, localHost: host });

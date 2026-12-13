@@ -52,7 +52,7 @@ export function childCallerTask(facts: readonly ChildOpeningFact[], parentRun: s
 
 /** Freeze this Session's accepted caller intents. Raw reading remains independent from model-history attribution. */
 export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore,
-  bindTask: (id: string, title: string, task: string) => boolean): SessionOpeningReader {
+  bindTask: (attempt: SessionIndex["attempts"][number]) => boolean): SessionOpeningReader {
   const saved = structuredClone(index);
   return async ({ sessionRef, runRef }) => {
     if (!sameRef(sessionRef, saved.ref) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
@@ -68,14 +68,9 @@ export function sessionOpeningReader(index: SessionIndex, store: SessionIndexSto
         || ["project_id", "plugin_id", "install_id", "actor_id"].some(key => parent.owner[key as keyof typeof parent.owner] !== saved.owner[key as keyof typeof saved.owner])
         || !childGeneration(parents[0]!.child_openings ?? [], saved.parent_run.run_id, sessionRef, runRef)) return { status: "unavailable" };
     }
-    const page = attempt.paged_task;
-    if (page) {
-      // The SDK checks each supplied line against its own immutable ledger. Never substitute the large original
-      // for its opening or regenerate the pointer from a newer template. Bind only this attributed task.
-      const material = attempt.frozen.text_materials.find(item => item.material_id === page.id);
-      if (!material?.title || material.delivery !== "on-demand" || !page.opening || !bindTask(page.id, material.title, attempt.task))
-        return { status: "unavailable" };
-    }
-    return { status: "original", user: [page?.opening ?? attempt.task] };
+    // Only now may this exact attempt contribute a task or its original prompt-use spans. The SDK verifies
+    // the recorded opening against its own ledger. Re-rendering it from a current template would lose attribution.
+    if (!bindTask(attempt)) return { status: "unavailable" };
+    return { status: "original", user: [attempt.paged_task?.opening ?? attempt.task] };
   };
 }

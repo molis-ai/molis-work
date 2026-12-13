@@ -98,7 +98,7 @@ export interface PrologueStartInput {
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   selectPrompt?: import("../model-dispatch.js").SelectPrompt;
-  selectMaterial?: import("../model-dispatch.js").SelectMaterial;
+  materialDispatch?: import("../model-dispatch.js").MaterialDispatch;
   onModelDispatch?(sidePrompt?: string): void;
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];
@@ -113,7 +113,8 @@ export interface PrologueStartInput {
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
   provenance: { frozen: AgentRunView["frozen"]; started_at: string;
     /** Exact SDK caller slot for a task delivered by range. Its original stays in the same encrypted attempt. */
-    paged_task?: { id: string; opening: string } };
+    paged_task?: { id: string; opening: string; use?: import("@molis-ai/molis-work-contracts/platform/model-prompts").PromptUse };
+    task_spans?: readonly import("../model-dispatch.js").MaterialSpan[] };
   session_id: string;
   /** Authorized root this Run may touch, already resolved by the Host. `business`: no root, the App's actions only. */
   workspace?: "required" | "none" | "business";

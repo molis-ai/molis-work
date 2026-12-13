@@ -9,7 +9,7 @@ import test from "node:test";
 import {
   GoalsModule,
 } from "./fixtures/goals-modules.js";
-import { createGoalsApplication } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsApplication, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { ownedPartitionAttention } from "./fixtures/goal-application.js";
@@ -606,6 +606,14 @@ test("event pages keep server order without gaps or duplicates; bad cursor, limi
     assert.equal(page4.next_cursor, null);
 
     assert.throws(
+      () => data.module.events.listEvents(BOARD, GOAL, { after_cursor: -1 }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_list.invalid_cursor",
+    );
+    assert.throws(
+      () => data.module.events.listEvents(BOARD, GOAL, { after_cursor: 1.5 }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_list.invalid_cursor",
+    );
+    assert.throws(
       () => data.module.events.listEvents(BOARD, GOAL, { limit: 0 }),
       (error: unknown) => error instanceof ActionError && error.code === "goals.event_list.invalid_limit",
     );
@@ -635,6 +643,11 @@ test("event pages keep server order without gaps or duplicates; bad cursor, limi
     assert.equal("payload" in timeline.items[0]!, false);
     const forwardAfterLatest = data.module.events.listEvents(BOARD, GOAL, { after_cursor: page1.next_cursor ?? undefined, limit: 2 });
     assert.deepEqual(forwardAfterLatest.events.map((item) => item.event_id), page2.events.map((item) => item.event_id));
+    assert.throws(
+      () => data.module.events.listLatestEvents(BOARD, GOAL, { before_cursor: 0 }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_list.invalid_cursor",
+    );
+    assert.equal((goalsActions.latestEvents.action.input_schema.properties as Record<string, { minimum?: number }>).before_cursor?.minimum, 1);
   } finally {
     close(data);
   }

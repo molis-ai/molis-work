@@ -1505,7 +1505,6 @@
     "coding.server.delivery-pending": "The last delivery is still waiting on the sending session",
     "coding.server.effort": "The chosen model has no adjustable effort, or the effort isn’t Quick, Balanced or Deep",
     "coding.server.entry-unassembled": "Coding’s entry point isn’t set up yet",
-    "coding.server.failed": "The Coding action failed",
     "coding.server.field-empty": "{label} must be filled in",
     "coding.server.field-invalid": "{label} must be filled in, within {maximum} characters",
     "coding.server.fix-change-first": "Fix this turn’s change before delivering",

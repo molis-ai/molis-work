@@ -62,7 +62,7 @@ export const resumeInput = object({ ...base, reason: text }, required);
 
 const limit = { type: "integer", minimum: 1, maximum: 100 } as const;
 export const eventsInput = object({ goal_id: identifier, after_cursor: count, limit }, ["goal_id"]);
-export const latestEventsInput = object({ goal_id: identifier, before_cursor: count, limit }, ["goal_id"]);
+export const latestEventsInput = object({ goal_id: identifier, before_cursor: version, limit }, ["goal_id"]);
 export const historyInput = object({ goal_id: identifier, before_cursor: text, limit }, ["goal_id"]);
 export type GoalDocumentHistoryQuery = Omit<InferActionInput<typeof historyInput>, "goal_id">;
 

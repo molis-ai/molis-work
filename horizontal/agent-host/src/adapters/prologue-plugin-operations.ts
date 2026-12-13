@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPluginOperation, AgentPluginReviewDocument, AgentReviewReceipt, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { AgentReviewQueue, ReviewAuthority, ReviewDecisionCommit } from "../reviews.js";
@@ -54,7 +55,7 @@ const fingerprint = (input: PluginOperationIntent, owner: { plugin_id: string; i
   createHash("sha256").update(JSON.stringify([input.project_id, owner.plugin_id, owner.install_id, input.operation.kind, input.operation.operation_id])).digest("hex");
 
 function requestOf(effect: Effect, saved: StoredReview): AgentReviewRequest {
-  if (!effect.pending) throw new Error("插件操作缺少原审查等待");
+  if (!effect.pending) throw agentErrors.review_unreadable("插件操作缺少原审查等待");
   const reviewId = `prologue-plugin:${effect.pending.ref.id}`;
   return { review_id: reviewId, reference: prologueReviewReference(saved, reviewId, effect, { workspace_id: saved.operation.workspace_id, operation_id: saved.operation.operation_id, kind: saved.operation.kind, proposal_fingerprint: saved.proposal_fingerprint }), run: null,
     operation: structuredClone(saved.operation), project_id: saved.project_id, plugin_id: saved.plugin_id, kind: saved.document.kind, document: saved.document,
@@ -65,7 +66,7 @@ async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | nul
   if (effect.proposal.subject.what !== "tool" || effect.proposal.subject.name !== SUBJECT || !effect.proposal.reviewRef) return null;
   const value = await ports.read(effect.proposal.reviewRef) as StoredReview;
   if (value?.kind !== "molis-plugin-operation-review" || !value.project_id || typeof value.plugin_id !== "string" || !value.plugin_id || typeof value.install_id !== "string" || !value.install_id
-    || !isPluginOperationReview({ run: null, operation: value.operation, kind: value.document?.kind, document: value.document })) throw new Error("插件操作的审查归属不可读，不能猜测执行结果");
+    || !isPluginOperationReview({ run: null, operation: value.operation, kind: value.document?.kind, document: value.document })) throw agentErrors.review_unreadable("插件操作的审查归属不可读，不能猜测执行结果");
   return value;
 }
 /** Carry an effect's settled outcome onto its review; an outcome not yet known stays uncertain and is never retried. */
@@ -136,7 +137,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
   const historyByProject = new Map<string, Promise<void>>();
   const loadHistory = async (projectId: string) => {
     const report = await runtime.effects.readRecovery();
-    if (report.unavailable.length) throw new Error("执行记录暂不可读，不能发起新的插件操作");
+    if (report.unavailable.length) throw agentErrors.review_unreadable("执行记录暂不可读，不能发起新的插件操作");
     for (const effect of report.effects) {
       if (live.has(effect.ref.id) || restored.has(effect.ref.id)) continue;
       const saved = await savedOf(ports, effect);
@@ -190,10 +191,10 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     refreshing.set(projectId, pending); return pending;
   });
   return { async prepare(input, execution) {
-    if (closed) throw new Error("应用正在关闭"); assertHolds(execution.authority, input);
+    if (closed) throw new ActionError("actions.unavailable", "应用正在关闭"); assertHolds(execution.authority, input);
     const intent = structuredClone(input), owner = { plugin_id: execution.authority.plugin_id, install_id: execution.authority.install_id }, key = fingerprint(intent, owner);
-    if (!/^[a-f0-9]{64}$/.test(intent.proposal_fingerprint)) throw new Error("插件操作缺少执行主人固定的参数与目标版本");
-    if (!/^[a-zA-Z0-9-]{8,80}$/.test(intent.operation.operation_id)) throw new Error("插件操作标识无效");
+    if (!/^[a-f0-9]{64}$/.test(intent.proposal_fingerprint)) throw new ActionError("actions.input_invalid", "插件操作缺少执行主人固定的参数与目标版本");
+    if (!/^[a-zA-Z0-9-]{8,80}$/.test(intent.operation.operation_id)) throw new ActionError("actions.input_invalid", "插件操作标识无效");
     if (!isPluginOperationReview({ run: null, operation: intent.operation, kind: intent.document.kind, document: intent.document })) throw agentErrors.review_unknown("插件操作的种类、目录或文档形状不完整");
     const pending = working.get(key); if (pending) return pending;
     const task = (async () => {
@@ -201,10 +202,10 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
       const existing = runtime.effects.find(key);
       if (existing) {
         const old = await savedOf(ports, existing);
-        if (!old || JSON.stringify({ ...old, requested_at: undefined, kind: undefined }) !== JSON.stringify({ ...intent, ...owner })) throw new Error("这次操作标识已对应另一份审查，不能替换");
+        if (!old || JSON.stringify({ ...old, requested_at: undefined, kind: undefined }) !== JSON.stringify({ ...intent, ...owner })) throw new ActionError("actions.conflict", "这次操作标识已对应另一份审查，不能替换");
         const original = queue.list(intent.project_id).find(item => item.plugin_id === owner.plugin_id && item.reference.owner.install_id === owner.install_id
           && item.operation?.kind === intent.operation.kind && item.operation.operation_id === intent.operation.operation_id);
-        if (!original) throw new Error("原审查记录尚不可读，不能重新派出");
+        if (!original) throw agentErrors.review_unreadable("原审查记录尚不可读，不能重新派出");
         return original;
       }
       // One writer at a time in a folder: an operation that writes it waits for every other writing one there, and an installation's own
@@ -216,7 +217,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         if (!(other.writes_workspace && intent.operation.writes_workspace) && !(item.plugin_id === owner.plugin_id && item.reference.owner.install_id === owner.install_id)) return false;
         const receipt = queue.receipt(item.review_id);
         return receipt?.effect_uncertain || receipt?.status === "pending" || receipt?.status === "approved" && !receipt.effect_settled && !receipt.effect_error;
-      })) throw new Error("这个文件夹已有待审、执行中或结果未知的操作，请先处理原操作");
+      })) throw new ActionError("actions.conflict", "这个文件夹已有待审、执行中或结果未知的操作，请先处理原操作");
       busy.add(workspaceKey);
       try {
         await execution.check(); assertHolds(execution.authority, intent);
@@ -225,7 +226,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const reviewRef = await ports.publish(saved);
         const effect = await runtime.effects.prepare({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
           summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef }, now, "ask");
-        if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new Error("插件操作没有进入可批准状态，未执行"); }
+        if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new ActionError("actions.conflict", "插件操作没有进入可批准状态，未执行"); }
         const request = requestOf(effect, saved);
         live.add(effect.ref.id);
         checking.set(request.review_id, { effect, restored: false });
@@ -247,9 +248,9 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const answerable = () => !closed && live.has(effect.ref.id) && runtime.effects.get(effect.ref)?.state === "awaiting-approval"
           && runtime.effects.pendings.get(effect.pending!.ref)?.state === "open";
         const decide = async (decision: Parameters<AgentReviewQueue["respond"]>[0], commit: ReviewDecisionCommit) => {
-          if (!answerable()) throw new Error("原操作的等待已经结束，不能重新派出");
+          if (!answerable()) throw agentErrors.review_already_decided("原操作的等待已经结束，不能重新派出");
           const receipt = await commit();
-          const assertCurrent = () => { commit.assertCurrent(); if (!answerable()) throw new Error("原等待已结束，决定不会送达"); };
+          const assertCurrent = () => { commit.assertCurrent(); if (!answerable()) throw agentErrors.review_version_changed("原等待已结束，决定不会送达"); };
           try {
             assertCurrent();
             const { status, decided_by, decided_at, note } = receipt;
@@ -258,7 +259,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             if (decision.decision === "approve") queue.consumeApproval(request.review_id);
             const answered = await commit.effect(async () => runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, await runtime.readClock(), { assertBeforeAnswer: assertCurrent }));
             if (decision.decision === "approve") {
-              if (!answered.authorized) throw new Error("原执行方未接受批准，操作未执行");
+              if (!answered.authorized) throw agentErrors.review_not_approved("原执行方未接受批准，操作未执行");
               let changed: unknown;
               try { await runtime.effects.dispatch(effect.ref, { recheck: async () => { try { assertHolds(execution.authority, intent); await execution.check(); commit.assertCurrent(); return true; } catch (error) { changed = error; return false; } },
                 run: async () => {

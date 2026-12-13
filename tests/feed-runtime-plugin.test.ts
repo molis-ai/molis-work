@@ -409,14 +409,16 @@ test("QEA-68 a Runtime Feed registers and pulls a YouTube channel through Source
     kind: "youtube_channel", channel_id: "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv",
   }) as unknown as { source: { source_id: string; config: { channel_id: string } } };
   assert.equal(registered.source.config.channel_id, "UCabcdefghijklmnopqrstuv");
-  const input = { source_id: registered.source.source_id };
+  const input = { source_id: registered.source.source_id, idempotency_key: "youtube-original-pull" };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; replayed: boolean; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.replayed, result.run.phase, result.run.outcome], [1, false, "terminal", "completed"]);
-  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id), f.holds().length];
-  assert.deepEqual([...counts(), fetched.length], [1, 1, 1]);
+  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id),
+    f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", input.source_id), f.holds().length, fetched.length];
+  assert.deepEqual(counts(), [1, 1, 1, 1]);
   assert.ok(f.bodies().has(f.holds()[0]!.content_ref), "the actual retained body exists");
-  assert.equal((await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number }).created, 0);
-  assert.deepEqual(counts(), [1, 1], "pulling again brings nothing in twice");
+  const replay = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { replayed: boolean; created: number };
+  assert.deepEqual([replay.replayed, replay.created], [true, 0]);
+  assert.deepEqual(counts(), [1, 1, 1, 1], "replaying the original idempotency key neither fetches nor writes again");
 });
 
 test("RAC-518 a Runtime Feed pulls a public source through the platform: one write for the items, the run and the event, and every body held before it was written", async t => {
@@ -720,8 +722,8 @@ test("FI-C-04 an item synced from a research library is read by every read actio
   type Material = { content_ref?: string | null; content_available?: boolean; preview?: string | null };
   const { item } = await f.client.invoke(read(), feedQueryActions.item, { item_id: itemId }) as { item: { body: string | null; materials: Material[] } };
   assert.ok(item.body?.includes(text), `the item carries the package's text: ${item.body}`);
-  assert.deepEqual(item.materials.map(material => [material.content_ref?.startsWith("research:"), material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
-    "the material is the library's, as the sync recorded it");
+  assert.deepEqual(item.materials.map(material => [material.content_ref, material.content_available, Boolean(material.preview?.includes(text))]), [[null, false, true]],
+    "the material carries its library text without naming an evidence-store body");
   const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as unknown as { items: Array<{ item_id: string; body: string | null }> };
   assert.equal(snapshot.items.find(row => row.item_id === itemId)?.body, null, "FBR-02: directory pages never hydrate article bodies; the exact item/content readers above and below retain them");
   assert.ok((await f.client.invoke(read(), feedContentActions.read, { item_id: itemId }) as { body: string }).body.includes(text));
@@ -2181,7 +2183,7 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
 
 // QEA-73: the real Feed Runtime consumer uses the same public plan, the default web search source (the built-in AnySearch transport here)
 // and the public link reader for the result page (113-5 ⑥), not a fabricated pull receipt.
-test("QEA-73 a Runtime Feed pulls a web query through SourcePull, and pulling again writes nothing twice", { timeout: 30_000 }, async t => {
+test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays without repeated network or writes", { timeout: 30_000 }, async t => {
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   const f = await platform(t, { ledger: true });
   const query = "interview evidence  ".repeat(120) + "full search term";
@@ -2189,7 +2191,7 @@ test("QEA-73 a Runtime Feed pulls a web query through SourcePull, and pulling ag
   const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
     kind: "web_query", query, name,
   }) as { source: { source_id: string } };
-  const input = { source_id: registered.source.source_id };
+  const input = { source_id: registered.source.source_id, idempotency_key: "qea73-web-query" };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.run.phase, result.run.outcome], [1, "terminal", "completed"]);
   assert.deepEqual(seen.calls, ["search", "page"]);
@@ -2201,9 +2203,11 @@ test("QEA-73 a Runtime Feed pulls a web query through SourcePull, and pulling ag
   assert.deepEqual((await snapshot("gmail")).items, [], "source display words do not classify a provider");
   assert.equal(f.holds().length, 1);
   assert.ok(f.bodies().has(f.holds()[0]!.content_ref), "the real platform wrote the retained source body");
-  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id), f.holds().length];
+  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id),
+    f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", input.source_id), f.holds().length, seen.connections];
   const before = counts();
-  assert.equal((await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number }).created, 0);
+  const replay = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { replayed: boolean; created: number };
+  assert.deepEqual([replay.replayed, replay.created], [true, 0]);
   assert.deepEqual(counts(), before);
 });
 

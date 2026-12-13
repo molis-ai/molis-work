@@ -71,6 +71,7 @@ const GOAL_ERROR_KEYS = {
   "goals.event_decision.stale_commitment": "goals.error.event-decision.stale-commitment",
   "goals.event_decision.superseded": "goals.error.event-decision.superseded",
   "goals.event_decision.unexpected_proposed_change": "goals.error.event-decision.unexpected-proposed-change",
+  "goals.event_list.invalid_cursor": "goals.error.event-list.invalid-cursor",
   "goals.event_list.invalid_limit": "goals.error.event-list.invalid-limit",
   "goals.event_note.body_required": "goals.error.event-note.body-required",
   "goals.event_progress.cursor_not_on_goal": "goals.error.event-progress.cursor-not-on-goal",

@@ -5,7 +5,7 @@ import { objectSchema as object, createActionDefinition, type ActionShape } from
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createInput, id, listInput, sourceInput, sourceSchema, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
@@ -91,8 +91,10 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
   const source = input.fragment.object.kind && input.fragment.object.id
     ? { kind: input.fragment.object.kind, id: input.fragment.object.id, ...(sourceTitle ? { title: sourceTitle } : {}) }
     : undefined;
-  return [{ offer_id: "capture", title: "记下灵光", action: { capability_id: "lingguang.create" },
-    input: { title, body: text, ...(source ? { source } : {}), request_id: input.request_id }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
+  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "记下灵光";
+  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? `在灵光里记下一条：「${title}」`;
+  return [{ offer_id: "capture", title: offerTitle, action: { capability_id: "lingguang.create" },
+    input: { title, body: text, ...(source ? { source } : {}), request_id: input.request_id }, summary, editable: ["title", "body"] }];
 }
 
 export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = [...Object.values(lingguangActions), ...sparkPublication.actions];
@@ -111,12 +113,12 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
   const publication = ports.fixedVersions ? sparkPublication.bind(ports.fixedVersions, {
     snapshot: id => ports.read(store => {
       const { title, body } = store.get(id);
-      return { title: title || t.text("lingguang.untitled"), body };
+      return { title, body };
     }),
     preview: spark => ({ media_type: "text/plain", text: spark.body }),
     save: ({ title, body }, caller, copyId) => ports.write(caller, store => {
       const spark = store.create({ title, body, request_id: "publish:" + copyId });
-      return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title || t.text("lingguang.untitled") };
+      return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title || tryUiText("lingguang.untitled") || "" };
     }),
   }) : [];
   return [

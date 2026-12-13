@@ -23,6 +23,7 @@ import { createContextualJudgmentService } from "../apps/local-host/src/contextu
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/src/contextual/contextual-http.js";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
+import { createTodoActionHandlers, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { LINGGUANG_PLUGIN_ID } from "../plugins/native/lingguang/dist/contract.js";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.js";
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
@@ -592,6 +593,31 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.deepEqual(spark!.editable, ["title", "body"]);
   assert.match(spark!.summary!, /记下一条/);
 });
+
+for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragment offers localize titles, summaries and reasons in " + locale, async () => withPageText(locale, ["lingguang", "todo"], async () => {
+  const fragment = {
+    request_id: "loc-1",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", title: "Spec" },
+      granularity: "blocks" as const,
+      targets: [{ kind: "text_range" as const, text: "Follow up on launch checklist" }],
+    },
+  };
+  const [spark] = prepareLingguangFragmentOffers(fragment);
+  const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
+  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; reason?: string }> };
+  const [todo] = todoResult.offers;
+  assert.ok(spark && todo);
+  if (locale === "en") {
+    assert.doesNotMatch(spark.title, /[\u4e00-\u9fff]/, "English Lingguang offer title has no hardcoded Chinese");
+    assert.doesNotMatch(spark.summary ?? "", /[\u4e00-\u9fff]/, "English Lingguang offer summary has no hardcoded Chinese");
+    assert.doesNotMatch(todo.title, /[\u4e00-\u9fff]/, "English Todo offer title has no hardcoded Chinese");
+    assert.doesNotMatch(todo.summary ?? "", /[\u4e00-\u9fff]/, "English Todo offer summary has no hardcoded Chinese");
+    assert.doesNotMatch(todo.reason ?? "", /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
+  }
+  assert.ok(spark.summary!.includes("Follow up"));
+  assert.ok(todo.summary!.includes("Spec"));
+}));
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>

@@ -158,7 +158,7 @@ const ROUTES: RouteMaker[] = [
   }),
   a => a.route("coding.list-sessions", async (request, _api, execution, beforeWrite) => {
     const archived = request.query.archived;
-    if (archived !== "true" && archived !== "false") throw new Error("请选择活动或已归档会话");
+    if (archived !== "true" && archived !== "false") throw new ActionError("actions.input_invalid", "请选择活动或已归档会话");
     beforeWrite.assert_current();
     const page = execution.sessions.page(a.projectId, archived === "true",
       { cursor: request.query.cursor ?? null, ...(request.query.page_size === undefined ? {} : { page_size: Number(request.query.page_size) }) });
@@ -338,11 +338,11 @@ const ROUTES: RouteMaker[] = [
           else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
           const model = execution.models.list().find(entry => entry.provider_id === body.provider_id && entry.model_id === body.model_id);
           const modelRefusal = model ? execution.models.unavailable(model) : modelUnavailableMessage();
-          if (!model || modelRefusal !== undefined) throw new Error(modelRefusal);
+          if (!model || modelRefusal !== undefined) throw new ActionError("actions.input_invalid", modelRefusal ?? modelUnavailableMessage());
           chosenEffort(body, model);
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);
-          if (!availability?.available) throw availability?.reason ? new Error(availability.reason) : codingFailure("coding.server.role-unavailable");
+          if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", availability.reason) : codingFailure("coding.server.role-unavailable");
           if (body.character !== undefined) characterSelection(body.character);
           if (body.character_skill_ids !== undefined) characterSkillSelection(body.character_skill_ids);
           if (body.action_tools !== undefined) parseExactActionReferences(body.action_tools);

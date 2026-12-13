@@ -289,10 +289,10 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
   }
   if (character && request.character_skill_ids !== undefined) {
     const ids = request.character_skill_ids;
-    if (!Array.isArray(ids)) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    if (!Array.isArray(ids)) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在本轮角色中");
     const selected = new Set(ids), snapshot = character.import_snapshot;
     const skills = snapshot?.skills.filter(skill => selected.has(skill.id)) ?? [];
-    if (selected.size !== ids.length || skills.length !== ids.length) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    if (selected.size !== ids.length || skills.length !== ids.length) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在本轮角色中");
     // Keep only selected skill bodies in this Run's immutable record.
     if (snapshot) snapshot.skills = skills;
   }
@@ -508,13 +508,34 @@ export interface StartFrozen {
   replyLocale: UiLanguageTag | undefined;
 }
 
+function compactionMatches(
+  actual: AgentRunHandle["frozen"]["compaction"],
+  compaction: StartFrozen["compaction"],
+  modelContext: AgentRunHandle["frozen"]["model_context"],
+  budget: AgentStartRequest["budget"],
+): boolean {
+  if (!compaction) return actual === undefined;
+  if (!actual || actual.prompt_id !== compaction.prompt.prompt_id || actual.hash !== compaction.prompt.hash
+    || !Number.isSafeInteger(actual.above_tokens) || actual.above_tokens < 1) return false;
+  if (modelContext?.compact_at_percent === undefined) {
+    return actual.above_tokens === effectiveCompactionAboveTokens(compaction, modelContext);
+  }
+  const window = modelContext.window_tokens;
+  const percentCap = Math.max(1, Math.floor(window * modelContext.compact_at_percent / 100));
+  const halfWindow = Math.floor(window / 2);
+  if (budget?.max_output_tokens !== undefined) {
+    return actual.above_tokens === Math.max(1, Math.min(percentCap, window - Math.min(budget.max_output_tokens, halfWindow)));
+  }
+  const minAllowed = Math.max(1, Math.min(percentCap, window - halfWindow));
+  return actual.above_tokens >= minAllowed && actual.above_tokens <= percentCap;
+}
+
 /**
  * The Runtime cannot widen what the Manifest froze. A mismatch is the adapter's fault, and the run does not continue on a
  * wider authority.
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
   const { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
-  const expectedAboveTokens = compaction && effectiveCompactionAboveTokens(compaction, handle.frozen.model_context, { thinking: handle.frozen.thinking, budget: request.budget });
   return (handle.frozen.workspace ?? "required") !== workspace
     || JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
     || workspace === "none" && handle.frozen.host_tools.length !== 0
@@ -526,7 +547,7 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || character !== undefined && JSON.stringify(handle.frozen.host_tools) !== JSON.stringify(hostTools)
     || JSON.stringify(handle.frozen.mcp_sources ?? []) !== JSON.stringify(sources)
     || JSON.stringify(handle.frozen.mcp_tools) !== JSON.stringify(mcp)
-    || JSON.stringify(handle.frozen.compaction) !== JSON.stringify(compaction && { prompt_id: compaction.prompt.prompt_id, hash: compaction.prompt.hash, above_tokens: expectedAboveTokens })
+    || !compactionMatches(handle.frozen.compaction, compaction, handle.frozen.model_context, request.budget)
     || handle.frozen.role_id !== role.role_id
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale

@@ -109,10 +109,9 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write(caller, (store, tx) => ({
       risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
     bindActionHandler(riskActions.setStatus, async ({ risk_id, status: next, note }, caller) => {
-      const before = read(store => store.get(risk_id)).status;
       const risk = await write(caller, (store, tx) => store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()));
       // Once the close has committed: its reviews go too, so nothing wakes about a closed risk.
-      const left = risk.status === "closed" && before !== "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
+      const left = risk.status === "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
       return { risk, ...(left ? { review_left: left } : {}) };
     }),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {

@@ -421,7 +421,13 @@ export async function runAttributionSet(
 
     let targetProjectId: string | null = null;
     let basis: "user_chose" | "suggestion_accepted" | null = null;
-    if (input.decision.kind === "project") {
+    const prior = input.decision.kind === "undo" ? store.decisions.previousAttribution(session.session_key) : null;
+    if (input.decision.kind === "undo") {
+      if (!prior) throw sessionsErrors.not_found("没有可以撤销的归类");
+      if (prior.project_id && !projectMap.has(prior.project_id)) throw sessionsErrors.project_unavailable("目标项目不存在或已被移除");
+      targetProjectId = prior.project_id;
+      basis = prior.basis;
+    } else if (input.decision.kind === "project") {
       if (!projectMap.has(input.decision.project_id)) {
         throw sessionsErrors.project_unavailable("目标项目不存在或已被移除");
       }
@@ -431,10 +437,12 @@ export async function runAttributionSet(
 
     store.inTransaction(() => {
       store.decisions.setAttributionDecision({
-        session_key: session.session_key, decision: input.decision.kind,
+        session_key: session.session_key, decision: input.decision.kind === "undo" ? prior!.decision : input.decision.kind,
         project_id: targetProjectId, basis,
         actor_id: caller.actor_id, decided_at: nowIso(ports),
       });
+      // A previous authorization page may contain this session. Invalidate it in the same commit as the decision.
+      store.bumpScopeRevision();
     });
 
     const materialized = materializeFullRow(

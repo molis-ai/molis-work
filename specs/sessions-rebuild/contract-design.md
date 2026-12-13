@@ -926,7 +926,7 @@ interface SuggestInput {
 }
 ```
 
-`titles` 最多 5 个；`opening` 是组内最近一个会话前 3 条「你」说的话，每条最多 300 字。`titles`、`opening` 发出前过 SDK 的密钥脱敏。总量不超过 `MODEL_DATA_MAX_CHARS`。
+`titles` 包含本批组内所有去重标题。`opening` 取组内最新会话开头最多 3 条本人消息。两者发送前由 SDK 脱敏。单次直接输入受预算限制，长文本整条作为按需材料提供，候选项目清单也可按需读取。
 
 **模型只回编号：**
 

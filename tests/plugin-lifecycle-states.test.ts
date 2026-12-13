@@ -498,7 +498,8 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   };
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const v1: PluginDefinition = { ...original, manifest: { ...original.manifest} };
-  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest} };
+  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } };
+  assert.notEqual(pluginManifestDigest(v1.manifest), pluginManifestDigest(v2.manifest));
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
@@ -506,13 +507,19 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };
   };
-  assert.deepEqual((await boot(v1)).report.running, [v1.manifest.plugin_uuid]);
+  const first = await boot(v1);
+  assert.deepEqual(first.report.running, [v1.manifest.plugin_uuid]);
+  const initial = first.runtime.list()[0]!;
+  assert.equal(initial.manifest_digest, pluginManifestDigest(v1.manifest));
   const second = await boot(v2);
   assert.deepEqual(second.report.running, [v2.manifest.plugin_uuid], "the Host moves the install up with itself");
+  assert.equal(second.runtime.list()[0]!.install_id, initial.install_id);
+  assert.equal(second.runtime.list()[0]!.manifest_digest, pluginManifestDigest(v2.manifest));
   assert.deepEqual(second.runtime.list()[0]!.grants, v1.manifest.permissions.map(permission => permission.permission).sort(), "the Host build holds every declared permission");
   const third = await boot(v2);
   assert.deepEqual(third.report.failed, [], "the next start of the same Host version is not a silent grant change");
   assert.deepEqual(third.report.running, [v2.manifest.plugin_uuid]);
+  assert.equal(third.runtime.list()[0]!.manifest_digest, pluginManifestDigest(v2.manifest));
 });
 
 test("a failed upgrade from a crashed install stays crashed and does not publish the failed candidate's event contract (SLIM-14)", async () => {

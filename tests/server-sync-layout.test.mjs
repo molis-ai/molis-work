@@ -6,13 +6,22 @@ import ts from 'typescript';
 const root = new URL('../', import.meta.url);
 const read = (file) => readFileSync(new URL(file, root), 'utf8');
 
+// Check what the thin Worker forwards by parameter type. Rust owns the local binding names.
+function forwardedTypes(entry, event) {
+  const handler = entry.split('#[event(' + event + ')]')[1]?.match(/^\s*pub\s+async\s+fn\s+\w+\s*\(([^)]*)\)[^{]*\{([^}]*)\}/);
+  assert.ok(handler, 'missing Worker event ' + event);
+  const types = new Map(handler[1].split(',').map(field => field.trim().split(/\s*:\s*/)));
+  const call = handler[2].trim().match(/^molis_work_server::(\w+)\s*\(([^()]*)\)\s*\.await;?$/);
+  assert.ok(call, 'the Worker must delegate ' + event + ' directly to the server crate');
+  assert.equal(call[1], event);
+  return call[2].split(',').map(argument => argument.trim()).filter(Boolean).map(argument => types.get(argument));
+}
+
 test('sync: the Worker composes the server crate instead of owning storage', () => {
   assert.deepEqual(readdirSync(new URL('apps/sync-worker/src/', root)).sort(), ['lib.rs', 'realtime-worker.mjs']);
   const entry = read('apps/sync-worker/src/lib.rs');
-  assert.match(entry, /#\[event\(fetch\)\]/);
-  assert.match(entry, /#\[event\(scheduled\)\]/);
-  assert.match(entry, /molis_work_server::fetch\(req, env\)\.await/);
-  assert.match(entry, /molis_work_server::scheduled\(env\)\.await/);
+  assert.deepEqual(forwardedTypes(entry, 'fetch'), ['Request', 'Env']);
+  assert.deepEqual(forwardedTypes(entry, 'scheduled'), ['Env']);
   assert.doesNotMatch(entry, /\bmod\s|include!|\.prepare\(|\.d1\(|\.bucket\(/);
   assert.match(read('apps/sync-worker/Cargo.toml'), /molis-work-server = \{ path = "\.\.\/\.\.\/server" \}/);
   assert.doesNotMatch(read('server/src/sync/mod.rs'), /#\[event\(/);

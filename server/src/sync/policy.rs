@@ -3,6 +3,9 @@ use crate::validation::{integer, string};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+// Same wire format as SYNC_NAMESPACE_BYTES in contracts/modules/sync-replication.
+pub(super) const NAMESPACE_BYTES: usize = 2500;
+
 pub(super) struct PolicyUpdate {
     pub revision: i64,
     pub value: Value,
@@ -21,19 +24,15 @@ impl PolicyUpdate {
         let selections = value["selections"]
             .as_array()
             .ok_or(Failure(400, "INVALID_SELECTIONS"))?;
-        require(
-            selections.len() <= 1000 && revision < 9_007_199_254_740_991,
-            400,
-            "POLICY_LIMIT",
-        )?;
+        require(revision < 9_007_199_254_740_991, 400, "POLICY_LIMIT")?;
         let mut identities = HashSet::with_capacity(selections.len());
         let mut namespaces = Vec::with_capacity(selections.len());
         let mut cascades = Vec::new();
         for selection in selections {
             require(selection.is_object(), 400, "INVALID_OBJECT")?;
             let (plugin, collection) = (
-                string(selection, "plugin_uuid", 500)?,
-                string(selection, "collection_id", 500)?,
+                string(selection, "plugin_uuid", NAMESPACE_BYTES)?,
+                string(selection, "collection_id", NAMESPACE_BYTES)?,
             );
             require(
                 identities.insert((plugin, collection)),
@@ -41,6 +40,7 @@ impl PolicyUpdate {
                 "DUPLICATE_SELECTION",
             )?;
             let namespace = serde_json::to_string(&(plugin, collection))?;
+            super::policy_store::validate_namespace(&namespace)?;
             match selection.get("cascade_children") {
                 None => {}
                 Some(Value::Bool(true)) => cascades.push(namespace.clone()),
@@ -64,6 +64,19 @@ mod tests {
 
     fn selection(id: &str) -> Value {
         json!({"plugin_uuid":"plugin","collection_id":id})
+    }
+
+    #[test]
+    fn all_selections_must_fit_the_namespace_used_in_followup_requests() {
+        let mut items: Vec<Value> = (0..1000).map(|i| selection(&i.to_string())).collect();
+        items.push(selection(&"集".repeat(167)));
+        let policy = json!({"spaceId":"s","revision":0,"selections":items});
+        let update = PolicyUpdate::parse(policy, "s").unwrap();
+        assert_eq!(update.namespaces.len(), 1001);
+        assert_eq!(update.value["selections"], json!(items));
+        let escaped = selection(&"\\".repeat(1250));
+        let invalid = json!({"spaceId":"s","revision":0,"selections":[escaped]});
+        assert!(PolicyUpdate::parse(invalid, "s").is_err());
     }
 
     #[test]

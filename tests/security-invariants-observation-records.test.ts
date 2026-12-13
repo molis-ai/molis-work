@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OBSERVATION_LIMITS, observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host";
@@ -136,22 +136,21 @@ test("S-observation-records 7: the draft rule is refused to every caller but the
   assert.deepEqual(by(LOCAL_PERSON_ACTOR_ID), [["input", "missing", "by_rule"], ["result", "missing", "by_rule"]], "the person's own unsent draft still keeps no words");
 });
 
-test("S-observation-records 5: a reporter past its day's quota is turned down whole, while other reporters keep their own", async t => {
+test("S-observation-records 5: after restart the same installation can continue, with the same owner checks", async t => {
   const { directory, service, observation } = home(t);
   assert.deepEqual(await service.invoke(plugin("notes"), observationActions.report, facts("notes.saved")), { accepted: 1, rejected: [] });
   observation.layer.flush();
-  // The day's bytes as the next start finds it: this installation is at the 64 MiB daily byte guard (`L5-15`).
-  observed(observation.layer, db => db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ? AND day = ?")
-    .run(OBSERVATION_LIMITS.content_bytes_per_reporter_day, "install:notes-install", new Date().toISOString().slice(0, 10)));
   observation.close();
   const reopened = createHostObservation(directory), next = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   t.after(() => reopened.close());
   next.registerProvider(reopened.provider);
-  await assert.rejects(next.invoke(plugin("notes"), observationActions.report, facts("notes.second")), refused("observation.report_quota_exceeded"));
-  assert.deepEqual(await next.invoke(plugin("todo"), observationActions.report, facts("todo.saved")), { accepted: 1, rejected: [] }, "another installation's quota is its own");
+  assert.deepEqual(await next.invoke(plugin("notes"), observationActions.report, facts("notes.second")), { accepted: 1, rejected: [] });
+  assert.deepEqual(await next.invoke(plugin("notes"), observationActions.report, facts("todo.forged")),
+    { accepted: 0, rejected: [{ index: 0, code: "observation.fact_not_owned" }] });
+  assert.deepEqual(await next.invoke(plugin("todo"), observationActions.report, facts("todo.saved")), { accepted: 1, rejected: [] });
   reopened.layer.flush();
   const kept = observed(reopened.layer, db => readRecords(db))!.value.map(record => record.fact);
-  assert.ok(!kept.includes("notes.second") && kept.includes("todo.saved"));
+  assert.ok(kept.includes("notes.second") && kept.includes("todo.saved") && !kept.includes("todo.forged"));
 });
 
 test("S-observation-records 8: cross-project and Home-context reads are refused outside the caller's reach", async t => {

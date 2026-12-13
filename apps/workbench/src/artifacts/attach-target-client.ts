@@ -51,6 +51,7 @@ export const ARTIFACT_ATTACH_TARGET_CLIENT_SCRIPT = String.raw`
     event.preventDefault();
     const chosen = form.elements.target.value, button = form.querySelector("button[type=submit]"), status = form.querySelector("[data-artifact-attach-target-status]");
     if (!chosen || button.disabled) return;
+    const refresh = refreshArtifactAfterWrite(form);
     button.disabled = true; status.textContent = "";
     try {
       const projectId = document.body.dataset.projectId || "";
@@ -59,7 +60,7 @@ export const ARTIFACT_ATTACH_TARGET_CLIENT_SCRIPT = String.raw`
       const object = { kind: "artifact", id: ref.version_uuid, project_id: projectId };
       await molisWorkRequest(route("/api/placement/attach"), { body: { project_id: projectId, object, target, mode: "fixed" }, fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded") });
       // The detail reloads so 「被谁引用」 shows the target.
-      void loadArtifacts(artifactPath || route("/artifacts"), true);
+      refresh();
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
   });

@@ -124,6 +124,8 @@ export type MwComposerOptions = {
   disabled?: { caption: string; reason: string };
   /** False when the page has nothing for ＋ (no attachments, sources or commands): the button is not drawn. */
   add?: boolean;
+  /** An @ picker can exist without a + button. */
+  mentions?: boolean;
   /** Scene controls, the same ones the client is given, drawn in the bottom bar from the first paint. */
   controls?: readonly ComposerControl[];
   /** The microphone's name, given only by a page that takes voice (batch 54): without it nothing is drawn in its place. */
@@ -184,7 +186,8 @@ function control(item: ComposerControl, shellDisabled: boolean): string {
 
 /** ＋ first, then the controls; on a narrow box they fold behind "更多" (the client opens it; the rules are the page sheets'). */
 function startGroup(options: MwComposerOptions, disabled: boolean): string {
-  const add = options.add === false ? "" : `<div class="mw-compose__anchor">${renderButton({
+  const mentionMenu = options.mentions ? '<div class="mw-compose__anchor"><div class="mw-compose__menu" data-compose-menu hidden></div></div>' : "";
+  const add = options.add === false ? mentionMenu : `<div class="mw-compose__anchor">${renderButton({
     label: options.labels.add, variant: "ghost", size: "icon", icon: "plus", iconOnly: true, disabled,
     attrs: { title: options.labels.add, "data-composer-add": "", "aria-haspopup": "menu", "aria-expanded": "false" } })}<div class="mw-compose__menu" data-compose-menu hidden></div></div>`;
   const controls = options.controls?.length ? `<div class="mw-composer__more">${renderButton({

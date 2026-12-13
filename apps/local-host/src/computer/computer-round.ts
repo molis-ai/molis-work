@@ -39,7 +39,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
         if (input) { assertCurrent(); dispatches++; sent = true; }
         requireSynchronous(onDispatch?.());
       }).catch(error => {
-        if (sent && isHelperFailure(error) && (error.partial === false
+        if (sent && isHelperFailure(error) && error.partial !== true && (error.partial === false
           || ["landing.covered", "capture.password", "field.password", "field.none", "presence.unavailable"].includes(error.code)
           || error.code.startsWith("permission."))) dispatches--;
         throw error;

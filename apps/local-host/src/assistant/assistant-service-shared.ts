@@ -81,7 +81,6 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     /** The roles Plugins running in this scope offer, with one read of the project's and the Home's install records. */
     roles(project: LocalHostProjectReference, view?: "model"): Promise<ScopedRole[]>;
     readRole(installId: string, pluginId: string, roleId: string): RoleMaterial;
-    recordRoleUse(material: RoleMaterial, caller: string): void;
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
     skills(project: LocalHostProjectReference, view?: "model"): Promise<SkillCatalogEntry[]>;
     /** The bodies of the Skills the person named for one round, in one `skills.body.read@1`. */
@@ -133,6 +132,7 @@ export function checkText(value: unknown, field: string): string {
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
 export interface RoundMaterials {
+  deliveredJobs?: string[];
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
   knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 

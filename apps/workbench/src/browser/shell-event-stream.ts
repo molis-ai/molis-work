@@ -174,5 +174,5 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
     streams.set(key, bus);
   }
   bus.readers.add(reader); if (fromRenderedPage) { bus.rendered.add(reader); bus.catchUp(reader); } bus.start();
-  return { reconnect: bus.reconnect, close() { bus.readers.delete(reader); bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
+  return { reconnect: bus.reconnect, close() { if (!bus.readers.delete(reader)) return; bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
 }

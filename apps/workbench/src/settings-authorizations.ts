@@ -554,12 +554,14 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
   });
 
-  async function loadReviews() {
+  async function loadReviews(take) {
     const rgen = ++reviewsGeneration;
     busy(reviewsBody, true);
     reviewsBody.replaceChildren(muted(ui("workbench.authorization.loading")));
     try {
-      const history = await request(query(), "/reviews");
+      const params = query();
+      if (take) params.set("take", String(take));
+      const history = await request(params, "/reviews");
       if (rgen !== reviewsGeneration || !root.isConnected) return;
       reviewsLoaded = true;
       reviewsBody.replaceChildren();
@@ -573,7 +575,10 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         ul.append(li);
       }
       reviewsBody.append(ul);
-      if (history.omitted) reviewsBody.append(muted(ui("workbench.authorization.review-omitted", { count: history.omitted })));
+      if (history.omitted) {
+        const more = Math.min(100, history.omitted);
+        reviewsBody.append(button(ui("workbench.authorization.review-omitted", { count: more }), () => void loadReviews(history.rows.length + more)));
+      }
     } catch (failure) {
       if (rgen !== reviewsGeneration || !root.isConnected) return;
       reviewsBody.replaceChildren();

@@ -16,9 +16,11 @@ import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stor
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
-// Work events are worded from Todo's own pack, as the Host does for each request; here in Chinese for the whole file.
+// Work events use Todo's own pack. A language-specific test releases the default before installing another provider.
 const todoPack = (locale: string) => JSON.parse(readFileSync(new URL(`../plugins/native/todo/locales/${locale}.json`, import.meta.url), "utf8"));
-after(installTextForTest({ locale: "zh", packs: [todoPack("zh"), todoPack("en")], owners: [pluginTextOwner(todoManifest)] }));
+const installDefaultText = () => installTextForTest({ locale: "zh", packs: [todoPack("zh"), todoPack("en")], owners: [pluginTextOwner(todoManifest)] });
+let removeDefaultText = installDefaultText();
+after(() => removeDefaultText());
 const TODAY = "2026-09-28";
 
 /**
@@ -474,6 +476,7 @@ test("date arithmetic: each kind of expression counted from the anchor's wall cl
   assert.equal(day({ kind: "month_day", day: 30 }), "2026-09-30");
   assert.equal(day({ kind: "month_day", day: 5 }), "2026-10-05");
   assert.equal(day({ kind: "month_day", day: 30 }, new Date(2026, 1, 15)), null, "no 30th in February");
+  assert.equal(day({ kind: "month_day", day: 31 }, new Date(2026, 2, 5)), "2026-03-31");
   assert.equal(day({ kind: "month_day", day: 31 }, new Date(2026, 3, 5)), null, "no 31st in April");
   assert.equal(day({ kind: "date", year: null, month: 3, day: 1 }, new Date(2026, 11, 20)), "2027-03-01", "a date long past is next year's");
   assert.equal(day({ kind: "date", year: null, month: 9, day: 20 }), "2026-09-20", "a recent date stays this year's");
@@ -575,6 +578,30 @@ test("113-B2 mainline includes every due reminder and the planned item after the
   const { events } = await f.agent.invoke(actions.workEvents, { from: new Date(2026, 8, 28).toISOString(), to: new Date(2026, 8, 29).toISOString(), now: now.toISOString() });
   assert.deepEqual(events.filter(event => event.needs_attention).map(event => event.subject.id).sort(), ids.sort());
   assert.deepEqual(events.filter(event => !event.needs_attention).map(event => event.subject.id), [planned.id]);
+});
+
+test("placement rejects damaged nested values without claiming the target or the retry", async t => {
+  const f = fixture(t);
+  const { item } = await f.inA.invoke(actions.create, { title: "Verify transfer" });
+  const { record } = await f.inA.invoke(actions.placementExport, { subject: { kind: "todo_item", id: item.id } });
+  const move = { kind: "todo_item", request_id: "carry-verified", target_id: item.id };
+  const source = JSON.parse(String(record.sources_json))[0];
+  const changes = JSON.parse(String(record.changes_json));
+  for (const invalid of [
+    { sources_json: "[null]" }, { sources_json: JSON.stringify([{ ...source, label_ref: null }]) },
+    { links_json: "[null]" }, { links_json: JSON.stringify([{ kind: "todo", title: "No subject" }]) },
+    { edited_fields_json: "[null]" }, { waiting_json: "[]" },
+    { changes_json: JSON.stringify([{ ...changes[0], before: { sources: [null] } }]) },
+  ]) {
+    await assert.rejects(f.me.invoke(actions.placementPut, { ...move, record: { ...record, ...invalid } }), { code: "todo.invalid" });
+  }
+  assert.deepEqual(f.store.database().all("SELECT row_id FROM molis_overview_rows"), []);
+  assert.deepEqual(f.store.database().all("SELECT item_id FROM todo_changes"), []);
+  assert.deepEqual(titles(await f.me.invoke(actions.list, { view: "all" })), []);
+  await f.me.invoke(actions.placementPut, { ...move, record });
+  assert.deepEqual(titles(await f.me.invoke(actions.list, { view: "search", query: source.title })), [item.title]);
+  const details = await f.agent.invoke(todoSearchActions.subject, { subject_id: item.id });
+  assert.ok(details.content.includes(source.title));
 });
 
 test("placement carries a todo between partitions: a move keeps its id, dates and history; a copy is a new todo; links to todos here stay behind", async t => {
@@ -760,3 +787,36 @@ test("F-plugins-rest-04: waiting todos whose follow_up_on is today or past appea
   assert.equal(today.counts.waiting, 3);
 });
 
+
+test("copying a todo carries all its sources, including those beyond the former create and append cutoffs", async t => {
+  const f = fixture(t);
+  const sources = Array.from({ length: 51 }, (_, i) => ({ title: "记录 " + i, plugin_id: todoManifest.plugin_uuid,
+    label_ref: { owner: todoManifest.plugin_uuid, key: "todo.source.manual" }, excerpt: "", reason: "", subject: null, open: null }));
+  const { item } = await f.inA.invoke(actions.create, { title: "核对所有记录", sources });
+  const { record } = await f.inA.invoke(actions.placementExport, { subject: { kind: "todo_item", id: item.id } });
+  const request = { kind: "todo_item", record, request_id: "copy-many" };
+  const { subject } = await f.me.invoke(actions.placementPut, request);
+  assert.notEqual(subject.id, item.id);
+  assert.deepEqual((await f.me.invoke(actions.placementPut, request)).subject, subject);
+  for (const { client, id } of [{ client: f.me, id: subject.id }, { client: f.inA, id: item.id }]) {
+    assert.deepEqual((await client.invoke(actions.get, { id })).item.sources.map(source => source.title), sources.map(source => source.title));
+  }
+});
+
+test("the active calendar sets week boundaries and the language of automatically created sources", async t => {
+  const f = fixture(t);
+  for (const [locale, title, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
+    removeDefaultText();
+    const restore = installTextForTest({ locale, packs: [todoPack(locale)], owners: [pluginTextOwner(todoManifest)] });
+    let id: string;
+    try {
+      const expression = todoDateExpression({ kind: "week", offset: 0, weekday: 5, time: null })!;
+      assert.equal(resolveTodoDate(expression, new Date(2026, 9, 4, 12))?.date, date);
+      id = (await f.me.invoke(actions.create, { title: "作業" })).item.id;
+    } finally {
+      restore();
+      removeDefaultText = installDefaultText();
+    }
+    assert.equal((await f.me.invoke(actions.get, { id })).item.sources[0]!.title, title);
+  }
+});

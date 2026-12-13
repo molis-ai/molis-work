@@ -52,7 +52,9 @@ export async function capabilitiesView(options: {
     const caller = await callerFor();
     const actions = await (reference ? host.actionClient(reference) : host.homeActionClient()).discover(caller);
     const selectedId = url.searchParams.get("action");
-    const selected = actions.find(item => item.capability_id === selectedId);
+    const provider = url.searchParams.get("provider");
+    const candidates = actions.filter(item => item.capability_id === selectedId && (provider === null || item.provider.provider_id === provider));
+    const selected = candidates.length === 1 ? candidates[0] : undefined;
     const scenes = host.sceneClient(reference);
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
     // Where it is used comes from the owners of saved references, through the same query MCP and Agents use.

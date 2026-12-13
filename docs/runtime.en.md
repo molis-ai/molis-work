@@ -27,7 +27,7 @@ Use `goals.list` to find work or `goals.create` to save a new intent. Creation r
 
 ## Record everyday work
 
-These are Goals action names (the MCP tool is `molis_work_v1_action_<action>__v<version>`, using the version in the current directory); connection tool names omit the `molis_work_v1_` prefix:
+The list below uses Goals action names. For MCP calls, copy the exact tool name from `tools/list`, such as `molis_work_v1_action_goals.list`. The catalog qualifies colliding names with the provider. Do not append a version. Connection tool names below omit `molis_work_v1_`.
 
 ```text
 context_resolve → goals.list / goals.create → goals.state.read
@@ -54,7 +54,7 @@ Adding an initial outcome, taking notes, and working within existing authority d
 
 The Runtime can request, read, and cite decisions. Present the concrete change and the returned Goal page so the user can choose through the protected Web or management entry. Work already authorized can continue.
 
-The two versions serve different purposes: the configuration version identifies the current type configuration; the agreement version identifies the current outcome and commitments. Formal agreement changes and closure require the versions specified by the tool. Missing or stale versions are rejected before formal effects. Read `goals.state.read`, review the changes, then submit again. Ordinary reports use their actual type version without taking on the formal closure lock.
+The configuration version identifies the type configuration. The agreement version identifies outcomes and commitments. Agreement edits and closure accept `expected_config_version` and `expected_agreement_version` as optional observation baselines. Supplied values must be valid. A stale baseline alone does not block the operation, which uses the current state. Use `goals.state.read` to review changes. Historical reports keep their actual type version.
 
 ## Close and resume
 
@@ -64,7 +64,7 @@ goals.state.read → review current agreement, requirements, dependencies, and d
   → to continue completed or cancelled work: goals.work.resume(reason=optional)
 ```
 
-Saving a record does not establish completion. Only `completion_applied=true` on a completion receipt means formal completion took effect. With current versions but unresolved acceptance gaps, a closure report may be saved without completing the Goal. Address the specific returned gaps. Versions may be left out (the later write wins); a stale version that is given is rejected without saving that closure.
+Check the receipt from `goals.closure.submit`. Formal completion takes effect only when `completion_applied=true`. A closure report can be saved while acceptance gaps remain. Address the gaps in the receipt and check the current Goal state.
 
 A substantive outcome change or valid counterevidence may remove the effect of an earlier completion while preserving its history and basis. An unrelated note or report does not automatically reopen a Goal. Both `completed` and `cancelled` use the same `goals.work.resume` entry; a reason is optional. A new resume request on open work is rejected, and retries do not create extra rounds.
 

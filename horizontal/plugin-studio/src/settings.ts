@@ -165,7 +165,10 @@ const GROUP_HEADINGS: Readonly<Record<StudioStandardGroup, string>> = {
  * are given as written, line breaks included (decision 91).
  */
 export function renderStudioStandardsPrompt(settings: PluginStudioAdvancedSettings = {}, roleId?: string): string {
-  const effective = effectiveStudioSettings(settings, roleId);
+  return studioStandardsText(effectiveStudioSettings(settings, roleId));
+}
+
+export function studioStandardsText(effective: EffectiveStudioSettings): string {
   const lines = ["## Development standards", "",
     "The person set these in the Studio's Advanced Settings. Follow them unless the person asks otherwise; they are guidance, never a reason to refuse or stop."];
   for (const group of STUDIO_STANDARD_GROUPS) {

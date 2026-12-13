@@ -1,15 +1,11 @@
 import { extractFencedMaterials } from "./fenced-materials.js";
-import { directCallOf, platformPromptBody } from "./prompt-body.js";
+import { directCallOf } from "./prompt-body.js";
 
-// Project knowledge runs on the Home's configured model (specs/project-knowledge §5), apart from a fixture's foreground turn.
-// The current Host sends its complete registered instruction as the system prompt and one piece's JSON as the user message. This is protocol
-// shape matching, not caller authentication: an identical complete payload is indistinguishable. A quoted phrase is not enough.
-const INSTRUCTION = platformPromptBody("knowledge.organize");
-
+// A one-shot request containing precisely one fenced knowledge piece. Its instruction can be edited or localized.
 export function isKnowledgeOrganize(raw: string): boolean {
   try {
     const call = directCallOf(raw);
-    if (!call?.system.startsWith(INSTRUCTION)) return false;
+    if (!call?.system) return false;
     const fenced = extractFencedMaterials(call.user);
     if (!fenced || call.user !== fenced.block) return false;
     const data = fenced.data as Record<string, unknown>;

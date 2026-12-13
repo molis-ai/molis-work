@@ -36,14 +36,15 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     assert.equal(session.status, 200, JSON.stringify(session.body));
     const id = (session.body.session as { session_id: string }).session_id;
     const budget = (language: Record<string, string>, extra: Record<string, unknown> = {}) =>
-      request(`${coding}/sessions/${id}`, "PATCH", { budget: { tokens: 5 }, ...extra }, language);
+      request(`${coding}/sessions/${id}`, "PATCH", { budget: { tokens: 0 }, ...extra }, language);
 
+    assert.equal((await budget({}, { budget: { tokens: 5 } })).status, 200);
     const english = await budget({ cookie: "molis_work_locale=en" });
     assert.equal(english.status, 400, JSON.stringify(english.body));
-    assert.equal(english.body.error, "The budget must be between 1,000 and 10 billion tokens", "the page's language cookie says English");
-    assert.equal((await budget({ "accept-language": "en-US,en;q=0.9" })).body.error, "The budget must be between 1,000 and 10 billion tokens", "without a cookie, Accept-Language decides");
-    assert.equal((await budget({ cookie: "molis_work_locale=zh", "accept-language": "en" })).body.error, "预算须为 1000 到 100 亿之间的 token 数", "the cookie wins over Accept-Language");
-    assert.equal((await budget({ cookie: "molis_work_locale=zh" }, { locale: "en" })).body.error, "预算须为 1000 到 100 亿之间的 token 数", "a language in the body is not the page's");
+    assert.equal(english.body.error, "The token budget must be a positive whole number", "the page's language cookie says English");
+    assert.equal((await budget({ "accept-language": "en-US,en;q=0.9" })).body.error, "The token budget must be a positive whole number", "without a cookie, Accept-Language decides");
+    assert.equal((await budget({ cookie: "molis_work_locale=zh", "accept-language": "en" })).body.error, "预算须为正整数个 token", "the cookie wins over Accept-Language");
+    assert.equal((await budget({ cookie: "molis_work_locale=zh" }, { locale: "en" })).body.error, "预算须为正整数个 token", "a language in the body is not the page's");
     assert.equal(english.body.code, (await budget({})).body.code, "the code is the same in every language");
 
     // A field's name is worded in the same language as the sentence that names it, and so is every route's check.

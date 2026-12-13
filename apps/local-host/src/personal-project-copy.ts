@@ -169,6 +169,17 @@ export async function executeLocalProjectsCopy(
   if (typeof input.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(input.fingerprint)) {
     throw errors.copy_project_invalid("请先预览并确认当前复制内容");
   }
+  // A completed copy belongs to the authorized target. Its source may have been recycled since publication.
+  const journal = openProjectCopyJournal(context.targetHome, context.targetSpaceId, checkSpaces);
+  const done = journal.get(input.operationId);
+  if (done?.state === "complete") {
+    const selected = new Set(input.projectIds);
+    if (done.plan.sourceSpaceId !== source.spaceId || done.plan.targetSpaceId !== context.targetSpaceId
+      || done.plan.fingerprint !== input.fingerprint || selected.size !== done.plan.projects.length
+      || done.plan.projects.some(project => !selected.has(project.sourceId))) throw errors.copy_project_invalid("复制请求与已完成的项目不一致");
+    checkSpaces();
+    return { receipt: done, status: "local_ready_pending_sync" };
+  }
   const all = await listCopyableLocalProjects(context.sourceHome, context.sourceWithCatalog, checkSpaces);
   const byId = new Map(all.map(item => [item.project_id, item]));
   const selected = [...new Set(input.projectIds)].map(id => {
@@ -189,7 +200,6 @@ export async function executeLocalProjectsCopy(
     });
     // Ensure the target personal Home baseline is initialized before creating placement/project-copies.json.
     await context.targetWithCatalog({ homeDirectory: context.targetHome }, () => { checkSpaces(); });
-    const journal = openProjectCopyJournal(context.targetHome, context.targetSpaceId, checkSpaces);
     const receipt = await executeProjectCopy({
       operationId: input.operationId,
       sourceSpaceId: source.spaceId,

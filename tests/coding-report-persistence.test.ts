@@ -84,7 +84,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     assert.equal(preview.body.report.ended_at, null, "reconciled interrupted runs keep unknown original end time");
     assert.doesNotMatch(preview.body.html, /<script>|<img src=x/);
     assert.equal(preview.body.report.frozen.directory, undefined);
-    assert.match(preview.body.report.body_markdown, /未使用 Character/);
+    assert.match(preview.body.report.body_markdown, /未指定单独角色/);
     // The role as the Host pinned it for the round: a member of this project at its own version, built on the original's.
     run.frozen.character = { ref: { kind: "project", member_id: "profile", original: { kind: "personal", character_id: "profile" } },
       character_id: "profile", title: "旧角色 <script>bad()</script>", instructions: "原要求\n```\n不可变", host_tools: [],

@@ -215,7 +215,7 @@ Skill 指导助理读取规格/文件、保留约束、选择真实字体、输�
 | --- | --- |
 | [DESIGN](../../DESIGN.md)、[界面设计规范](../craft-finish/spec.md) | 区分共同质量/交互/布局要求与单个皮肤的颜色、圆角、阴影和装饰；字体选择归字体方案，语言不强迫风格改变 |
 | [UI Platform](../../docs/platform/UI-PLATFORM.md)、[Design System](../../packages/design-system/README.md)、[Plugin SDK](../../packages/plugin-sdk/README.md) | 文件格式的权威入口、身份/引用、视觉与字体角色、稳定文案键、加载/更新、嵌入、后备、校验和错误；内置/外部公开使用方式 |
-| [插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md)、[molis-plugin-dev](../../skills/molis-plugin-dev/SKILL.md) 的 [UI](../../skills/molis-plugin-dev/ui.md)、[生成界面](../../skills/molis-plugin-dev/generated-ui.md) 等相关章节 | 现存与新增插件适配、组件/变体/状态、文案归属与参数、地区格式、内容边界、禁止硬编码及可运行的三项切换示例 |
+| [插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md)、[molis-plugin-dev](../../skills/molis-plugin-dev/SKILL.md) 的 [UI](../../skills/molis-plugin-dev/ui.md)、生成界面（已移除路径 `skills/molis-plugin-dev/generated-ui.md`） 等相关章节 | 现存与新增插件适配、组件/变体/状态、文案归属与参数、地区格式、内容边界、禁止硬编码及可运行的三项切换示例 |
 | Builder 实际挂载章节 | 设计、体验、代码、界面与复查阶段真正收到适用规则及版本，生成/修订/验证符合当前文件合同，不能只改未进入上下文的正文 |
 | 内置制作 Skill 与个人助理说明 | 文件制作/修订、真实字体、语言约束、校验/预览/应用/撤销、依赖缺失、预算和恢复的正确用法 |
 | [开发流程](../post-anticorruption-roadmap/reference/development-workflow.md) 第 4、10.1 节、[系统整理](../../docs/prompts/repository-systematic-review.md)、[AGENTS](../../AGENTS.md) | 新文字归谁、逻辑不依赖译文、不存译文、颜色字体只用语义变量、给模型的内容跟语言（2026-11-07 加） |

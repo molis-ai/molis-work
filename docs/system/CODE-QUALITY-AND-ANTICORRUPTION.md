@@ -84,6 +84,7 @@
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 | **`L5-16`（宿主整块缓冲）** | `apps/local-host/src/connectors/mcp-transport.ts`、`connectors/cli.ts` | MCP 单消息 16 MiB；CLI 版本探测 64,000 字节、账号读取 512,000 字节、API 响应 3 MiB | 第三方消息或子进程输出须整块缓冲；超限拒绝本次读取，不按总时长截断。 |
 | **`L5-16`（宿主整块缓冲）** | `horizontal/agent-host/src/model-list.ts` | 模型列表响应每页 4 MiB | 宿主整页缓冲第三方 JSON 再解析。超过时明确拒绝该页，可手填模型名。分页数不限，调用方可取消。 |
+| **`L5-16`（同类：证据正文封装缓冲）** | `packages/storage/src/adapters/evidence-content.ts`（`MAX_CONTENT_BYTES`） | 单条证据正文 1 MiB（1,048,576 字节） | 证据正文在内存整块做 AES-256-GCM 加密封装并写为单份 JSON 信封文件（`A7` / `R8`）。超出明确拒绝，不静默截断。 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
 
@@ -93,6 +94,7 @@
 | **外部预算：SDK 的开场召回查询** | `horizontal/agent-host/src/adapters/prologue-run.ts` | Prologue 的 `MEMORY_TASK_TEXT_MAX_CHARS` | 只限制交给 SDK 的检索提示，保留完整字符。本人请求继续整段交付或按需读取，当前轮的记忆选择器使用完整任务。 |
 | **本人设置：模型流空闲保护（A2#35）** | `packages/contracts/src/modules/model-providers.ts`、`horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 个人助理设置 `assistant.model_idle_minutes`，默认 10 分钟 | 无时长预算时，每次模型请求从派出起等待，每个原始流事件（含心跳）重新计时。连续静默到期关闭该请求，结束原因类别为 `model-idle`。显式轮次时限仍由调用方决定。 |
 | **外部预算：模型上下文（平台选定）** | `packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.bodyChars` = `MAX_SKILL_BODY_CHARS`）、`horizontal/agent-host/src/adapters/prologue-node-port.ts` | Skill 正文 20,000 字（UTF-16 单位） | Agent Host 交给 Prologue `config.skill.maxBodyChars` 的单轮整段注入预算；数值由平台选定（Prologue 自身默认 100,000，App 可设），不是 `L5`。保存、导入超出时按字段拒绝 |
+| **外部预算：项目资料每轮读取与目录预算（A7 / R8）** | `packages/contracts/src/services/knowledge.ts`（`KNOWLEDGE_READ_DEFAULT_CHARS`、`KNOWLEDGE_ROUND_READ_CHARS`、`KNOWLEDGE_CATALOG_WHOLE_PIECES`、`KNOWLEDGE_CATALOG_WHOLE_CHARS`、`KNOWLEDGE_CATALOG_RELATED`） | 单次默认读取 6,000 字、单轮累计读取 60,000 字；整目录直出阈值 40 份 / 8,000 字，超出时给 20 份相关目录 | 保护 Agent 单轮模型上下文窗口不被整份项目资料撑爆；目录仅决定是否改按相关性与搜索按需读取，不限项目资料总量，本人与插件自选阅读不计入轮次预算 |
 | **外部预算：模型上下文（外部会话归属建议自有）** | `horizontal/sessions/src/suggest.ts`（`OPENING_MAX_MESSAGES`）、`horizontal/sessions/src/suggest-input.ts`（`SUGGEST_INPUT_BUDGET_CHARS`） | 每个目录组代表会话的前 3 条本人消息；单次内联分组和项目资料 160,000 个 UTF-16 单位 | 分组保持完整，超预算的原文作为按需材料。超过运行时单份或整批材料内存上限时，该组返回 `reason_code: material_too_large` |
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |

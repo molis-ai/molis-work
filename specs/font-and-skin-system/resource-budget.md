@@ -451,7 +451,7 @@ load 之前的传输（不含这个文档和其他载入后的请求）是这样
 ```sh
 folio_budget_dir=/private/tmp/folio16-budget.sY7iPx
 /private/tmp/folio16-fonts/venv/bin/python "$folio_budget_dir/prepare-candidates.py" --repo "$PWD"
-FOLIO_DESIGN=/Users/yijunwang/code/goalboard-batch-16-design \
+FOLIO_DESIGN=<molis-work-repo>-batch-16-design \
   node scripts/machine-slot.mjs run browser --label '16 Folio font budget' -- node "$folio_budget_dir/measure.mjs"
 ```
 

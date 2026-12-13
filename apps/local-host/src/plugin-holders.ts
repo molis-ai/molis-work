@@ -30,19 +30,15 @@ const heldIn = (db: RuntimeDatabase, scope: InstallScope, include: IncludeInstal
     .map(record => ({ record, manifest: readInstalledManifest(db, record), scope }));
 
 /**
- * Whether the plugin is installed anywhere but as `self` (an installation, or null: the Home's own activation, whose scope is the Home's
- * and has no installation of its own to leave out) with a claim on its declared rules. The last installation to go is the one whose
- * cleanup takes the rules. Only the exact installation `self` names is left out: another installation in the same project or in the
- * Home, whatever its content, still holds. An installation that cannot be read counts as holding: a rule kept is harmless, and
+ * Whether the plugin is held anywhere in `holders` other than the installation being cleaned (`installId` in `excludeScopes` or the
+ * Home's single install table). A Home that could not be read (`holders === null`) counts as holding: a rule kept is harmless, and
  * one deleted under another installation is not.
  */
-export function pluginHeldElsewhere(home: string, pluginId: string, self: InstallRef | null): boolean {
-  try {
-    return heldInstalls(home).some(held => held.record.plugin_id === pluginId && !(self !== null && held.record.install_id === self.install_id && sameInstallScope(held.scope, self.scope)));
-  } catch (error) {
-    hostLog.warn("functions", "plugin_holders_unreadable", error, { plugin_id: pluginId, install_id: self?.install_id ?? null });
-    return true;
-  }
+export function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string | null, excludeScopes: readonly InstallScope[]): boolean {
+  // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
+  // partition cleans it: it never holds the rules against itself. Another installation of the plugin still holds.
+  return holders === null || holders.some(held => held.record.plugin_id === pluginId
+    && !(installId !== null && held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
 }
 
 /**

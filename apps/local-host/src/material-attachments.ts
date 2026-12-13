@@ -305,12 +305,6 @@ export async function readConversationAttachment(home: string, owner: Attachment
   return request.as === "original" ? { attachment, original: bytes } : { attachment, image: { media_type: row.media_type as ConversationAttachmentImageType, bytes } };
 }
 
-/** A deleted project's attachments, whoever attached them; bytes no other row names go with them. */
-export async function forgetProjectAttachments(home: string, projectId: string): Promise<void> {
-  if (!projectId) return;
-  await forget(home, "project_id = ?", [projectId]);
-}
-
 /** One installation's attachments in one project (or the Home: null), when it is uninstalled or its data dropped. */
 export async function forgetInstallationAttachments(home: string, pluginId: string, installId: string, projectId: string | null): Promise<void> {
   await forget(home, "plugin_id = ? AND install_id = ? AND project_id = ?", [pluginId, installId, activationPartition(projectId)]);

@@ -11,7 +11,7 @@
 - **只有一种插件 & 纯 UUID 身份（去 `kind`、去短名、去版本、去签名）**：
   - 删 Manifest 顶层 `kind`，`connection_services` / `integrations` / `actions` / `permissions` / `pages` / `settings` 全为任意插件可选声明，声明即开口子；同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
   - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别（`129-5` 已清零内置短名与对照表）；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
-  - `1.0.0` 前必须按名硬拒 Manifest 顶层未知字段、安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键以及退役字段（`kind`、`version`、`consumes`、`signature`、`upgrade_compatibility`；决定 88 `A1` / 决定 92 ③ / 决定 95）。
+  - `1.0.0` 前必须按名硬拒 Manifest 顶层未知字段、安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键以及退役字段（`kind`、`version`、`capabilities.consumes`、`signature`、`upgrade_compatibility`；决定 88 `A1` / 决定 92 ③ / 决定 95；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
 - **服务归平台、账号归用户、插件只声明（决定 95）**：
   - 插件只声明自带外部服务与所需账号能力，绝不把账号生命周期绑定到单一插件；卸载插件不删用户账号，卸载带来服务的插件时只要还有账号在用就保留服务；外装连接器声明的 OAuth / 远端 MCP 授权在安装确认时钉死方法、公网 HTTPS 源站与回调路径（升级变更须重问），凭据永留宿主密钥库。
   - **129 批落地分界**：`129-1` 阶段一与 2.2（删 `kind`、懒启动、服务声明）、`129-3`（MCP 凭据入密钥库）、`129-4`（联网宿主转发口）与 `129-5`（只认 UUID）已合入，违反按现行缺陷审；`129-1` 阶段二（服务/账号解耦改写 `S-101`/`S-104` 与内置驱动迁出）、`129-2`（内置视图迁框）与 `129-6`（预装标准包、卸载不装回）按 `delivery-status.json` 核对落地状态，未合入前不将现役 `S-101`/`S-104` 误判为回归。

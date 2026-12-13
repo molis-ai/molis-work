@@ -137,7 +137,7 @@ const exitDone = (startedAt: number, endedAt: number, input: unknown, result: un
   ...extra,
 });
 
-test("AC-09 record queries include queued work while preference reads leave the queue alone", async t => {
+test("ARCV-09 record queries include queued work while preference reads leave the queue alone", async t => {
   const f = createFixture(t, { flushDelayMs: 60_000 });
   const clock = Date.parse("2026-11-14T12:00:00.000Z");
   const callId = "queued-for-query";
@@ -152,7 +152,7 @@ test("AC-09 record queries include queued work while preference reads leave the 
   assert.equal(stored(), 1);
 });
 
-test("AC-09 record, management and hold actions report an unavailable observation store", async t => {
+test("ARCV-09 record, management and hold actions report an unavailable observation store", async t => {
   const f = createFixture(t);
   writeFileSync(join(f.home, "observation"), "a file blocks the store directory");
   const unavailable = { code: "observation.store_unavailable", kind: "unavailable" };

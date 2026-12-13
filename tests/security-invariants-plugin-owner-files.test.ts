@@ -101,8 +101,8 @@ test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are
   mkdirSync(join(directory, "folder")); writeFileSync(join(directory, "file-parent"), "ordinary");
   execFileSync("mkfifo", [join(directory, "pipe")]);
   for (const relative of ["documents/linked", "documents/linked-parent/child", "documents/pipe", "documents/folder", "documents/file-parent/child"]) {
-    await assert.rejects(run.read(client => client.read(relative)), () => true, relative);
-    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), () => true, relative);
+    await assert.rejects(run.read(client => client.read(relative)), { code: "host.owner_file_unsafe" }, relative);
+    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), { code: "host.owner_file_unsafe" }, relative);
   }
   await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
   await assert.rejects(run.read(client => client.stat("documents/pipe")), { code: "host.owner_file_unsafe" });

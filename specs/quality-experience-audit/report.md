@@ -290,7 +290,7 @@ Host JSON、原件上传原来都没有把断连传给已支持取消的 artifac
 | PF-10 HTTP 中止：Search 入口未透传、composer 已透传 | 调用方取消了，后台继续做；重复请求叠加 | Host 负责 transport→Action signal，SDK/Runtime 负责停止和写入 fence；修 QF-08，不为每插件造 AbortController 框架 | P2/低到中 |
 | PF-11 动作绑定：公共 bindActionHandler 与多插件本地副本 | 纯换参/类型断言重复、元数据接入容易漂移 | 公共合同管绑定，插件提供业务上下文。Feed 三组动作与另外五个插件已迁移，9 处 availability 由实际业务提供方维护。QEA-26 真实消费者与最终组合 CI 通过 | 本轮已做／低 |
 | PF-12 固定成果与过程项：`plugins/native/dataset/src/promote.ts`、`plugins/native/ppt/src/promote.ts` 已用 owner 事务与 artifacts 联合提交；成果导入走同一服务 | 局部再存一份最终正文或把过程项当成果，会产生两个版本主人 | 业务编辑稿归插件；固定可引用成果归 artifacts，过程项走声明。复用已有联合提交，不统一各插件的编辑状态 | 保持并检查采用/中 |
-| PF-13 批量证据读取：`horizontal/evaluation/src/observation-bridge.ts:71-85` 的fetchObservationEvidenceMap对每条记录调用 `observation.evidence.get@1`；当前消费者为评测执行器 | 新main已修复500条静默截断，完整大样本随后产生N次解封动作；正确性保持，但调用成本随证据数线性增加 | 观测层拥有证据解封、用途及跨项目授权；评测拥有样本选择和unknown判定。归现有[BL-evaluation-read-cost](../backlog/BL-evaluation-read-cost.md)，补观测批量公开动作并迁移实际评测消费者；保留逐项拒绝/不可读原因，不跨读私有表、不让评测复制授权规则 | P3/中 |
+| PF-13 批量证据读取：`horizontal/evaluation/src/observation-bridge.ts:71-85` 的fetchObservationEvidenceMap对每条记录调用 `observation.evidence.get@1`；当前消费者为评测执行器 | 新main已修复500条静默截断，完整大样本随后产生N次解封动作；正确性保持，但调用成本随证据数线性增加 | 观测层拥有证据解封、用途及跨项目授权；评测拥有样本选择和unknown判定。归现有[BL-evaluation-read-cost](../../docs/backlog-removed.md)，补观测批量公开动作并迁移实际评测消费者；保留逐项拒绝/不可读原因，不跨读私有表、不让评测复制授权规则 | P3/中 |
 | [PF-14](#pf-14--p3复用能力包的导航控件) 能力包导航控件 | 工作坊页签、比较分段和创作页范围分段重复写样式及无障碍标记 | 页面拥有动作与当前选择，复用 Design System 导航控件 | 本轮实施 |
 | [PF-15](#qf-83--p3-英文资料侧栏仍显示中文的来源分组pf-15) 资料来源显示名 | 成果和置物架通过动作的固定标题展示，英文页面仍显示中文分组 | 提供方声明 TextRef，平台按当前语言取名，迁移侧栏的正常消费者 | P3/中，后续合同 |
 | [PF-16](#qf-94--p3-原件关系卡的目标类型名未随中文界面切换pf-16) 原件关系的类型名 | Placement 公共 `noun` 在目标关系卡上直接显示 | 提供方声明类型名，Placement 维护关系并按页面语言呈现。迁移现有灵光等读取端 | P3/中，后续合同 |
@@ -1328,13 +1328,13 @@ Linux 的第四窗能读项目文件，后续保存外观超时。隔离 Home �
 
 ### 第 101–103 批 Goal 产品冒烟、组件板和 Coding 窄窗
 
-QEA-172 将仅依赖 Goals 的六个原旅程放进同样种了 Goal 数据的普通项目。写入和读回使用该项目 ID。归档与恢复、Feed 组合继续用原多插件项目。相同本机三倍 CPU 条件下全部 15 项从 150.680 秒降到 139.751 秒。原产品子集命令在 133.7 秒完成，同样使用 240 秒上限。[测试文件](../../tests/goals-refresh.e2e.test.ts)
+QEA-172 将仅依赖 Goals 的六个原旅程放进同样种了 Goal 数据的普通项目。写入和读回使用该项目 ID。归档与恢复、Feed 组合继续用原多插件项目。相同本机三倍 CPU 条件下全部 15 项从 150.680 秒降到 139.751 秒。原产品子集命令在 133.7 秒完成，同样使用 240 秒上限。测试文件（已移除路径 `tests/goals-refresh.e2e.test.ts`）
 
 #### QF-90 / P2 共用注意力流使助理组件板漏掉样本提醒
 
-组件板模拟 Host 同时拥有样本数据和注意力通知，只有其独立前缀下的地址会收到样本流。正常页面复用 Home 流后，组件板也去请求它拒绝的根路径，原铃铛测试在远端及本机均失败。共享客户端接受由页面 owner 注入的通知地址，组件板继续读自己的样本，真实工作台沿第 100 批批准的 Home 流。负例之后，组件板、四窗外观写入和注意力范围隔离 3 文件 9 项均通过。[模拟 Host](../../apps/workbench/src/browser/board/assistant-frame.ts#L126) · [组件板装配](../../apps/workbench/src/assistant-board-frame.ts#L97) · [通知客户端](../../apps/workbench/src/scripts/client/attention.ts#L23)
+组件板模拟 Host 同时拥有样本数据和注意力通知，只有其独立前缀下的地址会收到样本流。正常页面复用 Home 流后，组件板也去请求它拒绝的根路径，原铃铛测试在远端及本机均失败。共享客户端接受由页面 owner 注入的通知地址，组件板继续读自己的样本，真实工作台沿第 100 批批准的 Home 流。负例之后，组件板、四窗外观写入和注意力范围隔离 3 文件 9 项均通过。模拟 Host（已移除路径 `apps/workbench/src/browser/board/assistant-frame.ts#L126`） · 组件板装配（已移除路径 `apps/workbench/src/assistant-board-frame.ts#L97`） · [通知客户端](../../apps/workbench/src/scripts/client/attention.ts#L23)
 
-QF-65 的窄窗回归在 780 × 493 的内容区复现。待审面在打开设置时仍保存 301 px 占位，返回时滚动已经恢复到 146 px。真实审查读取在途时，父页随后发布空容器的 0 px，滚动被截回 0，原拒绝按钮下移到工作面外。工作台按实际绘制内容或确定为空的结果回报尺寸，重复尺寸不再发送。Coding 目录切换的第二轮则经 Sessions 的当前行回到会话，继续实际操作可见控件。整合候选的四项 QEA-174 通过。四次切换各读回原目录编辑。等待真实 Host 回答时仍在原位置，返回后直接拒绝同一请求，HEAD 保持，重试及后来批准只清理对应草稿快照。两笔获批提交均只写一次。[审查槽](../../apps/workbench/src/browser/plugin-frame/reviews.ts#L107) · [Git 和 Coding 实操](../../tests/git-edit-drafts.e2e.test.ts#L119)
+QF-65 的窄窗回归在 780 × 493 的内容区复现。待审面在打开设置时仍保存 301 px 占位，返回时滚动已经恢复到 146 px。真实审查读取在途时，父页随后发布空容器的 0 px，滚动被截回 0，原拒绝按钮下移到工作面外。工作台按实际绘制内容或确定为空的结果回报尺寸，重复尺寸不再发送。Coding 目录切换的第二轮则经 Sessions 的当前行回到会话，继续实际操作可见控件。整合候选的四项 QEA-174 通过。四次切换各读回原目录编辑。等待真实 Host 回答时仍在原位置，返回后直接拒绝同一请求，HEAD 保持，重试及后来批准只清理对应草稿快照。两笔获批提交均只写一次。[审查槽](../../apps/workbench/src/browser/plugin-frame/reviews.ts#L107) · Git 和 Coding 实操（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L119`）
 
 ### 第 104 批主干子任务修复交集
 
@@ -1360,13 +1360,13 @@ QF-65 的窄窗回归在 780 × 493 的内容区复现。待审面在打开设�
 
 隔离 Home 的正常入口发送八段助理回答并等待真实工作完成。代码原文约 90,000 字符，重新打开同一工作时，Linux 首次测得最长帧 141.7 ms，超过原 VUX-33 的 100 ms。本机 3 倍 CPU 限速诊断中，着色回调及其观察器合计最长约 34 ms，另一次读取处理在着色前触发了约 160 ms 的同步布局。整段着色对照计算在该诊断的采样之后。可直接移除的强制读取位于助理渲染入口，只有用户已离开尾部时才需要前后高度比较。[Linux 第 23 片](https://github.com/molis-ai/molis-work/actions/runs/44277548609/job/134709421749) · [助理渲染](../../apps/workbench/src/scripts/client/assistant-island.ts#L408)
 
-Workbench 先交付完整原文，给初次布局一帧，从下一帧按现有片段图着色。流式更新保留已经处理的前缀、复制原文和用户的折叠选择。片段图仍经 Host 的回复读取，着色、跟尾和离开后的提示由原视图判断。无需数据迁移，对页面影响限于首次接入大代码块和跟随窗口的重复高度读取。保留原逐帧推进、整段色标、首帧原文、原节点和时间上限，新验收还记录先显示原文的帧数。[着色任务](../../apps/workbench/src/scripts/client/assistant-code-grow.ts#L60) · [QEA-176](../../tests/code-scale.e2e.test.ts#L231)
+Workbench 先交付完整原文，给初次布局一帧，从下一帧按现有片段图着色。流式更新保留已经处理的前缀、复制原文和用户的折叠选择。片段图仍经 Host 的回复读取，着色、跟尾和离开后的提示由原视图判断。无需数据迁移，对页面影响限于首次接入大代码块和跟随窗口的重复高度读取。保留原逐帧推进、整段色标、首帧原文、原节点和时间上限，新验收还记录先显示原文的帧数。[着色任务](../../apps/workbench/src/scripts/client/assistant-code-grow.ts#L60) · QEA-176（已移除路径 `tests/code-scale.e2e.test.ts#L231`）
 
 第 105 批首次定向结果。完整构建通过，三倍 CPU 下已读到完整的 90,038 字符，前两帧为原文，后续逐帧推进并吻合整段色标。最长帧仍达 194.7 ms，时间验收保持失败，继续定位首次页面工作的具体来源。日志 `quality-audit-b106-frozen-focused.log`。
 
 ### 第 106 批 Coding 目录恢复实操顺序
 
-窄窗重载后，Coding 恢复原会话并将正文置前。旧测试在恢复完成前看到 Files 控件，随后点击到 CSS 已隐藏的控制项。夹具现在读回同一会话选中值及其工作栏归属，再经可见返回按钮进入 Files。四次目录切换、两份提交与分支草稿、两个真实 Git 仓库和原 780 × 493 尺寸保留。[QEA-177](../../tests/git-edit-drafts.e2e.test.ts#L119) · [Linux 第 32 片](https://github.com/molis-ai/molis-work/actions/runs/44277548609/job/134709422258)
+窄窗重载后，Coding 恢复原会话并将正文置前。旧测试在恢复完成前看到 Files 控件，随后点击到 CSS 已隐藏的控制项。夹具现在读回同一会话选中值及其工作栏归属，再经可见返回按钮进入 Files。四次目录切换、两份提交与分支草稿、两个真实 Git 仓库和原 780 × 493 尺寸保留。QEA-177（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L119`） · [Linux 第 32 片](https://github.com/molis-ai/molis-work/actions/runs/44277548609/job/134709422258)
 
 在同版 Git 2.56.1 和三倍 CPU 限速下，Git 与 Coding 两项定向实操均通过。保留目录选中、独立草稿和提交次数原断言。日志 `quality-audit-b106-frozen-focused.log`。
 
@@ -1376,13 +1376,13 @@ Workbench 先交付完整原文，给初次布局一帧，从下一帧按现有�
 
 独立主干构建重现 52 个 Goals 存档原字节。以其输出推导四项已验变化，中英文 16 个整页分别净增 1 和 32 字符，8 个完整刷新片段各少 22 字符，其余 28 项保持原期待。候选按相同规范化口径比较，原词表、完整段落及数据断言保留。首次独立重放遗漏专用浏览器配置，词表用例另按固定浏览器补跑。原样本及推导日志 `quality-audit-b107-main-golden.log` 和 `quality-audit-b107-golden-derived.json`。[存档验收入口](../../tests/goals-page-golden.test.ts#L248)
 
-候选生成的全部 52 个规范化页面逐字节吻合独立推导，未用候选重新录制预期。候选存档测试 56 项通过，两项录制模式按原条件跳过，包含专用浏览器的 Goals 真实取词。第 107 批整段着色对照在重开前生成，重开后只采帧，收齐色标后才一次性比较 HTML。三倍 CPU 的一次直接复跑 110.6 ms，随后带布局归因的实测为 61.8 ms，明确了下批处理位置。[颜色对照](../../tests/code-scale.e2e.test.ts#L262)
+候选生成的全部 52 个规范化页面逐字节吻合独立推导，未用候选重新录制预期。候选存档测试 56 项通过，两项录制模式按原条件跳过，包含专用浏览器的 Goals 真实取词。第 107 批整段着色对照在重开前生成，重开后只采帧，收齐色标后才一次性比较 HTML。三倍 CPU 的一次直接复跑 110.6 ms，随后带布局归因的实测为 61.8 ms，明确了下批处理位置。颜色对照（已移除路径 `tests/code-scale.e2e.test.ts#L262`）
 
 ### 第 108 批输入栏跟随实际位置
 
 三倍 CPU 的布局追踪中，工作区深层内容变化调用事项线的全子树观察器。输入栏重设列后再读 `.tab-pane.is-focused`，一次同步读取 107.4 ms。同宽同高的隔离 Home 反证捕获两次列重设。将位置监听交给标签工作区既有事件，只观察当前窗格自身的定位样式，保留视窗、舞台尺寸与当前插件列宽通知。[位置事件](../../packages/contracts/src/platform/dom-events.ts#L319) · [输入栏布局](../../apps/workbench/src/browser/work-line-layout.ts#L300)
 
-更新后原反证为零次重设，用户实际拖分隔条时输入栏的列同步变化，原取消拖动、键盘、窄窗、侧栏与多行输入验收通过。90,038 字符助理回复重开仍先显示完整原文，着色过程采到七帧，最终吻合独立对照，最长帧 39 ms，原上限 100 ms。完整构建与三文件三项定向实操通过。日志 `quality-audit-b108-{build,placement-before,real-placement}.log`，存档字节证据 `quality-audit-b108-golden-byte-proof.json`。[长回复实操](../../tests/code-scale.e2e.test.ts#L231) · [输入栏反证及视窗验证](../../tests/work-line-shell.e2e.test.ts#L53) · [分隔条实操](../../tests/split-divider.e2e.test.ts#L13)
+更新后原反证为零次重设，用户实际拖分隔条时输入栏的列同步变化，原取消拖动、键盘、窄窗、侧栏与多行输入验收通过。90,038 字符助理回复重开仍先显示完整原文，着色过程采到七帧，最终吻合独立对照，最长帧 39 ms，原上限 100 ms。完整构建与三文件三项定向实操通过。日志 `quality-audit-b108-{build,placement-before,real-placement}.log`，存档字节证据 `quality-audit-b108-golden-byte-proof.json`。长回复实操（已移除路径 `tests/code-scale.e2e.test.ts#L231`） · 输入栏反证及视窗验证（已移除路径 `tests/work-line-shell.e2e.test.ts#L53`） · 分隔条实操（已移除路径 `tests/split-divider.e2e.test.ts#L13`）
 
 ### 第 107–108 批资源复量
 
@@ -1405,7 +1405,7 @@ main `43a3c3fa2f` 与候选独立构建并实测了 67 个静态资源和十组�
 
 ### 第 109 批主干的滚动中断交集
 
-读取方向的事实仍由共享设计系统滚动组件维护。主干补入本人的反向滚轮主动中断平滑回尾，脱离后等待用户回到末尾或点击「新消息」。助理与子任务复用同一读取行为；运行、回执和草稿仍由各自原服务维护。合并后的子任务用例等浏览器真实滚到底，收到滚轮与 `scrollend` 后验证读点；保留本轮的迟到回执和后来编辑保护。[滚动主人](../../packages/design-system/src/browser/scroll-follow.ts#L25) · [子任务实操](../../tests/subtask-conversation.e2e.test.ts#L84)
+读取方向的事实仍由共享设计系统滚动组件维护。主干补入本人的反向滚轮主动中断平滑回尾，脱离后等待用户回到末尾或点击「新消息」。助理与子任务复用同一读取行为；运行、回执和草稿仍由各自原服务维护。合并后的子任务用例等浏览器真实滚到底，收到滚轮与 `scrollend` 后验证读点；保留本轮的迟到回执和后来编辑保护。[滚动主人](../../packages/design-system/src/browser/scroll-follow.ts#L25) · 子任务实操（已移除路径 `tests/subtask-conversation.e2e.test.ts#L84`）
 
 第 108 批的标准浏览器 QEA-176 通过。本机并行检查期间另做一次三倍 CPU 限速，完整原文、两个原文帧及最终着色仍成立，最长帧 251.2 ms。保留该压力样本和窄窗重复重排已经移除的反证，继续以准确组合的实际浏览器结果结算 100 ms 约束。压力和长工作区的尾延迟留在 QF-91 性能跟踪。日志 `quality-audit-b108-code-scale-stress.log`。
 
@@ -1413,7 +1413,7 @@ main `43a3c3fa2f` 与候选独立构建并实测了 67 个静态资源和十组�
 
 ### QF-92 / P2 打开旧回复时，先前滚轮会让页面又跟随尾部
 
-助理跳到引用的旧回复前调用 `release`，子任务重开通过 `restore` 复原读点，Coding 历史也调用共享滚动组件。原实现通过 700 ms 输入窗口归属滚动，页面接管时仍留着上一个人的滚轮时间。晚到的页面滚动可让跟随恢复，用户刚选中的阅读位置再次交给自动跟尾。QEA-181 固定滚轮、恢复或放开与页面滚动的顺序，旧实现两个结果都是 `following`。独立主干原测试偶发通过与该竞态相符。[助理跳转](../../apps/workbench/src/scripts/client/assistant-strip.ts#L27) · [子任务读点](../../packages/plugin-sdk/src/browser/subtask-dom.ts#L126) · [Coding 历史](../../plugins/native/coding/src/browser/main/read.ts#L143) · [反证](../../tests/scroll-follow.e2e.test.ts#L138)
+助理跳到引用的旧回复前调用 `release`，子任务重开通过 `restore` 复原读点，Coding 历史也调用共享滚动组件。原实现通过 700 ms 输入窗口归属滚动，页面接管时仍留着上一个人的滚轮时间。晚到的页面滚动可让跟随恢复，用户刚选中的阅读位置再次交给自动跟尾。QEA-181 固定滚轮、恢复或放开与页面滚动的顺序，旧实现两个结果都是 `following`。独立主干原测试偶发通过与该竞态相符。[助理跳转](../../apps/workbench/src/scripts/client/assistant-strip.ts#L27) · [子任务读点](../../packages/plugin-sdk/src/browser/subtask-dom.ts#L126) · [Coding 历史](../../plugins/native/coding/src/browser/main/read.ts#L143) · 反证（已移除路径 `tests/scroll-follow.e2e.test.ts#L138`）
 
 共享滚动组件在恢复页面位置时清除上一手势，在放开跟随时沿原离开尾部的转换截停未结束的自动回尾。新一笔真实手势继续经原监听器识别。处理在取得归属的同一个组件内，所有已接入界面共同受益，无存储迁移。旧反证日志 `quality-audit-b110-scroll-before.log`。[滚动转换](../../packages/design-system/src/browser/scroll-follow.ts#L99)
 
@@ -1431,7 +1431,7 @@ main `43a3c3fa2f` 与候选独立构建并实测了 67 个静态资源和十组�
 
 PF-15 复核。合并后的资料侧栏入口仍按原动作 `title` 展示成果和置物架来源，现行 Work Brief 已提供真实的 Manifest `name_text` 读取场景。后续资料来源合同可复用现有 TextRef 和实际语言读取，需先统一两个页面消费的同一个来源描述。[资料来源](../../apps/local-host/src/side-files-http.ts#L48) · [置物架声明](../../modules/shelf/src/surface/search.ts#L45)
 
-候选完整构建及本地 7 文件 168 项通过。三条连续升级、实际项目打开、Assistant 网关与卡片结果、导入历史及现行版本、隔离浏览器切换前后的警告和发布版本均已验证。包边界核对 75 包、4,398 个源文件和 24,022 条 import，公开合同及源码健康均通过。动作、44 个数据库结构、版本和 111 份 API 快照匹配源码。日志 `quality-audit-b111-{stored-words,boundary,health,regenerate}.log`。[存储与显示验收](../../tests/stored-text-refs.test.ts#L59) · [实际导入界面](../../tests/artifact-import-warning.e2e.test.ts#L10)
+候选完整构建及本地 7 文件 168 项通过。三条连续升级、实际项目打开、Assistant 网关与卡片结果、导入历史及现行版本、隔离浏览器切换前后的警告和发布版本均已验证。包边界核对 75 包、4,398 个源文件和 24,022 条 import，公开合同及源码健康均通过。动作、44 个数据库结构、版本和 111 份 API 快照匹配源码。日志 `quality-audit-b111-{stored-words,boundary,health,regenerate}.log`。[存储与显示验收](../../tests/stored-text-refs.test.ts#L59) · 实际导入界面（已移除路径 `tests/artifact-import-warning.e2e.test.ts#L10`）
 
 ### 第 111 批资源复量
 
@@ -1453,7 +1453,7 @@ Full 按集成分支完成 48 片。38 片通过，10 片失败。第 10、13、
 
 首绘给同一个材料组写 `workbench.assistant-dock.context`，收到资料后填标题的代码另取 `workbench.assistant-side-context.context`。更新后从「参考内容」回到「上下文」。独立主干和候选在 VUX-39 同一位置失败。首绘和更新统一用已批准的「参考内容」与 “Reference”，另一组词条经全仓入口核对只有此处使用，予以移除。材料读写、已用与待发送判定、原点击反馈继续由已有组件处理。[初绘](../../apps/workbench/src/assistant-dock.ts#L58) · [更新](../../apps/workbench/src/scripts/client/assistant-side-context.ts#L77)
 
-独立工作树方式先运行原组件板与实际助理资料路径。会话工作视图、历史引用、材料状态、中英文标题和组件板任务通知均通过，待整合头复验。日志 `quality-audit-b112-main-board.log`、`quality-audit-b113-repro-fixed.log`。[实际资料组](../../tests/assistant-side-groups.e2e.test.ts#L137) · [VUX-39](../../tests/board-assistant.e2e.test.ts#L15)
+独立工作树方式先运行原组件板与实际助理资料路径。会话工作视图、历史引用、材料状态、中英文标题和组件板任务通知均通过，待整合头复验。日志 `quality-audit-b112-main-board.log`、`quality-audit-b113-repro-fixed.log`。实际资料组（已移除路径 `tests/assistant-side-groups.e2e.test.ts#L137`） · VUX-39（已移除路径 `tests/board-assistant.e2e.test.ts#L15`）
 
 ### QF-94 / P3 原件关系卡的目标类型名未随中文界面切换（PF-16）
 
@@ -1477,7 +1477,7 @@ PF-16 的现行消费者是 Placement 描述、灵光和其他关联原件的界
 
 等你位置收到助理效果或目标列表更新时，普通读取和重绘原先各调用一次 `suspend`。它会中止位置纠正并关闭当前确认。默认设置菜单还会因 open 属性与新 DOM 不同而被替换。第 13 片的浏览器在既有移走后的真实回执之后等不到确认。工作台现在复用不变的菜单渲染，普通重读交同一个位置控制器按实际修订保留或失效确认。位置退出、读取失败及新修订仍关闭过期内容。清除的位置范围照原已批准确认，实际纠正、本人身份和修订由 Host 和 Surfaces 核对。成本低，未改合同或持久结构。[重读](../../apps/workbench/src/browser/project-position.ts#L38) · [菜单](../../apps/workbench/src/browser/project-home.ts#L44) · [确认](../../apps/workbench/src/browser/project-position-corrections.ts#L26) · [Surfaces 写点](../../horizontal/surfaces/src/corrections.ts#L70) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904522)
 
-QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现当前菜单被收起。未插入此刷新交错的原用例也有一次通过记录。候选 `01539451ea` 沿相同隔离 Home 路径验证菜单、对话框与焦点都能保留，取消前后修订相同。另一笔实际写入生成新修订时关闭旧确认、返回菜单，重新进入且确认后只增一次修订，原 Feed 条目保持原修订。候选测试用时 14.4 秒。日志 `quality-audit-b115-position-{base,before,actual}.log`。[实际路径](../../tests/surface-cross-positions.e2e.test.ts#L598)
+QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现当前菜单被收起。未插入此刷新交错的原用例也有一次通过记录。候选 `01539451ea` 沿相同隔离 Home 路径验证菜单、对话框与焦点都能保留，取消前后修订相同。另一笔实际写入生成新修订时关闭旧确认、返回菜单，重新进入且确认后只增一次修订，原 Feed 条目保持原修订。候选测试用时 14.4 秒。日志 `quality-audit-b115-position-{base,before,actual}.log`。实际路径（已移除路径 `tests/surface-cross-positions.e2e.test.ts#L598`）
 
 `01539451ea` 的 Linux Full 第 13 片也通过，包括这一位置交互与引导。 [Linux 第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44309173320/job/134818540367)
 
@@ -1515,9 +1515,9 @@ QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现
 
 当前 Full 的第 31 片已通过，含上一轮超时的三种布局引导返回。第 13 片的 QEA-189 已通过，同片的讨论用例在实际点击 Pages 原件后等待目标标签页超时。正常速度本机复跑 1 次通过。另在四倍 CPU 限速下分别重建隔离 Home，记录三次真实按下、松开、点击、同一消息位置的打开请求及浏览器最后标签。每次正好一条打开请求，HTTP 200，真实 Pages 标签页均打开。远端未打开的具体阶段仍待同提交复跑确认。源码和等待上限维持现行用例。日志 `quality-audit-b116-discussion-{probe,stress}.log`。 [讨论发起](../../apps/workbench/src/browser/project-position-discussion.ts#L51) · [Host 读取](../../apps/local-host/src/im-discussion-surfaces.ts#L125) · [工作台导航](../../apps/workbench/src/scripts/client/tab-workspace-plugins.ts#L396) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280233) · [第 31 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280331)
 
-第 47 片的 QEA-124 在点 Home 助理的草稿回执后得到浏览器调试连接的「目标已导航或关闭」。同一构建本机三个现行场景全过，实际进入对应编辑器、读回原 ID、正文及同一 SQLite 记录。临时诊断在真实文档请求暂停期间遇到旧页面读取超时，释放同一真实请求后可进入目标编辑器并保持零新增写入。该诊断展示导航期间的读取时序。远端首轮的具体调用需要结合复跑判断。日志 `quality-audit-b116-draft-receipt{,-stress,-release}.log`。 [实际路径](../../tests/assistant-chooser-open-result.e2e.test.ts#L92) · [第 47 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847286582)
+第 47 片的 QEA-124 在点 Home 助理的草稿回执后得到浏览器调试连接的「目标已导航或关闭」。同一构建本机三个现行场景全过，实际进入对应编辑器、读回原 ID、正文及同一 SQLite 记录。临时诊断在真实文档请求暂停期间遇到旧页面读取超时，释放同一真实请求后可进入目标编辑器并保持零新增写入。该诊断展示导航期间的读取时序。远端首轮的具体调用需要结合复跑判断。日志 `quality-audit-b116-draft-receipt{,-stress,-release}.log`。 实际路径（已移除路径 `tests/assistant-chooser-open-result.e2e.test.ts#L92`） · [第 47 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847286582)
 
-第 32 片的 QEA-34 在进入实际 Git 冲突前未找到 Coding 「＋」中的 `/context`。本机正常路径 14.5 秒通过，四倍 CPU 限速路径 19.0 秒通过，真实输入目录拒写、修改磁盘后重新读取、拒绝使用旧版本、后续原审查批准一次写入的断言均保持。限速时观察到会话已接管输入栏且公开命令已登记，输入框和「＋」仍因首次草稿读取而停用，稍后同一接管状态内启用。旧用例单核对已接管，未等控件可操作。已定位待增强的验收时序，远端实际复跑沿相同源码和上限。日志 `quality-audit-b116-git-context{,-stress}.log`。 [用例等待](../../tests/git-edit-drafts.e2e.test.ts#L45) · [实际命令](../../plugins/native/coding/src/browser/main/commands.ts#L54) · [第 32 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847279824)
+第 32 片的 QEA-34 在进入实际 Git 冲突前未找到 Coding 「＋」中的 `/context`。本机正常路径 14.5 秒通过，四倍 CPU 限速路径 19.0 秒通过，真实输入目录拒写、修改磁盘后重新读取、拒绝使用旧版本、后续原审查批准一次写入的断言均保持。限速时观察到会话已接管输入栏且公开命令已登记，输入框和「＋」仍因首次草稿读取而停用，稍后同一接管状态内启用。旧用例单核对已接管，未等控件可操作。已定位待增强的验收时序，远端实际复跑沿相同源码和上限。日志 `quality-audit-b116-git-context{,-stress}.log`。 用例等待（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L45`） · [实际命令](../../plugins/native/coding/src/browser/main/commands.ts#L54) · [第 32 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847279824)
 
 首轮完成 48 片，45 片通过。三片失败已按同一 `9c4087e1e9` 提交复跑。 [Full 复跑](https://github.com/molis-ai/molis-work/actions/runs/44317467475/attempts/2)
 
@@ -1549,7 +1549,7 @@ QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现
 
 组合后的 `MainlineStore` 触及现行 25 方法上限。分组放置只读写传来的排列，提为原模块的 `placeInGroup`。创建方式和完成后恢复沿相同事务调用容量、分组和次序规则，没有新增公开方法、状态或库写入。QEA-194 沿原事项用例复验。 [分组规则](../../horizontal/mainline/src/store.ts#L49) · [真实公开动作](../../tests/mainline-items.test.ts)
 
-角色抽屉跨窗口草稿保持、版本冲突和覆盖前重试单独复验通过，61.0 秒。初次服务验收合计 9/9 文件通过。Coding 的卡片、结果两类入口已通过回焦与维持原输入的用例。任务板入口首轮在新建会话前遇浏览器调试超时，单独复验以及最终组合另记。 [角色草稿和选角](../../tests/characters-window-drafts.e2e.test.ts) · [三个真实子任务入口](../../tests/coding-subtask-real-entry.e2e.test.ts)
+角色抽屉跨窗口草稿保持、版本冲突和覆盖前重试单独复验通过，61.0 秒。初次服务验收合计 9/9 文件通过。Coding 的卡片、结果两类入口已通过回焦与维持原输入的用例。任务板入口首轮在新建会话前遇浏览器调试超时，单独复验以及最终组合另记。 角色草稿和选角（已移除路径 `tests/characters-window-drafts.e2e.test.ts`） · 三个真实子任务入口（已移除路径 `tests/coding-subtask-real-entry.e2e.test.ts`）
 
 Coding 任务板同源码单独复验，92.5 秒通过，涵盖 Escape 回焦、任务完成刷新后定位同一入口和重开后再次回焦。合计六组浏览器文件中 21 项有通过证据，两项浏览器调试超时用例分别按原断言复验。事项线 6/6、触控目标 4/4、共享浮窗 1/1。准确候选的健康检查与密钥检查通过，`MainlineStore` 未增加门禁例外。日志 `quality-audit-b117-{browser-entries,role-draft,coding-focus,final-health}.log`。
 
@@ -1559,7 +1559,7 @@ Coding 任务板同源码单独复验，92.5 秒通过，涵盖 Escape 回焦、
 
 `811e28f368` 的 Linux 包边界作业通过。两项资源门禁均过。默认工作台中英文冷增 510／416 B、热减 8,453／8,440 B，全插件工作台中英文冷增 1,758／1,675 B、热减 7,205／7,181 B，四组冷热净量均和先前确定的平台差额相符。 [Linux 包边界与资源](https://github.com/molis-ai/molis-work/actions/runs/44337310588/job/134918005025)
 
-Verify 首轮的产品子集第 1 片 66 份通过。Goals 刷新文件触及 240 秒时限，报告记录已完成的 14 项均通过，最后的真实关系图刷新未结算。远端会沿同一提交与原时限复跑失败分片。 [首轮作业](https://github.com/molis-ai/molis-work/actions/runs/44337310588/job/134918005277) · [用例](../../tests/goals-refresh.e2e.test.ts#L528)
+Verify 首轮的产品子集第 1 片 66 份通过。Goals 刷新文件触及 240 秒时限，报告记录已完成的 14 项均通过，最后的真实关系图刷新未结算。远端会沿同一提交与原时限复跑失败分片。 [首轮作业](https://github.com/molis-ai/molis-work/actions/runs/44337310588/job/134918005277) · 用例（已移除路径 `tests/goals-refresh.e2e.test.ts#L528`）
 
 准确构建在本机隔离 Home 直跑得到 15/15，包括实际关系图刷新。单文件直跑沿用用例时限，总用时 276.2 秒。CI 产品子集自己的整文件上限是 240 秒，单文件结果只证明行为。日志 `quality-audit-b117-goals-240.log`。
 
@@ -1573,7 +1573,7 @@ Verify 首轮的产品子集第 1 片 66 份通过。Goals 刷新文件触及 24
 
 主干 `afaeabdd4a` 合入十项现行界面修复。与本轮有 14 个文件交集，模拟合并时有两处冲突，均在验收文件。共同修改的工作台和 Coding 源码按真实入参及调用顺序复核。已有结果随原提交留存，重新构建和对账目标页面记录。 [主干修复](https://github.com/molis-ai/molis-work/pull/2110) · [验收 QEA-195～197](spec.md#第-118-批整合主干的逐屏-p0-修复)
 
-验收文件保留双方入口。新盖层用例也读回关闭设置后的原输入。Goals 页面按正规化后的实物对照，给右侧工作线放回唯一的 `data-overflow-fade` 后，52 条先前已验记录的哈希和字符数逐项吻合。16 份整页各减少 19 字符，36 份片段原样匹配。录制开关未启用。 [输入栏用例](../../tests/composer-bar-receiver.e2e.test.ts) · [页面记录对账](../../tests/goals-page-golden.test.ts#L250)
+验收文件保留双方入口。新盖层用例也读回关闭设置后的原输入。Goals 页面按正规化后的实物对照，给右侧工作线放回唯一的 `data-overflow-fade` 后，52 条先前已验记录的哈希和字符数逐项吻合。16 份整页各减少 19 字符，36 份片段原样匹配。录制开关未启用。 输入栏用例（已移除路径 `tests/composer-bar-receiver.e2e.test.ts`） · [页面记录对账](../../tests/goals-page-golden.test.ts#L250)
 
 相对 `afaeabdd4a`，实际 67 条静态资源中最大净增仍是 Git 的 8,403 B，工作台脚本净增 5,168 B，比上一组合多 16 B。原消息和词包的 22 条首屏许可继续命中。中文项目选择文档的实测增加 96 B，页面净增 2,166 B，扣除已有额度后登记 66 B。默认及全插件工作台的四组既有冷量各增 16 B，按上一组合实测的 Linux 平台差额复算通过。源数据 `quality-audit-b118-resource-proof.json`。 资源登记（历史 `tooling/gates/page-asset-allowances/quality-experience-audit-review-catalog.json`，已于第 100 批退役）
 
@@ -1581,11 +1581,11 @@ Verify 首轮的产品子集第 1 片 66 份通过。Goals 刷新文件触及 24
 
 ### QF-96 / P2 相同文字的新回执会被当作已经收起
 
-主干工作线把上一条收起的回复正文和其指纹作为身份。浏览器重开后，第二条不同 ID 的回复即便是一次新工作，只要文字相同也不会显示在输入栏上方。用浏览器复现，原回复收起及重开断言通过，接着加入不同 ID、相同文字的回复等待显示超时。处置归工作台，以回复已有的工作、轮次与消息 ID 投影到同一 DOM 节点。窗口只保存当前收起的回复 ID，连续写入这条回复保持收起，另一条回复即使同字仍会出现。正文由原助理和原渲染器维护。按 QEA-198 复验两次真实发送、显示和持久化。 [回复身份](../../apps/workbench/src/scripts/client/assistant-conversation.ts#L233) · [窗口回执](../../apps/workbench/src/browser/work-tasks.ts#L83) · [真实入口与读回](../../tests/work-line-done-card.e2e.test.ts)
+主干工作线把上一条收起的回复正文和其指纹作为身份。浏览器重开后，第二条不同 ID 的回复即便是一次新工作，只要文字相同也不会显示在输入栏上方。用浏览器复现，原回复收起及重开断言通过，接着加入不同 ID、相同文字的回复等待显示超时。处置归工作台，以回复已有的工作、轮次与消息 ID 投影到同一 DOM 节点。窗口只保存当前收起的回复 ID，连续写入这条回复保持收起，另一条回复即使同字仍会出现。正文由原助理和原渲染器维护。按 QEA-198 复验两次真实发送、显示和持久化。 [回复身份](../../apps/workbench/src/scripts/client/assistant-conversation.ts#L233) · [窗口回执](../../apps/workbench/src/browser/work-tasks.ts#L83) · 真实入口与读回（已移除路径 `tests/work-line-done-card.e2e.test.ts`）
 
 隔离 Home 用本地录制模型走两次正常发送。第一条回执经设置盖层收起，第二条同字但不同 ID 正常展示，Host 的原工作读取返回两个真实轮次及各自的回复 ID。现行 Markdown 渲染、原件名称、设置覆盖及窗口重开用例保持。工作线及 Coding 的六组浏览器用例共 86 项通过，另两个页面录制用例沿原模式跳过。Coding 材料服务十项中一项本机连接重置，同源码定向复跑通过，保留后台失败恢复、轮次固定版本和溢出项读回。完整构建、本机健康、包边界、111 份 API、44 个库结构、版本和动作快照一致。日志 `quality-audit-b118-{browser,coding-quick,coding-materials-retry,reply-build,health,contracts}.log`。
 
-QEA-199 原 15 个场景仍由产品子集执行器运行。三个组内复用各自的隔离 Home，共少启动六次。每个场景仍进入实际页面、用自己的对象及原写入断言。一次带组复验暴露了前一场景的界面偏好会恢复成工作区，两个需要 Frame 的场景改用原界面动作进入并确认目标。保留整文件 240 秒上限，最终本机实跑 172.2 秒通过，零重试、跳过和隔离。日志 `quality-audit-b118-goals-strict3.log`。 [真实场景](../../tests/goals-refresh.e2e.test.ts)
+QEA-199 原 15 个场景仍由产品子集执行器运行。三个组内复用各自的隔离 Home，共少启动六次。每个场景仍进入实际页面、用自己的对象及原写入断言。一次带组复验暴露了前一场景的界面偏好会恢复成工作区，两个需要 Frame 的场景改用原界面动作进入并确认目标。保留整文件 240 秒上限，最终本机实跑 172.2 秒通过，零重试、跳过和隔离。日志 `quality-audit-b118-goals-strict3.log`。 真实场景（已移除路径 `tests/goals-refresh.e2e.test.ts`）
 
 主干 `6c88cba611` 同步决定 53、底栏第十三版和第 36A、37 批的需求拆分。这一提交是文档变更，合并预检无冲突。逐屏 P0 已交付的缺陷和后续新底栏、事项首页仍按各自验收。 [决定 53](https://github.com/molis-ai/molis-work/blob/6c88cba611/specs/post-anticorruption-roadmap/reference/decisions.md#decision-53)
 
@@ -1597,7 +1597,7 @@ QEA-199 原 15 个场景仍由产品子集执行器运行。三个组内复用�
 
 `cea504b68d` 的 Full 第 23 片两次失败同一文件。首次 QEA-176 完整原文和色标通过，最长帧 242.8 ms。本机同源码重开也得 106.3 ms，原断言要求低于 100 ms。实际诊断的 10 个样本均见会话收起而回执可见，后几帧随着两份 DOM 变大出现 176～350 ms 间隔。浏览器采样记录了回执观察器的复制和替换，以及全页状态圆环的可见性检查。日志 `quality-audit-b118-long-code{,-trace}.log`。 [Linux 首轮第 23 片](https://github.com/molis-ai/molis-work/actions/runs/44353367194/job/134974784887)
 
-回执归 Workbench，按原回复 ID 和完整源文字更新。同一条回复的空格、换行与正文增量仍能更新预览。代码节点由原着色器推进，彩色标记的变化省掉整份回执的序列化及重建。迁移成本低，集中在同一个维护预览的函数。通过 QEA-200 在着色期间检查同一个实物回执节点，原全文、复制、色标准确性及 100 ms 断言保持。本机正常及三倍 CPU 限速各通过，最长帧 20.1／45.6 ms，均先出现两帧完整原文。补核源文字后，准确构建的长代码文件 10 项通过。日志 `quality-audit-b119-code-{normal,stress}.log`、`quality-audit-b119-exact-consumers.log`。 [状态读取与预览](../../apps/workbench/src/browser/work-tasks.ts#L91) · [真实入口](../../tests/code-scale.e2e.test.ts#L231)
+回执归 Workbench，按原回复 ID 和完整源文字更新。同一条回复的空格、换行与正文增量仍能更新预览。代码节点由原着色器推进，彩色标记的变化省掉整份回执的序列化及重建。迁移成本低，集中在同一个维护预览的函数。通过 QEA-200 在着色期间检查同一个实物回执节点，原全文、复制、色标准确性及 100 ms 断言保持。本机正常及三倍 CPU 限速各通过，最长帧 20.1／45.6 ms，均先出现两帧完整原文。补核源文字后，准确构建的长代码文件 10 项通过。日志 `quality-audit-b119-code-{normal,stress}.log`、`quality-audit-b119-exact-consumers.log`。 [状态读取与预览](../../apps/workbench/src/browser/work-tasks.ts#L91) · 真实入口（已移除路径 `tests/code-scale.e2e.test.ts#L231`）
 
 以 `afaeabdd4a` 独立构建为基准，准确构建的 67 条静态资源、十组首屏、22 条许可匹配均通过。相对上一批，工作台脚本与六组工作台冷加载各减 6 B，各页热加载总量相同，中文项目选择冷增仍为 2,166 B。最大单项净增仍是原 Git 脚本的 8,403 B。源数据 `quality-audit-b119-exact-resource-proof.json`。
 
@@ -1609,7 +1609,7 @@ QEA-199 原 15 个场景仍由产品子集执行器运行。三个组内复用�
 
 正常 Inbox 的每条判断写入唤醒 Host 的注意力流，Workbench 重读等你，再按该次游标读位置角标。已有的 500 ms 合并只覆盖在途通知，前次回答刚回到页面时，新的自动通知会立刻发第二次请求。相同诊断在主干 `afaeabdd4a` 和候选 `65a24fb547` 实测，每批分别出现 1 次与 15～16 次等你读取、1 次与 14～15 次位置角标读取。主干的健康请求等到第 20 条返回，候选第 3～4 条已返回。准确五轮正常入口的中位数为主干 5,509 ms、候选 8,243 ms。原候选的 QEA-201 反证在第一轮得到九次回答到再发请求的间隔均小于 200 ms，最短 2 ms。日志 `quality-audit-b119-{main,candidate}-timing.log`、`quality-audit-b119-{main,exact}-inbox.log`、`quality-audit-b120-attention-before.log`。 [原通知读取](../../apps/workbench/src/scripts/client/attention.ts#L119) · [原位置角标](../../apps/workbench/src/scripts/client/assistant-notices.ts#L149) · [每笔变更的 Host 入口](../../apps/local-host/src/attention-changes.ts#L32)
 
-Workbench 在每次同地址读取完成后的半秒归并被动提示。期间的最后一个提示仍触发后续读取。切换项目或界面走新地址，本人刷新可越过合并等待。业务写入、位置权限、Home 跨窗口与错误反馈由现有服务提供。迁移成本低，集中在正常页面的读取协调。新构建五轮的等你和角标请求每轮各 2 次，间隔 502～504 ms；第 3～4 条判断时可读健康，最大事件循环延迟 346～379 ms。二十条建议先显示，每轮 Inbox 只重读一次，中位完成 2,438 ms。原动作回归保存第一条已提交判断，取消后重试仅补写剩余项。此数据来自固定规则，用于确认界面与 Host 本身的等待。日志 `quality-audit-b120-attention-{after,server}.log`。 [真实按钮与时间](../../tests/inbox-evaluate-reads.e2e.test.ts#L119) · [取消和重试写入](../../tests/inbox-action-scenes.test.ts#L19)
+Workbench 在每次同地址读取完成后的半秒归并被动提示。期间的最后一个提示仍触发后续读取。切换项目或界面走新地址，本人刷新可越过合并等待。业务写入、位置权限、Home 跨窗口与错误反馈由现有服务提供。迁移成本低，集中在正常页面的读取协调。新构建五轮的等你和角标请求每轮各 2 次，间隔 502～504 ms；第 3～4 条判断时可读健康，最大事件循环延迟 346～379 ms。二十条建议先显示，每轮 Inbox 只重读一次，中位完成 2,438 ms。原动作回归保存第一条已提交判断，取消后重试仅补写剩余项。此数据来自固定规则，用于确认界面与 Host 本身的等待。日志 `quality-audit-b120-attention-{after,server}.log`。 真实按钮与时间（已移除路径 `tests/inbox-evaluate-reads.e2e.test.ts#L119`） · [取消和重试写入](../../tests/inbox-action-scenes.test.ts#L19)
 
 准确构建复量 67 条静态资源和十组首屏。相对上一候选，既有工作台脚本及六组工作台冷加载各增 75 B，项目选择中英文冷、热均增 99 B，热量相对主干仍减少 53／58 B。现有 22 条已批准请求继续命中，登记差额后本机两项策略通过。源数据 `quality-audit-b120-resource-proof.json`。 资源登记（历史 `tooling/gates/page-asset-allowances/quality-experience-audit-review-catalog.json`，已于第 100 批退役）
 
@@ -1619,7 +1619,7 @@ Workbench 在每次同地址读取完成后的半秒归并被动提示。期间�
 
 ### 第 121 批项目自动化建议的页面切换验收
 
-第 119 批 Full 第 29 片的首轮报 Chrome 执行上下文随导航关闭，原重试亦失败。用实际创作台和已经保存的 Pages 文稿，把等待放在旧文档仍可执行时启动，再点原「打开文稿」，本机得到相同协议错误。当前测试对整页导航先订阅本页顶层框架新文档，再走实际地址或按钮。工作台内部设置盖层和其返回仍走原界面证据。QEA-202 保留原 95 秒上限及全部业务断言。 [原第 29 片](https://github.com/molis-ai/molis-work/actions/runs/44360638381/job/135000726073) · [切页验收定位](../../tests/automation-recommendations.e2e.test.ts#L40)
+第 119 批 Full 第 29 片的首轮报 Chrome 执行上下文随导航关闭，原重试亦失败。用实际创作台和已经保存的 Pages 文稿，把等待放在旧文档仍可执行时启动，再点原「打开文稿」，本机得到相同协议错误。当前测试对整页导航先订阅本页顶层框架新文档，再走实际地址或按钮。工作台内部设置盖层和其返回仍走原界面证据。QEA-202 保留原 95 秒上限及全部业务断言。 [原第 29 片](https://github.com/molis-ai/molis-work/actions/runs/44360638381/job/135000726073) · 切页验收定位（已移除路径 `tests/automation-recommendations.e2e.test.ts#L40`）
 
 隔离 Home 正常通过，用例 29.5 秒。浏览器三倍 CPU 且顶层文档回答延迟 700 ms 的复验也通过，用例 43.4 秒。两次均从到达页、助理、创作台实际打开建议，核原签名 Skill 采用、真实请求内容、只写一份使用、撤销后下一轮未采用，以及原报告仅保存一次并由原按钮打开。日志 `quality-audit-automation-{outgoing-wait-before,navigation-after,navigation-pressure}.log`。此批变更为测试与验收文档，沿第 120 批同一个生产构建。
 
@@ -1633,7 +1633,7 @@ Workbench 在每次同地址读取完成后的半秒归并被动提示。期间�
 
 ### 第 122 批前三行预览和真实回复身份
 
-主干代码按前三行选取富文本，副本省下完整原文及着色数据。组合版沿这一实现过滤仅用于着色的节点变化。回执的收起继续识别原工作、轮次、消息组成的回复 ID。插入真实富文本、源文字变化或另一条回复进入时更新预览。长代码测试记录到着色完成的最后一帧，保留首见全文、后续分片颜色、完整复制及同一预览节点的断言，也从原按钮打开对话核读完整结果。 [回执绘制与观察](../../apps/workbench/src/browser/work-tasks.ts#L78) · [QEA-203](../../tests/code-scale.e2e.test.ts#L262)
+主干代码按前三行选取富文本，副本省下完整原文及着色数据。组合版沿这一实现过滤仅用于着色的节点变化。回执的收起继续识别原工作、轮次、消息组成的回复 ID。插入真实富文本、源文字变化或另一条回复进入时更新预览。长代码测试记录到着色完成的最后一帧，保留首见全文、后续分片颜色、完整复制及同一预览节点的断言，也从原按钮打开对话核读完整结果。 [回执绘制与观察](../../apps/workbench/src/browser/work-tasks.ts#L78) · QEA-203（已移除路径 `tests/code-scale.e2e.test.ts#L262`）
 
 两套独立构建以 `f1e875d11e` 实测 67 条静态资源及十组首屏，登记后两项均通过。工作台脚本净增 5,264 B，旧已验额度外需补登记 27 B。相对前一打包版 `97a60acd51`，工作台脚本与六组工作台冷量各增 705 B，其中主干预览的预算为 678 B。工作台热量相同，项目选择中英文冷量分别相同及减少 1 B。22 条原已批准的请求均匹配。最大单项净增仍是 Git 脚本 8,403 B。日志 `quality-audit-b122-resource-proof.json`。 该批资源登记（历史 `tooling/gates/page-asset-allowances/quality-experience-audit-review-catalog.json`，已于第 100 批退役）
 

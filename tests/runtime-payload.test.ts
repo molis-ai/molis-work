@@ -30,7 +30,7 @@ async function assertLicenseMaterials(directory: string): Promise<void> {
   }
 }
 
-test("AC-03 payload creation preserves a dangling destination link and propagates invalid paths", async t => {
+test("ARCV-03 payload creation preserves a dangling destination link and propagates invalid paths", async t => {
   const root = await mkdtemp(join(tmpdir(), "payload-links-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const target = join(root, "target");

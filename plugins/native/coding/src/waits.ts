@@ -67,8 +67,8 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
  * The next round of a round that stopped on something (a wait, a question asked before a restart): started the way `last`
  * was, told where things stand (`event`). The original task travels on, so a round woken again still knows what it was for.
  */
-export const continuedBody = (last: Record<string, unknown>, event: object) => {
+export const continuedBody = (last: Record<string, unknown>, event: { event: "wait" | "parked_question_answered"; [key: string]: unknown }) => {
   const { actor_id: _actor, origin_task, ...how } = last;
   const task = { text: typeof origin_task === "string" ? origin_task : "", ...noticeFields(last.origin_material_notice_offsets) };
-  return { ...how, ...(typeof origin_task === "string" ? { origin_task } : {}), ...taskFields(joinMaterialText(task, "\n\n", codingData("resume_event", event))) };
+  return { ...how, resumes: event.event, ...(typeof origin_task === "string" ? { origin_task } : {}), ...taskFields(joinMaterialText(task, "\n\n", codingData("resume_event", event))) };
 };

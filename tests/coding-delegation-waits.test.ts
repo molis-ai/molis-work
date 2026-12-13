@@ -53,6 +53,7 @@ const view = (wait: Partial<AgentCollaborationWait>, continuation?: Partial<NonN
 test("a wait that is over goes on to the next round with how things stand and the original task", () => {
   const woke = wakeBodyOf(view({}, {}), { actor_id: "web-user", origin_task: "修复登录", model: "m" });
   assert.equal((woke as Record<string, unknown>).model, "m");
+  assert.equal((woke as Record<string, unknown>).resumes, "wait");
   assert.equal((woke as Record<string, unknown>).actor_id, undefined);
   const task = String((woke as Record<string, unknown>).task);
   assert.ok(task.startsWith("修复登录\n\n"));

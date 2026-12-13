@@ -7,7 +7,7 @@ import { codingArtifacts } from "./artifacts.js";
 import { createHash } from "node:crypto";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentTextMaterialContent, type AgentTextMaterial, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { planTextMaterial, type AgentTextMaterial, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** Coding's immutable copy of the Goal facts used for a task, not a second Goal. */
 import { CODING_GOAL_CONTEXT_TYPE } from "./artifacts.js";
@@ -27,8 +27,7 @@ function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference):
     title: snapshot.goal.title,
     ...(reference ? { source_version_uuid: reference.version_uuid } : {}),
     ...codingData("goal_snapshot", snapshot) };
-  agentTextMaterialContent(value);
-  return value;
+  return planTextMaterial(value);
 }
 /** Coding's current goal directory retains the original Host bridge's page size. */
 export async function currentGoalDirectory(context: PluginStartContext, afterCursor: string | undefined, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {

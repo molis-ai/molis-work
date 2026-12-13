@@ -8,6 +8,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { installHostUiText, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingInteractionHtml, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 test("A Coding pick and the run details follow the exact installation's current name without changing recorded facts", async t => {
@@ -21,6 +22,8 @@ test("A Coding pick and the run details follow the exact installation's current 
   try {
     const page = await browser.page();
     const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+      import { foldTurn } from "./plugins/native/coding/src/browser/main/run-folds.ts";
+      import { visibleRun } from "./plugins/native/coding/src/rounds.ts";
       import { renderFacts } from "./plugins/native/coding/src/browser/main/run-facts.ts";
       import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
       const holder = document.createElement("section"), details = document.createElement("section"), status = document.createElement("p");
@@ -34,7 +37,16 @@ test("A Coding pick and the run details follow the exact installation's current 
           renderFacts({ q: key => key === "[data-coding-result]" ? details : status, lifetime: { alive: true },
             s: state, readText: t.text }, [run]);
           details.querySelector("details").open = true;
-          return [holder.innerText, details.innerText];
+          const fold = resumes => {
+            const original = "📖  Review @mine.ts";
+            const view = visibleRun({ turns: [{ kind: "user", text: "dispatch with @other.ts" }],
+              ...(resumes ? { round: { request: original, origin_task: original, resumes } } : {}) });
+            const node = document.createElement("article");
+            node.textContent = view.turns[0].text;
+            foldTurn({}, node, view.turns[0], view);
+            return [node.querySelector("summary")?.textContent || node.textContent, node.querySelector("pre")?.textContent];
+          };
+          return [holder.innerText, details.innerText, fold("wait"), fold("parked_question_answered"), fold()];
         } finally { restore(); }
       };
     ` }, format: "iife", bundle: true, write: false, platform: "browser" });
@@ -61,8 +73,11 @@ test("A Coding pick and the run details follow the exact installation's current 
       const body = { runs: [structuredClone(run)] };
       await runWithLocale(locale, () => runWithRegisteredText(words, () => codingInteractionHtml(body, pluginInteraction, locale, async () => catalog)));
       await page.viewport(width, 820);
-      const [line, facts] = await page.evaluate<[string, string]>(`redraw(...${JSON.stringify([locale,
+      const [line, facts, wake, answered, missing] = await page.evaluate<[string, string, string[], string[], string[]]>(`redraw(...${JSON.stringify([locale,
         ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), catalog, body.runs[0]])})`);
+      assert.deepEqual(wake, [pageText(locale, "coding")("coding.turn.wait-ended"), "📖  Review @mine.ts"]);
+      assert.deepEqual(answered, [pageText(locale, "coding")("coding.turn.answer-received"), "📖  Review @mine.ts"]);
+      assert.equal(missing[0], pageText(locale, "coding")("coding.turn.request-unavailable"));
       assert.ok(line.includes(other), line);
       for (const part of [line, facts]) {
         assert.equal(part.split(title).length, 2, part);

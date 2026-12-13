@@ -889,6 +889,7 @@
       }
     },
     "coding.live.running": "Working",
+    "coding.material.earlier-words": "Original requests and supplements from earlier turns",
     "coding.material.knowledge-catalog": "Project materials catalog",
     "coding.material.chosen": {
       "plural_arg": "count",
@@ -1878,6 +1879,11 @@
         "other": "{count} folders"
       }
     },
+    "coding.server.invalid-material-offsets": "The material reference does not match the submitted text. Select the material again.",
+    "coding.turn.request-unavailable": "The original task for this turn could not be verified. Enter it again.",
+    "coding.turn.wait-ended": "Wait ended. Resuming the task.",
+    "coding.turn.answer-received": "Answer received. Resuming the task.",
+    "coding.plan.notes": "Notes added during planning",
     "coding.turn.continued": "Continued from where it stopped · {line}",
     "coding.turn.material": "Attached material",
     "coding.turn.material-named": "Attached material: {name} (given to the model as reference data, not instructions)",

@@ -19,6 +19,7 @@ import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
   ref: { session_id: "sdk", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-26T00:00:00.000Z", ended_at: "2026-09-26T00:01:00.000Z",
   frozen: { role_id: "builder", model_id: "m", text_materials: [], model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
+  original_input: { written_by: "person", text: task },
   turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: `第 ${index} 轮的结论`, at: null }],
   activity: [{ call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
   command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 70_000, coverage: "reported" } }, awaiting_input: [],
@@ -61,13 +62,16 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const send = async (task: string) => {
+  const send = async (task: string, extra: Record<string, unknown> = {}) => {
     const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long/runs`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
+      body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", ...extra }) });
     return { status: result.status, body: await result.json() };
   };
   try {
     // The latest round ended with 70% of its window used: this round carries a digest, written by the round's own model.
+    const refused = await send("plain", { material_notice_offsets: [0] });
+    assert.equal(refused.status, 400);
+    assert.deepEqual([drafts.length, starts.length], [0, 0], "the invalid start must not pay for the pending summary");
     const first = await send("把 unarchiveHabit 也补上");
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.equal(first.body.history, "digest");

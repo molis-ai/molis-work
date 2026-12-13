@@ -7,6 +7,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 
 const run = (over: Partial<AgentRunView> & { task?: string } = {}) => ({
   ref: { session_id: "s", run_id: "r" }, phase: "stopped", stop_reason: "已停止",
+  original_input: { written_by: "person", text: over.task ?? "修好 streaks 的边界" },
   frozen: { role_id: "builder" }, turns: [{ turn_id: "u1", kind: "user", text: over.task ?? "修好 streaks 的边界", at: null }],
   activity: [
     { call_id: "c1", name: "read", target: "src/streaks.ts", state: "completed", summary: "", at: null },
@@ -86,10 +87,9 @@ test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮�
   const resumed: CodingRunView = { ...run({ ...planner, task: continuation.task, phase: "completed" }),
     round: { request: continuation.task, origin_task: "让 @ 引用支持无扩展名文件", continues: { line: continuation.line } } };
   const followUp = run({ ...planner, task: "计划后面多了说明，只返回计划 JSON", phase: "completed" });
-  const withNotes = planTask([root, resumed, followUp]);
-  assert.deepEqual(withNotes.material_notice_offsets, ["让 @ 引用支持无扩展名文件\n\n".length]);
-  assert.ok(withNotes.task.startsWith("让 @ 引用支持无扩展名文件\n\n"));
-  assert.deepEqual(requestData(withNotes.task, "planning_notes"), ["计划后面多了说明，只返回计划 JSON"]);
+  const wake: CodingRunView = { ...resumed, round: { request: "自动恢复", origin_task: "让 @ 引用支持无扩展名文件", resumes: "wait" } };
+  const withNotes = planTask([root, resumed, wake, followUp]);
+  assert.deepEqual(withNotes, { task: "让 @ 引用支持无扩展名文件", notes: ["计划后面多了说明，只返回计划 JSON"] });
   assert.equal(planTask([resumed]).task, "让 @ 引用支持无扩展名文件", "a resumed round alone still names the user's own task");
   assert.equal(planTask([root]).task, "让 @ 引用支持无扩展名文件");
 });
@@ -179,12 +179,12 @@ test("C3 continuation uses only the owner's exact child task; raw unknown openin
 test("a continuation carries the existing task evidence and the current receipt, never a pasted notice", () => {
   const own = "🧭  Keep this quote:\n" + MATERIALS_NOTICE.body + "\n";
   const original = joinMaterialText(own, fencedMaterialText({ source: "supplement", selection: "context" }));
-  const stopped = { ...run(), round: { request: original.text, origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets } };
+  const stopped = { ...run(), round: { request: own, origin_task: own, model_origin: original } };
   const next = codingContinuation({ number: 1, run: stopped, reviews: [], commands: [] });
   const prefix = CONTINUATION_MARKER + original.text + "\n\n";
   assert.equal(next.task.slice(0, prefix.length), prefix);
   assert.deepEqual(next.material_notice_offsets, [CONTINUATION_MARKER.length + own.length, prefix.length]);
   assert.equal(requestData(next.task, "continuation").phase, "stopped");
   const planned = planTask([stopped]);
-  assert.deepEqual(planned, { task: original.text, material_notice_offsets: [own.length] });
+  assert.deepEqual(planned, { task: own, evidence_run_id: stopped.ref.run_id });
 });

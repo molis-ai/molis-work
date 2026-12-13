@@ -99,8 +99,8 @@ export function createCodingExecutionReport(input: {
     throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
   }
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
-  // The round's own request as Coding recorded it (without the digest or the files it carried), then what was said after it.
-  const task = [roundRequest(run), ...run.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(1).map(turn => turn.text)].join("\n\n");
+  // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
+  const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {

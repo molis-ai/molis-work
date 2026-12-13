@@ -1,8 +1,8 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, noticeFields } from "../../model-data.js";
+import { codingData } from "../../model-data.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { roundRequest, roundTaskText } from "../../rounds.js";
+import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
 import { showRoundDetails } from "../../timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
@@ -29,12 +29,12 @@ async function nudge(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingNudge);
   if (!run || run.light) return;
-  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = roundTaskText(run);
+  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = roundTask(run);
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent, id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, joinMaterialText(asked, "\n\n", codingData("resume_event", { event: "nudge", previous_reply: said })), intent, modelValue, currentSelection(page, id), { continued_from: run.ref, continuation_line: uiText.text("coding.round.nudge") });
+    await startRound(page, id, asked, intent, modelValue, currentSelection(page, id), { continued_from: run.ref, nudge_reply: said, continuation_line: uiText.text("coding.round.nudge") });
     status(page, uiText.text("coding.run.nudged"));
     s.follow.resume();
     await refreshState(page);
@@ -171,10 +171,10 @@ export function bindSkillRedo(page: Page) {
     const run = s.allRuns.find(item => "coding:" + item.ref.run_id === detail?.reply);
     if (!run || run.light || s.sending) return;
     const task = roundRequest(run), id = s.current;
-    if (!task) return;
+    if (!task) { status(page, uiText.text("coding.turn.request-unavailable"), true); return; }
     s.sending = true; controls(page);
-    void startRound(page, id, { text: task, ...noticeFields(run.round?.request_material_notice_offsets) }, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
-      { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false })
+    void startRound(page, id, task, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
+      { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
       .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
       .catch(error => status(page, errorMessage(error), true))
       .finally(() => { s.sending = false; controls(page); });

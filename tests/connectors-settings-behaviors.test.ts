@@ -441,7 +441,7 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
 test("the next step names the plugin that takes the account's sources by its current name, and says none can when none does", () => {
   const connection = { connection_id: "33333333-3333-4333-8333-333333333333", service_id: "github", display_name: "GitHub", account_label: null,
     auth_method: "token", source: "managed", state: "connected", enabled: true } as const;
-  const taker = (name: string) => ({ plugin_id: "7d1c2a54-5b0e-4d8f-9a63-0f2b6c1e8a47", name, chosen: false, uses: [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], ui: { views: [] } });
+  const taker = (name: string) => ({ plugin_id: "7d1c2a54-5b0e-4d8f-9a63-0f2b6c1e8a47", name, uses: [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], ui: { views: [] } });
   const render = (plugin_directory: ReturnType<typeof taker>[]) => renderConnectorsSettings({ connectors: HOST_CONNECTOR_DIRECTORY.filter(row => row.connector_id === "github"),
     connector_connections: [connection], plugin_directory }, { readText: text => text, escapeHtml: value => String(value ?? ""), icon: () => "" });
   for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
@@ -675,7 +675,7 @@ test("catalog Slack whoami hits auth.test and appears in Functions only while bo
 
 test("BL-927: the next step follows the source provider's name and route, and disappears on disconnect", () => {
   const entry = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "notion")!;
-  const source = { plugin_id: "2c8db557-53b1-4eae-b880-efea01733714", name: "North Star", chosen: true,
+  const source = { plugin_id: "2c8db557-53b1-4eae-b880-efea01733714", name: "North Star",
     uses: [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], ui: { views: [] } };
   const connection = { connection_id: "source-link", service_id: "notion", display_name: "Work", account_label: null,
     source: "managed" as const, auth_method: "oauth" as const, enabled: true };

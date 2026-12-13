@@ -154,8 +154,8 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
     const directory: PluginDirectoryEntry = exact
-      ? { plugin_id: id, chosen: builtin !== undefined, ...projectDirectoryWords(exact) }
-      : { plugin_id: id, name: stage?.manifest.name ?? t.text("workbench.immersive-shell.plugin"), chosen: builtin !== undefined, ui: { views: [] } };
+      ? { plugin_id: id, ...projectDirectoryWords(exact) }
+      : { plugin_id: id, name: stage?.manifest.name ?? t.text("workbench.immersive-shell.plugin"), ui: { views: [] } };
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words,
       forms, enable, unavailable }];

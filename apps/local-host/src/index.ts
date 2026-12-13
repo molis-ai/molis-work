@@ -540,3 +540,8 @@ export {
 } from "./automation-recommender/index.js";
 
 export { installedPluginDeclarations, effectivePluginManifests, onPluginChanged, watchPluginManifests, type PluginManifestView } from "./effective-plugin-manifests.js";
+export {
+  NAVIGATION_PINS_HOME_TABLES, defaultNavigationPinSeed, isValidNavigationPinId, normalizeNavigationPins,
+  pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
+  seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
+} from "./navigation-pins-store.js";

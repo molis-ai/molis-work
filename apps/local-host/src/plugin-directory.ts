@@ -50,7 +50,7 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
     const record = installations.get(manifest.plugin_uuid)?.record;
     const reader = (producer && pluginTextReader(producer.activation)) ?? (builtin ? registeredBuiltinText(builtin.manifest)
       : record && packages?.installedDeclaration(record)?.localePacks);
-    return { plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
+    return { plugin_id: manifest.plugin_uuid, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
       ...projectDirectoryWords(manifest, directoryWordResolver(reader ?? null), source.icons?.(manifest.plugin_uuid)) };
   });
 }
@@ -74,7 +74,7 @@ export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
   const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
   const bundled = new Set(installed.filter(entry => entry.source === "builtin").map(entry => entry.plugin_id));
   return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ plugin_id: entry.manifest.plugin_uuid,
-    chosen: true, ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
+    ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 /** The partition's current declarations, including installed plugins that have no bundle in the shell. */
@@ -82,7 +82,7 @@ export function effectivePageDirectory(projectId: string | undefined, home?: str
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
     const builtin = buildRegistration(manifest);
     const words = builtin ? drawRegisteredText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
-    return { plugin_id: manifest.plugin_uuid, chosen: !!builtin,
+    return { plugin_id: manifest.plugin_uuid,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...words };
   });
 }

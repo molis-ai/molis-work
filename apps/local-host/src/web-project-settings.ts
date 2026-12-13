@@ -5,7 +5,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
+import { sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody } from "./web-http.js";
 import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
@@ -16,6 +16,9 @@ import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
+import { defaultNavigationPinSeed, isValidNavigationPinId, readNavigationPins, writeNavigationPins } from "./navigation-pins-store.js";
+import { effectivePageDirectory } from "./plugin-directory.js";
+import { pluginChanged } from "./effective-plugin-manifests.js";
 
 /** The project settings page each path opens; `/settings` alone opens 常规. */
 export const PROJECT_SETTINGS_SECTIONS = new Map(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(({ id }) => [`/settings/${id}` as string, id] as const)).set("/settings", "general");
@@ -80,6 +83,32 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
     setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
+    if (url.pathname === "/api/settings/navigation-pins") {
+      if (request.method === "GET") {
+        const pinned = readNavigationPins(homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, homeDirectory)));
+        sendJson(response, 200, { pinned });
+        return true;
+      }
+      if (request.method === "PUT") {
+        const sessionCurrent = captureWebSessionAuthority();
+        try {
+          const body = await readBody(request);
+          const rawPinned: unknown = body && typeof body === "object" ? (body as { pinned?: unknown }).pinned : undefined;
+          if (!homeDirectory || !Array.isArray(rawPinned) || !rawPinned.every(isValidNavigationPinId)) {
+            writeLocalJson(response, 400, { code: "actions.input_invalid", error: uiText.text("common.error.invalid") });
+            return true;
+          }
+          sessionCurrent();
+          const pinned = writeNavigationPins(homeDirectory, rawPinned);
+          pluginChanged(homeDirectory);
+          sendJson(response, 200, { pinned });
+        } catch (error) {
+          const failure = projectSettingsFailure(error);
+          writeLocalJson(response, failure.status, failure.body);
+        }
+        return true;
+      }
+    }
     if (request.method === "GET" && url.pathname === "/api/settings/projects") {
       sendJson(response, 200, { projects: await personProjects(homeDirectory) });
       return true;

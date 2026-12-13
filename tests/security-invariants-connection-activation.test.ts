@@ -9,6 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { activateConnectorConnection, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ConnectorProtocolStore } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { startService } from "./fixtures/integration-plugins.js";
 
 type Completion = Parameters<typeof activateConnectorConnection>[1];
 const beforeToken = "fixture-original-tenant-credential";
@@ -47,10 +48,12 @@ function snapshot(home: string, id: string) {
 test("S-69 RAC-654 tenant reauthorization without a valid origin refuses before changing credentials, connection, pin, binding or protocol", async t => {
   const home = await homeFor(t);
   for (const service of ["salesforce", "jira", "confluence"]) {
+    await startService(home, service);
     const context: Record<string, string> = service === "salesforce" ? { instance: tenant(service) } : { site_url: tenant(service), cloud_id: "original-cloud", base: `https://api.atlassian.com/ex/${service}/original-cloud` };
     const original = oauth(service, context), saved = activateConnectorConnection(home, original), id = saved.connection_id;
     withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope("tenant-activation"), pluginId: "be15d07c-406a-4ccf-b13d-9a9a8aea97cc", slotId: "account", serviceId: service, connectionId: id }));
     const before = snapshot(home, id);
+    assert.equal(before.origin, tenant(service));
     for (const context of ([{}, service === "salesforce" ? { instance: "https://outside.example" } : { site_url: "https://outside.example" }] as Array<Record<string, string>>)) {
       const replacement = oauth(service, context, id);
       replacement.target.expectedRevision = before.row.updated_at;
@@ -77,9 +80,11 @@ test("S-69 RAC-654 tenant reauthorization without a valid origin refuses before 
 test("S-69 RAC-654 malformed tenant tokens use the connector error contract and preserve existing or absent connections", async t => {
   const home = await homeFor(t);
   for (const serviceId of ["salesforce", "jira", "confluence"]) {
+    await startService(home, serviceId);
     const token = `${tenant(serviceId)}|${serviceId === "salesforce" ? "" : "person@example.com|"}${beforeToken}`;
     const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: "Original token", token } });
     const before = snapshot(home, saved.connection_id);
+    assert.equal(before.origin, tenant(serviceId));
     const input = { serviceId, displayName: "Changed name", token: afterToken };
     assert.throws(() => activateConnectorConnection(home, { kind: "token", input, target: { connectionId: saved.connection_id, expectedRevision: before.row.updated_at } }), invalid);
     assert.deepEqual(snapshot(home, saved.connection_id), before);
@@ -91,6 +96,7 @@ test("S-69 RAC-654 malformed tenant tokens use the connector error contract and 
 
 test("S-69 RAC-654 a revision changed while reauthorizing refuses before replacing token or OAuth material", async t => {
   const home = await homeFor(t);
+  await startService(home, "salesforce");
   const initial: Completion[] = [{ kind: "token", input: { serviceId: "salesforce", displayName: "Token", token: `${tenant("salesforce")}|${beforeToken}` } }, oauth("salesforce", { instance: tenant("salesforce") })];
   for (const completion of initial) {
     const saved = activateConnectorConnection(home, completion);

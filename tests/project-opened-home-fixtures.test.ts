@@ -78,7 +78,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     const { opened, openingIds, logs } = observe(t), f = await open(t, fixture), outputs: string[] = [];
     // A different project for each refusal keeps both requests cold; no warm-up can hide a missing opening dependency.
     for (const [raw, status, code, details] of [
-      [" ".repeat(1_000_001), 413, "actions.input_too_large", { max_bytes: 1_000_000 }],
+      [" ".repeat(15_000_001), 413, "actions.input_too_large", { max_bytes: 15_000_000 }],
       ["{not json", 400, "actions.input_invalid", undefined],
     ] as const) {
       const project = await f.project(`cold ${status}`, [builtinPluginUuid("pages")]), before = openingIds.length;
@@ -166,11 +166,11 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
         if (projectId === project.project_id) throw new ActionError(code, "directory unavailable");
         return original.call(this, projectId);
       });
-      const response = await post(f, base, " ".repeat(1_000_001));
+      const response = await post(f, base, " ".repeat(15_000_001));
       const id = response.headers.get("x-molis-work-call-id");
       assert.ok(id, "an opening failure actually wrote a diagnostic in this request");
       const refused = await response.json() as { code: string; details: unknown; call_id: string };
-      assert.deepEqual([response.status, refused.code, refused.details, refused.call_id], [413, "actions.input_too_large", { max_bytes: 1_000_000 }, id]);
+      assert.deepEqual([response.status, refused.code, refused.details, refused.call_id], [413, "actions.input_too_large", { max_bytes: 15_000_000 }, id]);
       assert.equal(pagesCount(f, project.project_id), 0);
       const rows = f.host.callLog!.find(id);
       assert.equal(rows.length, 1);

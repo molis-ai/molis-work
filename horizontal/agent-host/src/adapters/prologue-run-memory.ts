@@ -59,10 +59,10 @@ export class RunMemoryBinding {
   }
   client(client: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient {
     return { ...client,
-      invoke: async (reference, input, signal, memorySelection, review) => {
+      invoke: async (reference, input, signal, memorySelection, review, holdRead) => {
         const definition = reference.provider_id === MEMORY_PROVIDER_ID
           ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id) : undefined;
-        if (!definition) return client.invoke(reference, input, signal, memorySelection, review);
+        if (!definition) return client.invoke(reference, input, signal, memorySelection, review, holdRead);
         await this.#current(signal);
         const current = await exactBoundActionView(client, reference);
         const original = frozen?.find(view => sameIdentity(view, reference)) ?? current;

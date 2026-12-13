@@ -9,8 +9,7 @@ import {
 import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegation-state.js";
 import { agentErrors } from "../errors.js";
 import { AGENT_TOOLS } from "../tool-catalog.js";
-import { GATEWAY_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
-import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { stopSdkRun } from "./prologue-stop-run.js";

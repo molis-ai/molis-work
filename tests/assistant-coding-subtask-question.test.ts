@@ -1,3 +1,4 @@
+import { ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendResult, AssistantSubtaskBinding, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -13,7 +14,7 @@ async function until<T>(read: () => Promise<T | undefined>, label: string): Prom
 
 for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work carried by Coding answers its original ${parked ? "parked" : "live"} question once through HTTP`, { timeout: 90_000 }, async t => {
   let delegated = false, coding = false, asked = false;
-  const codingBodies: string[] = [];
+  const codingBodies: string[] = [], systems: string[] = [];
   const f = await codingProductHost(t, request => {
     const review = endingReviewAnswer(request, () => []);
     if (review) return reply(undefined, review);
@@ -22,6 +23,7 @@ for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work c
       return reply(undefined, "已完成初次确认。");
     }
     codingBodies.push(JSON.stringify(request.messages));
+    systems.push(JSON.stringify(request.system));
     if (!asked) { asked = true; return reply({ name: "ask-user", input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } }); }
     return reply(undefined, "已确认时长为 45 分钟。");
   }, { memoryExtractAside: true });
@@ -76,6 +78,8 @@ for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work c
     assert.equal(accepted.rounds.length, original.view.rounds.length, "answer-only never starts a replacement Run");
     const queued = accepted.queued_inputs!.find(one => one.key === `answer.${question.pending_id}`)!;
     assert.equal(queued.left_by?.run_id, original.binding.run.run_id);
+    const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+    await adapter.inputs!.send(original.binding.run, { text: "UNRELATED_QUEUE_93", key: "send.unrelated-93", mode: "after-run" });
     const resume = { request_id: "sai-coding-resume-answer", subtask: original.binding, pending_id: question.pending_id, queued_input_id: queued.input_id };
     const competing = await Promise.all([resume, { ...resume, request_id: "sai-coding-resume-answer-other" }]
       .map(body => f.call(project, "/api/assistant" + workPath + "/resume-answer", body)));
@@ -87,6 +91,22 @@ for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work c
   assert.equal(after.rounds.length, original.view.rounds.length + Number(parked), "only explicit parked continuation adds one Run");
   assert.ok(codingBodies.some(body => body.includes("45")), "the actual executor model request consumed the original answer");
   assert.equal(codingBodies.length, 2, "duplicate answer starts no new model call");
+  if (parked) {
+    assert.ok(!codingBodies[1]!.includes("UNRELATED_QUEUE_93"), "only the bound answer may enter a delegated resume");
+    assert.deepEqual(after.queued_inputs?.map(input => input.text), ["UNRELATED_QUEUE_93"]);
+  }
+  assert.ok(!codingBodies[1]!.includes("我回答了你在服务重启前问我的那个问题"), "the executor must never receive the localized conversation label as a request");
+  const registry = homePrompts(f.home);
+  const next = registry.inForce("system:agent-host", "question.resume");
+  assert.equal(systems[1]!.split(next.body).length - 1, Number(parked));
+  assert.equal(registry.uses(next.use.key).length, Number(parked));
+  if (parked) {
+    assert.ok(codingBodies[1]!.includes("parked-answer"));
+    assert.ok(!codingBodies[1]!.includes(next.body));
+    const shown = after.rounds.at(-1)!;
+    assert.ok(!codingBodies[1]!.includes(shown.text));
+    assert.equal(shown.turns.find(turn => turn.kind === "user" && !turn.steer)?.text, shown.text);
+  }
   assert.equal((await call<{ state: string }>(workPath + "/subtask/requests/" + input.request_id)).state, "applied");
   assert.equal((await call<AssistantWorkView>(`/works/${parent.work.work_id}`)).rounds.length, 2, "ended parent remains ended");
 });

@@ -11,7 +11,8 @@ export interface RoundExtensionPrepareContext {
   readonly runtime: Runtime;
   readonly state: RoundState;
   readonly options: PrologueNodeAdapterOptions;
-  readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "character" | "root_path" | "session_id">;
+  readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "root_path" | "session_id">
+    & { character: Pick<PrologueStartInput["character"], "tools"> };
   readonly none: boolean;
   readonly hasGateway: boolean;
   readonly packScope: string | undefined;

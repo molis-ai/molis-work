@@ -1,6 +1,6 @@
-import { CONTINUATION_RESUME, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { CONTINUATION_RESUME, PARKED_ANSWER, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { ASSIGNMENT, HAND_BACK_TRIGGER, PARKED_ANSWER, REPORT_ONLY } from "./assistant-round-prompts.js";
+import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { personalInputText } from "../memory/memory-source-identity.js";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";

@@ -287,7 +287,11 @@ test("FSS-71 a timed round reads the language last used when it starts, not the 
     assert.equal(register.uses("system:assistant/round.scheduled").length, i + 2);
   }
   const shown = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
-    runWithLocale(locale, async () => (await a.service.read(sent.work.work_id)).rounds.at(-1)!.text)));
+    runWithLocale(locale, async () => {
+      const round = (await a.service.read(sent.work.work_id)).rounds.at(-1)!;
+      assert.equal(round.turns.find(turn => turn.kind === "user" && !turn.steer)?.text, round.text);
+      return round.text;
+    })));
   assert.equal(new Set(shown).size, 3);
   assert.ok(shown.every(text => text.includes(request) && text.includes(labelKey)));
 });

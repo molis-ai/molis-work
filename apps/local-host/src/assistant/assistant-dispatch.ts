@@ -23,7 +23,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import { assertStoredCharacter } from "./assistant-characters.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
+import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunControl, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { carriesExternalSessionInput, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
@@ -41,6 +41,12 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
+
+function opening(intent: SendIntent | undefined): StoredRound["opening"] {
+  if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
+  if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
+  if (intent?.reask) return { kind: "reask" };
+}
 
 export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "publicWork"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
 
@@ -153,7 +159,8 @@ export class AssistantDispatch {
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
     // StoredRound.text is the opening as sent, before materials or a handover brief were composed.
     const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
-      .map(round => ({ author: round.written_by ?? "person", text: round.text }));
+      .map(round => ({ author: round.written_by ?? "person", ...(round.opening ? { kind: round.opening.kind } : {}),
+        ...(round.opening && round.opening.kind !== "scheduled" ? {} : { text: round.text }) }));
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
     // Never re-read an unscoped id after checking ownership. It may have moved between the two calls.
     const documents = new Map<AssistantWorkObject, ActionSubjectContext>();
@@ -230,15 +237,33 @@ export class AssistantDispatch {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
       if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
       // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
-      const outcome = await this.inputs.deliver(latest, text, materials, context, { answer: async control => { await executor.control(sessionId, latest.ref.run_id, control); },
-        send: async input => { assertCurrent(); intent?.handed?.(); const receipt = await executor.send(sessionId, latest.ref.run_id, input); handoff?.accepted(); return receipt; } }, intent);
+      const deliver = async (control: ExecutorRunControl) => {
+        assertCurrent();
+        let response: Awaited<ReturnType<WorkExecutor["control"]>> | undefined;
+        try { response = await executor.control(sessionId, latest.ref.run_id, control); }
+        finally {
+          // A lost reply can still mean accepted. Only an explicit refusal lets the sender reuse this key.
+          if (response?.accepted !== false) intent?.handed?.();
+        }
+        if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "执行方没有接受这份答案" : "执行方没有接受这条补充");
+        handoff?.accepted();
+        return response.receipt;
+      };
+      const outcome = await this.inputs.deliver(latest, text, materials, context, {
+        answer: async control => { await deliver(control); },
+        // Original authorship comes from the protected call, never a field of a plugin control.
+        send: ({ original: _original, ...send }) => deliver({ kind: "steer", ...send }),
+      }, intent);
       assertCurrent();
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
     const handover = work.pending_handover;
     // Read at send, including on retry. Cancellation or refusal keeps the pending handover and never reuses an old read.
     const material = handover ? { material_id: "work-handover", title: work.title, ...await this.handoverBrief(work, writtenBy) } : undefined;
-    const task = this.inputs.compose(text, told, context);
+    // The executor forwards resume_answer to the Host. Its structured start checks the pending answer and
+    // adds the registered rule. No display sentence or user-authored reply is reconstructed from this marker.
+    const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
+    const task = this.inputs.compose(resume ? "" : text, told, context, undefined, resume);
     assertCurrent();
     intent?.handed?.();
     const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
@@ -246,7 +271,7 @@ export class AssistantDispatch {
     // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
     assertCurrent();
     if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.schedule_label ? { schedule_label: intent.schedule_label } : {}) });
+    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent) });
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 
@@ -401,7 +426,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.schedule_label ? { schedule_label: intent.schedule_label } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

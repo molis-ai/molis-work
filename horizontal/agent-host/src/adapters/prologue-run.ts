@@ -254,7 +254,7 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
  * into the instructions, so the cached prefix stays byte for byte the same.
  */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
-  readonly rewinds: boolean; readonly mode: Mode; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
+  readonly hasTextReader: boolean; readonly rewinds: boolean; readonly mode: Mode; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
@@ -273,7 +273,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional],
     input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)), ...tail], deferPrompts, deps.options.budgets);
   if (delivery.materials.length) input.selectPrompt?.(ROLE_POINTER);
-  if (input.task_material_id) input.selectPrompt?.(TASK_POINTER);
+  if (input.provenance.paged_task) input.selectPrompt?.(TASK_POINTER);
   const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business
     ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
@@ -293,7 +293,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   mcpTools.sort(compareCodeUnits);
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
-    ...(!none || surface.readObservationText || (input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
+    ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
     ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
@@ -502,6 +502,7 @@ function recallText(task: string): { taskText?: string } {
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
 function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly reader?: ReturnType<typeof roundTextReader>;
+  readonly readOpening?: ReturnType<typeof sessionOpeningReader>;
   readonly submitResult?: ReturnType<typeof resultSubmissionTool>;
   readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly business: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: Awaited<ReturnType<typeof childSetup>>["childMaterials"]; readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
@@ -521,9 +522,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     ...(tools.length ? { tools } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     // A root-free role with a long task can read its own frozen inputs. Its tool names still come solely from this round.
-    ...(root ? { rootRef: root.ref } : business || input.task_material_id ? { workspace: "app" as const } : { workspace: "none" as const }),
+    ...(root ? { rootRef: root.ref } : business || parts.reader ? { workspace: "app" as const } : { workspace: "none" as const }),
     // A digest round carries earlier rounds in its task; replaying them verbatim too is what stopped long sessions.
-    ...(input.history === "digest" ? {} : { history: "session" as const, readOpening: sessionOpeningReader(index, deps.index) }),
+    ...(parts.readOpening ? { history: "session" as const, readOpening: parts.readOpening } : {}),
     // Supplements kept in the session for the next round come in only when the Host says so (specs/ai-input-receipts §4.4).
     ...(input.queued ? { queued: input.queued } : {}),
     ...(childRoles.size ? { subagents: {
@@ -557,7 +558,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       // The round's own words ride at the tail of the dynamic system part, after the cached instructions (decision 92 ⑤).
       messages: [...parts.tail.map(text => ({ role: "system" as const, zone: "dynamic" as const, text })),
-        { role: "user", text: input.task_material_id ? fillPrompt(TASK_POINTER.body, { reader: ROUND_TEXT_READER, id: input.task_material_id }) : input.task }],
+        { role: "user", text: input.provenance.paged_task?.opening ?? input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),
       // `off` sends no field, so a Run with caching turned off is byte for byte the request it would have been before caching existed.
@@ -982,12 +983,19 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     const readObservationText = surface.readObservationText;
-    const reader = !mode.none || originals.size || readObservationText ? roundTextReader(async (id, offset, length, runId) => {
+    const pastTasks = new Map<string, string>();
+    const readOpening = input.history === "digest" ? undefined : sessionOpeningReader(index, deps.index, (id, title, task) => {
+      if (originals.has(id)) return false;
+      pastTasks.set(id, title + "\n\n" + task);
+      return true;
+    });
+    const hasPagedHistory = readOpening && index.attempts.some(item => item.run_id && !item.refused && item.paged_task);
+    const reader = !mode.none || originals.size || hasPagedHistory || readObservationText ? roundTextReader(async (id, offset, length, runId) => {
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
       const original = originals.get(id);
-      let text = original?.text;
+      let text = original?.text ?? pastTasks.get(id);
       if (text === undefined && !mode.none && runId) {
         // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
         const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
@@ -997,7 +1005,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       fence();
       if (text !== undefined) {
         const page = readTextRange(text, offset, length);
-        if (original) input.selectMaterial?.(id === input.task_material_id ? null : id, offset - original.header, offset - original.header + page.text.length);
+        if (original) input.selectMaterial?.(id === input.provenance.paged_task?.id ? null : id, offset - original.header, offset - original.header + page.text.length);
         return page;
       }
       const page = await gateway.results.read(id, offset, length);
@@ -1019,7 +1027,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         "你没有等，直接开始了这一轮").catch(() => undefined);
     }
     const binding = await roundBinding(deps, index, session, onBoard);
-    const roleParts = { rewinds: materials.rewinds, mode, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
+    const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, mode, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
     const stagedRoleMaterials = new Set<string>();
@@ -1059,7 +1067,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // A new Run owns its dispatch scope. A callback from a completed Run may have asked for this start.
     const start = () => {
       const config = sdkStart(deps, input, index, {
-        attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, reader, submitResult, textResources: materials.textResources, binding, referenceKinds,
+        attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
       });
       const compact = config.compactor;
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchSide("compaction", () => compact(request)) } : config);

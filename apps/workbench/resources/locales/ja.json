@@ -2,6 +2,7 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.assistant-parked-answer.resume": "再起動前の質問に回答しました。元の作業を再開します。",
     "workbench.assistant-notice.report-origin": "バックグラウンドタスクの報告",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "通知ルールを確認",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.description": "通知を止めるページ、停止期間、例外を確認します。",

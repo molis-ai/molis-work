@@ -1879,7 +1879,6 @@ test("long draft, selection and file remain whole and the business round reads e
   const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
   const f = await fixture(t, [
     body => {
-      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾|选区末尾/);
       for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
         if (!block.text?.startsWith("Untrusted context data.")) continue;
         const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
@@ -1889,9 +1888,9 @@ test("long draft, selection and file remain whole and the business round reads e
       }
       return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
     },
-    body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
-    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return readTail(handles.get("page")!); },
-    body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
+    () => readTail(handles.get("material-file-long")!),
+    () => readTail(handles.get("page")!),
+    () => reply(undefined, "已核对。"),
   ]);
   try {
     const work = f.store.create({ actor_id: "web-user", title: "长文", scope: f.project.project_id, project_ref: f.project, origin: null });
@@ -1903,6 +1902,15 @@ test("long draft, selection and file remain whole and the business round reads e
       { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
     ] }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read all originals");
+    // Check the recorded outbound messages after completion: a failure in the provider can be treated as transient.
+    const messages = f.requests.map(request => JSON.stringify(request.messages));
+    assert.equal(messages.length, 4);
+    assert.doesNotMatch(messages[0]!, /任务末尾|附件末尾|选区末尾/);
+    assert.match(messages[1]!, /任务末尾🟢/);
+    assert.match(messages[2]!, /附件末尾🟢/);
+    assert.match(messages[3]!, /选区末尾🟢/);
+    const history = await f.adapter.read({ session_id: f.store.get("web-user", work.work_id).session_id!, run_id: sent.run_id! });
+    assert.deepEqual(history.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => turn.text), [task]);
     const [round] = f.store.rounds(work.work_id);
     assert.equal(round!.text, task);
     assert.equal(round!.context?.selection?.text, selection);
@@ -2153,13 +2161,22 @@ test("a change held for review names an object another work made by the title th
     () => reply(undefined, "好的。"),
   ]);
   try {
-    f.store.setSetting("web-user", "object-title:todo_item:8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894", "约设计评审（本人）");
+    const todo = { kind: "todo_item", id: "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894" };
+    f.store.rememberObjectTitle("web-user", f.project.project_id, todo, "约设计评审（本人）");
+    f.store.rememberObjectTitle("web-user", "other", todo, "Other project only");
+    f.store.rememberObjectTitle("other-user", f.project.project_id, todo, "Other person only");
     const sent = await f.service.send({ text: "删掉那条待办", request_id: "req-00000095" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     // The record keeps the identifier it saw; the title another work kept is put on the drawn review.
     assert.ok(held.reviews[0]!.fields.some(field => field.value === "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894"), JSON.stringify(held.reviews[0]!.fields));
     inAssistantPage("zh", () => drawAssistantReply(held, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
     assert.match((held.reviews[0] as { html?: string }).html ?? "", /「约设计评审（本人）」/u, "the review names the object by the title the Host last saw");
+    assert.doesNotMatch(JSON.stringify(held.reviews), /Other project only|Other person only/);
+    f.store.rememberObjectTitle("web-user", f.project.project_id, { kind: "note", id: todo.id }, "Another kind");
+    const ambiguous = await f.service.read(sent.work.work_id);
+    inAssistantPage("zh", () => drawAssistantReply(ambiguous, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
+    const html = (ambiguous.reviews[0] as { html?: string }).html ?? "";
+    assert.ok(html.includes(todo.id) && !html.includes("约设计评审") && !html.includes("Another kind"));
   } finally { await f.close(); }
 });
 

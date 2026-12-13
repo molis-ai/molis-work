@@ -105,8 +105,8 @@ export interface StoredRound {
   character?: AssistantCharacter;
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
-  /** Display the standing request in the viewer's language, without replacing `text` with that display string. */
-  schedule_label?: string;
+  /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
+  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" };
   text: string;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
@@ -189,6 +189,12 @@ export function readStoredWork(body: unknown): StoredWork {
   const work = JSON.parse(String(body)) as StoredWork;
   workReference(work);
   return work;
+}
+
+// The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
+// wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
+function objectTitlePrefix(partition: PartitionId, id: string) {
+  return "object-title:" + Buffer.from(JSON.stringify([partition, id])).toString("base64url") + ":";
 }
 
 export class AssistantStore {
@@ -423,12 +429,17 @@ export class AssistantStore {
     return this.preferences.get(actorId, key);
   }
 
-  /** The title last seen for an object with this identifier, whatever its kind (titles are kept as `object-title:<kind>:<id>`). */
-  objectTitleById(actorId: string, id: string): string | null {
-    if (!id || id.length > 200) return null;
-    const escaped = id.replace(/[\\%_]/g, character => `\\${character}`);
-    const row = this.db.prepare("SELECT value FROM assistant_settings WHERE actor_id=? AND key LIKE ? ESCAPE '\\' LIMIT 1").get(actorId, `object-title:%:${escaped}`);
-    return row ? String(row.value) : null;
+  rememberObjectTitle(actorId: string, partition: PartitionId, object: { kind: string; id: string }, title: string): void {
+    const key = objectTitlePrefix(partition, object.id) + object.kind;
+    if (title && this.setting(actorId, key) !== title) this.setSetting(actorId, key, title);
+  }
+
+  /** An approval field can contain an id alone. Keep it verbatim if the kind is ambiguous. */
+  objectTitle(actorId: string, partition: PartitionId, object: { kind?: string; id: string }): string | null {
+    const prefix = objectTitlePrefix(partition, object.id);
+    if (object.kind !== undefined) return this.setting(actorId, prefix + object.kind);
+    const rows = this.db.prepare("SELECT value FROM assistant_settings WHERE actor_id=? AND key GLOB ? LIMIT 2").all(actorId, prefix + "*");
+    return rows.length === 1 ? String(rows[0]!.value) : null;
   }
 
   setSetting(actorId: string, key: string, value: string): void {

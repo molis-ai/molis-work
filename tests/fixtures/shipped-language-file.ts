@@ -72,7 +72,7 @@ function sourceManifest(file: string): { readonly plugin_uuid: string; readonly 
 /**
  * Whose words a shipped language file holds, read as the Host reads it (batch 113 W1-c2): from its owner's Manifest, never from the file.
  * A built-in's Manifest is its `src/manifest.ts`; a package's is the `manifest.json` or `pack-content.json` beside its `locales/`; an Integration
- * catalog provider, which has neither, is keyed by its connector id (`createCatalogIntegrationPlugin`'s `text_prefix`), the folder it is in.
+ * catalog provider, which has neither, is keyed by its connector id (`catalogIntegrationManifest`'s `text_prefix`), the folder it is in.
  */
 export function shippedTextOwner(owner: string, file: string): TextOwner {
   if (PLATFORM_OWNERS.has(owner)) return platformTextOwner(owner);

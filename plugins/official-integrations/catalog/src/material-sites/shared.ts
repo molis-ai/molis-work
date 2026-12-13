@@ -1,5 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 
 export const siteErrors = defineErrorCodes("material.source", {

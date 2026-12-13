@@ -1,7 +1,6 @@
 import { gmailRecentMail } from "./recent-mail.js";
 import { services } from "../../service-actions.js";
-import { gmailAccountReader } from "../../extension-entry.js";
-import { providerLocale } from "../../provider-locale.js";
+import { gmailAccountReader } from "../../accounts.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
@@ -81,12 +80,11 @@ export const gmailIntegrationManifest = {
 } as const satisfies PluginManifest;
 
 export function createGmailIntegrationPlugin(input: {
-  /** The provider for one source's binding; the Host decides where the credential comes from. */
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
   const manifest = gmailIntegrationManifest;
-  const definition = definePlugin({
+  return definePlugin({
     manifest,
     async start(context) {
       return {
@@ -106,5 +104,4 @@ export function createGmailIntegrationPlugin(input: {
       };
     },
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }

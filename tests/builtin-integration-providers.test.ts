@@ -1,9 +1,7 @@
-import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -14,10 +12,6 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
-
-// T-120 (BL-740 group; specs/archive/repository-anti-corruption/slices/pg046-integrations-from-manifest.md): which connector reads a source's
-// credential is decided where the built-in integrations are listed, one per kind, and not by a function that guesses the kind from the
-// integration id. The cases that say "unchanged" were run on the tree before the move and passed there.
 
 const FIXTURE = "dummy-fixture-token";
 const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
@@ -96,22 +90,6 @@ test("RAC-2661 every built-in integration reads through the connector of its own
     });
     assert.deepEqual(calls, [], "no request left for the network");
   });
-});
-
-test("RAC-2662 each fixture plugin gets its own binding on first use", async () => {
-  const asked: Array<{ id: string; source_id: string }> = [];
-  const stand: IntegrationProviderPort = {
-    type: "stand-in",
-    async health() { return { ok: true, status: "connected", message: "stand-in" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
-  };
-  const factory = (id: string, seen: IntegrationBinding): IntegrationProviderPort => { asked.push({ id, source_id: seen.source_id }); return stand; };
-  const registry = await fixtureIntegrations(factory);
-  const ids = served(registry);
-  assert.ok(ids.length > 3);
-  for (const id of ids) await registry.bind(id, "source", binding({ source_id: `source-${id}` }));
-  assert.deepEqual(asked, ids.map(id => ({ id, source_id: `source-${id}` })));
-  assert.notEqual(await fixtureIntegrations(factory), registry, "a caller's own factory shares nothing");
 });
 
 test("RAC-2663 RAC-2861 each source reads its current connection through ExtensionHost + control.account: an old credential_ref cannot select another account, and no binding sends nothing", async t => {

@@ -1,31 +1,8 @@
-import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
-import type { TextArg } from "./ui-text.js";
-import type { WebSearchResult } from "../services/web-search.js";
 import type { ImportedDocumentWarning } from "../modules/artifacts.js";
-import type { IntegrationProviderPort, PluginDefinition } from "./plugin.js";
-import type { IntegrationBinding } from "./plugin-integrations.js";
-
 import type { ConnectorCallControl } from "../services/connector-host.js";
-
-/** Definitions for the catalog build and its provider fixtures. */
-export interface IntegrationDrivers {
-  readonly integrations: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
-}
-
-/** What the Host gives the integrations it builds: a provider override slot (for tests), and the clock. */
-export interface IntegrationHostPorts {
-  /**
-   * The provider of one source's binding: answered by a Host that brings its own provider override (a test), asked by the
-   * integration's id. Production official integrations run confined in ExtensionHost (`extension-entry.ts`) over `control.account`.
-   */
-  provider(integration_id: string): (binding: IntegrationBinding) => IntegrationProviderPort;
-  readonly now?: () => Date;
-}
-/** An integration as the Host starts it, with the words of its connection guides. */
-export type IntegrationDriverDefinition = PluginDefinition & { readonly connectionText?: IntegrationConnectionText };
-export interface IntegrationConnectionText {
-  readonly readLocale: (path: string) => string | null;
-}
+import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
+import type { WebSearchResult } from "../services/web-search.js";
+import type { TextArg } from "./ui-text.js";
 
 export interface SiteResponse {
   readonly final_url: string;
@@ -60,10 +37,10 @@ export interface RecentMailReader {
 }
 
 /** A provider returns a structured refusal across the ExtensionHost boundary. */
-export type WebSearchDriverResult =
+export type WebSearchReaderResult =
   | { readonly ok: true; readonly results: WebSearchResult[] }
   | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
 
-export interface WebSearchDriver {
-  search(input: { readonly query: string; readonly count: number }, control: ConnectorCallControl): Promise<WebSearchDriverResult>;
+export interface WebSearchReader {
+  search(input: { readonly query: string; readonly count: number }, control: ConnectorCallControl): Promise<WebSearchReaderResult>;
 }

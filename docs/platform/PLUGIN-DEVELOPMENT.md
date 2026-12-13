@@ -596,13 +596,15 @@ export default definePlugin({
 });
 ```
 
-示意中的 `readAction` 来自 Manifest，`makeProvider` 为每个绑定创建提供 `health` 和 `sync` 的对象。来源绑定可以直接返回结果，也可以返回 Promise，调用方用 `await` 取得驱动和适配器。也可以同时声明页面、路由和设置。网页搜索在 `integrations` 写 `kind: "web_search"`，在 `web_search[integration_id]` 交付带 `search` 的对象。只有网页搜索可以在该声明中写 `max_query_characters`（正整数，按 Unicode 码点计），宿主在调用前按声明拒绝超长查询。列出或解析搜索提供方不会加载按需运行的插件。声明了 `source_presentations` 就交付 `presentSource`。加载代码时会核对全部声明，漏交实现或多交未声明的键会让启动或触发加载的调用失败，并指出不匹配的项。
+示意中的 `readAction` 来自 Manifest，`makeProvider` 为每个绑定创建提供 `health` 和 `sync` 的对象。来源绑定可以直接返回结果，也可以返回 Promise，调用方用 `await` 取得来源绑定。也可以同时声明页面、路由和设置。网页搜索在 `integrations` 写 `kind: "web_search"`，在 `web_search[integration_id]` 交付带 `search` 的对象。只有网页搜索可以在该声明中写 `max_query_characters`（正整数，按 Unicode 码点计），宿主在调用前按声明拒绝超长查询。列出或解析搜索提供方不会加载按需运行的插件。声明了 `source_presentations` 就交付 `presentSource`。加载代码时会核对全部声明，漏交实现或多交未声明的键会让启动或触发加载的调用失败，并指出不匹配的项。
 
 需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID。停用或撤权后该使用方下一次请求即被拒绝，已保存的连接与 Feed 来源保留。
 
+新增服务时，声明和实现都放在插件包里。构建读取工作区每个插件包的 `./registration`，为每个 UUID 写入目录、语言文件和隔离入口。宿主运行时按声明和当前分区查找实现。测试可用隔离 Home 和模拟网络响应验证授权、绑定与读取。
+
 ### 文档、最近邮件和特定网站
 
-在 `integrations[]` 声明下表的读取方式，在 `start` 的返回值中按 `integration_id` 交付对应实现。漏交或多交都会导致加载失败。随应用提供和另行安装的插件均在自己的 worker 中执行。可运行的声明与实现见 [probe](../../examples/probe-plugin/src/service.ts)。
+在 `integrations[]` 声明下表的读取方式，在 `start` 的返回值中按 `integration_id` 交付对应实现。漏交或多交都会导致加载失败。随应用提供和另行安装的插件都在隔离进程里执行。读取接口从 [`@molis-ai/molis-work-contracts/platform/plugin-readers`](../../packages/contracts/src/platform/plugin-readers.ts) 导入，包括 `DocumentReader`、`RecentMailReader`、`SiteReader`、`WebSearchReader` 和搜索结果 `WebSearchReaderResult`。可运行的声明与实现见 [probe](../../examples/probe-plugin/src/service.ts)。
 
 | kind | 声明 | 交付 |
 | --- | --- | --- |

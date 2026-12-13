@@ -1,8 +1,8 @@
 import type { PluginDefinition, PluginManifest, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
-import { createOfficialIntegration } from "../../plugins/official-integrations/catalog/dist/extension-entry.js";
+import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
+import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -36,15 +36,31 @@ export async function tokenCard(home: string, serviceId: string) {
 export async function startService(home: string, serviceId: string, partition = PERSONAL_SPACE_PROJECT_ID) {
   installHostUiText();
   const registry = await homeIntegrationRegistry(home);
-  const { manifest } = PLATFORM_PLUGIN_REGISTRATIONS.find(({ manifest }) =>
-    manifest.connection_services?.some(service => service.service_id === serviceId))!;
-  return startFixture(registry, createOfficialIntegration(manifest.plugin_uuid, manifest), partition);
+  return startFixture(registry, servicePlugin(serviceId), partition);
 }
 
-/** The definitions are test input, never a provider override on the product's Home. */
+export function servicePlugin(serviceId: string) {
+  return registration.find(({ manifest }) => manifest.connection_services?.some(service => service.service_id === serviceId))!.create();
+}
+
+/** Fake only the poll and health responses. Keep the plugin's presentation, account binding and other contributions. */
+function withSourceProvider(plugin: PluginDefinition, provider: FixtureProvider): PluginDefinition {
+  const { manifest } = plugin;
+  return { ...plugin, async start(context) {
+    const contribution = await plugin.start(context);
+    const sources = { ...contribution.sources };
+    for (const { kind, setup, integration_id: id } of manifest.integrations ?? []) {
+      if (kind !== "source" || setup) continue;
+      const real = sources[id]!;
+      const fake = pollingSource({ manifest, createProvider: binding => provider(id, binding) });
+      sources[id] = async binding => ({ ...await real(binding), connector_driver: (await fake(binding)).connector_driver });
+    }
+    return { ...contribution, sources };
+  } };
+}
+
 export async function fixtureIntegrations(provider: FixtureProvider, partition: string = PERSONAL_SPACE_PROJECT_ID, registry = new IntegrationRegistry()) {
-  const definitions = drivers.integrations!({ provider: id => binding => provider(id, binding) });
-  for (const definition of definitions) await startFixture(registry, definition, partition);
+  for (const entry of registration) await startFixture(registry, withSourceProvider(entry.create(), provider), partition);
   return registry;
 }
 

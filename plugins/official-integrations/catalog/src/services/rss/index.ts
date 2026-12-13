@@ -1,9 +1,6 @@
+import { services } from "../../service-actions.js";
 import { siteReaders } from "../../material-sites/index.js";
-import { providerLocale } from "../../provider-locale.js";
-import type {
-  PluginDefinition,
-  PluginManifest,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { presets } from "./catalog.js";
 import { youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST } from "./youtube-channel.js";
@@ -50,18 +47,12 @@ export const rssIntegrationManifest = {
 } as const satisfies PluginManifest;
 
 export function createRssIntegrationPlugin() {
-  const definition: PluginDefinition = definePlugin({
+  return definePlugin({
     manifest: rssIntegrationManifest,
     async start() {
-      return { site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { actions: services.get("rss")?.actions.map(action => action.handler), site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     },
   });
-  return {
-    ...definition,
-    connectionText: {
-      readLocale: (path: string) => providerLocale("rss", path),
-    },
-  };
 }
 
 export * from "./http-state.js";

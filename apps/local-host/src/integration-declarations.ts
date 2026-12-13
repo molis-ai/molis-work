@@ -108,8 +108,8 @@ export interface RegisteredConnectionService {
   readonly textOwner: TextOwner;
 }
 
-export function acceptsAccounts({ declaration }: RegisteredConnectionService): boolean {
-  return declaration.auth_kind !== "none" || declaration.auth.methods.length > 0;
+export function acceptsAccounts(service: RegisteredConnectionService | undefined): boolean {
+  return !!service && (service.declaration.auth_kind !== "none" || service.declaration.auth.methods.length > 0);
 }
 
 /** Catalog provenance, including the localized fallback for a surface without the producer's language pack. */
@@ -244,8 +244,7 @@ export class IntegrationDeclarations {
 
   /** Whether a Feed can pull from this service's account. */
   hasSource(serviceId: string): boolean {
-    const service = this.connectionService(serviceId);
-    return !!service && acceptsAccounts(service) && this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
+    return acceptsAccounts(this.connectionService(serviceId)) && this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
   }
 
   integration(integrationId: string): RegisteredIntegration | undefined {

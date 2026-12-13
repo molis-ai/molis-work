@@ -11,7 +11,7 @@ import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, findSubjectReader, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectAssistantReview } from "./assistant-review-words.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { roundModel, workView } from "./assistant-work-view.js";
@@ -27,7 +27,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -123,12 +123,12 @@ export class AssistantWorkReads {
    * The objects a work relates to, read again from their owners. Nothing is copied: the owner says what it is now,
    * and the work compares that with the revision it recorded — which is how an edit the person made by hand shows up.
    */
-  async workObjects(work: StoredWork): Promise<AssistantWorkObject[]> {
-    const page = await this.workObjectPage(work);
+  async workObjects(work: StoredWork, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<AssistantWorkObject[]> {
+    const page = await this.workObjectPage(work, undefined, capture);
     return [...page.items];
   }
 
-  async workObjectPage(work: StoredWork, request?: PageRequest): Promise<Page<AssistantWorkObject>> {
+  async workObjectPage(work: StoredWork, request?: PageRequest, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<Page<AssistantWorkObject>> {
     const all = this.store.relations.forWork(identity(work));
     // The session that carries the work is shown once, as the session, even when the work also started from it.
     const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
@@ -158,36 +158,20 @@ export class AssistantWorkReads {
     }
     const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
-      const lookup = findSubjectReader(views, relation.object.kind);
-      if (!actions || (lookup.found !== "one" && lookup.found !== "ambiguous")) return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
-      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
-      const matched: ActionSubjectContext[] = [];
-      let allMissing = true;
-      for (const reader of candidates) {
-        try {
-          const item = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
-          if (item.subject.kind === relation.object.kind && item.subject.id === relation.object.id) matched.push(item);
-        } catch (error) {
-          const code = (error as { code?: string }).code ?? "";
-          if (!/not_found|missing|deleted/.test(code)) allMissing = false;
-        }
-      }
-      if (matched.length === 1) {
-        const context = matched[0]!;
-        if (belongsElsewhere(workPartition(work), context)) {
-          const moved = await whereNow(work, actions, relation.object);
-          return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
-        }
+      const context = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
+      if (context && typeof context !== "string") {
         const changed = relation.object.revision !== null && context.revision !== relation.object.revision;
         if (context.title) this.link.rememberTitle(relation.object, context.title);
-        return { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
+        const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
           ...(context.open ? { open: context.open } : {}) };
+        capture?.set(item, context);
+        return item;
       }
-      if (matched.length === 0 && allMissing) {
+      if (context === "missing" || context === "moved") {
         // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
         const moved = await whereNow(work, actions, relation.object);
         if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
+        return { ...base, title: nameOf(relation.object), current_revision: null, state: context };
       }
       return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));

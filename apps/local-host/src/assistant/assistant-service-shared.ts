@@ -1,3 +1,4 @@
+import { findSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog, CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -134,6 +135,27 @@ export function checkText(value: unknown, field: string): string {
 export interface RoundMaterials {
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
   knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+
+/** Read exactly one matching owner's snapshot. An ambiguous result is unavailable. A moved
+ * object returns only the state, even when this person may read both projects. */
+export async function readWorkSubject(projectId: string, actions: PersonActions, views: readonly ActionView[], kind: string, id: string, owner?: { plugin_id?: string; provider_id?: string }): Promise<ActionSubjectContext | "moved" | "missing" | null> {
+  const lookup = findSubjectReader(views, kind, owner);
+  if (lookup.found !== "one" && lookup.found !== "ambiguous") return null;
+  const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+  const found: ActionSubjectContext[] = [];
+  let allMissing = true;
+  for (const reader of candidates) {
+    try {
+      const context = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
+      if (context.subject.kind === kind && context.subject.id === id) found.push(context);
+    } catch (error) {
+      // Structured provider codes only. An unknown failure is unavailable, never evidence of deletion.
+      if (!/not_found|missing|deleted/.test((error as { code?: string }).code ?? "")) allMissing = false;
+    }
+  }
+  if (found.length === 1) return belongsElsewhere(projectId, found[0]!) ? "moved" : found[0]!;
+  return found.length === 0 && allMissing ? "missing" : null;
+}
 
 /**
  * An object that says it belongs to another partition (including `"personal"` for a project work, or a project for personal work):

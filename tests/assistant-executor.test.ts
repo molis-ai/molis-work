@@ -356,7 +356,8 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   const sessionId = (handed.work.executor as { session_id: string }).session_id;
   assert.equal(handed.work.executor.kind, "plugin");
   assert.equal(handed.work.character_selection_required, undefined);
-  assert.ok(!("handover_brief" in handed.work), "the note is not part of the work as shown");
+  assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  assert.ok(!("pending_handover" in handed.work), "the handover marker is private to the Host");
   assert.deepEqual(handed.objects.map(object => [object.relation, object.subject.kind, object.subject.id]), [["session", KIND, sessionId]]);
   assert.equal(exec.sessions.get(sessionId)!.mode, "execute");
 
@@ -367,6 +368,7 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   assert.deepEqual(handedInput.material.material_notice_offsets, [0]);
   const data = JSON.parse(handedInput.material.text.split("\n")[2]!);
   assert.equal(data.source, "work-handover");
+  assert.equal(data.current_author, "person");
   assert.ok(data.history.some((message: {author:string;text:string}) => message.author === "person" && message.text.includes("写一个加法函数，放在 calc.js")));
   assert.equal(store.rounds(work.work_id).at(-1)?.handover, true);
   const firstRun = exec.sessions.get(sessionId)!.runs[0]!;
@@ -474,9 +476,11 @@ test("handing a work to a plugin carries what its documents say now, read from t
   const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
   const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };
+  let documentText = "Superseded instructions", cancelOnRead = false, cancelled = false;
   const pages = { discover: async () => [view], invoke: async (_reference: unknown, input: unknown) => {
     assert.deepEqual(input, { subject_id: "doc-1" });
-    return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: "## 错误处理\n空数组抛 RangeError" };
+    if (cancelOnRead) cancelled = true;
+    return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: documentText };
   } };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => exec.actions, scopeActions: async () => pages }, "web-user");
@@ -486,7 +490,16 @@ test("handing a work to a plugin carries what its documents say now, read from t
   store.relations.link({ work_id: work.work_id, project_id: "project" }, "result", { kind: "pages_document", id: "doc-1", revision: "2" }, "助理产出");
 
   await service.dispatcher.handover(work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN }, mode: "execute" });
-  await service.send({ work_id: work.work_id, text: "按文档实现", request_id: randomUUID() }, { project_ref });
+  const input = { work_id: work.work_id, text: "按文档实现", request_id: randomUUID() };
+  cancelOnRead = true;
+  await assert.rejects(service.send(input, { project_ref }, undefined, () => !cancelled), { code: "assistant.cancelled" });
+  assert.equal(exec.started.length, 0);
+  assert.equal(store.rounds(work.work_id).length, 1);
+  assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  cancelOnRead = cancelled = false;
+  documentText = "## 错误处理\n空数组抛 RangeError";
+  await service.send(input, { project_ref });
+  assert.equal(store.get("web-user", work.work_id).pending_handover, undefined);
   const task = exec.started.at(-1)!.task;
   assert.equal(task, "按文档实现");
   const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string; material_notice_offsets: number[] } };

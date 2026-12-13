@@ -17,7 +17,7 @@ import { lookingForArea, type MolisWorkWebView, type WebViewOptions } from "./we
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { installedStageSection, renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
-import { sendLocalWebJson as sendJson, sendPageActionError } from "./web-http.js";
+import { sendLocalWebJson as sendJson, sendPageActionError, sendPageReadError } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureProjectPlugins } from "./project-plugins.js";
 import { projectHomeStageLocation, renderProjectRuntimeStages, stageErrorsOf, type RuntimeStageOwner, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
@@ -179,7 +179,9 @@ export function createLocalProjectPagesHttp(ports: {
   ): Promise<boolean> {
     const open = PROJECT_SETTINGS_SECTIONS.get(url.pathname) ?? null;
     if (request.method === "GET" && open) {
-      const view = await readWebView();
+      let view: MolisWorkWebView;
+      try { view = await readWebView(); }
+      catch (error) { return sendPageReadError(request, response, error); }
       if (!view.project) {
         sendJson(response, 404, { error: "找不到这个 Molis Work 项目" });
         return true;
@@ -216,7 +218,9 @@ export function createLocalProjectPagesHttp(ports: {
       return true;
     }
     const { owner } = match;
-    const view = await readWebView(match);
+    let view: MolisWorkWebView;
+    try { view = await readWebView(match); }
+    catch (error) { return sendPageReadError(request, response, error); }
     if (!pageStillShown(match, view)) {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
@@ -262,7 +266,9 @@ export function createLocalProjectPagesHttp(ports: {
     if (!isRoot && match) response.setHeader(PLUGIN_ROUTE_OWNER_HEADER, match.plugin_id);
     if (match?.rejected) { sendJson(response, 404, { error: "页面不存在" }); return true; }
     const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
-    let view = await readWebView(match);
+    let view: MolisWorkWebView;
+    try { view = await readWebView(match); }
+    catch (error) { return sendPageReadError(request, response, error); }
     if (!isRoot && match) {
       if (!pageStillShown(match, view)) {
         sendJson(response, 404, { error: "页面不存在" });

@@ -74,35 +74,45 @@ test("a settings refusal uses only the actual plugin's words or the shared words
   const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
   const own = "notes.error.result-missing";
   let key: string | undefined;
+  let rejectReads = false;
   const definition: PluginDefinition = { ...sample, async start(context) {
     const contribution = await sample.start(context);
-    return { ...contribution, actions: contribution.actions?.map(action => action.capability_id !== id("settings.write") ? action : {
-      ...action, handle() {
+    return { ...contribution, actions: contribution.actions?.map(action => {
+      if (action.capability_id !== id("settings.write") && action.capability_id !== id("settings.read")) return action;
+      return { ...action, handle(...args: Parameters<typeof action.handle>) {
+        if (!rejectReads && action.capability_id === id("settings.read")) return action.handle(...args);
         throw new ActionError("notes.setting_invalid", "Only the project layer is kept", {
           kind: "invalid", details: { layer: "project" }, ...(key ? { text_key: key } : {}),
         });
-      },
+      } };
     }) };
   } };
   const fixture = { definition, localePacks: () => pluginLocaleReader(sample.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8")) };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
   const project = await f.project("Settings words");
-  const page = await f.request(`/settings/${PLUGIN}?project=${project.project_id}`);
+  const path = `/settings/${PLUGIN}?project=${project.project_id}`;
+  const page = await f.request(path);
   const installation = settingsInstallation(await page.text());
+  rejectReads = true;
   for (const locale of ["zh", "en", "ja"]) {
     const words = (path: URL) => JSON.parse(readFileSync(path, "utf8")).messages as Record<string, string>;
     const specific = words(new URL(`locales/${locale}.json`, SAMPLE))[own];
     const shared = words(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url))["common.error.invalid"];
     assert.ok(specific && shared && specific !== shared);
     for (key of [own, "workbench.mainline.error.item-missing", undefined]) {
-      const response = await f.request("/api/settings/plugin-entries/write", { method: "POST", headers: { cookie: `molis_work_locale=${locale}` },
+      const headers = { cookie: `molis_work_locale=${locale}` };
+      const write = await f.request("/api/settings/plugin-entries/write", { method: "POST", headers,
         body: { ...installation, plugin_id: PLUGIN, project_id: project.project_id, key: "greeting", layer: "project", change: { set: "Hi" },
           expected_revision: "0", request_id: `${locale}-${key}` } });
-      const body = await response.json() as { code: string; error: string; text_key?: string; call_id: string; details: unknown };
-      assert.deepEqual([response.status, body.code, body.details], [400, "notes.setting_invalid", { layer: "project" }]);
-      assert.ok(body.call_id);
-      assert.equal(body.text_key, key === own ? own : undefined);
-      assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
+      const read = await f.request(path, { headers });
+      for (const response of [write, read]) {
+        const body = await response.json() as { code: string; error: string; text_key?: string; call_id: string; diagnostic_id?: string; details: unknown };
+        assert.deepEqual([response.status, body.code, body.details], [400, "notes.setting_invalid", { layer: "project" }]);
+        assert.ok(body.call_id);
+        if (response === read) assert.ok(body.diagnostic_id);
+        assert.equal(body.text_key, key === own ? own : undefined);
+        assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
+      }
     }
   }
 });
@@ -738,9 +748,9 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
 });
 
 /** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
-function partitionSettingsPackage() {
+function partitionSettingsPackage(value = "Hello") {
   const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
-  const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1", layers: { project: "Hello" } }] };
+  const example = { values: [{ key, value, state: "ok", source: "project", revision: "1", layers: { project: value } }] };
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: "fixture.settings.read", title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
     write: { capability_id: "fixture.settings.write", title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
@@ -767,7 +777,8 @@ test("a project's settings directory opens and saves its installed form, without
   const f = await serveHomeRuntime(t);
   const project = await f.project("Has settings"), other = await f.project("No settings");
   const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
-  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage() }) as { preview_id: string };
+  const original = "\nA\r\nB\nC";
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage(original) }) as { preview_id: string };
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
@@ -783,18 +794,26 @@ test("a project's settings directory opens and saves its installed form, without
     };
     const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
     const menu = '[data-settings-form-owner="' + pluginId + '"]';
-    const input = "document.querySelector('[data-plugin-setting-editor] input')";
+    const input = "document.querySelector('[data-plugin-setting-editor] [name=value]')";
     const open = async () => {
       await settings(project.project_id);
       await page.click(menu);
       await page.wait(input);
       return page.evaluate(input + ".value");
     };
-    assert.equal(await open(), "Hello");
-    const text = 'Q4 "样例" <b>& 50% 「計画」';
+    const save = async () => {
+      await page.click("[data-plugin-setting-editor] [type=submit]");
+      await page.wait("document.querySelector('[data-plugin-setting-editor] output')?.innerText === globalThis.t.text('workbench.settings.plugin-value-saved')");
+    };
+    assert.equal(await open(), "\nA\nB\nC");
+    await save();
+    const person = await f.host.localPersonContext(project.reference);
+    const persisted = await client.invoke(person, { capability_id: "fixture.settings.read" }, { keys: ["greeting"] }) as { values: { value: string }[] };
+    assert.equal(persisted.values[0]?.value, original, "saving without editing preserves the original line breaks");
+    assert.equal(await open(), "\nA\nB\nC");
+    const text = 'Q4 "样例"\n<b>& 50% 「計画」';
     await page.evaluate(input + ".value = " + JSON.stringify(text));
-    await page.click("[data-plugin-setting-editor] [type=submit]");
-    await page.wait("document.querySelector('[data-plugin-setting-editor] output')?.innerText === globalThis.t.text('workbench.settings.plugin-value-saved')");
+    await save();
     assert.equal(await open(), text);
     await settings(project.project_id, pluginId);
     await page.wait(input);

@@ -128,7 +128,8 @@ document.addEventListener('submit', async event => {
   button.disabled = true;
   try {
     const submitted = field.type === 'checkbox' ? field.checked : field.value;
-    const value = field.type === 'checkbox' ? field.checked : field.dataset.format === 'json' ? JSON.parse(field.value) : field.value;
+    const value = field.dataset.format === 'json' ? JSON.parse(submitted)
+      : field.dataset.original && submitted === field.defaultValue ? JSON.parse(field.dataset.original) : submitted;
     const result = await molisWorkRequest('/api/settings/plugin-entries/write', { body: {
       plugin_id: identity.dynamicPluginSettings, project_id: identity.dynamicPluginProject || null,
       scope: identity.pluginScope, plugin_install_id: identity.pluginInstallId, installation_generation: identity.installationGeneration,

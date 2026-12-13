@@ -3,13 +3,13 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
-import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, readWorkbenchText, resolveActionErrorText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, pageActionErrorResponse, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
 import { activeLocale, resolveWebLocale } from "./web-locale.js";
 
 /**
@@ -116,12 +116,21 @@ export function sendLocalWebRefusal(response: ServerResponse, error: unknown): v
   respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, body) }, error);
 }
 
-/** Resolve the words while the original failure still identifies the refusing plugin. A missing word gets the kind's
- * shared sentence. The message belongs in diagnostics and the chosen words must not be localized a second time. */
+/** The chosen words must not be localized a second time. */
 export function sendPageActionError(response: ServerResponse, error: unknown): void {
-  const { status, body } = actionErrorResponse(error);
-  const words = resolveActionErrorText(error) ?? readErrorWord(ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)]);
-  writeLocalJson(response, status, { ...body, error: words });
+  const { status, body } = pageActionErrorResponse(error);
+  writeLocalJson(response, status, body);
+}
+
+/** A thrown page read still gets its diagnostic number. Leave unexpected failures and the navigation-only
+ * service-unavailable document to the server's normal error handler. */
+export function sendPageReadError(request: IncomingMessage, response: ServerResponse, error: unknown): true {
+  if (!(error instanceof ActionError) || response.headersSent) throw error;
+  const { status, body } = pageActionErrorResponse(error);
+  if (status === 503 && isTopLevelNavigation(request)) throw error;
+  hostLog.error("web", "request_failed", error);
+  writeLocalJson(response, status, { ...body, diagnostic_id: currentCallId() });
+  return true;
 }
 
 /** One part of a request path, decoded. A part that is not valid percent-encoding is the caller's mistake, so it is refused as invalid. */

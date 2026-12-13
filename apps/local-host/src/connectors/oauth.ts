@@ -1447,7 +1447,7 @@ export async function startApiOAuth(home: string, input: {
   if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
   const sessionId = randomUUID();
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId, requestedScopes,
-    ...(callback ? { callback } : {}), clientSource, displayName: existing?.displayName ?? input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
+    ...(callback ? { callback } : {}), clientSource, displayName: input.additionalScopes ? existing!.displayName : input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
     context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision: existing?.revision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation },
     fingerprint: methodFingerprint(owner!), ...(method.issuer ? { issuer: method.issuer } : {}) };
@@ -1896,7 +1896,7 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const complete = started.verification_uri_complete === undefined ? undefined : verificationAddress(started.verification_uri_complete, request.url);
   const interval = seconds(started.interval, MIN_INTERVAL_SECONDS, MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS);
   const configuration: DeviceConfiguration = { protocol: "oauth", requestedScopes, connectionId: input.connectionId ?? randomUUID(), sessionId,
-    clientSource: input.clientId?.trim() ? "custom" : "product", displayName: existing?.displayName ?? input.displayName.trim(), clientId, redirectUri: "", settings: {},
+    clientSource: input.clientId?.trim() ? "custom" : "product", displayName: input.additionalScopes ? existing!.displayName : input.displayName.trim(), clientId, redirectUri: "", settings: {},
     context: { auth_method: "oauth", client_id: clientId }, ...(previousRevision ? { previousRevision } : {}),
     ...source,
     interval: interval * 1000, nextPollAt: Date.now() + interval * 1000 };

@@ -4,7 +4,7 @@ import type { ServiceActions } from "../../service-actions.js";
 const str = { type: "string", minLength: 1 } as const;
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
-const send = { method: "POST", path: "/graphql" } as const;
+const send = { method: "POST", path: "/graphql", definite_failures: {} } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
 

@@ -39,7 +39,7 @@ const read = serviceAction("x.post.read", {
   return whole(data.data);
 });
 
-const send = { method: "POST", path: "/2/tweets" } as const;
+const send = { method: "POST", path: "/2/tweets", definite_failures: {} } as const;
 const additional_scopes = ["tweet.write"];
 const publish = serviceAction("x.post.publish", {
   title: "Post or reply on X", description: "Publish text on X or reply to the specified post.",

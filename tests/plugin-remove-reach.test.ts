@@ -120,7 +120,8 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     return { failed: result.isError, value: JSON.parse(result.content[0].text) };
   };
   const sourceViews = await home.inspect("runtime:psd-01", project.project_id);
-  const probes = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.length).map(({ manifest }) => {
+  const withActions = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.length);
+  const probes = withActions.filter(({ manifest }) => manifest.runtime?.scope !== "home").map(({ manifest }) => {
     const id = manifest.plugin_uuid;
     const view = sourceViews.find(row => row.provider.plugin_id === id && (row.action.search_source
       || ["issues.list", "git.operations", "diff.compare"].includes(row.capability_id)));
@@ -222,17 +223,45 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     const again = await offered(id);
     if (again.join() !== before.join()) back[id] = again;
   }
+  // Home installations stay installed. Switch each one off here, including services with only send actions.
+  const switchHere = async (id: string, disabled: boolean) => {
+    await home.withCatalog({ homeDirectory: home.home }, catalog =>
+      catalog.setPartitionPluginDisabled(project.project_id, id, person.actor_id, disabled));
+    assert.deepEqual(await existingPartitionPluginHost(home.home)!.refresh(project.project_id), []);
+  };
+  for (const { manifest } of withActions.filter(({ manifest }) => manifest.runtime?.scope === "home")) {
+    const id = manifest.plugin_uuid;
+    const directory = async (caller: ActionCallContext) => (await client.discover(caller)).filter(row => row.provider.plugin_id === id);
+    const views = await directory(person);
+    assert.deepEqual(views.map(row => row.capability_id).sort(), manifest.actions!.filter(row => row.action.audiences.includes("user")).map(row => row.capability_id).sort());
+    const before = await offered(id);
+    const reads = sourceViews.filter(row => row.provider.plugin_id === id && row.action.effect === "read");
+    await switchHere(id, true);
+    for (const path of pages) assert.equal(await status(path), 200, `without ${id}: ${path}`);
+    for (const caller of [person, assistant]) {
+      assert.deepEqual(await directory(caller), []);
+      for (const view of views) {
+        const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+        await assert.rejects(client.invoke(caller, ref, {}), { code: "actions.plugin_disabled" });
+      }
+    }
+    assert.ok(!(await home.inspect(runtimeId, project.project_id)).some(row => row.provider.plugin_id === id));
+    assert.equal((await callTool(pagesActions.list, {})).failed, false);
+    await switchHere(id, false);
+    assert.deepEqual(await offered(id), before);
+    assert.deepEqual((await directory(person)).map(row => row.capability_id).sort(), views.map(row => row.capability_id).sort());
+    const restored = await home.inspect(runtimeId, project.project_id);
+    for (const view of reads) assert.ok(restored.some(row => row.provider.plugin_id === id && row.capability_id === view.capability_id));
+  }
   // A personal plugin with no actions is switched off in this partition. Its source must disappear here.
   const registry = await homeIntegrationRegistry(home.home);
   const sources = () => registry.listIntegrations("source", project.project_id);
-  const source = sources().find(entry => !probes.some(probe => probe.id === entry.plugin_id));
+  const source = sources().find(entry => !withActions.some(({ manifest }) => manifest.plugin_uuid === entry.plugin_id));
   assert.ok(source);
   const bind = () => registry.bind(source.declaration.integration_id, "source",
     { source_id: "probe", connection_id: null, credential_ref: null, config: {} }, undefined, project.project_id);
   await bind();
-  await home.withCatalog({ homeDirectory: home.home }, catalog =>
-    catalog.setPartitionPluginDisabled(project.project_id, source.plugin_id, "owner", true));
-  assert.deepEqual(await existingPartitionPluginHost(home.home)!.refresh(project.project_id), []);
+  await switchHere(source.plugin_id, true);
   assert.ok(!sources().some(entry => entry.plugin_id === source.plugin_id));
   await assert.rejects(bind(), { code: "plugin.integration_unavailable" });
   assert.deepEqual(left, {}, "without each plugin, the assistant is offered none of its actions, unless a plugin still shown embeds it");

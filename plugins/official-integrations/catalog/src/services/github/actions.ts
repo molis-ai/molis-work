@@ -68,7 +68,7 @@ const readFile = serviceAction("github.file.read", {
   return { path: filename, sha, content, encoding };
 });
 
-const send = { method: "POST", path: "/graphql" } as const;
+const send = { method: "POST", path: "/graphql", definite_failures: {} } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 

@@ -41,7 +41,7 @@ const get = serviceAction("google-calendar.event.read", {
   return details(data);
 });
 
-const send = { method: "POST", path } as const;
+const send = { method: "POST", path, definite_failures: {} } as const;
 const time = { ...objectSchema({ dateTime: timestamp }), additionalProperties: false };
 const receipt = objectSchema({ id: str, htmlLink: str });
 const create = serviceAction("google-calendar.event.create", {

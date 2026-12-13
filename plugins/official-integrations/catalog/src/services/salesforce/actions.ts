@@ -43,7 +43,7 @@ const receipt = objectSchema({ id: str });
 const results = { ...arraySchema(objectSchema({ success: { type: "boolean" } })), minItems: 1, maxItems: 1 } as const;
 function save(method: "POST" | "PATCH", title: string, description: string) {
   const create = method === "POST";
-  const send = { method, path: base + "/composite/sobjects" };
+  const send = { method, path: base + "/composite/sobjects", definite_failures: { "success:false": "invalid" } } as const;
   const item = create ? objectSchema({ attributes }) : objectSchema({ attributes, Id: id });
   const records = arraySchema({ ...item, additionalProperties: { type: ["string", "boolean", "number", "null"] } });
   return serviceAction(create ? "salesforce.record.create" : "salesforce.record.update", {
@@ -55,7 +55,7 @@ function save(method: "POST" | "PATCH", title: string, description: string) {
   }, async (input, { request, refuse }) => {
     const { data: [result] } = await request(send.path, { method, headers: { "content-type": "application/json" },
       body: JSON.stringify(input), response: results });
-    if (!result.success) return refuse("invalid");
+    if (!result.success) return refuse("success:false");
     if (!("id" in result) || typeof result.id !== "string" || !result.id)
       throw new ActionError("actions.outcome_unknown", "Missing Salesforce record ID", { text_key: "common.service.unknown" });
     return { id: result.id };

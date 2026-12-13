@@ -54,7 +54,7 @@ const list = serviceAction("outlook.event.list", {
 });
 
 const receipt = objectSchema({ id: str, webLink: str });
-const draftSend = { method: "POST", path: "/v1.0/me/messages" } as const;
+const draftSend = { method: "POST", path: "/v1.0/me/messages", definite_failures: {} } as const;
 const recipient = { ...objectSchema({ emailAddress: { ...address, additionalProperties: false } }), additionalProperties: false };
 const body = { ...objectSchema({ contentType: { type: "string", const: "Text" }, content: text }), additionalProperties: false };
 const draft = serviceAction("outlook.draft.create", {
@@ -67,7 +67,7 @@ const draft = serviceAction("outlook.draft.create", {
   return { id: data.id, webLink: data.webLink };
 });
 
-const eventSend = { method: "POST", path: "/v1.0/me/events" } as const;
+const eventSend = { method: "POST", path: "/v1.0/me/events", definite_failures: {} } as const;
 const eventTime = { ...time, additionalProperties: false };
 const create = serviceAction("outlook.event.create", {
   title: "Create an Outlook event", description: "Add an event to the default Outlook calendar with a start and end time and time zone.",

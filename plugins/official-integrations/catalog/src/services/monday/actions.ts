@@ -3,7 +3,7 @@ import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
 
-const send = { method: "POST", path: "/v2" } as const;
+const send = { method: "POST", path: "/v2", definite_failures: {} } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: receipt }) });
 

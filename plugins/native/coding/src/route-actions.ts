@@ -81,7 +81,7 @@ function withActionText<I, O>(definition: ActionDefinition<I, O>, titleKey: stri
   return {
     capability_id: definition.capability_id,
     operation: definition.operation,
-    action: { ...definition.action, title_text: { key: titleKey }, description_text: { key: descriptionKey } },
+    action: { ...definition.action, owner_only: true, title_text: { key: titleKey }, description_text: { key: descriptionKey } },
   };
 }
 const body = (request: PluginRouteRequest) => request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {};

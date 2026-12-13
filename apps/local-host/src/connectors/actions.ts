@@ -13,7 +13,7 @@ import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provid
 import { webSearchActions, webSearchHandlers } from "../web-search-actions.js";
 import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, pluginSlotScope, readPluginIdentity, resolveApiConnection, targetScope, verifyEnabledConnection } from "./access.js";
 import { listActionAccounts } from "./action-account.js";
-import { authorizationInput } from "./action-schema.js";
+import { authorizationInput, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "./action-schema.js";
 import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
 import { CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, supportsConnectorRecords } from "./directory.js";
 import { startMcpConnection } from "./mcp-transport.js";
@@ -684,7 +684,7 @@ export const connectorAccountActions: {
   list: ActionDefinition<InferActionInput<typeof lookupInput>, ReturnType<typeof listActionAccounts>>;
   read: ActionDefinition<InferActionInput<typeof accountInput>, ConnectorAccount>;
 } = {
-  list: { capability_id: "connectors.accounts.list", operation: "query", action: {
+  list: { capability_id: CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, operation: "query", action: {
     title: "Choose an account", description: "List accounts available for a service and its supported action methods.",
     title_text: { key: "workbench.service-accounts.title" }, description_text: { key: "workbench.service-accounts.description" },
     kind: "query", effect: "read", scope: "home", audiences: ACCOUNT_READ_AUDIENCES, permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION],

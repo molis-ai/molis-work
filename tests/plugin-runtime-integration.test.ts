@@ -5,6 +5,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -126,6 +127,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       const definition = { ...github, manifest };
       const repository = new MemoryPluginRuntimeRepository();
       const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS,
+        actions: { registry: new ActionService(), project_id: DEMO_PROJECT_ID },
         now: () => new Date("2026-09-02T08:00:00.000Z"),
       });
       const install = runtime.install({ definition, deployment: "local" });

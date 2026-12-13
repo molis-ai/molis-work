@@ -1,5 +1,6 @@
 import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";
 import type { IntegrationProviderPort, PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -501,7 +502,7 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   const v2: PluginDefinition = { ...original, manifest: { ...original.manifest} };
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
-    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, actions: { registry: new ActionService() } });
     const report = await new PluginSupervisor(runtime).start([{ definition: registerHostCode(definition) }]);
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };

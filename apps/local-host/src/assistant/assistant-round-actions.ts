@@ -15,7 +15,7 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "../host-log.js";
 import type { WebLocale } from "../web-locale.js";
-import { connectorAccountActions } from "../connectors/actions.js";
+import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "../connectors/action-schema.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantActionDelegation } from "./assistant-action-delegation.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -338,7 +338,7 @@ export function assistantRoundActions(
         const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
           memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);
         };
-        const account_visible = view?.action.account || action.capability_id === connectorAccountActions.list.capability_id
+        const account_visible = view?.action.account || action.capability_id === CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID
           ? await accountChoice.visibility() : undefined;
         const call = accountChoice(action, input, () => service().invoke({ ...caller, account_visible, reviewed_account: review?.reviewedAccount, ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input));
         // The round may stop while the owner is still changing things: the call goes on, and how it ends is kept for the work.

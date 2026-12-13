@@ -48,7 +48,7 @@ const read = serviceAction("jira.task.read", {
     next_cursor: next < page.total ? cursor.next(String(next)) : null };
 });
 
-const send = { method: "POST", path: "/rest/api/3/issue" } as const;
+const send = { method: "POST", path: "/rest/api/3/issue", definite_failures: {} } as const;
 const receipt = objectSchema({ id: str, key: str });
 
 const reference = { ...objectSchema({ id: str }), additionalProperties: false };
@@ -69,7 +69,7 @@ const create = serviceAction("jira.task.create", {
 const selectedIssueIdsOrKeys = { ...arraySchema(str), minItems: 1, maxItems: 1 };
 const sendBulkNotification = { type: "boolean", const: false } as const;
 const submitted = objectSchema({ taskId: str });
-const edit = { method: "POST", path: "/rest/api/3/bulk/issues/fields" } as const;
+const edit = { method: "POST", path: "/rest/api/3/bulk/issues/fields", definite_failures: {} } as const;
 const assignee = objectSchema({ fieldId: { type: "string", const: "assignee" },
   user: { ...objectSchema({ accountId: str }), additionalProperties: false } });
 const due = objectSchema({ fieldId: { type: "string", const: "duedate" },
@@ -94,7 +94,7 @@ const update = serviceAction("jira.task.update", {
   return { taskId: data.taskId };
 });
 
-const transition = { method: "POST", path: "/rest/api/3/bulk/issues/transition" } as const;
+const transition = { method: "POST", path: "/rest/api/3/bulk/issues/transition", definite_failures: {} } as const;
 const change = { ...objectSchema({ selectedIssueIdsOrKeys, transitionId: str }), additionalProperties: false };
 const state = serviceAction("jira.task.transition", {
   title: "Jira · Submit a status change", description: "Queue a transition for one issue by transition ID. Requires Jira bulk change permission.",

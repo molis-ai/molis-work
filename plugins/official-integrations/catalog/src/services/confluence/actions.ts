@@ -37,7 +37,7 @@ const read = serviceAction("confluence.page.read", {
 const body = { ...objectSchema({ representation: { type: "string", const: "storage" }, value: str }), additionalProperties: false } as const;
 const receipt = objectSchema({ id: str });
 const headers = { "content-type": "application/json" };
-const pages = { method: "POST", path: "/wiki/api/v2/pages" } as const;
+const pages = { method: "POST", path: "/wiki/api/v2/pages", definite_failures: {} } as const;
 const create = serviceAction("confluence.page.create", {
   title: "Create a Confluence page", description: "Publish a Confluence page in the selected space, optionally under a parent page.",
   title_text: { key: "confluence.page.create" }, description_text: { key: "confluence.page.create.description" },
@@ -48,7 +48,7 @@ const create = serviceAction("confluence.page.create", {
   return { id: data.id };
 });
 
-const comments = { method: "POST", path: "/wiki/api/v2/footer-comments" } as const;
+const comments = { method: "POST", path: "/wiki/api/v2/footer-comments", definite_failures: {} } as const;
 const comment = serviceAction("confluence.page.comment", {
   title: "Comment on a Confluence page", description: "Post a comment below the selected Confluence page.",
   title_text: { key: "confluence.page.comment" }, description_text: { key: "confluence.page.comment.description" },

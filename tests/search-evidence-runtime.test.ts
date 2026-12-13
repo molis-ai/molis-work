@@ -12,7 +12,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const notes = "https://example.com/notes", address = "https://example.com/new";
 const channel = "UCabcdefghijklmnopqrstuv", videos = "https://www.youtube.com/feeds/videos.xml?channel_id=" + channel;
-const rss = rssIntegrationManifest.integrations[0].setup.presets[0]!;
+const rss = rssIntegrationManifest.integrations.find(entry => entry.integration_id === "custom-rss")!.setup.presets[0]!;
 
 function publicPackage() {
   const base = integrationPackage(undefined, { serviceId: "field-notes", origins: ["https://example.com"] }).payload.manifest;

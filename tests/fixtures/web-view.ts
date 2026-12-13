@@ -40,7 +40,7 @@ export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProj
   const schedule = createScheduleActionPorts({ db: store.db, schedule: createOwnScheduleJobs(store.db) });
   const goals = readTestGoalCollection(store, app, options.projectId);
   const feed = { ...snapshot, attention_entries: ownedInboxEntries(store, options.projectId, app) as never, feed_items: snapshot.feed_items.map(item => ({ ...item, body: null, materials: item.materials.map(material => ({ ...material, content: undefined })) })) };
-  const feed_source_catalog = rssIntegrationManifest.integrations.map(({ integration_id, title, setup, ...rest }) => ({
+  const feed_source_catalog = rssIntegrationManifest.integrations.filter(entry => entry.kind === "source").map(({ integration_id, title, setup, ...rest }) => ({
     id: integration_id, name: title.key, ...("presentation" in rest ? { presentation: rest.presentation } : {}), setup: { target: setup.target, fields: setup.fields.map(field => ({ ...field, label: field.label.key })),
       presets: "presets" in setup ? setup.presets.map(item => ({ id: item.id, label: item.label, values: item.values })) : [] },
   }));

@@ -134,6 +134,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
   }, projectId);
 }
 
-export const listTestFeedSourceCatalog = () => rssIntegrationManifest.integrations[0].setup.presets.map(item => ({
+const rss = rssIntegrationManifest.integrations.find(entry => entry.integration_id === "custom-rss")!;
+export const listTestFeedSourceCatalog = () => rss.setup.presets.map(item => ({
   id: item.id, name: item.label, feed_url: item.values.feed_url, limitations: item.limitations ?? [],
 }));

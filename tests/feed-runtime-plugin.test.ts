@@ -706,23 +706,25 @@ test("RAC-518 a research library is read through the platform: one item per publ
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sourceId), 1);
 });
 
-// FI-C-04 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): a research package's material is its library's
-// (`research:<id>`), not a body of the Home's evidence store, so no read of the item asks the evidence store for it. Each read action gives the
-// package's text after a real Runtime sync, the next rule preview sees it too, and a caller revoked is still refused.
-test("FI-C-04 an item synced from a research library is read by every read action, with its library's text and its reference left as synced", async t => {
+// FI-C-04: the library supplies the text and package provenance. Only Home evidence bodies have a content_ref.
+test("FI-C-04 a synced research finding keeps its library text and provenance across reads without a Home evidence reference", async t => {
   const files = new Map<string, string>();
-  publishLibrary(files);
+  const published = publishLibrary(files);
   const f = await platform(t, { git: libraryGit(files) });
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId });
   const { item_id: itemId } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(sourceId) as { item_id: string };
   const text = "One verifiable finding", read = (permissions: readonly string[] = BODIES) => caller(permissions).context;
-  type Material = { content_ref?: string | null; content_available?: boolean; preview?: string | null };
-  const { item } = await f.client.invoke(read(), feedQueryActions.item, { item_id: itemId }) as { item: { body: string | null; materials: Material[] } };
+  const { item } = await f.client.invoke(read(), feedQueryActions.item, { item_id: itemId });
   assert.ok(item.body?.includes(text), `the item carries the package's text: ${item.body}`);
-  assert.deepEqual(item.materials.map(material => [material.content_ref?.startsWith("research:"), material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
-    "the material is the library's, as the sync recorded it");
-  const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as unknown as { items: Array<{ item_id: string; body: string | null }> };
+  assert.equal(item.materials.length, 1);
+  const [material] = item.materials;
+  assert.ok(material);
+  assert.equal(material.content_ref, null);
+  assert.equal(material.content_available, false);
+  assert.equal(material.provenance.manifest_sha256, published.manifest_sha256);
+  assert.equal(material.preview, item.body);
+  const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {});
   assert.equal(snapshot.items.find(row => row.item_id === itemId)?.body, null, "FBR-02: directory pages never hydrate article bodies; the exact item/content readers above and below retain them");
   assert.ok((await f.client.invoke(read(), feedContentActions.read, { item_id: itemId }) as { body: string }).body.includes(text));
   assert.ok((await f.client.invoke(read(), feedSubjectAction, { subject_id: itemId }) as { content: string }).content.includes(text));

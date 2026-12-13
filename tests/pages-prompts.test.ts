@@ -128,10 +128,14 @@ test("Pages separates a writing preview from a saved draft, including language a
     const message = pageText(locale, "pages")("pages.generate.empty-result");
     await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", message });
     check(draftId, bodies[draftId]!.trim(), JSON.stringify({ mode: blank.mode }), { title, inputs }, locale);
-    const failed = (await bound.invoke(pagesActions.generation, { request_id: blank.request_id })).record!;
+    const failed = (await runWithLocale(locale, () => bound.invoke(pagesActions.generation, { request_id: blank.request_id }))).record!;
     assert.equal(failed.status, "failed");
     assert.equal(failed.document_id, null);
     assert.equal(failed.error, message);
+    for (const view of ["zh", "en", "ja"] as const) {
+      const current = await runWithLocale(view, () => bound.invoke(pagesActions.generation, { request_id: blank.request_id }));
+      assert.deepEqual(current.record, { ...failed, error: pageText(view, "pages")("pages.generate.empty-result") });
+    }
     assert.equal(failed.mode, blank.mode);
     assert.deepEqual(failed.inputs, inputs);
   }

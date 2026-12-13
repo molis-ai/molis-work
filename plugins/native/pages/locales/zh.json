@@ -3,6 +3,8 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "zh",
   "messages": {
+    "pages.generate.missing-model": "尚未配置写作模型，材料已保留。请配置模型后重试。",
+    "pages.generate.interrupted": "上次文档生成在完成前中断，请重新生成",
     "pages.generate.empty-result": "模型没有返回文稿内容。",
     "pages.offer.explain.hint": "说明这个词或这段话的意思、背景和隐含前提",
     "pages.offer.counter.hint": "针对一个观点或判断给出反例、反驳或风险",

@@ -1,6 +1,5 @@
 import { hostNotes } from "./fixtures/host-notes.ts";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -124,12 +123,16 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     if (turn === 2) return response("", { name: "session-send", input: { to: ids.G, kind: "request", body: "你先告诉我 Y", idempotencyKey: "h-ask", wait: true } });
     return response("H 结束。");
   });
-  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f80e3a80-38e5-4aaf-b300-bd46969a91e5", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const home = await mkdtemp(join(tmpdir(), "session-prompts-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const priority = () => prompts.uses("system:agent-host/session-priority");
+  const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const run = async (title: string, input: Record<string, unknown>) => {
     const session = await adapter.createSession({ ...owner, directory, title });
     ids[title] = session.session_id;
@@ -139,7 +142,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     for (const deadline = Date.now() + 30_000; ;) {
       const view = await adapter.read(ref);
       if (["completed", "failed", "cancelled"].includes(view.phase)) return view;
-      if (Date.now() > deadline) throw new Error("timed out " + view.phase);
+      if (view.phase === "stopped" || Date.now() > deadline) throw new Error(`unexpected round state ${view.phase} ${view.stop_reason ?? ""}`);
       for (const review of queue.list("b", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
       await new Promise(resolve => setTimeout(resolve, 20));
     }
@@ -184,8 +187,10 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     // Priority: the person marks C; D (still working on the same file) is asked to make way — F is not, E has ended.
     const prioritized = await adapter.messages!.prioritize!("b", c.session.session_id, "user");
     assert.deepEqual([prioritized.notified, prioritized.paths], [[d.session.session_id], ["src/a.ts"]]);
+    assert.equal(priority().length, 0, "a queued notification does not count before the next send");
     releaseHolders();
-    for (const round of held) await ended(round.ref);
+    for (const round of held) assert.equal((await ended(round.ref)).phase, "completed");
+    assert.equal(priority().length, 1, "only the affected session received the priority change");
     // D's round under way heard it from the Host in the person's name (not a letter between sessions); F did not.
     const notice = hostNotes(seen.D!.at(-1)!).find(note => note.source === "session-priority");
     assert.equal(notice?.title, "C");

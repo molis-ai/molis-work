@@ -1,5 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { ONBOARDING_DISMISS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
@@ -29,6 +31,13 @@ export interface MolisWorkOnboardingRenderOptions {
   currentVersion: string | null;
   controlToken?: string;
   cliAvailability?: Record<string, boolean>;
+  /** The scene page's installed setting owners in the project, with their words in the page's language (built-ins come from the catalog). */
+  settingOwners?: readonly SceneSettingOwner[];
+}
+
+export interface SceneSettingOwner {
+  readonly manifest: PluginManifest;
+  readonly packs: readonly UiLocalePack[];
 }
 
 /** The workbench in miniature: the surface with three rows over the resident bar. Decorative only. */

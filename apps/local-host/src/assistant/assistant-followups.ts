@@ -29,11 +29,8 @@ async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: Ag
  */
 
 export const FOLLOW_UP_KIND = "assistant.follow-up";
-/**
- * The first words of a timed round, kept as a bound key rather than a sentence: the round starts from the durable queue,
- * outside the page that created it, so the sentence is written where it starts, in the language last used (FSS-69).
- */
-export type FollowUpMessageWords = Extract<AssistantSavedText, { readonly key: string }>;
+/** The schedule label belongs to the work view. Only the request is the task. */
+type ScheduledRequest = Pick<AssistantFollowUp, "text" | "label">;
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
@@ -96,8 +93,8 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   state(host: AgentHost, work: W): Promise<AssistantWorkState>;
   /** The state could not be read because the work's executor plugin is no longer there: the round goes ahead and is refused as such (S-51). */
   executorGone(work: W): Promise<boolean>;
-  /** Start one round of the work with these words; the service writes them where the round starts, in the language last used; `stillCurrent` is checked again right before it starts. */
-  send(work: W, words: FollowUpMessageWords, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
+  /** Check `stillCurrent` again at dispatch. Never reconstruct the task from rendered text. */
+  send(work: W, request: ScheduledRequest, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
   schedule(): Promise<AgentScheduleCapability>;
 }
 
@@ -138,35 +135,21 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const held = await ports.holdWork?.(work);
     try {
       const schedule = await ports.schedule();
-      await control?.beforeEffect(); control?.assertCurrent(); held?.assertCurrent();
-      const current = ports.work(work.work_id);
-      if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("原工作已变化，不能继续添加定时");
+      const assertCurrent = () => {
+        control?.assertCurrent(); held?.assertCurrent();
+        const current = ports.work(work.work_id);
+        if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("原工作已变化，不能继续添加定时");
+      };
+      await control?.beforeEffect(); assertCurrent();
       const first = at.toISOString();
       const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, first_at: first, next_at: first,
         time_zone: input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone, enabled: true, created_at: ports.now().toISOString() };
-      ports.records.save(ports.actorId, followUp);
       this.#runnerFor(schedule);
-      const original = control || held
-        ? {
-            beforeEffect: async () => {
-              await control?.beforeEffect();
-            },
-            assertCurrent: () => {
-              control?.assertCurrent();
-              held?.assertCurrent();
-            },
-          }
-        : undefined;
-      try {
-        await this.#enqueueCurrent(followUp, work.session_id, schedule, original);
-      } catch (error) {
-        try {
-          if (this.#isCurrent(followUp)) ports.records.remove(ports.actorId, followUp.followup_id);
-        } catch {
-          // Preserve the original enqueue failure.
-        }
-        throw error;
-      }
+      // Queued first, recorded last and only once (C-09): every wait is over before the record is written, so a call that was cancelled or
+      // withdrawn meanwhile has nothing to take back. A queued time without its record does nothing when it comes (`#runTask`).
+      await schedule.enqueue(followUpTask(followUp, work.session_id), { beforeCommit: async () => { await control?.beforeEffect(); assertCurrent(); return assertCurrent; } });
+      assertCurrent();
+      ports.records.save(ports.actorId, followUp);
       return followUp;
     } finally { held?.release(); }
   }
@@ -233,15 +216,14 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   async #enqueueCurrent(followUp: AssistantFollowUp, sessionId: string, schedule: AgentScheduleCapability,
-    original?: Pick<AgentActionReviewControl, "assertCurrent"> & Partial<Pick<AgentActionReviewControl, "beforeEffect">>): Promise<void> {
+    original?: Pick<AgentActionReviewControl, "assertCurrent">): Promise<void> {
     if (!this.#isCurrent(followUp)) return;
     const task = followUpTask(followUp, sessionId);
     const assertCurrent = () => {
       original?.assertCurrent();
       if (!this.#isCurrent(followUp)) throw assistantErrors.state("原定时已变化，不能再加入运行队列");
     };
-    // Admission uses the original request. The later timer wakes under the queue's own authority.
-    await schedule.enqueue(task, { beforeCommit: async () => { await original?.beforeEffect?.(); assertCurrent(); return assertCurrent; } });
+    await schedule.enqueue(task, { beforeCommit: async () => { assertCurrent(); return assertCurrent; } });
     if (!this.#isCurrent(followUp)) await schedule.cancel(task.key);
   }
 
@@ -295,8 +277,15 @@ export class AssistantFollowUps<W extends FollowUpWork> {
           outcome = "skipped";
           detail = assistantWords(skipped);
         } else {
-          try { await ports.send(work, assistantWords("workbench.assistant-followup.scheduled-message", { label: followUp.label, text: followUp.text }), `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
-          catch (error) { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+          try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
+          catch (error) {
+            // A human Send may have won the race between the state read and the actual start.
+            const code = (error as { code?: string })?.code;
+            if (code === "assistant.busy" || code === "assistant.needs_check") {
+              outcome = "skipped";
+              detail = assistantWords(code === "assistant.busy" ? "workbench.assistant-followup.busy" : "workbench.assistant-followup.needs-check");
+            } else { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+          }
         }
       }
       if (!current()) return;
@@ -347,9 +336,11 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    * Add or change a rule on the person's word (PG-036). A page it names has to be one that is installed, read from the
    * catalog now, so the Host keeps no list of plugin names; one that is not is refused with the pages there are. Pages the
    * rule being changed already names stay, so turning it on or off still works after a plugin was taken out.
+   * Reading the pages waits, so the original call is checked again after it, right before the rule is written (C-09).
    */
-  async addRule(input: AssistantRuleInput, ruleId?: string): Promise<AssistantRule[]> {
+  async addRule(input: AssistantRuleInput, control: AgentActionReviewControl, ruleId?: string): Promise<AssistantRule[]> {
     const installed = new Set(await this.ports.pages());
+    await control.beforeEffect(); control.assertCurrent();
     if (input && input.kind !== "pause" && Array.isArray(input.surfaces)) {
       const named = new Set(ruleId ? this.ports.rules().find(rule => rule.rule_id === ruleId)?.surfaces : []);
       const missing = [...new Set(input.surfaces)].filter((page): page is string => typeof page === "string" && !installed.has(page) && !named.has(page));

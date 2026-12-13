@@ -213,7 +213,7 @@
     "cognia.cap.material-get.title": "Read Cognia material",
     "cognia.cap.material-search.description": "Search imported materials by keyword. Each page includes the saved version and the first 600 characters of each match.",
     "cognia.cap.material-search.title": "Search Cognia materials",
-    "cognia.cap.material-update.description": "Edit a material and save it as a new version. An edited imported material is marked as edited here, and importing its source again keeps your version. Checks the last-read version tag and rejects stale edits if the material changed.",
+    "cognia.cap.material-update.description": "Edit a material and save it as a new version. An edited imported material is marked as edited here, and importing its source again keeps your version. The last save wins, and earlier versions are kept.",
     "cognia.cap.material-update.title": "Edit Cognia material",
     "cognia.cap.search-entries.description": "List all searchable Cognia materials in versioned pages so search can build and update its index. Read-only.",
     "cognia.cap.search-entries.title": "List searchable Cognia materials",

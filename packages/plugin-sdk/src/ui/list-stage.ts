@@ -24,6 +24,7 @@ export type ListDetailStageOptions = {
 /**
  * The container a list and its open item share. It answers to its own width (960px and wider: side by side; 680–959px: a
  * narrower list; under 680px: one side at a time), so it lays out the same in a pane, a split pane and a side panel.
+ * A plugin that draws it, or the selection bar, declares `ui.style_features: ["list-stage"]` for their rules.
  */
 export function renderListDetailStage(options: ListDetailStageOptions): string {
   const mode = options.mode ?? "focus";
@@ -53,7 +54,8 @@ export function renderStageDetailBar(options: {
 
 /**
  * What a multi-select list shows while rows are selected: how many (one translated sentence), what can be done to them all,
- * and the way out. Draw it `hidden` with nothing selected; it stays at the foot of the list it belongs to.
+ * and the way out. Draw it `hidden` with nothing selected; it stays at the foot of the list it belongs to. Its rules come with
+ * the `list-stage` style feature.
  */
 export function renderSelectionBar(options: {
   /** The whole sentence, for example "已选 3 项". */

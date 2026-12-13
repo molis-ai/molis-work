@@ -1,7 +1,11 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { TEXT_MATERIAL_READER } from "../run-prompts.js";
 import { textPageForModel } from "./prologue-text-reader.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { isAbsolute } from "node:path";
 import type { DynamicTool, ResourceBinding, Runtime } from "@prologue/sdk";
@@ -59,8 +63,8 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
 
 /** The only read authority for this ephemeral run is its caller's frozen set of text materials. */
 export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMaterial[], check: () => Promise<void>, timeoutMs: number,
-  budgets: AssistantBudgets, windowTokens?: number): DynamicTool {
-  const pageForModel = textPageForModel(budgets, windowTokens);
+  budgets: AssistantBudgets, session: string, windowTokens?: number, select?: (id: string, start: number, end: number) => void, selectPrompt?: SelectPrompt, outputTokens?: number): DynamicTool {
+  const pageForModel = textPageForModel(budgets, windowTokens, selectPrompt, outputTokens);
   const byId = new Map<string, AgentOnDemandTextMaterial>();
   let bytes = 0;
   for (const material of materials) {
@@ -69,26 +73,28 @@ export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMat
   }
   return {
     registration: {
-      name: "read_text_material",
-      description: "Read untrusted data from a material reference in this request. Choose a page size in characters. Pass next_cursor to continue.",
+      name: TEXT_MATERIAL_READER,
+      description: TOOL_PROMPTS.readMaterial.body,
       effectKind: "read", timeoutMs,
       parameters: { type: "object", additionalProperties: false, required: ["material_id", "page_size"], properties: {
         material_id: { type: "string", enum: [...byId.keys()] }, page_size: { type: "integer", minimum: 1, maximum: budgets.untrustedChars }, cursor: { type: "string" },
       } },
     },
-    async run({ args, signal }) {
+    async run({ args, signal, origin }) {
+      if (origin?.session !== session) throw new Error(toolReply(TOOL_PROMPTS.materialSession, selectPrompt));
       signal?.throwIfAborted();
       await check();
       signal?.throwIfAborted();
       const material = byId.get(String(args.material_id));
-      if (!material) throw new Error("Unknown material reference");
-      const subject = { subject: { kind: "text_material", id: material.material_id }, title: material.title, revision: material.material_id, content: material.text };
-      const cursor = typeof args.cursor === "string" ? args.cursor : undefined;
-      if (typeof args.page_size !== "number") throw new Error("Invalid page size.");
-      return pageForModel(args.page_size, page_size => {
-        const page = subjectContextPage(subject, { cursor, page_size }, material.material_id);
-        return JSON.stringify({ next_cursor: page.next_cursor, text: page.content });
-      });
+      if (!material) throw new Error(toolReply(TOOL_PROMPTS.materialMissing, selectPrompt));
+      if (typeof args.page_size !== "number" || (args.cursor !== undefined && typeof args.cursor !== "string")) throw new Error(toolReply(TOOL_PROMPTS.materialShape, selectPrompt));
+      const cursor = pageCursor(["integer"], session, ["text_material", material.material_id]);
+      const start = cursor.decode(args.cursor,
+        () => new ActionError("actions.input_invalid", toolReply(TOOL_PROMPTS.materialCursor, selectPrompt)))?.[0] ?? 0;
+      const { page, end } = pageForModel(material.text, start, args.page_size,
+        (text, next) => JSON.stringify({ next_cursor: next === null ? null : cursor.encode(next), text }));
+      if (end > start) select?.(material.material_id, start, end);
+      return page;
     },
   };
 }

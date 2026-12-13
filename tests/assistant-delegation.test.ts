@@ -1,3 +1,4 @@
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
@@ -468,6 +469,12 @@ test("a sub-task the person put away still counts for the work that handed it ou
     // (specs/prologue-adoption §4.6): the parent's round, the sub-task's, and that hand-back round.
     const parent = await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "child done, handed back");
     const childId = parent.delegated![0]!.work_id;
+    const displayed = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await f.service.read(sent.work.work_id)).rounds[1]!.text)));
+    assert.equal(new Set(displayed).size, 3, "a returned result is drawn in the reader's language");
+    assert.ok(displayed.every(text => text.includes("起草")));
+    assert.ok(displayed.every(text => !JSON.stringify(f.parentBodies).includes(text)));
+    assert.equal(f.store.rounds(sent.work.work_id)[1]!.text, "起草");
     const before = (await f.service.read(sent.work.work_id)).usage!;
     assert.ok(before.tokens > 0 && before.rounds === 3, JSON.stringify(before));
 
@@ -1017,6 +1024,7 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       const queued = answered.queued_inputs!.find(item => item.key === `answer.${question.pending_id}`)!;
       assert.equal(queued.left_by?.run_id, binding.run.run_id);
       f.store.update("web-user", child.work_id, null, { draft: "keep the independent composer" }, false);
+      const extra = await f.adapter.inputs!.send(binding.run, { text: "UNRELATED_QUEUE_47", key: "send.unrelated-47", mode: "after-run" });
       const resume = { request_id: "sai-resume-original-answer", subtask: binding, pending_id: question.pending_id, queued_input_id: queued.input_id };
       await f.service.workSubtasks.resume(child.work_id, resume);
       await f.service.workSubtasks.resume(child.work_id, resume);
@@ -1024,6 +1032,8 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       const after = await f.service.read(child.work_id);
       assert.equal(after.rounds.length, original.view.rounds.length + 1);
       assert.equal(after.work.draft, "keep the independent composer");
+      assert.deepEqual(after.queued_inputs?.map(item => item.input_id), [extra.input_id]);
+      assert.ok(!after.rounds.at(-1)!.turns.some(turn => turn.text.includes("UNRELATED_QUEUE_47")));
       assert.ok(after.rounds.at(-1)!.turns.some(turn => turn.text.includes("45")));
     } else await until(async () => (await f.service.read(child.work_id)).rounds.at(-1)?.phase === "completed", "answered live child");
     assert.equal((await f.service.read(parent.work.work_id)).rounds.length, beforeParent, "the answer and explicit child continuation never start the parent");

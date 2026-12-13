@@ -24,7 +24,7 @@ export async function openWorkflowsBrowser(t: TestContext, { open = true, chrome
   })).workflow;
   // B's version is distinct from either of A's two receipts.
   for (let n = 0; n < 4; n++) b = (await browser.web.post<{ workflow: Workflow }>(`${path}/${b.workflow_id}`, {
-    revision: b.revision, title: b.title,
+    title: b.title,
   })).workflow;
   const store = openWorkflowsStore(browser.homeDirectory, browser.projectId!);
   t.after(() => store.close());

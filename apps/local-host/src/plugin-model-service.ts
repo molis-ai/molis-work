@@ -90,12 +90,19 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         } : dispatch.beforeDispatch;
         const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
         const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
+        // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
+        // until the existing final access check succeeds, without making a network check for every token.
+        const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
         let teamReceipt: HostTextReceipt | undefined;
         const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
           onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
-          ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
+          ...(dispatch.onText ? { onProgress: event => {
+            if (event.type !== "text-delta") return;
+            if (teamDeltas) teamDeltas.push(event.text);
+            else dispatch.onText!(event.text);
+          } } : {}) };
         // Team use waits until the member still has access to the answer.
         const options = team ? { ...request, system: sent.system, prepared: sent } : promptRequest(sent, request);
         if (injected) {
@@ -119,8 +126,16 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         }
         if (team) {
           signal.throwIfAborted();
+          team.authority.assertCurrent();
           sent.recordUse();
           if (teamReceipt) observe?.(teamReceipt);
+          if (teamDeltas) for (const delta of teamDeltas) {
+            // A callback can itself close the page or leave the account.
+            signal.throwIfAborted();
+            team.authority.assertCurrent();
+            dispatch.onText!(delta);
+          }
+          signal.throwIfAborted();
         }
         const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
         const stopMeta = result.kept === "truncated"

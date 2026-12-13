@@ -105,6 +105,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
 
   let access: 'ok' | 'denied' | 'wrong-user' = 'denied';
   let accessChecks = 0;
+  const pagesDeltas: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(url.href, 'https://sync.invalid/v1/team/ai/access');
     const headers = new Headers(init.headers);
@@ -135,10 +136,16 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         waiting.resolve(input.signal);
         await model.promise;
       }
+      if (calls === 3) {
+        input.onProgress?.({ type: "text-delta", text: "fixture " });
+        input.onProgress?.({ type: "text-delta", text: "answer" });
+      }
       if (calls === 4) {
+        input.onProgress?.({ type: "text-delta", text: "unconfirmed" });
         assert.ok(input.signal);
         pagesWaiting.resolve(input.signal);
         await pagesModel.promise;
+        input.onProgress?.({ type: "text-delta", text: "after-seat-loss" });
       }
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
         run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [{
@@ -185,18 +192,21 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
     async prompt => (await port.complete(pages.manifest.plugin_uuid, prompt, {
       origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
-      signal, beforeDispatch: async () => signal.throwIfAborted(),
+      signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
     })).text);
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
   assert.equal(port.availability().runtime_label, 'alice · alice-model');
   assert.deepEqual(await pagesRequest(), { text: 'fixture answer', command: 'summarize', style: undefined });
 
+  assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");
+  pagesDeltas.length = 0;
   const running = pagesRequest();
   const accessRevoked = assert.rejects(running, { code: 'actions.forbidden' });
   await Promise.race([pagesWaiting.promise, running.then(() => assert.fail('the Pages model never started'))]);
   access = 'denied';
   pagesModel.resolve();
   await accessRevoked;
+  assert.deepEqual(pagesDeltas, [], "a member who no longer has a seat receives neither buffered nor late text");
   assert.equal(calls, 4);
   await assert.rejects(pagesRequest(), { code: 'actions.forbidden' });
   assert.equal(calls, 4, 'a lost seat cannot start another Pages request');

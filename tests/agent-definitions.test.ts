@@ -1,9 +1,11 @@
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
-import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
+import { hashChoiceConfig, HOME_DOCK_INSTRUCTIONS, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { SystemFunctionsActions } from "../apps/local-host/dist/judgment-rules-actions.js";
 import { openFunctionsService, seedSceneRules } from "../apps/local-host/dist/judgment-rules-host.js";
 import { watchPluginManifests } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -28,7 +30,7 @@ import {
   AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
   pluginAgentRegistration, registeredBuiltinText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
@@ -660,17 +662,45 @@ test("a scene keeps its library row but sends the calling installation's own reg
   const { service } = resource;
   const saved = service.getByKey(key)!;
   const id = sceneRulePrompt(key, a.rule.instructions).prompt_id, prompt = `${owner}/${id}`;
-  const invoke = (project_id: string) => service.invoke(key, "保留原文", { project_id, config_hash: saved.config_hash });
+  const actions = new SystemFunctionsActions(new ActionService(), h.home, { credential: () => "fixture" },
+    () => { throw new Error("no unrelated scene or action lookup"); }, undefined);
+  t.after(() => actions.dispose());
+  const reference = ruleFunctionReference(saved);
+  const expected = (rule: typeof a.rule) => hashChoiceConfig({ instructions: rule.instructions, criteria: rule.options, model: saved.model });
+  const invoke = (project_id: string, config_hash?: string) => service.invoke(key, "保留原文", { project_id, config_hash });
   for (const [project, rule] of [["project-a", a.rule], ["project-b", b.rule]] as const) {
-    await invoke(project);
+    const viewed = service.describe(key, project);
+    assert.equal(viewed.instructions, rule.instructions);
+    assert.deepEqual(viewed.criteria, rule.options);
+    assert.equal(service.getByKey(key, project)?.config_hash, expected(rule));
+    assert.equal(service.get(saved.id, project).config_hash, expected(rule));
+    assert.equal(service.list(project).find(item => item.id === saved.id)?.config_hash, expected(rule));
+    const directory = new ActionService();
+    actions.openProject(project, directory);
+    const caller: ActionCallContext = { actor_id: "owner", project_id: project, audience: "user",
+      principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke"] };
+    const action = () => directory.discover(caller).find(item => item.capability_id === reference.capability_id);
+    assert.equal(action()?.action.description, rule.instructions);
+    const result = await directory.invoke(caller, reference, { content: "保留原文" }) as { config_hash: string };
+    actions.closeProject(project);
+    assert.equal(action(), undefined, "closing a project unregisters its rule actions");
+    assert.equal(result.config_hash, expected(rule));
+    assert.equal(service.listJudgments().find(row => row.subject.project_id === project)?.function_config_hash, expected(rule));
     assert.equal(asked.at(-1)?.instructions, rule.instructions);
     assert.deepEqual(asked.at(-1)?.criteria, Object.fromEntries(rule.options.map(option => [option.key, option.description])));
   }
   assert.equal(service.getByKey(key)!.instructions, a.rule.instructions, "the first declaration remains the saved library definition");
   assert.deepEqual(definitions.prompts.uses(prompt).map(row => row.hash).sort(), [a, b].map(({ rule }) => promptHash(rule.instructions)).sort());
+  await assert.rejects(invoke("project-b", saved.config_hash), { code: "functions.version_conflict" });
+  assert.equal(asked.length, 2, "a binding to A cannot invoke B");
+  const trial = await service.preview(saved.id, "preview", undefined, undefined, "project-b");
+  assert.equal(trial.config_hash, expected(b.rule));
+  assert.equal(trial.last_preview?.config_hash, expected(b.rule));
+  assert.deepEqual(service.getByKey(key, "project-b")?.last_preview, trial.last_preview);
+  assert.equal(service.getByKey(key, "project-a")?.last_preview, null, "a trial with B's wording is not a trial of A");
+  assert.equal(service.getByKey(key)?.config_hash, saved.config_hash, "trials do not replace the original declaration");
   a.unwatch();
   definitions.unregister(owner, "project-a");
-  await service.preview(saved.id, "preview", undefined, undefined, "project-b");
   assert.equal(asked.at(-1)?.instructions, b.rule.instructions);
   assert.equal(asked.length, 3);
   await assert.rejects(invoke("project-a"), { code: "functions.provider_failed" });
@@ -692,4 +722,14 @@ test("a scene keeps its library row but sends the calling installation's own reg
   assert.deepEqual(service.getByKey(key)!.last_preview, latest);
   assert.equal(asked.length, 4);
   assert.equal(definitions.prompts.uses(prompt).length, 4, "only the request that crossed dispatch is counted");
+  onSent = undefined;
+  const f = install("project-f", "withdraw while saving");
+  await assert.rejects(service.preview(saved.id, "not kept", undefined, async () => f.unwatch(), "project-f"), { code: "functions.provider_failed" });
+  const g = install("project-g", "withdraw before recording");
+  await assert.rejects(service.invoke(key, "not recorded", { project_id: "project-g", before_result: async () => g.unwatch() }),
+    { code: "functions.provider_failed" });
+  assert.equal(service.listJudgments().length, 2, "a late withdrawal cannot write history");
+  assert.deepEqual(service.getByKey(key, "project-b")?.last_preview, trial.last_preview, "a late withdrawal cannot overwrite an earlier trial");
+  assert.equal(asked.length, 6);
+  assert.equal(definitions.prompts.uses(prompt).length, 6, "late withdrawal cannot erase a dispatch");
 });

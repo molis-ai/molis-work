@@ -87,8 +87,8 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
     mayEdit(id, caller);
   };
   return [
-    bindActionHandler(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
-    bindActionHandler(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
+    bindActionHandler(functionAuthoringActions.list, (_input, caller) => ports.read(service => ({ functions: service.list(caller.project_id ?? undefined) }))),
+    bindActionHandler(functionAuthoringActions.get, (args, caller) => ports.read(service => ({ function: service.get(args.id, caller.project_id ?? undefined) }))),
     bindActionHandler(functionAuthoringActions.create, async ({ definition, samples, ...fresh }, caller) => {
       if (definition === undefined) {
         if (samples !== undefined) throw functionsErrors.invalid("samples 只随 definition 一起带");

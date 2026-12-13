@@ -194,10 +194,10 @@ export class FunctionsStore {
    * Keeps a trial's result on the rule when it was run on the rule as it now is; a trial of a definition changed meanwhile is returned to
    * its caller but not kept (the page shows that the current rule has not been tried).
    */
-  savePreview(id: string, preview: JudgmentRulePreviewRecord): JudgmentRuleRecord {
-    const current = this.require(id);
-    if (preview.config_hash !== current.config_hash) return current;
-    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, preview.config_hash);
+  savePreview(id: string, preview: JudgmentRulePreviewRecord, storedHash: string): JudgmentRuleRecord {
+    // The effective hash in the result can belong to a different installation of this declaration.
+    // Compare and swap against the library row we actually read, never overwrite an intervening edit.
+    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, storedHash);
     return this.require(id);
   }
 

@@ -19,7 +19,7 @@ import { connectionAccess, connectionSettingsPath, connectorBindingUseId, lastCo
 
 const failures = defineErrorCodes("service", {
   account_required: "unavailable", account_choice: "conflict", account_unavailable: "unavailable", reauth_required: "forbidden",
-  method_unsupported: "invalid", scope_required: "forbidden", forbidden: "forbidden", upstream: "upstream",
+  method_unsupported: "invalid", scope_required: "forbidden", review_required: "forbidden", forbidden: "forbidden", upstream: "upstream",
 });
 
 function refuse(reason: keyof typeof failures, service: string, details?: Record<string, unknown>): never {
@@ -233,7 +233,11 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     },
     open(execution) {
       if (selection.delivery && !direct) {
-        if (caller.audience !== "agent" || !caller.reviewed_account) refuse("forbidden", id);
+        if (caller.audience !== "agent") refuse("forbidden", id);
+        if (!caller.reviewed_account) {
+          if (confirmedPost) refuse("review_required", id, { account: selection.account });
+          refuse("forbidden", id);
+        }
         caller.reviewed_account(execution.current_action!, input, selection);
       }
       const current = () => execution.assert_authority_current!();

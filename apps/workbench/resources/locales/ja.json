@@ -12,6 +12,7 @@
     "common.service.reauth-required": "サービス接続で再ログインし、接続先を確認してください。",
     "common.service.method-unsupported": "対応する方法で接続するか、接続済みの MCP ツールを使ってください。",
     "common.service.scope-required": "サービス接続でこのアカウントに権限を追加するかキーを交換してから、手動でもう一度実行してください。",
+    "common.service.review-required": "このアカウントには書き込み権限があるため、実行前にクエリの内容をご確認ください。",
     "common.service.forbidden": "対象へのアクセス権を確認してください。",
     "common.service.not-found": "対象とこのアカウントのアクセス権を確認してください。",
     "common.service.rate-limited": "リクエストが制限されているため、しばらくしてからお試しください。",

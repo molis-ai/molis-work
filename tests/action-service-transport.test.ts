@@ -413,7 +413,7 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
   const address = "https://api.notion.com/v1/search";
   assert.ok(card.fields.some(field => field.value.includes(address) && field.value.includes("notion-version: 2026-12-01")));
   assert.ok(card.fields.some(field => field.value === JSON.stringify(input)));
-  await assert.rejects(call(id, input, agent), { code: "service.forbidden" });
+  await assert.rejects(call(id, input, agent), { code: "service.review_required", text_key: "common.service.review-required" });
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { query: "different" }, reviewed), { code: "actions.offer_changed" });
   assert.deepEqual(sent, []);
@@ -448,7 +448,7 @@ test("the same upgraded account requires the exact JSON POST but runs a fixed Gr
   const input = { term: "project" };
   const authority = resolveActionAccount(home, agent, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => authority.dispose?.());
-  assert.throws(() => authority.open!({ ...agent, assert_authority_current: authority.assertCurrent }), { code: "service.forbidden" });
+  assert.throws(() => authority.open!({ ...agent, assert_authority_current: authority.assertCurrent }), { code: "service.review_required" });
   const direct = resolveActionAccount(home, person, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => direct.dispose?.());
   const port = direct.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: direct.assertCurrent });
@@ -484,7 +484,7 @@ test("Dropbox parameter headers on read and upload are exactly those approved, i
     const header = held.accountSelection!.delivery!.headers!["Dropbox-API-Arg"]!;
     assert.deepEqual(JSON.parse(header), { path });
     assert.ok(card.fields.some(field => field.value.includes("Dropbox-API-Arg: " + header)));
-    await assert.rejects(call(id, input, caller), { code: "service.forbidden" });
+    await assert.rejects(call(id, input, caller), { code: id === "dropbox.file.read" ? "service.review_required" : "service.forbidden" });
     await call(id, input, { ...caller, reviewed_account: held.reviewedAccount });
     assert.deepEqual(argumentsSent.splice(0), [header]);
   }

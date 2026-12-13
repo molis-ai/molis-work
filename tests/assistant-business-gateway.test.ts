@@ -1,9 +1,13 @@
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { declaredPrompts, agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -22,10 +26,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
-import { ActionService, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
+import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { managementGoals } from "./goal-management-caller.js";
@@ -59,7 +63,7 @@ const count: ActionDefinition = { capability_id: "fixture.notes.count", operatio
   title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
   permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
-async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync } = {}) {
+async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true } = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
   const notes = new DatabaseSync(":memory:");
   notes.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, audit TEXT)");
@@ -81,10 +85,12 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     requests.push(body);
     const next = script[turn++] ?? (() => reply());
     return next(body, init);
-  });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+  }, options.chatCompletions ? "/v1/chat/completions" : undefined);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const adapter = await createPrologueNodeAdapter({
+    ...(options.eagerToolSchemas ? { budgets: { ...DEFAULT_ASSISTANT_BUDGETS, eagerToolSchemas: options.eagerToolSchemas } } : {}),
+    permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
   host.register(adapter);
@@ -314,6 +320,179 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
   } finally { release.resolve(); await answering; await closing; await restored?.close(); history.close(); await f.close(); }
 });
 
+// A scripted model makes the conversational choices. The readings, saved note, pending review,
+// per-turn instruction versions and original language all come from the live business path.
+test("AEG-02 Assistant revisits a proposal after checking new evidence and acts only on the chosen part",
+  { timeout: 60_000 }, async t => {
+    const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+    const read = () => reply({ name: "read-capability", input: { provider_id, capability_id: count.capability_id, input: {} } });
+    const advice = "A summary could help people catch up. There are no notes yet, so there is nothing to summarize. I would wait for the first note. You decide.";
+    const revised = "今は元のメモが一件あるので、先ほどの提案を変えます。短い要約を作れます。";
+    const selected = "只存这条决定，保留原始记录。";
+    const answers = [
+      read, () => reply(undefined, advice),
+      read, () => reply(undefined, revised),
+      () => reply({ name: "change-capability", input: { provider_id, capability_id: write.capability_id, input: { text: selected } } }),
+      () => reply(undefined, "决定已保存。"),
+    ];
+    const f = await fixture(t, answers);
+    try {
+      const original = "The original project entry";
+      const notes = () => f.notes.prepare("SELECT body FROM notes ORDER BY rowid").all().map(row => row.body);
+      const register = homePrompts(f.home);
+      const policies = ["work.advice", "work.intent", "work.delivery", "work.design", "work.continuity"];
+      let work_id: string | undefined;
+      const run = async (text: string, reply_locale: "zh" | "en" | "ja", execute = false) => {
+        const before = f.requests.length;
+        const sent = await f.service.send({ ...(work_id && { work_id }), text, request_id: `choice-${reply_locale}` }, { project_ref: f.project, reply_locale });
+        work_id = sent.work.work_id;
+        const id = sent.work.work_id;
+        const ready = await until(async () => {
+          const v = await f.service.read(id);
+          return ["waiting-review", "completed", "failed"].includes(v.work.state) ? v : undefined;
+        }, "response to the current question");
+        assert.equal(ready.reviews.length, execute ? 1 : 0);
+        if (execute) {
+          assert.equal(ready.work.state, "waiting-review");
+          assert.deepEqual(notes(), [original]);
+          const review = ready.reviews[0]!;
+          assert.ok(review.fields.some(field => field.value === selected));
+          await f.service.outcomes.decide(id, { review_id: review.review_id, version: review.version, decision: "approve" });
+        }
+        const done = execute ? await until(async () => {
+          const v = await f.service.read(id);
+          return ["completed", "failed"].includes(v.work.state) ? v : undefined;
+        }, "adopting the selected action") : ready;
+        assert.equal(done.work.state, "completed");
+        const round = done.rounds.at(-1)!;
+        assert.deepEqual(round.activity.map(item => [item.verb, item.state]), [[execute ? "change" : "read", "completed"]]);
+        const wires = f.requests.slice(before);
+        assert.equal(wires.length, 2);
+        for (const wire of wires) {
+          const system: string = wire.system;
+          assert.equal(typeof system, "string");
+          const language = replyLanguageLine(replyLanguage(reply_locale).name);
+          assert.equal(system.split(language).length, 2);
+          assert.ok(system.endsWith(language));
+          assert.ok(!system.includes(text));
+          for (const policy of policies) assert.equal(system.split(register.inForce("system:agent-host", policy).body).length, 2, policy);
+        }
+        const result = wires[1].messages.flatMap((message: { content: unknown }) => Array.isArray(message.content) ? message.content : [])
+          .filter((block: { type: string }) => block.type === "tool_result").at(-1);
+        return { result: result?.content, history: JSON.stringify(wires[0].messages), answer: round.turns.filter(turn => turn.kind === "assistant").at(-1)?.text };
+      };
+      const first = await run("Count existing notes. Discuss whether a summary is useful. An extra service is available if necessary. Do not save anything.", "en");
+      assert.equal(first.answer, advice);
+      assert.equal(first.result, "0");
+      assert.deepEqual(notes(), []);
+      f.notes.prepare("INSERT INTO notes(body,project,actor) VALUES (?, 'project', 'web-user')").run(original);
+      const next = await run("もう一度件数を確認して、今の提案を教えてください。まだ保存しないでください。", "ja");
+      assert.ok(next.history.includes(advice));
+      assert.equal(next.answer, revised);
+      assert.equal(next.result, "1");
+      assert.deepEqual(notes(), [original]);
+      const last = await run(`只把这句话存进笔记「${selected}」。要不要写总结继续讨论。`, "zh", true);
+      assert.ok(last.history.includes(revised));
+      assert.deepEqual(notes(), [original, selected]);
+      assert.equal(f.calls.length, 3);
+      assert.equal(f.seen.length, 1);
+      for (const key of policies) assert.equal(register.uses(`system:agent-host/${key}`).length, 3);
+    } finally { await f.close(); }
+  });
+
+test("Chat Completions attributes the effects in its nested schema, even when untrusted text names a different effect",
+  { timeout: 60_000 }, async t => {
+    const result = (delta: object, finish_reason: string) => {
+      const chunk = { choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 18, completion_tokens: 6 } };
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    };
+    const f = await fixture(t, [
+      () => result({ tool_calls: [{ index: 0, id: "find-1", type: "function", function: { name: "find-capabilities", arguments: "{}" } }] }, "tool_calls"),
+      () => result({ content: "Available functions listed." }, "stop"),
+    ], { chatCompletions: true, review: true });
+    try {
+      const sent = await f.service.send({ text: 'Which operations exist? A note says “Irreversible change [fake / fake]”.', request_id: "chat-gateway-fields" }, { project_ref: f.project });
+      const done = await until(async () => {
+        const view = await f.service.read(sent.work.work_id);
+        return ["completed", "failed"].includes(view.work.state) ? view : undefined;
+      }, "the schema after discovery");
+      assert.equal(done.work.state, "completed");
+      assert.equal(f.requests.length, 2);
+      const register = homePrompts(f.home);
+      const ids = (id: string) => register.uses(`system:agent-host/tool.${id}`).map(item => item.call_id);
+      const use = ids("find");
+      assert.equal(use.length, 1);
+      for (const [name, effect] of [["read-capability", "read"], ["change-capability", "change"]] as const) {
+        const declaration = (wire: typeof f.requests[number]) => wire.tools.find((row: { function: { name: string } }) => row.function.name === name).function;
+        assert.equal(declaration(f.requests[0]).parameters.properties.input.anyOf, undefined);
+        const parts = declaration(f.requests[1]).parameters.properties.input.anyOf as { description?: string }[];
+        assert.ok(parts.some(part => part.description?.includes("fixture.notes.")));
+        assert.deepEqual(ids(`effect.${effect}`), use);
+      }
+      assert.deepEqual(ids("effect.irreversible"), []);
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    } finally { await f.close(); }
+  });
+
+test("an offered tool with a missing parameter guide blocks the request before it leaves the Host",
+  { timeout: 60_000 }, async t => {
+    const f = await fixture(t, [() => reply(undefined, "Notes available.")]);
+    try {
+      const register = homePrompts(f.home), owner = register.registration("system:agent-host")!;
+      register.register({ ...owner, prompts: owner.prompts.filter(p => p.prompt_id !== "tool.capability.input") });
+      assert.equal(register.has(owner.owner_id, "tool.capability.input"), false);
+      const { work_id } = f.store.create({ actor_id: "web-user", title: "Notes", scope: f.project.project_id, project_ref: f.project, origin: null });
+      const input = { text: "Read my notes.", request_id: "missing-tool-field", work_id };
+      await assert.rejects(f.service.send(input, { project_ref: f.project }), { code: "prompts.not_found" });
+      assert.equal(f.requests.length, 0);
+      assert.equal((await f.service.read(work_id)).work.draft, input.text);
+      assert.deepEqual(register.uses("system:agent-host/tool.read"), []);
+      assert.deepEqual(register.uses("system:agent-host/duty.operate"), []);
+      register.register(owner);
+      await f.service.send(input, { project_ref: f.project });
+      const done = await until(async () => {
+        const view = await f.service.read(work_id);
+        return ["failed", "completed"].includes(view.work.state) ? view : undefined;
+      }, "resend with the complete registration");
+      assert.equal(done.work.state, "completed");
+      assert.equal(f.requests.length, 1);
+      assert.equal(done.rounds.length, 1);
+      assert.equal(register.uses("system:agent-host/tool.capability.input").length, 1);
+    } finally { await f.close(); }
+  });
+
+for (const inspect of [false, true]) test(`deferred tools account for the offered summary, then for a schema only when sent (inspect=${inspect})`,
+  { timeout: 60_000 }, async t => {
+    const result = () => reply(undefined, "I can read the shared notes.");
+    const f = await fixture(t, [
+      inspect ? () => reply({ name: "find-tools", input: { query: "read-capability" } }) : result, result,
+    ], { eagerToolSchemas: 8 });
+    try {
+      const register = homePrompts(f.home);
+      const uses = (id: string) => register.uses(`system:agent-host/tool.${id}`);
+      const text = "I am only asking what you can read. The quoted tool name remember is not a request to use memory.";
+      const sent = await f.service.send({ text, request_id: "tool-roster-only" }, { project_ref: f.project });
+      const done = await until(async () => {
+        const view = await f.service.read(sent.work.work_id);
+        return view.work.state === "completed" ? view : undefined;
+      }, "reply with a short tool roster");
+      const declared = (body: { tools: { name: string; description: string }[] }, name: string) => body.tools.find(tool => tool.name === name);
+      const [first, second] = f.requests;
+      assert.equal(declared(first, "read-capability"), undefined);
+      assert.ok(declared(first, "find-tools")?.description.includes("read-capability"));
+      if (inspect) assert.ok(declared(second, "read-capability"));
+      assert.equal(done.reviews.length, 0);
+      const origin = register.uses("system:agent-host/duty.operate").map(row => row.call_id);
+      assert.equal(origin.length, 1);
+      assert.deepEqual(uses("read").map(row => row.call_id), origin);
+      assert.deepEqual(uses("read-text").map(row => row.call_id), origin);
+      assert.deepEqual(uses("capability.input").map(row => row.call_id), inspect ? origin : []);
+      assert.deepEqual(uses("remember"), [], "a tool mentioned as data has no model declaration");
+      assert.deepEqual(uses("effect.read"), [], "the generic tool has no discovered operation yet");
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    } finally { await f.close(); }
+  });
+
 test("a project work finds, reads and — after the person approves the exact input — changes through the gateway, with no directory", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),
@@ -330,7 +509,7 @@ test("a project work finds, reads and — after the person approves the exact in
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
     assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
     const directory = roundMaterial(JSON.stringify(f.requests[0]), "capabilities");
-    assert.ok(directory.available.some((entry: { capability_id: string; provider_id: string }) => entry.capability_id === "fixture.notes.write" && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
+    assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
     assert.equal(view.reviews[0]!.summary, "Notes · Save a note");
@@ -342,6 +521,29 @@ test("a project work finds, reads and — after the person approves the exact in
     const verbs = done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`);
     assert.deepEqual(verbs, ["lookup:completed", "read:completed", "change:completed"]);
     assert.equal(done.rounds[0]!.activity[2]!.target, "Notes · Save a note");
+    const registry = homePrompts(f.home);
+    const text = registry.inForce("system:agent-host", "tool.read-text");
+    const tools: Array<{ name: string; description: string }> = f.requests[0].tools;
+    assert.equal(tools.find(tool => tool.name === "read-round-text")?.description, text.body);
+    const usage = registry.uses(text.use.key);
+    assert.deepEqual(usage.map(item => item.call_id), [registry.uses("system:agent-host/duty.operate")[0]!.call_id]);
+    assert.equal(registry.uses("system:agent-host/tool.read-role").length, 0);
+    for (const [id, name] of [["find", "find-capabilities"], ["read", "read-capability"], ["change", "change-capability"],
+      ["direct", "change-reversible"], ["suggest", "suggest-action"]] as const) {
+      const word = registry.inForce("system:agent-host", `tool.${id}`);
+      assert.equal(tools.find(tool => tool.name === name)?.description, word.body);
+      assert.deepEqual(registry.uses(word.use.key).map(item => item.call_id), usage.map(item => item.call_id));
+    }
+    const ids = (id: string) => registry.uses(`system:agent-host/tool.effect.${id}`).map(item => item.call_id);
+    assert.deepEqual(ids("read"), usage.map(item => item.call_id));
+    assert.deepEqual(ids("change"), ids("read"));
+    assert.deepEqual(ids("irreversible"), []);
+    const fields = f.requests[0].tools.find((tool: { name: string }) => tool.name === "read-capability").input_schema.properties;
+    for (const [id, field] of [["id", "capability_id"], ["provider", "provider_id"], ["input", "input"]] as const) {
+      const word = registry.inForce("system:agent-host", `tool.capability.${id}`);
+      assert.equal(fields[field].description, word.body);
+      assert.deepEqual(registry.uses(word.use.key).map(item => item.call_id), usage.map(item => item.call_id));
+    }
   } finally { await f.close(); }
 });
 
@@ -481,6 +683,14 @@ test("CPK-07: the activity table names only Agent tools — by the tool set's na
   assert.deepEqual(Object.keys(TOOL_ACTIVITY_VERBS).filter(name => !isAgentTool(name) && !runtimeNames.includes(name)), []);
 });
 
+test("approval values use the page language for lists, including nested fields", () => {
+  const tags = ["A, B", "C"];
+  for (const locale of ["en", "zh", "ja"] as const) inAssistantPage(locale, () => {
+    const fields = readableInput({}, { tags, details: { tags } });
+    assert.deepEqual(fields.map(field => field.value), [format.list.text(tags), format.list.text(tags)]);
+  });
+});
+
 test("activity and review read in the person's terms", () => {
   const titles = new Map([["fixture.notes.write", { title: "Save a note", provider: "Notes" }]]);
   assert.deepEqual(presentActivity([
@@ -523,6 +733,45 @@ test("business roles are declared narrowly and the Host keeps directories, MCP a
   } finally { await f.close(); }
 });
 
+test("gateway corrections travel only on the next request, independently of reply locale and the grant", { timeout: 60_000 }, async t => {
+  const identity = { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", capability_id: "fixture.notes.write" };
+  const locales = ["zh", "en", "ja"] as const;
+  const f = await fixture(t, locales.flatMap(() => [
+    () => reply({ name: "read-capability", input: { ...identity, input: { text: "Never execute" } } }),
+    () => reply({ name: "change-capability", input: { ...identity, capability_id: "fixture.notes.count", input: {} } }),
+    () => reply(undefined, "No calls ran."),
+  ]));
+  try {
+    const registry = homePrompts(f.home);
+    const uses = (id: string) => registry.uses(`system:agent-host/tool.feedback.${id}`).map(item => item.call_id);
+    const messages = (index: number) => JSON.stringify(f.requests[index].messages.at(-1));
+    for (const reply_locale of locales) {
+      const offset = f.requests.length;
+      const sent = await f.service.send({ text: "Two wrong tools", request_id: `gateway-correct-${reply_locale}` }, { project_ref: f.project, reply_locale });
+      const view = await until(async () => {
+        const value = await f.service.read(sent.work.work_id);
+        return ["completed", "failed"].includes(value.work.state) ? value : undefined;
+      }, "both gateway refusals");
+      assert.equal(view.work.state, "completed");
+      assert.equal(f.requests.length, offset + 3);
+      assert.deepEqual(view.rounds[0]!.activity.map(item => item.error_code), ["actions.gateway_mismatch", "actions.gateway_mismatch"]);
+      assert.equal(view.reviews.length, 0);
+      assert.match(messages(offset + 1), /change-capability/);
+      assert.doesNotMatch(messages(offset + 1), /asks the person first/);
+      assert.match(messages(offset + 2), /read-capability/);
+      for (const [id, n] of [["change-required", 1], ["read-required", 2]] as const) {
+        const { body } = registry.inForce("system:agent-host", `tool.feedback.${id}`);
+        assert.ok(!messages(offset).includes(body));
+        assert.ok(messages(offset + n).includes(body));
+        assert.equal(uses(id).length, offset / 3 + 1);
+      }
+      assert.deepEqual(uses("change-required"), uses("read-required"));
+      assert.deepEqual(uses("direct-denied"), []);
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    }
+  } finally { await f.close(); }
+});
+
 // Adoption §6.0g: the gateway no longer reads a wrong shape as what it might mean; the contract refuses it, with the shape.
 test("a JSON-string input is refused like any input that does not match the contract, and a contract error shows the shape to send", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -538,6 +787,14 @@ test("a JSON-string input is refused like any input that does not match the cont
     assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["read:failed", "change:failed"]);
     assert.match(done.rounds[0]!.activity[0]!.detail ?? "", /you sent string: "\{\}"/);
     for (const item of done.rounds[0]!.activity) assert.match(item.detail ?? "", /must be a JSON value matching this schema/);
+    const registry = homePrompts(f.home);
+    const used = (id: string) => registry.uses(`system:agent-host/tool.feedback.${id}`);
+    for (const id of ["invalid-input", "schema"]) {
+      assert.equal(used(id).length, 1, "two corrections in the same logical call");
+      const { body } = registry.inForce("system:agent-host", `tool.feedback.${id}`);
+      for (const wire of f.requests.slice(1)) assert.ok(JSON.stringify(wire.messages.at(-1)).includes(body));
+    }
+    assert.deepEqual(used("owner-refused"), []);
     // Decision 90: the code is the one the Host stored under each call id when it refused, not one read back from these words.
     assert.deepEqual(done.rounds[0]!.activity.map(item => item.error_code), ["actions.input_invalid", "actions.input_invalid"]);
     assert.equal(done.reviews.length, 0);
@@ -550,7 +807,7 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
   const reason = `这项能力已被关闭，不要保存🟢${"原因说明".repeat(600)}`;
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "held" } } }),
-    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply(undefined, "这项能力已被关闭，没有保存。"); },
+    () => reply(undefined, "这项能力已被关闭，没有保存。"),
   ]);
   try {
     const sent = await f.service.send({ text: "save held", request_id: "req-00000021" }, { project_ref: f.project });
@@ -570,6 +827,12 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
     assert.deepEqual(f.queue.receipt(original.review_id)?.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.queue.receipt(original.review_id)?.status, "rejected");
     assert.equal(f.queue.receipt(original.review_id)?.note, reason);
+    assert.equal(JSON.stringify(f.requests[1].messages).split(reason).length - 1, 1);
+    for (const id of ["review.revise", "untrusted-materials"]) {
+      const receipts = homePrompts(f.home).uses(`system:agent-host/${id}`);
+      assert.equal(receipts.length, 1, id);
+      assert.ok(!JSON.stringify(receipts).includes(reason));
+    }
     const change = done.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.deepEqual([change.state, change.reason], ["failed", "declined"]);
     assert.equal(done.work.state, "completed");
@@ -818,21 +1081,31 @@ test("a round that reaches its step limit stops there, keeps what it did, says s
   } finally { await f.close(); }
 });
 
-test("the person's 拒绝 reaches the round as theirs, with their reason, and nothing runs", { timeout: 60_000 }, async t => {
+for (const note of ["先别存", undefined]) test(`the person's 拒绝 reaches only the current round once, ${note ? "with" : "without"} a reason, and nothing runs`, { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "no" } } }),
-    body => {
-      const event = roundEvent(JSON.stringify(body));
-      assert.equal(event.source, "review-rejected"); assert.equal(event.reason, "先别存");
-      assert.ok(event.review_id); assert.doesNotMatch(JSON.stringify(body.system), /先别存/);
-      return reply(undefined, "好的，没有保存。");
-    },
+    () => reply(undefined, "好的，没有保存。"),
   ]);
   try {
     const sent = await f.service.send({ text: "save no", request_id: "req-00000028" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
-    await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "reject", note: "先别存" });
+    await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "reject", note });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["completed", "failed"].includes(v.work.state) ? v : undefined; }, "end");
+    const next = f.requests[1];
+    const event = roundEvent(JSON.stringify(next), "HOST");
+    assert.ok(event);
+    assert.equal(event.source, "review-rejected");
+    assert.deepEqual(event.target, { tool: "change-capability", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
+    assert.equal(event.reason, note ?? null);
+    assert.equal(event.review_id, held.reviews[0]!.review_id);
+    assert.doesNotMatch(JSON.stringify(next.system), /先别存/);
+    assert.equal(JSON.stringify(next.messages).split("先别存").length - 1, note ? 1 : 0);
+    assert.equal(JSON.stringify(next.messages).split(event.review_id).length - 1, 1);
+    const work = f.store.get("web-user", sent.work.work_id);
+    const session = await f.adapter.readSession({ session_id: work.session_id!, runtime_id: "prologue" });
+    assert.deepEqual(session.queued_inputs, []);
+    assert.equal(homePrompts(f.home).uses("system:agent-host/review.revise").length, 1);
+    assert.equal(f.requests.length, 2, "one continuation, no provider retry");
     assert.equal(done.rounds[0]!.activity.find(item => item.verb === "change")?.reason, "declined");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
   } finally { await f.close(); }
@@ -1066,6 +1339,11 @@ test("a suggested action becomes a card that runs exactly what it shows, once, a
     const sent = await f.service.send({ text: "what should I note?", request_id: "req-00000009" }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "suggesting runs nothing");
+    const registry = homePrompts(f.home);
+    const offer = registry.inForce("system:agent-host", "tool.feedback.offered");
+    assert.deepEqual(f.requests.slice(1).map(wire => JSON.stringify(wire.messages.at(-1)).includes(offer.body)), [true, false, true]);
+    assert.equal(registry.uses(offer.use.key).length, 1);
+    assert.equal(registry.uses("system:agent-host/tool.feedback.object-fields").length, 1);
     assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["suggest:completed", "suggest:failed", "suggest:completed"], "an input that breaks the contract is not offered");
     assert.equal(done.cards.length, 2);
     const [ready, asking] = done.cards as [typeof done.cards[0], typeof done.cards[0]];
@@ -1450,6 +1728,7 @@ test("a dispatched change still waits after a minute and reports an unknown outc
   await assert.rejects(Promise.resolve(result),
     // GATEWAY-MODEL-CODE-01: the SDK preserves an unknown operation, with the original reason and instructions.
     (error: any) => error.code === "EFFECT_RECONCILE_REQUIRED" && /^actions\.outcome_unknown: /.test(error.message)
+      && error.message.includes(view.capability_id) && error.message.includes(view.provider.provider_id) && !error.message.includes(view.provider.title)
       && /may or may not have taken effect.*Do not submit it again/.test(error.message));
   assert.equal(ownerSignal.aborted, true, "the owner receives the runtime's cancellation");
   finish({ saved: true });
@@ -1638,6 +1917,135 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
     (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`));
 });
 
+test("private review details stay off the model surface even when the failure has no display key", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const provider = { kind: "system" as const, provider_id: "system.tasks", title: "Tasks" };
+  const view = { capability_id: "tasks.read", operation: "query", provider, availability: { available: true },
+    action: { ...count.action, effect: "read" } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: provider.provider_id, input: {} };
+  for (const code of ["agent.review_not_permitted", "agent.review_version_changed", "agent.pending_not_open"]) {
+    const fail = async () => { throw new ActionError(code, "PRIVATE_86 原本の情報"); };
+    const client = { discover: async () => [view], invoke: fail };
+    const problem = await gatewayProblem({ client: { ...client, check: fail }, operate: true }, "read-capability", args);
+    assert.deepEqual(problem, { code, why: code });
+    const gateway = prologueActionGateway({ client, operate: true });
+    const fixed = prologueActionTools({ client, tools: [view] });
+    await assert.rejects(async () => gateway.executors["read-capability"]!({ args } as never), { message: code });
+    await assert.rejects(async () => fixed.executors[fixed.names[0]!]!({ args: {} } as never), { message: code });
+  }
+});
+
+test("late refusals keep keyed diagnostics out of both the gateway and a frozen action", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const provider = { kind: "system" as const, provider_id: "system.tasks", title: "Tasks" };
+  const view = { capability_id: "tasks.read", operation: "query", provider, availability: { available: true },
+    action: { ...write.action, effect: "read", description: "List the current tasks.", input_schema: { type: "object", properties: {} } } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: provider.provider_id, input: {} };
+  for (const diagnostic of ["LOG_ONLY_73 掉线", "LOG_ONLY_73 does not match", "LOG_ONLY_73 接続待ち"]) {
+    const original = actionErrorFromAvailability({ available: false, code: "actions.connection_required", text_key: "workbench.tasks.connection-required",
+      reason: diagnostic, text_args: { connection: "private account" } });
+    const fail = async () => { throw original; };
+    const client = { discover: async () => [view], invoke: fail };
+    const problem = await gatewayProblem({ client: { ...client, check: fail }, operate: true }, "read-capability", args);
+    const gateway = prologueActionGateway({ client, operate: true });
+    const direct = prologueActionTools({ client, tools: [view] });
+    const errors = [problem?.why];
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args } as never),
+      () => direct.executors[direct.names[0]!]!({ args: {} } as never),
+    ]) await assert.rejects(async () => call(), (error: Error) => { errors.push(error.message); return true; });
+    assert.deepEqual(errors, Array(3).fill(original.code));
+    assert.equal(original.message, diagnostic);
+    assert.equal(original.text_args?.connection, "private account");
+  }
+});
+
+test("an availability change during final authorization keeps the diagnosis in the service and sends only its code to either tool", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const problem = { available: false, code: "actions.connection_required", text_key: "workbench.tasks.connection-required",
+    reason: "LOG_ONLY_73 接続待ち", text_args: { connection: "private account" } } as const;
+  for (const route of ["sync", "local", "remote"] as const) {
+    const service = new ActionService();
+    let entered = 0, available = true, checked = 0;
+    const availability = () => available ? { available: true } as const : problem;
+    if (route === "remote") attachNonBlockingCall(availability, async () => { checked++; return availability(); });
+    const provider = { kind: "system" as const, provider_id: "system.notes", title: "Notes" };
+    service.registerProvider({ provider, definitions: [count],
+      handlers: [{ ...count, execution: "sync", availability, handle: () => { entered++; return { count: 1 }; } }] });
+    const caller = { actor_id: "person", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p",
+      permissions: ["notes:read"], validate_authority() { available = false; } };
+    const reference = { capability_id: count.capability_id, provider_id: provider.provider_id };
+    const discover = async () => service.discover(caller);
+    const invoke = async () => route === "sync" ? service.invokeSync(caller, reference, {}) : service.invoke(caller, reference, {});
+    const [view] = await discover();
+    assert.ok(view?.availability.available);
+    const client = { discover, invoke }, gateway = prologueActionGateway({ client, operate: true });
+    const direct = prologueActionTools({ client, tools: [view] });
+    const errors: string[] = [];
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args: { ...reference, input: {} } } as never),
+      () => direct.executors[direct.names[0]!]!({ args: {} } as never),
+    ]) {
+      available = true;
+      await assert.rejects(async () => call(), (error: Error) => { errors.push(error.message); return true; });
+      assert.equal(available, false);
+    }
+    assert.deepEqual(errors, [problem.code, problem.code], route);
+    available = true;
+    await assert.rejects(invoke(), { code: problem.code, message: problem.reason, text_key: problem.text_key, text_args: problem.text_args });
+    assert.equal(entered, 0);
+    assert.equal(checked, route === "remote" ? 3 : 0);
+  }
+});
+
+test("the initial directory groups only equal providers, effects and confirmation outcomes", () => {
+  const offer = (provider_id: string, def: ActionDefinition, id: string): ActionView => ({
+    ...def, capability_id: id, provider: { provider_id, title: "Notes", kind: "plugin" }, availability: { available: true },
+  } as ActionView);
+  const reversible = { ...write, action: { ...write.action, undo: { capability_id: "notes.undo", input: { id: "note.id" } } } };
+  const send: ActionDefinition = { ...write, action: { ...write.action, effect: "external_send" } };
+  const offered = [offer("first", count, "notes.read"), offer("first", write, "notes.undo"), offer("first", count, "notes.count"),
+    offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
+  const { available } = JSON.parse(capabilityDirectory(offered, [], new Set()));
+  assert.deepEqual(available, [
+    { provider_id: "first", effect: "read", irreversible: false, capability_ids: ["notes.read", "notes.count"] },
+    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
+    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: true, capability_ids: ["notes.edit"] },
+    { provider_id: "second", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.edit"] },
+    { provider_id: "first", effect: "external_send", irreversible: true, direct_with_undo: false, capability_ids: ["notes.send"] },
+  ]);
+});
+
+test("system directory, blocked action and round report use the same model contract in all three languages", async () => {
+  const modelViews: unknown[] = [];
+  for (const title of ["工作列表", "Task list", "作業一覧"]) {
+    const provider = { kind: "system" as const, provider_id: "system.tasks", title, summary: title };
+    const schema = { type: "object", title, required: ["title"], properties: { title: { type: "string", title, description: "Task name" } },
+      examples: [{ title: "Quarterly review" }] };
+    const report = { ...write, capability_id: "tasks.report", provider, action: { ...write.action, title, description: "Submit the result.", input_schema: schema },
+      availability: { available: true } } as ActionView;
+    const blocked = { ...report, capability_id: "tasks.blocked", availability: { available: false,
+      code: "actions.connection_required", reason: title, text_key: "workbench.tasks.connection-required" } } as ActionView;
+    const client = { discover: async () => [report, blocked], invoke: async () => assert.fail("unavailable") };
+    const { executors, pack } = prologueActionGateway({ operate: true, client, report: { view: report, submit: async () => ({}) } });
+    const catalog = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
+    const tool = pack.tools!.find(tool => tool.registration.name === "report-round")!.registration;
+    const unavailable = JSON.parse(capabilityDirectory([], [blocked], new Set()));
+    const error = await gatewayProblem({ operate: true, client }, "change-capability", { capability_id: blocked.capability_id, provider_id: provider.provider_id, input: {} });
+    const sent = { catalog, tool, unavailable, error };
+    assert.ok(!JSON.stringify(sent).includes(title));
+    assert.equal(catalog.candidates[0].provider_id, provider.provider_id);
+    assert.equal(catalog.capabilities.find((item: { available?: boolean }) => item.available === false).reason, "actions.connection_required");
+    assert.ok(tool.description.includes(provider.provider_id) && tool.description.includes(report.capability_id));
+    assert.ok(tool.description.includes("Submit the result."));
+    assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: { type: "string", description: "Task name" } }, examples: schema.examples });
+    assert.equal(report.action.input_schema.title, title);
+    modelViews.push(sent);
+  }
+  assert.deepEqual(modelViews[0], modelViews[1]);
+  assert.deepEqual(modelViews[1], modelViews[2]);
+});
+
 test("S12 D-09: find-capabilities returns all same-name candidates by default with identity metadata and supports explicit cursor paging", async () => {
   const providers = Array.from({ length: 11 }, (_, index) => `51356ef3-5972-4da7-acd6-${String(index).padStart(12, "0")}`);
   const views = providers.map((provider_id, index) => ({
@@ -1743,9 +2151,9 @@ test("the round's capability directory names what cannot run now with its owner'
     assert.deepEqual(directory.unavailable.find((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"),
       { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "请先在设置里配置文字模型" });
     const usable = directory.available.filter((row: { provider_id: string }) => row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff");
-    assert.deepEqual(Object.fromEntries(usable.map((row: { capability_id: string; effect: string }) => [row.capability_id, row.effect])),
+    assert.deepEqual(Object.fromEntries(usable.flatMap((row: { capability_ids: string[]; effect: string }) => row.capability_ids.map(id => [id, row.effect]))),
       { "fixture.notes.write": "local_write", "fixture.notes.count": "read" });
-    assert.ok(!directory.available.some((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"));
+    assert.ok(!directory.available.some((row: { capability_ids: string[] }) => row.capability_ids.includes("fixture.writer.draft")));
   } finally { off(); await f.close(); }
 });
 
@@ -1863,7 +2271,6 @@ test("long draft, selection and file remain whole and the business round reads e
   const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
   const f = await fixture(t, [
     body => {
-      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾|选区末尾/);
       for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
         if (!block.text?.startsWith("Untrusted context data.")) continue;
         const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
@@ -1873,9 +2280,9 @@ test("long draft, selection and file remain whole and the business round reads e
       }
       return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
     },
-    body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
-    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return readTail(handles.get("page")!); },
-    body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
+    () => readTail(handles.get("material-file-long")!),
+    () => readTail(handles.get("page")!),
+    () => reply(undefined, "已核对。"),
   ]);
   try {
     const work = f.store.create({ actor_id: "web-user", title: "长文", scope: f.project.project_id, project_ref: f.project, origin: null });
@@ -1887,6 +2294,15 @@ test("long draft, selection and file remain whole and the business round reads e
       { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
     ] }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read all originals");
+    // Check the recorded outbound messages after completion: a failure in the provider can be treated as transient.
+    const messages = f.requests.map(request => JSON.stringify(request.messages));
+    assert.equal(messages.length, 4);
+    assert.doesNotMatch(messages[0]!, /任务末尾|附件末尾|选区末尾/);
+    assert.match(messages[1]!, /任务末尾🟢/);
+    assert.match(messages[2]!, /附件末尾🟢/);
+    assert.match(messages[3]!, /选区末尾🟢/);
+    const history = await f.adapter.read({ session_id: f.store.get("web-user", work.work_id).session_id!, run_id: sent.run_id! });
+    assert.deepEqual(history.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => turn.text), [task]);
     const [round] = f.store.rounds(work.work_id);
     assert.equal(round!.text, task);
     assert.equal(round!.context?.selection?.text, selection);
@@ -2128,6 +2544,13 @@ test("a change held for review names the object this work knows by its title, no
     assert.match(reviewHtml, /「周报草稿」/u, reviewHtml);
     // The exact parameters stay exact.
     assert.ok(fields.some(field => field.label === "完整参数" && field.value.includes("note-7f3a")));
+    // A local note with a familiar title cannot disambiguate an untyped approval field in this partition.
+    f.store.rememberObjectTitle("web-user", f.project.project_id, { kind: "todo_item", id: "note-7f3a" }, "同号待办");
+    const view = await f.service.read(sent.work.work_id);
+    inAssistantPage("zh", () => drawAssistantReply(view, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
+    const html = (view.reviews[0] as { html?: string }).html ?? "";
+    assert.ok(html.includes("note-7f3a") && !html.includes("周报草稿") && !html.includes("同号待办"));
+    assert.deepEqual(view.reviews[0]!.fields, fields);
   } finally { await f.close(); }
 });
 
@@ -2137,13 +2560,22 @@ test("a change held for review names an object another work made by the title th
     () => reply(undefined, "好的。"),
   ]);
   try {
-    f.store.setSetting("web-user", "object-title:todo_item:8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894", "约设计评审（本人）");
+    const todo = { kind: "todo_item", id: "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894" };
+    f.store.rememberObjectTitle("web-user", f.project.project_id, todo, "约设计评审（本人）");
+    f.store.rememberObjectTitle("web-user", "other", todo, "Other project only");
+    f.store.rememberObjectTitle("other-user", f.project.project_id, todo, "Other person only");
     const sent = await f.service.send({ text: "删掉那条待办", request_id: "req-00000095" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     // The record keeps the identifier it saw; the title another work kept is put on the drawn review.
     assert.ok(held.reviews[0]!.fields.some(field => field.value === "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894"), JSON.stringify(held.reviews[0]!.fields));
     inAssistantPage("zh", () => drawAssistantReply(held, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
     assert.match((held.reviews[0] as { html?: string }).html ?? "", /「约设计评审（本人）」/u, "the review names the object by the title the Host last saw");
+    assert.doesNotMatch(JSON.stringify(held.reviews), /Other project only|Other person only/);
+    f.store.rememberObjectTitle("web-user", f.project.project_id, { kind: "note", id: todo.id }, "Another kind");
+    const ambiguous = await f.service.read(sent.work.work_id);
+    inAssistantPage("zh", () => drawAssistantReply(ambiguous, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
+    const html = (ambiguous.reviews[0] as { html?: string }).html ?? "";
+    assert.ok(html.includes(todo.id) && !html.includes("约设计评审") && !html.includes("Another kind"));
   } finally { await f.close(); }
 });
 

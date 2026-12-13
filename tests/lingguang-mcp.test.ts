@@ -48,7 +48,7 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
     assert.deepEqual((await call(b, "lingguang.list", {})).items, []);
     assert.equal((await b.callTool({ name: "lingguang.get", arguments: { id: spark.id } })).isError, true);
     assert.equal((await reader.callTool({ name: "lingguang.create", arguments: { title: "Denied" } })).isError, true);
-    await call(a, "lingguang.update", { id: spark.id, body: "Updated", expected_updated_at: spark.updated_at });
+    await call(a, "lingguang.update", { id: spark.id, body: "Updated" });
     const { conversation } = await call(a, "lingguang.conversation.open", { spark_ids: [spark.id] });
     const result = await call(a, "lingguang.conversation.message", { id: conversation.id, body: "Next step?" });
     assert.equal(result.messages.at(-1).role, "assistant");

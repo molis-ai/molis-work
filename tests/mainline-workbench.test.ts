@@ -1,3 +1,4 @@
+import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -156,8 +157,11 @@ test("MLN-16: an Assistant conversation started in a work item belongs to it, ge
 
   // Prompt for item-a includes item name and held material reference.
   const itemAPrompt = requests.find((body) => body.includes("先核对首版发布项")) ?? "";
-  assert.match(itemAPrompt, /首版发布清单/, "round prompt receives verified work item title");
-  assert.match(itemAPrompt, /note:n1/, "round prompt receives held object reference");
+  assert.deepEqual(roundMaterial(itemAPrompt, "work-item:item-a"), {
+    item_id: "item-a", name: "首版发布清单", held: [{ kind: "note", id: "n1" }], related: [],
+  }, "round receives the verified item and its typed resource reference");
+  assert.equal(roundMaterial(itemAPrompt, "work-item:item-b"), undefined);
+  assert.doesNotMatch(roundParts(itemAPrompt).role, /首版发布清单|客户方案定稿/);
 
   // Said in that conversation it goes on, still in item-a; said with no conversation named it is a new one in item-a.
   const a2 = await service.send({ text: "补一条回滚步骤", work_id: a1.work.work_id, request_id: "req-mln16-a2" }, { project_ref: projectRef });

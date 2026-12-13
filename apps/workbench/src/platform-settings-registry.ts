@@ -76,9 +76,9 @@ const ROW_GROUP = {
   runtimes: "workbench.settings-sections.tools-and-access",
   authorizations: "workbench.settings-sections.permissions",
 } as const;
-export const settingsGroupLabel = (id: string) => t.text(ROW_GROUP[id as keyof typeof ROW_GROUP]);
-export const settingsPageTitle = (id: string) => t.text(PAGE_TITLE[id as keyof typeof PAGE_TITLE]);
-export const settingsRowLabel = (id: string) => t.text(ROW_LABEL[id as keyof typeof ROW_LABEL]);
+export const settingsGroupLabel = (id: keyof typeof ROW_GROUP) => t.text(ROW_GROUP[id]);
+export const settingsPageTitle = (id: keyof typeof PAGE_TITLE) => t.text(PAGE_TITLE[id]);
+export const settingsRowLabel = (id: keyof typeof ROW_LABEL) => t.text(ROW_LABEL[id]);
 
 const SECTIONS = [
   // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app) and what went wrong.
@@ -110,7 +110,7 @@ const SECTIONS = [
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: PAGE_TITLE.runtimes, query: "client client_custom q filter",
     row: { label: ROW_LABEL.runtimes, icon: "terminal", group: ROW_GROUP.runtimes, order: 55 } },
-  // authorizations (with the local folders in it): settings-local-directories.ts reads plugin.
+  // settings-authorizations.ts lists local directory grants in the Folders group.
   { id: "authorizations", title: PAGE_TITLE.authorizations, query: "view plugin",
     row: { label: ROW_LABEL.authorizations, icon: "lock", group: ROW_GROUP.authorizations, order: 60 } },
   // Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
@@ -124,17 +124,17 @@ export type PlatformSettingsPage = SectionPage<Declared>;
 type SectionHelp<S extends Declared> = S extends { readonly help: infer H extends string } ? H : SectionPage<S>;
 export type PlatformSettingsHelpId = SectionHelp<Declared> | ProjectSettingsPage | "judgment-rules";
 /** A section with its own row in the directory. */
-export type ListedSettingsSection = PlatformSettingsSection & { readonly row: NonNullable<PlatformSettingsSection["row"]> };
+export type ListedSettingsSection = Extract<Declared, { readonly row: unknown }>;
 
 export const PLATFORM_SETTINGS_REGISTRY: readonly PlatformSettingsSection[] = SECTIONS;
 
 export const listedSettingsSections = (): readonly ListedSettingsSection[] =>
-  PLATFORM_SETTINGS_REGISTRY.filter((section): section is ListedSettingsSection => section.row !== undefined);
+  SECTIONS.filter(section => "row" in section);
 
 export const settingsSectionPage = (section: PlatformSettingsSection): PlatformSettingsPage => (section.page ?? section.id) as PlatformSettingsPage;
 
-const byPage = new Map(PLATFORM_SETTINGS_REGISTRY.map(section => [settingsSectionPage(section) as string, section]));
-export const platformSettingsPage = (page: string): PlatformSettingsSection | undefined => byPage.get(page);
+const byPage = new Map<string, Declared>(SECTIONS.map(section => [settingsSectionPage(section), section]));
+export const platformSettingsPage = (page: string) => byPage.get(page);
 
 /** The address a settings section is served from: every platform page lives under /settings. */
 export const settingsSectionPath = (id: string): string => `/settings/${id}`;
@@ -170,7 +170,10 @@ export const PLATFORM_SETTINGS_QUERY: Readonly<Record<string, string>> = named(s
 export const PLATFORM_SETTINGS_HASHES: Readonly<Record<string, string>> = named(section => section.hash);
 
 /** A platform settings page's help topic. */
-export const platformSettingsHelp = (page: string): string => platformSettingsPage(page)?.help ?? page;
+export function platformSettingsHelp(page: string): string {
+  const section = platformSettingsPage(page);
+  return section && "help" in section ? section.help : page;
+}
 
 /** Whether a section id or a page is the platform's, so no plugin's settings page may take it. */
 const platformNames: ReadonlySet<string> = new Set(PLATFORM_SETTINGS_REGISTRY.flatMap(section => [section.id, settingsSectionPage(section)]));

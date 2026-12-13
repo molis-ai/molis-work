@@ -140,6 +140,22 @@ test("CU-G09: the Window menu names the app's other windows, and the typed menu 
   // A window that shows Molis Work is neither offered nor reachable by menu: S-25, tests/security-invariants-computer-driver.test.ts.
 });
 
+test("CU-G09: Traditional Chinese Window menu offers only enabled windows by their original path", async () => {
+  const calls: Call[] = [];
+  const driver = new ComputerDriver(desk({
+    windows: ["Notes", "想法", "草稿"], menus: ["檔案", "視窗", "輔助說明"],
+    windowMenuItems: [{ title: "想法" }, { title: "草稿", enabled: false }, { title: "縮到最小" }],
+    calls,
+  }));
+  const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
+  assert.deepEqual(calls.find(call => call.op === "observe.menus")?.payload?.path, ["視窗"]);
+  assert.match(text, /想法/);
+  assert.doesNotMatch(text, /草稿/);
+  assert.doesNotMatch(text, /縮到最小/);
+  await performSurface(driver.surface(), { what: "menu", path: ["視窗", "想法"] }, TEST_CONTEXT);
+  assert.deepEqual(calls.find(call => call.op === "input.menu")?.payload?.path, ["視窗", "想法"]);
+});
+
 test("CU-G09: a sheet keeps its actual role and control name", async () => {
   const driver = new ComputerDriver(desk({ nodes: [{ role: "AXSheet", name: "保存", depth: 0, frame: [0, 0, 100, 50] }] }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));

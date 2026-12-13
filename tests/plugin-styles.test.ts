@@ -19,6 +19,8 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
+import { renderListDetailStage, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // PG-070 / 113-B1: every framed plugin serves its full stylesheet solely inside its opaque srcdoc frame
 // (`/assets/molis-work-plugins/<id>.css`), plus any declarative `manifest.ui.style_features`. Zero built-in
@@ -261,6 +263,17 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   assert.doesNotMatch(withoutGoals, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|molis-work-plugins\/${builtinPluginUuid("goals")}\.css`), "PEQ-08: projects without Goals do not link goals.css");
   assert.doesNotMatch(withGoals, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`), "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("goals"), "Goals")), `${link(builtinPluginUuid("goals"))}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
+});
+
+test("91-0c a plugin that declares the list-stage feature gets rules for every part the SDK list stage and selection bar draw", () => {
+  assert.deepEqual(sanitizePluginFrameStyleFeatures(["list-stage"]), ["list-stage"]);
+  const sheet = pluginFrameServedStylesheet("feature-list-stage");
+  assert.ok(sheet);
+  const markup = renderListDetailStage({ label: "list", list: "", detail: "" }) + renderSelectionBar({ count: "1", actions: "", clearLabel: "clear", label: "selection" });
+  const parts = new Set([...markup.matchAll(/class="([^"]+)"/gu)].flatMap(match => match[1].split(/\s+/u))
+    .filter(name => /^mw-(?:stage-list-detail|selection-bar)/u.test(name)));
+  assert.ok(parts.size > 4);
+  for (const name of parts) assert.ok(sheet.includes(`.${name} `) || sheet.includes(`.${name}[`), name);
 });
 
 test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-workbench serves feature sheets declaratively with zero hardcoded plugin IDs", () => {

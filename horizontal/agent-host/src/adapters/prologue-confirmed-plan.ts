@@ -1,3 +1,5 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt, composePrompt } from "@molis-ai/molis-work-service-prompts";
@@ -473,12 +475,12 @@ async function removeStepFromScope(options: {
       ref,
       expectedVersion: runtime.boards.get(ref).version,
       nodeId: target.id,
-      note: `用户移出本轮范围（原为失败步骤）：${reason}`,
+      note: `用户移出本轮范围（原为失败步骤）${reason}`,
       atMs: Date.now(),
       human: person,
     }));
   }
-  await report(target.id, `用户移出本轮范围：${reason}`, "cancelled");
+  await report(target.id, `用户移出本轮范围${reason}`, "cancelled");
   for (const id of after) await rewire(id, replaced(node(id).dependsOn, target.id, target.dependsOn));
 }
 
@@ -529,13 +531,13 @@ async function amendPlan(
   const target = "node" in amendment ? node(amendment.node) : undefined;
   switch (amendment.kind) {
     case "skip": {
-      const reason = text(amendment.reason, "跳过原因");
+      const reason = amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "";
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw new Error(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
       const after = dependents(target!.id);
-      if (target!.state === "failed") { if (after[0]) await report(after[0], `用户决定越过失败的「${title(target!, place)}」：${reason}`); else throw new Error("后面没有步骤，不需要越过"); }
+      if (target!.state === "failed") { if (after[0]) await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`); else throw new Error("后面没有步骤，不需要越过"); }
       else {
         const at = Date.now();
-        await report(target!.id, `用户跳过：${reason}`, "cancelled", at);
+        await report(target!.id, `用户跳过${reason}`, "cancelled", at);
         await record(target!.id, { kind: "skip", at_ms: at });
       }
       for (const id of after) await rewire(id, replaced(node(id).dependsOn, target!.id, target!.dependsOn));
@@ -587,7 +589,7 @@ async function amendPlan(
       break;
     }
     case "remove-scope": {
-      await removeStepFromScope({ runtime, ref, target: target!, reason: text(amendment.reason, "移出范围原因"), person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
+      await removeStepFromScope({ runtime, ref, target: target!, reason: amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "", person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
       await record(target!.id, { kind: "remove-scope", at_ms: Date.now() });
       break;
     }
@@ -704,35 +706,35 @@ export function createConfirmedPlanBoards(
       following.set(run.run_id, { place, run, nodes: new Set() });
     },
     unfollow: stopFollowing,
-    progressTool(place: PlanPlace, session: string, assertCurrent: () => void): DynamicTool {
+    progressTool(place: PlanPlace, session: string, assertCurrent: () => void, select?: SelectPrompt): DynamicTool {
       return {
         registration: {
-          name: STEP_PROGRESS_TOOL, description: "Record intermediate progress on the confirmed plan step you hold.",
+          name: STEP_PROGRESS_TOOL, description: TOOL_PROMPTS.progress.body,
           parameters: { type: "object", additionalProperties: false, required: ["step_id", "percent", "basis"], properties: {
-            step_id: { type: "string", description: "The plan step ID or its current board cell ID." },
+            step_id: { type: "string", description: TOOL_PROMPTS.progressStep.body },
             percent: { type: "integer", minimum: 0, maximum: 100 },
-            basis: { type: "string", minLength: 1, pattern: "\\S", description: "What you have done or checked that supports this progress." },
+            basis: { type: "string", minLength: 1, pattern: "\\S", description: TOOL_PROMPTS.progressBasis.body },
           } },
           effectKind: "external_send", timeoutMs: runtime.tools.limits.maxTimeoutMs,
         },
         run: async ({ args: { step_id, percent, basis }, origin, signal }) => {
           if (typeof step_id !== "string" || typeof percent !== "number" || !Number.isInteger(percent) || percent < 0 || percent > 100 || typeof basis !== "string" || !basis.trim())
-            throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Give a step ID, a whole percent from 0 to 100, and a non-empty basis.");
-          if (origin?.session !== session || !origin.run) throw createPrologueError("TASKBOARD_NOT_BOUND", "Only this plan's round can record progress.");
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", toolReply(TOOL_PROMPTS.progressInvalid, select));
+          if (origin?.session !== session || !origin.run) throw createPrologueError("TASKBOARD_NOT_BOUND", toolReply(TOOL_PROMPTS.progressSession, select));
           const runId = origin.run;
           await recordFact({ session_id: session, run_id: runId }, () => {
             // Check the SDK's live holding inside the queued write: assignment to this session alone is insufficient.
             signal?.throwIfAborted();
             assertCurrent();
             const node = activePlanNodes(runtime.boards.get(place.ref), place).find(node => node.id === step_id || canonicalLocalId(place, node.id) === step_id);
-            if (!node) throw createPrologueError("TASKBOARD_NOT_FOUND", "The confirmed plan has no such current step.");
+            if (!node) throw createPrologueError("TASKBOARD_NOT_FOUND", toolReply(TOOL_PROMPTS.progressMissing, select));
             const held = runtime.boards.attemptOf({ kind: "run", id: runId, revision: 1 });
             if (held?.board.id !== place.ref.id || held.node !== node.id || node.generation !== held.generation || ENDED.includes(node.state)
               || !node.attempts.some(attempt => attempt.id === held.attempt && attempt.state === "running"))
-              throw createPrologueError("TASKBOARD_NOT_BOUND", "Take up this step with board-open before reporting progress.");
+              throw createPrologueError("TASKBOARD_NOT_BOUND", toolReply(TOOL_PROMPTS.progressUnheld, select));
             return { stepId: canonicalLocalId(place, node.id)!, fact: { kind: "progress", at_ms: Date.now(), progress: percent / 100, basis } };
           });
-          return "Progress recorded.";
+          return toolReply(TOOL_PROMPTS.progressReceipt, select);
         },
       };
     },

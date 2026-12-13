@@ -14,7 +14,7 @@ export const DATASET_ARTIFACT_SCHEMA_VERSION = 1;
 export const DATASET_BODY_BYTES = 1_000_000;
 export const DATASET_TABLE_BODY_BYTES = 8_000_000;
 
-/** Bytes of the body the page saves this table with (`POST /datasets/:id`): its fields, the version it read and the project. */
+/** Full-table write size for imports. An editor can omit unchanged items when saving subsequent edits. */
 export function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows" | "version">): number {
   const { project_id, title, description, columns, rows, version } = table;
   return new TextEncoder().encode(JSON.stringify({ title, description, columns, rows, read_version: version, project_id })).byteLength;
@@ -50,8 +50,9 @@ export function datasetContent<T extends { readonly columns: readonly DatasetCol
 }
 
 
-export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number];
-export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number];
+/** A column or row as a save sends it; one read back from storage or a carried table also has the store's stamps. */
+export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number] & DatasetStamps;
+export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number] & DatasetStamps;
 
 export interface DatasetRecord {
   readonly id: string;

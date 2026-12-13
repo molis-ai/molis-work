@@ -135,6 +135,11 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     }
     assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", "waiting-approval"], "the session follows the round through review to its final observed state");
     const settled = waits;
+    // The session is done before the follower has checked for open waits and requested learning.
+    while (mode === "normal" && learningAdmissions === 0) {
+      if (Date.now() > deadline) throw new Error("Completed round did not request learning");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(waits, settled, "a settled round is no longer followed");
     await platform.events.drain(); await git.events.drain();

@@ -3,7 +3,7 @@ import { exactBoundActionView, type ActionView, type ExactActionReference } from
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ANNOUNCE_HELD, BUTTON_CLAIM_HELD, SAVED_CLAIM_HELD, actedThisRound, emptyRoundFacts, hasStructuredWriteClaimSignal, memoryFormationOff, memoryHeld, noteRoundEvent,
   sanitizeInternalIds } from "./announce-guard.js";
-import { GATEWAY_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { REVIEW_TIMEOUT_MS, reviewEnding, type EndingClaim, type EndingRound, type ReviewModel } from "./ending-review.js";
 import type { PrologueStartInput } from "./prologue.js";
 import type { HeldKind, RoundState } from "./prologue-node-kit.js";

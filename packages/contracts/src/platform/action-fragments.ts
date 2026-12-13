@@ -1,3 +1,4 @@
+import type { TextRef } from "./ui-text.js";
 import { inputSchemaFor } from "./action-input.js";
 import { ACTION_REFERENCE_SCHEMA } from "./action-offers.js";
 import type { ActionDefinition, ActionReference } from "./actions.js";
@@ -94,6 +95,9 @@ export interface FragmentActionOffer {
 export interface FragmentOfferChoice {
   readonly offer_id: string;
   readonly title: string;
+  /** The toolbar resolves these like an intake start. The judgment retains the authored hint. */
+  readonly title_text?: TextRef;
+  readonly hint_text?: TextRef;
   readonly intent: FragmentIntent;
   readonly apply: FragmentApply;
   /** One plain sentence a judgment reads to tell this choice from the others. */

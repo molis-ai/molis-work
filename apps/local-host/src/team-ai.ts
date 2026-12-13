@@ -84,7 +84,10 @@ export function teamPluginModelHome(home: string) {
   const binding = owners.get(home);
   if (!binding || binding.authority.teamId !== space.teamId) throw new ActionError("actions.forbidden", "无法验证团队模型权限");
   const { lease, teamId } = binding.authority;
-  const authority = { lease, teamId, assertCurrent: () => lease.assertCurrent() };
+  const authority = { lease, teamId, assertCurrent() {
+    lease.assertCurrent();
+    if (owners.get(home) !== binding) throw new ActionError("actions.forbidden", "原团队模型绑定已结束");
+  } };
   return { directory: memberModelHome(binding.installation, authority), authority };
 }
 

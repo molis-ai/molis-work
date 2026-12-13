@@ -206,6 +206,15 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.match(digest, /未完成计划步骤：「补齐回归用例」（running）/);
   const material = historySummaryMaterial([fakeRun]);
   assert.match(material, /失败命令：pnpm lint/);
+  const crowded: AgentRunView = { ...fakeRun, activity: Array.from({ length: 19 }, (_, i) => ({
+    call_id: "command-" + i, name: "run-command", target: "check-" + i, state: "completed", summary: "", at: null,
+    ...(i < 10 ? { command_end: 1 } : {}),
+  })) };
+  for (const text of [codingHistoryDigest([crowded], "继续"), historySummaryMaterial([crowded])]) {
+    assert.match(text, /失败命令：check-0 .*check-7（另有 2 条未列出）/);
+    assert.match(text, /结果未知.*check-10 .*check-17（另有 1 条未列出）/);
+    assert.doesNotMatch(text, /check-(8|9|18)\b/);
+  }
   assert.match(material, /未完成计划步骤：「补齐回归用例」/);
 });
 
@@ -541,7 +550,7 @@ test("Decision 91: edited plan text fields preserve long multiline values", () =
     steps: [{ title: long("步骤"), acceptance: long("验收"), estimate_reason: long("估算理由"), after: [] }],
   };
   assert.deepEqual(parseCodingPlan(content), content);
-  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { codingKey: "coding.server.plan-after" });
+  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { codingWord: { key: "coding.server.plan-after", values: { step: 1 } } });
 });
 
 test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {

@@ -1,6 +1,7 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ReaskRef } from "./reask.js";
+import type { AgentImageMaterial, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text: the
@@ -14,6 +15,16 @@ export interface CodingRound {
   readonly origin_task: string;
   /** Exact dispatch text for a later continuation. The task and request above are always for people. */
   readonly model_origin?: MaterialText;
+  /** Repeating this round can require more than the task it serves. Never use display wording as a dispatch. */
+  readonly replay?: {
+    readonly opening?: MaterialText;
+    readonly reask?: ReaskRef;
+    readonly rerun_check?: true;
+    readonly images?: readonly AgentImageMaterial[];
+    /** One-time composer picks that would otherwise disappear when only the session's picks are sent. */
+    readonly required_materials?: readonly string[];
+    readonly unavailable?: true;
+  };
   readonly resumes?: "wait" | "parked_question_answered";
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
@@ -81,6 +92,6 @@ export function visibleRun<T extends CodingRunView>(run: T): T {
     return original === undefined ? turn : { ...turn, kind: "user" as const, text: original };
   });
   if (!run.round) return { ...run, turns };
-  const { model_origin: _private, ...round } = run.round;
+  const { model_origin: _private, replay: _replay, ...round } = run.round;
   return { ...run, turns, round };
 }

@@ -1860,6 +1860,7 @@
       }
     },
     "coding.server.invalid-material-offsets": "資料の参照位置が送信内容と一致しません。資料を選び直してください。",
+    "coding.turn.redo-unavailable": "このターンの操作または資料を再確認する必要があります。元の操作からやり直してください。",
     "coding.turn.request-unavailable": "このターンの依頼の原文を確認できません。もう一度入力してください。",
     "coding.turn.wait-ended": "待機が終了したため、元のタスクを再開します。",
     "coding.turn.answer-received": "回答を受け取ったため、元のタスクを再開します。",

@@ -28,7 +28,7 @@ test("a round that ends waiting on an answer or a background command waits as th
   type Held = { session_id: string; wait: AgentCollaborationWait; continuation: AgentContinuationView };
   const waits: Held[] = [], parks: Array<{ wait_id: string; condition: Omit<AgentCollaborationCondition, "last">; reason: string; until?: "settled"; on_failure?: "continue" }> = [];
   let statusUnavailable = false;
-  const starts: Array<{ task: string }> = [], cancels: string[] = [], continued: string[] = [], cancelledWaits: string[] = [];
+  const starts: Array<{ task: string; material_notice_offsets?: readonly number[] }> = [], cancels: string[] = [], continued: string[] = [], cancelledWaits: string[] = [];
   const now = () => new Date().toISOString();
   const wait = (park: typeof parks[number], run: string): Held => ({ session_id: "sdk-b",
     wait: { wait_id: park.wait_id, session_id: "sdk-b", run_id: run, taskboard_id: "board-b", node_id: "session", by: "agent", reason: park.reason, mode: "all", until: park.until ?? "success",
@@ -67,6 +67,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
+    if (id === agent.readRun.capability_id && input[1].run_id === "rb10") return { ref: input[1], frozen: { role_id: "builder" } } as Output;
     if (id === agent.cancelMessage.capability_id) { cancels.push(input[1]); return undefined as Output; }
     if (id === agent.readBackground.capability_id) return [] as Output;
     if (id === agent.prioritizeSession.capability_id) return { notified: ["sdk-a"], paths: ["src/x.ts"] } as Output;
@@ -199,6 +200,11 @@ test("a round that ends waiting on an answer or a background command waits as th
     await until("B goes on when the other round failed", () => starts.length === 10);
     assert.deepEqual(requestData(starts[9].task, "resume_event").conditions, [{ kind: "envelope", ref: "m7", status: "failed", note: "收信的会话那一轮失败了，没有答复" }]);
     await until("the last answer round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
+    const redo = await call("/sessions/b/runs", { ...send("不得换掉原任务"), repeat_run_id: "rb10", auto_skills: false });
+    assert.equal(redo.status, 200, JSON.stringify(redo.body));
+    assert.equal(starts[10]!.task, starts[9]!.task, "the failed-wait outcome travels with its task");
+    assert.deepEqual(starts[10]!.material_notice_offsets, ["第五件事\n\n".length]);
+    await until("the redone wait ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     parks.push({ wait_id: "w8", condition: { kind: "command", ref: "bg-3", label: "后台检查" }, reason: "等检查" });
     assert.equal((await call("/sessions/b/runs", send("第六件事"))).status, 200);
     await until("B waits before the runtime becomes unreadable", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");

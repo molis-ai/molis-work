@@ -1760,6 +1760,7 @@
     "coding.turn.attached-files": "{count} 个文件",
     "coding.turn.attached-folders": "{count} 个目录",
     "coding.server.invalid-material-offsets": "资料提示位置与本次提交的文字不一致。请重新选择资料。",
+    "coding.turn.redo-unavailable": "这轮需要重新确认原操作或资料。请从原入口重新发起。",
     "coding.turn.request-unavailable": "这轮没有可核对的任务原文，请重新输入。",
     "coding.turn.wait-ended": "等待结束，继续原任务",
     "coding.turn.answer-received": "已收到回答，继续原任务",

@@ -1,6 +1,6 @@
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { recordDigestUsage } from "./session-window.js";
-import { type CodingRound, readRound, roundTaskText, saveRound, withRound } from "./rounds.js";
+import { type CodingRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -14,18 +14,17 @@ import { characterSelection, characterSkillSelection, saveCharacter, savedCharac
 import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
-import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, requestWords, taskFields, noticeFields } from "./model-data.js";
+import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { codingData, taskFields, noticeFields } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
-import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
+import { resolveMaterials } from "./materials.js";
 import { modelUnavailableMessage } from "./models.js";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
 import { executionSteps } from "./plan-content.js";
-import { planExecutionTask, planForExecution, planMaterial } from "./plans.js";
-import { reaskMaterial } from "./reask.js";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { planForExecution, planMaterial } from "./plans.js";
+import { roundOpening } from "./round-opening.js";
 import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
@@ -34,7 +33,7 @@ import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
 import { nameUntitledSession } from "./session-naming.js";
-import { checkRoundNotices, filled, roundImages, chosenEffort, text } from "./run-inputs.js";
+import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -126,16 +125,6 @@ function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBefo
   return { input_id, text, written_by, occurred_at };
 }
 
-function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
-  if (body.continued_from === undefined) return undefined;
-  const value = body.continued_from;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingFailure("coding.server.no-run-record");
-  const ref = value as Record<string, unknown>;
-  if (Object.keys(ref).some(key => key !== "session_id" && key !== "run_id") || ref.session_id !== sessionId
-    || typeof ref.run_id !== "string" || !ref.run_id || ref.run_id.length > 200) throw codingFailure("coding.server.no-run-record");
-  return { session_id: sessionId!, run_id: ref.run_id };
-}
-
 export function roleForIntent(intent: unknown): "writers" | "coordinator" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
   const role = intent === "parallel" ? "writers" : intent === "collaborate" ? "coordinator" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
   if (!role) throw codingFailure("coding.server.pick-intent");
@@ -215,33 +204,14 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context, projectId } = a;
   checkRoundNotices(body);
-  // Pictures the person added in the composer: references to this installation's attachments, which the Agent Host reads again.
-  const image_materials = roundImages(body.images);
   const savedInput=execution.sessions.inputs.read(record.session_id);
   // Continuing an earlier round's unfinished graph uses that round's own confirmed revision, whatever the draft is now.
-  const original_input = originalForStart(body, beforeWrite), continued_from = continuedOriginal(body, record.runtime_session_id);
+  const original_input = originalForStart(body, beforeWrite);
   const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-  // Carry the authority-checked task separately from the request shown in plans and timelines.
-  const prior = continued_from ?? (body.repeat_run_id !== undefined && record.runtime_session_id
-    ? { session_id: record.runtime_session_id, run_id: text(body.repeat_run_id, "coding.field.continued-run") } : undefined);
-  const stored = prior && readRound(context.services?.storage, prior);
-  const previous = stored ? roundTaskText({ round: stored }) : prior
-    ? roundTaskText(await codingActions(context, beforeWrite).invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: prior.session_id }, prior]))
-    : undefined;
-  if (body.repeat_run_id !== undefined && !previous?.text) throw codingFailure("coding.turn.request-unavailable");
-  const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
-  const opening: MaterialText = planned && continueOf === undefined ? planned : body.reask !== undefined ? { text: QUESTION_REASK.task }
-    : body.repeat_run_id !== undefined ? previous!
-    : continued_from && previous && typeof body.nudge_reply === "string"
-      ? joinMaterialText(previous, "\n\n", codingData("resume_event", { event: "nudge", previous_reply: body.nudge_reply }))
-      : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
-  const origin = previous ?? (body.resumes && typeof body.origin_task === "string"
-    ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
-  const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again")
-    : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
-  const savedOrigin = { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
+  const { opening, continued_from, receipt, savedOrigin, reask, image_materials, selectedMaterials } = await roundOpening(
+    context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts);
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
   if (plan && record.runtime_session_id && continueOf === undefined) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
@@ -264,7 +234,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let task = opening, attached: readonly string[] = [];
   if (!tree) {
     // An attachment, continuation receipt or previous model reply cannot add workspace references.
-    const words = body.reask !== undefined ? "" : request;
+    const words = reask || receipt.replay?.rerun_check ? "" : receipt.request;
     const mentions = await attachMentions(workspaceFileReader(context, control), workspace.workspace_id, opening,
       path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path }, control), words, control.signal);
     task = { text: mentions.task, ...noticeFields(mentions.material_notice_offsets) };
@@ -306,7 +276,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const chosenSkills = skillSelection(body.skills ?? []);
   const chosenMcpTools = mcpSelection(body.mcp_tools ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
-  const selectedMaterials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
   // Read the Runtime's offered actions, Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
   // so read-only Git inspection does not contend with background knowledge organizing triggered by listing.
   const [offered, roundSkills, codeRevision] = await allSettledOrThrow([
@@ -331,7 +300,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (goal) text_materials.unshift(goal.material);
   if (plan) text_materials.unshift(planMaterial(plan));
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
-  if (body.reask !== undefined) text_materials.push(await reaskMaterial(context, record, body.reask, codingActions(context, beforeWrite)));
+  if (reask) text_materials.push(reask.material);
   const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task.text}`, control);
   if (catalog) text_materials.push(catalog);
   const skills = autoSkillMaterial(roundSkills.automatic, action_tools);
@@ -368,7 +337,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     usage => recordDigestUsage(context, record.session_id, usage));
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
     ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
-    ...(body.reask !== undefined ? { reask: true as const } : {}),
+    ...(reask ? { reask: true as const } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
     // A round queued behind another conversation takes over the cell that waited (named by its wait).
@@ -397,18 +366,16 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await beforeWrite(); beforeWrite.assert_current();
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
-    const cleared_input_revision=!plan&&savedInput.draft===body.task&&await execution.sessions.inputs.clearIfUnchanged(beforeWrite,record.session_id,savedInput.revision)?savedInput.revision+1:undefined;
+    const direct = !plan && !reask && !continued_from && !body.resumes && body.repeat_run_id === undefined;
+    const cleared_input_revision = direct && savedInput.draft === body.task
+      && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
     // An untitled session keeps its marker here; the round's follower asks the model for a title once it has started (session-naming.ts).
     const latest = execution.sessions.get(projectId, record.session_id);
     await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
-    const line = body.continuation_line === undefined || continued_from === undefined ? undefined : text(body.continuation_line, "coding.field.task", 500);
     const folders = attached.filter(path => path.endsWith("/")).length;
-    saveRound(context.services!.storage!, run.ref, { request, origin_task: request,
-      ...(origin.material_notice_offsets?.length ? { model_origin: origin } : {}),
-      ...(line ? { continues: { line } } : {}),
-      ...(body.resumes === "wait" || body.resumes === "parked_question_answered" ? { resumes: body.resumes } : {}),
+    saveRound(context.services!.storage!, run.ref, { ...receipt,
       ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
       ...(attached.length ? { mentions: { files: attached.length - folders, folders, paths: attached } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
@@ -418,7 +385,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenMcpTools.length ? { mcp_tools: chosenMcpTools } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      ...savedOrigin }));
+      ...savedOrigin, origin_run_id: run.ref.run_id }));
     receipted = true;
     return { run, history, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}), ...(historyReason ? { history_reason: historyReason } : {}),
       ...(digest ? { digest: { source: digest.source, truncated: digest.truncated, ...(digest.usage ? { usage: digest.usage } : {}), ...(digest.problem ? { problem: digest.problem } : {}) } } : {}) };

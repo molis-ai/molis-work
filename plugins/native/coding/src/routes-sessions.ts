@@ -280,6 +280,13 @@ const ROUTES: RouteMaker[] = [
         // Only the activation's own wake loop can supply a stored origin or a wait outcome.
         if (body.resumes !== undefined)
           throw codingFailure("coding.server.no-run-record");
+        if (body.rerun_check !== undefined && (body.rerun_check !== true || !body.continued_from || body.nudge_reply !== undefined
+          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined))
+          throw codingFailure("coding.server.no-run-record");
+        // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
+        if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
+          "origin_task", "reask", "nudge_reply", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          throw codingFailure("coding.turn.redo-unavailable");
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
           if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;

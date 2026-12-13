@@ -4,10 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
+import { requestData } from "./coding-request-data.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { installHostUiText, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingInteractionHtml, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { serveNativeHttp } from "./fixtures/native-http.js";
 import { pageText } from "./fixtures/page-text.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -17,11 +19,20 @@ test("A Coding pick and the run details follow the exact installation's current 
   assert.ok(words);
   const folder = await mkdtemp(join(tmpdir(), "coding-pick-names-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
+  // The browser creates the material boundary with Web Crypto, available on a trusted local origin.
+  const server = await serveNativeHttp(async (_request, response) => {
+    response.writeHead(200, { "content-type": "text/html" }); response.end("<body data-coding-test></body>"); return true;
+  });
+  t.after(() => server.close());
   const browser = await ChromeHarness.start(folder, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   try {
     const page = await browser.page();
+    await page.command("Page.navigate", { url: server.origin });
+    await page.wait("!!document.querySelector('[data-coding-test]')");
     const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+      import { ROUND_CLICKS, bindSkillRedo } from "./plugins/native/coding/src/browser/main/click-round.ts";
+      import { inputReceipts } from "./plugins/native/coding/src/browser/input-receipts.ts";
       import { foldTurn } from "./plugins/native/coding/src/browser/main/run-folds.ts";
       import { visibleRun } from "./plugins/native/coding/src/rounds.ts";
       import { renderFacts } from "./plugins/native/coding/src/browser/main/run-facts.ts";
@@ -29,6 +40,37 @@ test("A Coding pick and the run details follow the exact installation's current 
       const holder = document.createElement("section"), details = document.createElement("section"), status = document.createElement("p");
       document.body.append(holder, details, status);
       const state = { phases: { completed: "Done" } };
+      // Stop at the actual POST boundary. The refusal leaves the original turn available for another click.
+      globalThis.operations = async (locale, packs, ref) => {
+        const restore = installTextForTest({ locale, packs }), listeners = new AbortController();
+        try {
+          const op = document.createElement("button"), node = document.createElement("section");
+          op.dataset.codingRerunChecks = "first";
+          const first = { ref: { session_id: "sdk", run_id: "first" }, frozen: { role_id: "builder" },
+            activity: [{ name: "run-command", target: "pnpm check @test.ts" }] };
+          const check = { ...first, ref: { ...first.ref, run_id: "check" }, round: { request: t.text("coding.round.card.rerun-check") } };
+          const sent = [], s = { allRuns: [first, check], current: "app", intent: "discuss", workspaceId: "w" };
+          for (const name of ["methodSelections", "mcpSelections", "mcpSourceSelections", "actionSelections", "materialSelections",
+            "characterSelections", "characterSkills"]) s[name] = new Map();
+          const done = Promise.withResolvers();
+          const page = { s, q: () => node, turns: node, lifetime: { alive: true,
+            listen: (on, type, handler) => on.addEventListener(type, handler, { signal: listeners.signal }) },
+            refs: { draft: { owns: () => true },
+              composerModels: { value: () => '["p","m"]', effort: () => ({}), controls: () => { if (sent.length === 2 && !s.sending) done.resolve(); } },
+              inputReceipts: inputReceipts({ api: async (path, method, body) => {
+                sent.push(JSON.parse(JSON.stringify(body)));
+                throw new Error(t.text("coding.turn.redo-unavailable"));
+              } }) } };
+          const handler = ROUND_CLICKS.find(([selector]) => op.matches(selector))[1];
+          await handler(page, op);
+          if (sent.length !== 1) throw new Error(node.textContent || "No check was sent");
+          bindSkillRedo(page);
+          document.dispatchEvent(new CustomEvent("molis:skill-redo", { detail: { reply: "coding:check", named: [{ ref }] } }));
+          if (sent.length !== 2) throw new Error(node.textContent || "No redo was sent");
+          await done.promise;
+          return { sent, error: node.textContent };
+        } finally { listeners.abort(); restore(); }
+      };
       globalThis.redraw = (locale, packs, skills, run) => {
         const restore = installTextForTest({ locale, packs });
         try {
@@ -75,6 +117,18 @@ test("A Coding pick and the run details follow the exact installation's current 
       await page.viewport(width, 820);
       const [line, facts, wake, answered, missing] = await page.evaluate<[string, string, string[], string[], string[]]>(`redraw(...${JSON.stringify([locale,
         ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), catalog, body.runs[0]])})`);
+      const { sent, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; error: string }>(`operations(...${JSON.stringify([
+        locale, ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), ref])})`);
+      assert.deepEqual(sent[0]!.continued_from, { session_id: "sdk", run_id: "first" });
+      assert.equal(sent[0]!.rerun_check, true);
+      assert.deepEqual(requestData(sent[0]!.task as string, "previous_check"), { command: "pnpm check @test.ts" });
+      assert.deepEqual(sent[0]!.material_notice_offsets, ["rerun_checks\n\n".length]);
+      assert.equal(sent[1]!.repeat_run_id, "check");
+      assert.equal(sent[1]!.intent, "execute");
+      assert.deepEqual(sent[1]!.named_skills, [ref]);
+      assert.equal(sent[1]!.auto_skills, false);
+      assert.ok(!("task" in sent[1]!) && sent.every(entry => !("original_input" in entry)));
+      assert.equal(error, pageText(locale, "coding")("coding.turn.redo-unavailable"));
       assert.deepEqual(wake, [pageText(locale, "coding")("coding.turn.wait-ended"), "📖  Review @mine.ts"]);
       assert.deepEqual(answered, [pageText(locale, "coding")("coding.turn.answer-received"), "📖  Review @mine.ts"]);
       assert.equal(missing[0], pageText(locale, "coding")("coding.turn.request-unavailable"));

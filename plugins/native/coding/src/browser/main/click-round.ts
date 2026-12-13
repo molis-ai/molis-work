@@ -59,7 +59,7 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, joinMaterialText("rerun_checks\n\n", codingData("previous_check", { command: lastCmd.target })), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, continuation_line: uiText.text("coding.round.card.rerun-check") });
+    await startRound(page, id, joinMaterialText("rerun_checks\n\n", codingData("previous_check", { command: lastCmd.target })), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: true, continuation_line: uiText.text("coding.round.card.rerun-check") });
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);
@@ -173,7 +173,7 @@ export function bindSkillRedo(page: Page) {
     const task = roundRequest(run), id = s.current;
     if (!task) { status(page, uiText.text("coding.turn.request-unavailable"), true); return; }
     s.sending = true; controls(page);
-    void startRound(page, id, task, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
+    void startRound(page, id, undefined, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
       { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
       .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
       .catch(error => status(page, errorMessage(error), true))

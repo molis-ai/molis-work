@@ -27,14 +27,14 @@ function page(reply: (path: string, body: Record<string, unknown>) => Promise<un
     (acts.push(act), owners.push(owner), turn.kind === "user" && turn.steer ? made.get(turn.turn_id) ?? made.set(turn.turn_id, new Node("details", "mw-receipt")).get(turn.turn_id)! : null) };
   const api = (path: string, method: string, body: Record<string, unknown>) => { calls.push([path, method, body]); return reply(path, body); };
   const ui = vm.runInNewContext(`(${ASSISTANT_RECEIPTS_FACTORY_SCRIPT})`, { Error, encodeURIComponent })({ readText: pageText("zh"), shared, chip, api, work: () => "work 1", reload: () => { reloads++; } }) as {
-    line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object): void; paint(round: object | undefined): void; target(): string | undefined; into(): { pending_id: string; draft_from_composer?: string } | null;
+    line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object): void; paint(round: object | undefined): void; target(): string | undefined; answerTo(): { run_id: string; pending_id: string; pending_revision: number }; into(): { pending_id: string; draft_from_composer?: string } | null;
     after(thread: Node, put: (node: Node) => void, view: object | null): void;
   };
   const put = (node: Node) => { if (node.parent !== thread) { node.parent = thread; thread.children.push(node); } };
   return { ui, chip, thread, put, calls, acts, owners, trays, tray, reloads: () => reloads };
 }
 const steer = (state: string) => ({ turn_id: "t1", kind: "user", text: "顺便看一下截图", steer: { id: "steer-1", state } });
-const asking = (revision = 1) => ({ phase: "awaiting-input", awaiting_input: [{ pending_id: "q1", pending_revision: revision, allows_free_text: true, from_composer: true }] });
+const asking = (revision = 1) => ({ run_id: "run-1", phase: "awaiting-input", awaiting_input: [{ pending_id: "q1", pending_revision: revision, allows_free_text: true, from_composer: true }] });
 const running = { phase: "running", awaiting_input: [] };
 
 test("RC-14, RCPT-313: under a supplement the Assistant places the shared receipt, one per supplement, and removes it when the turn has none", () => {
@@ -60,6 +60,7 @@ test("RC-14: the chip shows only while the round waits on its one free-text ques
   assert.equal(ui.target(), "steer", "a redraw keeps the person's choice");
   ui.paint(asking(2));
   assert.equal(ui.target(), "answer", "a new question starts again at answering it");
+  assert.deepEqual({ ...ui.answerTo() }, { run_id: "run-1", pending_id: "q1", pending_revision: 2 });
   ui.paint({ phase: "awaiting-input", awaiting_input: [{ pending_id: "q2", pending_revision: 1, allows_free_text: true, questions: [{ prompt: "选哪个？", type: "choice" }] }] });
   assert.equal(chip.hidden, true, "a question the Host does not mark from_composer is answered on its own card (D34)");
   ui.paint(undefined);

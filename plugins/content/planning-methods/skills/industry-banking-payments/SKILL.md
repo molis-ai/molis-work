@@ -1,61 +1,61 @@
 ---
 name: industry-banking-payments
-summary: "围绕资金流、账本、授权、清结算、争议和持续可用性建立可信交易闭环。"
-description: "围绕资金流、账本、授权、清结算、争议和持续可用性建立可信交易闭环。行业；适用于：支付产品、银行服务、资金基础设施。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「银行与支付」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Build trustworthy transactions around funds, ledger, authorization, settlement, disputes and availability. Industry; for: Payments, Banking services, Financial infrastructure. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Build trustworthy transactions around funds, ledger, authorization, settlement, disputes and availability. Industry; for: Payments, Banking services, Financial infrastructure. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Banking and payments” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 银行与支付
+# Banking and payments
 
-围绕资金流、账本、授权、清结算、争议和持续可用性建立可信交易闭环。
+Build trustworthy transactions around funds, ledger, authorization, settlement, disputes and availability.
 
-适用于：支付产品、银行服务、资金基础设施。
+For: Payments, Banking services, Financial infrastructure.
 
-## 规划路径
+## Planning path
 
-1. 明确参与方、资金来源去向、产品承诺和市场边界
-2. 映射授权、记账、清算、结算、退款与争议生命周期
-3. 固定账本、余额、幂等、对账和最终性契约
-4. 补齐身份、权限、风控、合规、审计和人工运营
-5. 用异常交易、失败恢复、资金对账和高峰容量验证
+1. Identify parties, funds, commitments and market boundary
+2. Map authorization, posting, clearing, settlement, refunds and disputes
+3. Fix ledger, balances, idempotency, reconciliation and finality contracts
+4. Provide identity, grants, risk control, compliance, audit and operations
+5. Verify with exceptions, recovery, reconciliation and peak loads
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| payment_participants | 参与方与资金流 | 谁付款、收款、持有、路由或担保，资金在哪些节点改变责任？ |
-| transaction_lifecycle | 交易生命周期 | 授权、记账、清结算、退款和争议经过哪些可追溯状态？ |
-| ledger_reconciliation | 账本与对账 | 哪个账本是权威余额，重复、延迟和差异如何发现并修复？ |
-| identity_risk_controls | 身份与风险 | 身份、权限、限额、欺诈和合规判断在哪发生？ |
-| disputes_exceptions | 争议与异常 | 拒付、退款、超时、部分成功和人工调整如何处理？ |
-| resilience_audit | 连续性与审计 | 高峰、依赖故障和恢复时如何保持资金与审计一致？ |
+| payment_participants | Parties and funds | Who pays, receives, holds, routes or guarantees, and where does responsibility change? |
+| transaction_lifecycle | Lifecycle | Which traceable states cover authorization through settlement and disputes? |
+| ledger_reconciliation | Ledger and reconciliation | What is authoritative, and how are duplicates, delays and differences repaired? |
+| identity_risk_controls | Identity and risk | Where are identity, access, limits, fraud and compliance checked? |
+| disputes_exceptions | Exceptions | How do chargebacks, refunds, timeouts, partial success and manual adjustments work? |
+| resilience_audit | Continuity and audit | How do funds and audit stay consistent through peaks, outages and recovery? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| transaction-after-ledger-contract | 交易实现消费资金流、权威账本、状态机和幂等契约。 | transaction implementation depends_on ledger and lifecycle contract |
-| launch-after-reconciliation-proof | 资金产品上线消费端到端对账、异常恢复、权限和审计证据。 | payment launch depends_on reconciliation and control evidence |
+| transaction-after-ledger-contract | Implementation needs funds flow, authoritative ledger, states and idempotency. | transaction implementation depends_on ledger and lifecycle contract |
+| launch-after-reconciliation-proof | Release requires end-to-end reconciliation, recovery, permissions and audit evidence. | payment launch depends_on reconciliation and control evidence |
 
-## 完成证据
+## Completion evidence
 
-- 资金流、账本与交易状态契约
-- 成功、重复、超时、退款和争议的对账记录
-- 权限、风险、审计和恢复演练
+- Funds flow and transaction-state contracts
+- Reconciliation for success, duplicate, timeout, refund and dispute
+- Permissions, risk, audit and recovery drill
 
-## 收口检查
+## Closeout checks
 
-- 每一笔金额都能追溯到权威记录和责任方
-- 重试不会重复记账或静默丢失交易
-- 已按目标市场另行确认牌照与监管要求
+- Every amount traces to the authoritative record and responsible party
+- Retries never duplicate or silently lose postings
+- Market-specific licensing and regulatory requirements have separate confirmation
 
-## 常见误拆
+## Common mistakes
 
-- 只按接口成功判断支付成功
-- 混淆订单、支付意图、账本分录和结算
-- 把人工对账当成长期架构
+- Equating a successful API call with payment
+- Confusing order, intent, ledger entry and settlement
+- Treating manual reconciliation as permanent architecture
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

@@ -15,6 +15,7 @@ process.env.MOLIS_WORK_HOME = home;
 process.env.MOLIS_WORK_SECRET_BACKEND = 'file';
 const { openMolisWorkProjectCatalog, createDesktopWebCore } = await import('@molis-ai/molis-work-app-desktop');
 const { seedDemoBoard, LocalProjectDatabase } = await import('@molis-ai/molis-work-app-local-host');
+const { CODING_PLUGIN_ID } = await import('@molis-ai/molis-work-plugin-coding');
 const { BUILTIN_PLUGIN_IDS } = await import('@molis-ai/molis-work-app-local-host');
 const round = value => Math.round(value * 100) / 100;
 const loop = monitorEventLoopDelay({ resolution: 10 });
@@ -96,7 +97,7 @@ try {
     result.samples.push((await request('/health', 'health-warm')).sample);
     result.samples.push((await request('/', 'projects-directory-warm')).sample);
     result.samples.push((await request(path, 'project-warm')).sample);
-    result.samples.push((await request(path + '?workbenchPane=baseline&panePlugin=coding', 'coding-pane-http')).sample);
+    result.samples.push((await request(path + `?workbenchPane=baseline&panePlugin=${CODING_PLUGIN_ID}`, 'coding-pane-http')).sample);
   }
   await new Promise(resolveTimer => setTimeout(resolveTimer, 30));
   loop.disable();

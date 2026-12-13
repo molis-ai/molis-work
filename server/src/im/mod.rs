@@ -14,3 +14,11 @@ use serde_json::{Value, json};
 use worker::*;
 
 pub(crate) use routes::handle;
+
+fn title(input: &Value) -> ApiResult<&str> {
+    input["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(Failure(400, "INVALID_FIELD"))
+}

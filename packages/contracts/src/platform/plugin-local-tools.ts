@@ -1,8 +1,6 @@
 /** The permission that lets a plugin ask which of its declared command-line tools this machine has (`local_tools`, PG-112). */
 export const PLUGIN_LOCAL_TOOLS_PERMISSION = "local-tools:read";
 
-/** The most tools, binary names and extra directories a Manifest may declare: a plugin names what it looks for, it does not scan. */
-
 /**
  * What a plugin's Manifest declares to find command-line tools on this machine (`local_tools`, PG-112): the tools by id, the
  * file names each may have, the directories to look in besides `PATH`, and whether the plugin may ask about one path the person

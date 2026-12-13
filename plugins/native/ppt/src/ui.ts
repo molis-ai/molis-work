@@ -1,3 +1,4 @@
+import { PPT_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -23,7 +24,6 @@ export interface PptUiModel {
 export const pptUiDescriptor: UiContributionDeclaration = {
   contribution_id: PPT_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "ppt",
   label: "PPT",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -73,7 +73,7 @@ function pptSwatches(name: string, colors: readonly (readonly [color: string, na
 
 export function renderPptWorkbench(_model: PptUiModel): string {
   return renderPluginStageShell({
-    surface: "ppt",
+    surface: PPT_PLUGIN_ID,
     label: "PPT",
     dataset: "ppt",
     body: `
@@ -119,11 +119,10 @@ export function renderPptWorkbench(_model: PptUiModel): string {
         </details>
       </div>
       <p class="ppt-note" data-ppt-note role="status" aria-live="polite" hidden></p>
-      <p class="ppt-note" data-ppt-publication-note hidden></p>
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
         <div class="ppt-meta">
           <label class="ppt-field">${uiText("ppt.field.title")}<input class="mw-input" data-ppt-title autocomplete="off"></label>
-          <label class="ppt-field">${uiText("ppt.field.description")}<input class="mw-input" data-ppt-description autocomplete="off" placeholder="${uiText("ppt.field.optional")}"></label>
+          <label class="ppt-field">${uiText("ppt.field.description")}<textarea rows="2" class="mw-input" data-ppt-description autocomplete="off" placeholder="${uiText("ppt.field.optional")}"></textarea></label>
           <div class="ppt-colors">
             ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, "ppt.color.primary")}
             ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, "ppt.color.background")}

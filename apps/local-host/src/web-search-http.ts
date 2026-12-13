@@ -1,10 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { webSearchActions } from "./web-search-actions.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
@@ -32,6 +31,6 @@ export async function handleWebSearchSettingsHttp(request: IncomingMessage, resp
     if (Object.keys(body).join() !== "source_id") { sendJson(response, 400, { error: "请求内容无效" }); return true; }
     const actions = bindLocalWebActions(host, undefined, LOCAL_OWNER_PERMISSIONS, { assertCurrent, signal: responseAbortSignal(response) });
     sendJson(response, 200, await actions.invoke(webSearchActions.set_default, body));
-  } catch (error) { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 }

@@ -7,7 +7,7 @@ import { projectOrNull } from "./catalog-lookup.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lookingForArea } from "./web-view.js";
 import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeActions } from "./home-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -118,13 +118,13 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     // The brief's track comes from the plugins that publish progress in their resume summary (`progress`); a summary without it names
     // no counts or times, so the brief invents none. Several publishers: the first by provider id, so the brief does not change with
     // discovery order.
-    const readResume = async (): Promise<{ items: BriefProgressItem[]; detail: string | null } | null> => {
+    const readResume = async (): Promise<{ items: BriefProgressItem[]; detail: string | null; focusId?: string } | null> => {
       const views = (await lookingForArea(() => actions.declaredMatching(definition => isResumeSummaryAction(definition.action))))
         .slice().sort((left, right) => left.provider.provider_id.localeCompare(right.provider.provider_id));
       if (!views.length) return null;
       const sources = await Promise.all(views.map(view => {
-        const action = { ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>;
-        const read = (page: ResumeSummaryInput) => lookingForArea(() => actions.invoke(action, page));
+        const action = { ...view, provider_id: view.provider.provider_id };
+        const read = (page: ResumeSummaryInput) => lookingForArea(() => actions.invoke<ResumeSummaryInput, ResumeSummary>(action, page));
         return settle(read({}).then(summary => ({ summary, read })));
       }));
       const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);
@@ -140,10 +140,11 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
           next_hint: item.next_hint, pending_decision_count: item.pending_decision_count, updated_at: item.updated_at,
         })),
         detail: source.summary.focus?.detail ?? null,
+        focusId: source.summary.focus?.subject.id,
       };
     };
     const [resume, events, guidance] = await Promise.all([
-      personal ? Promise.resolve({ ok: true as const, value: { items: [] as BriefProgressItem[], detail: null } }) : settle(readResume()),
+      personal ? Promise.resolve({ ok: true as const, value: { items: [] as BriefProgressItem[], detail: null, focusId: undefined } }) : settle(readResume()),
       settle(actions.invoke(homeActions.events, homeEventWindow(now))),
       // The introduction the person accepted at creation is kept here; a project made another way may carry long-term notes instead.
       remembered?.description || personal ? Promise.resolve({ ok: false as const }) : settle(actions.invoke(pinnedProjectGuidanceRead, {})),
@@ -161,6 +162,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       description: remembered?.description ?? (context ? descriptionFromSummary(context.content) : null),
       progress: progressList,
       events: eventList,
+      current_id: resume.ok ? resume.value?.focusId : undefined,
       current_detail: detail ? oneLine(detail) : null,
       workspace_path: found.workspace_path ? tildePath(found.workspace_path) : null,
       now: now.toISOString(),

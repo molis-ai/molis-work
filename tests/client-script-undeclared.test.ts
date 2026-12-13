@@ -6,6 +6,7 @@ import { ARRIVAL_MOTION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system
 import { CLIENT_SCRIPT, ONBOARDING_DISMISS_CLIENT_SCRIPT } from "../apps/workbench/src/browser-assets.js";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/src/arrival/chooser-client.js";
 import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/src/scripts/context-onboarding.js";
+import { SCENE_ONBOARDING_CLIENT } from "../apps/workbench/src/scene-onboarding-renderer.js";
 import { BUILTIN_PLUGIN_WORKBENCH, pluginWorkbenchClientAsset } from "../apps/workbench/src/plugin-workbench.js";
 
 /**
@@ -44,11 +45,11 @@ test("the assembled Workbench browser program uses no name that nothing declares
   assert.deepEqual(unknown, [], "declare these, or list a real page global here with where it comes from");
 });
 
-// The way in (the chooser, the opening, Welcome, the new-project journey and the update page) is written the same way,
-// so the same check holds for its four programs: a branch for a state a person reaches rarely (no projects, a failed
+// The way in (the chooser, the opening, Welcome, the new-project journey the update page and scene review) is written the same way,
+// so the same check holds for its programs: a branch for a state a person reaches rarely (no projects, a failed
 // read, a narrow window) is where a leftover name would hide.
 test("the way-in browser programs use no name that nothing declares", { timeout: 120_000 }, () => {
-  for (const [name, source] of [["chooser", CHOOSER_CLIENT_SCRIPT], ["journey", CONTEXT_ONBOARDING_CLIENT], ["motion", ARRIVAL_MOTION_CLIENT_SCRIPT], ["update", ONBOARDING_DISMISS_CLIENT_SCRIPT]] as const) {
+  for (const [name, source] of [["chooser", CHOOSER_CLIENT_SCRIPT], ["journey", CONTEXT_ONBOARDING_CLIENT], ["motion", ARRIVAL_MOTION_CLIENT_SCRIPT], ["update", ONBOARDING_DISMISS_CLIENT_SCRIPT], ["scene", SCENE_ONBOARDING_CLIENT]] as const) {
     const unknown = [...undeclaredNames(source)].filter(([identifier]) => !PAGE_GLOBALS.has(identifier));
     assert.deepEqual(unknown, [], `${name}: declare these, or list a real page global here with where it comes from`);
   }
@@ -67,6 +68,6 @@ test("the check catches a leftover reference in a branch that rarely runs", () =
 });
 
 test("separate plugin assets do not depend on variables inside the Workbench closure", { timeout: 120_000 }, () => {
-  const assets = BUILTIN_PLUGIN_WORKBENCH.map(pack => pluginWorkbenchClientAsset(pack.project_plugin_id) ?? "").join("\n");
+  const assets = BUILTIN_PLUGIN_WORKBENCH.map(pack => pluginWorkbenchClientAsset(pack.plugin_uuid) ?? "").join("\n");
   assert.deepEqual([...undeclaredNames(assets)].filter(([name]) => !PAGE_GLOBALS.has(name)), []);
 });

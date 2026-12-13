@@ -13,9 +13,9 @@ export const ASSISTANT_REVIEW_PART = String.raw`  const setReviewWord = (node, w
       setReviewWord(figure.querySelector('.assistant-code-more'), figure.hasAttribute('data-folded')
         ? globalThis.t.text('workbench.assistant-code-grow.show-all-n-n', { n }) : globalThis.t.text('workbench.assistant-code-grow.collapse'));
       setReviewWord(copy?.querySelector('[data-copy-face=idle]') || copy, globalThis.t.text('common.control.copy'));
-      for (const [state, key] of [['done', 'workbench.assistant-conversation.copied'], ['failed', 'workbench.assistant-conversation.could-not-copy']]) {
+      for (const state of ['done', 'failed']) {
         const face = copy?.querySelector('[data-copy-face=' + state + ']');
-        if (face) { face.dataset.label = globalThis.t.text(key); setReviewWord(face, face.dataset.label); }
+        if (face) { face.dataset.label = globalThis.t.text(state === "done" ? "workbench.assistant-conversation.copied" : "workbench.assistant-conversation.could-not-copy"); setReviewWord(face, face.dataset.label); }
       }
     }
   };

@@ -14,7 +14,7 @@
 //   5. refusal assertions: no assert.throws/rejects without a matcher or with a bare string one, either accepts any error (scripts/gates/test-assert-matchers.mjs)
 //   6. plugin registry: the built-in plugin registry matches its generator (scripts/generate-plugin-registry.mjs --check)
 //   7. vendored packages: vendored package archives match their sha256 & provenance records (scripts/gates/vendored-provenance.mjs)
-//   8. interface words: every t(…) call reads a declared key consistent across locales (scripts/gates/translations.mjs)
+//   8. interface words: every t(…) call reads a declared key written in full, consistent across locales, and every word is read (scripts/gates/translations.mjs)
 // Plus a non-blocking advisory warning when AGENTS.md exceeds 16,384 bytes (Decision 87 A5-2).
 // The package boundaries (dependency direction and cycles, deep imports, node:sqlite only, plugin built-in imports, install
 // package integrity) need the test kit built, so they run as `pnpm boundary:check`; the secret scan reads the commits of a change
@@ -26,6 +26,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { acquireSlot } from "./machine-slot.mjs";
 import { isSource } from "./gates/giant-units.mjs";
 import { securityInvariantProblems } from "./gates/security-invariants.mjs";
@@ -34,9 +35,9 @@ import { platformPluginNameProblems } from "./gates/platform-plugin-names.mjs";
 import { testImportSplitProblems } from "./gates/test-import-splits.mjs";
 import { testAssertMatcherProblems } from "./gates/test-assert-matchers.mjs";
 import { vendoredProvenanceProblems } from "./gates/vendored-provenance.mjs";
-import { scanTree } from "./gates/translations.mjs";
-import { pluginRegistryProblems } from "./generate-plugin-registry.mjs";
-import { WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
+import { repositoryProblems, scanTree } from "./gates/translations.mjs";
+import { CATALOG_FILE, PLATFORM_FILE, pluginRegistryProblems } from "./generate-plugin-registry.mjs";
+import { nativePluginEntries, WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
 const USAGE = "usage: check-health-gates.mjs [--root <dir>]";
 const fail = (message) => { console.error(message); process.exit(2); };
@@ -49,7 +50,7 @@ for (let index = 0; index < args.length; index++) {
   rootOption = inline ?? args[++index];
   if (!rootOption || rootOption.startsWith("--")) fail(`--root needs a value\n${USAGE}`);
 }
-const ownRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ownRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = rootOption ? path.resolve(rootOption) : ownRoot;
 await acquireSlot("health", { label: `health ${path.basename(root)}`, say: line => console.error(line) });
 
@@ -73,16 +74,18 @@ const snapshot = {
 };
 
 // The plugin registry is generated from the workspace package list of the repository being checked; a scratch root has none.
-const ownPackages = root === ownRoot ? WORKSPACE_PACKAGES : null;
+const packages = root === ownRoot ? WORKSPACE_PACKAGES : nativePluginEntries(root);
+const hasRegistry = root === ownRoot || packages.some(item => item.registration !== undefined)
+  || files.some(file => file === CATALOG_FILE || file === PLATFORM_FILE || /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(file));
 const guardrails = [
   ["security invariants", () => securityInvariantProblems(snapshot)],
   ["table owners", () => tableOwnerProblems(snapshot, { isSource })],
   ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isSource)],
   ["test import splits", () => testImportSplitProblems(snapshot)],
   ["refusal assertions", () => testAssertMatcherProblems(snapshot)],
-  ["plugin registry", () => (ownPackages ? pluginRegistryProblems(snapshot, ownPackages) : [])],
+  [hasRegistry ? "plugin registry" : "plugin registry (not applicable, no registrations)", () => pluginRegistryProblems(snapshot, packages)],
   ["vendored packages", () => vendoredProvenanceProblems(root)],
-  ["interface words", () => scanTree(snapshot, isSource).problems],
+  ["interface words", () => repositoryProblems(scanTree(snapshot, isSource))],
 ];
 
 const AGENTS_MD_ADVISORY_BYTES = 16_384;

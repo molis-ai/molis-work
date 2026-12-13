@@ -82,7 +82,7 @@ async function assistantHome(t: TestContext) {
     throw new Error(`Assistant state not reached: ${JSON.stringify(last)}`);
   };
   const send = async (text: string, extra: Record<string, unknown> = {}) => request<AssistantSendResult>(`${space}/api/assistant/send`, { text, request_id: randomUUID(),
-    context: { source: { surface: "issues", title: "Issue 页面" }, captured_at: new Date().toISOString() }, ...extra });
+    context: { source: { surface: ISSUES_PLUGIN_ID, title: "Issue 页面" }, captured_at: new Date().toISOString() }, ...extra });
   t.after(async () => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close();
     model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); await rm(home, { recursive: true, force: true });
@@ -118,10 +118,10 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
     assert.equal((await list()).items.length, 1, "refusing never creates the record");
 
     replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
-      change("issues.update", { id: saved.id, expected_version: 1, title: "助理准备的修改" }), reply());
+      change("issues.update", { id: saved.id, title: "助理准备的修改" }), reply());
     const edit = await send("把刚才那条问题的标题改成助理准备的修改。");
     const stale = await state(edit.work.work_id, view => view.reviews.length > 0);
-    await request<Issue>(`${issuesRoute}/update`, { id: saved.id, expected_version: 1, title: "页面已先修改" });
+    await request<Issue>(`${issuesRoute}/update`, { id: saved.id, title: "页面已先修改" });
     await decide(edit.work.work_id, stale, "approve");
     await state(edit.work.work_id, view => view.work.state === "completed");
     const actual = (await list()).items[0]!; assert.equal(actual.title, "助理准备的修改"); assert.equal(actual.version, 3);

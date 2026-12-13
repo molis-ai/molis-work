@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
-import { catalogBrowserSay as say } from "./catalog-say.js";
+import { catalogBrowserSay, type CatalogBrowserSay } from "./catalog-say.js";
 
-const label = (key: string) => say(`workbench.catalog-board.gallery.${key}`);
+const say: CatalogBrowserSay = catalogBrowserSay;
 const all = <T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string) => [...root.querySelectorAll<T>(selector)];
 const press = (node: HTMLElement, value: boolean) => node.setAttribute("aria-pressed", String(value));
 const current = (node: HTMLElement, value: boolean) => {
@@ -28,7 +28,7 @@ export function wireGallery(): void {
     const mode = expanded ? "all" : "topic";
     if (board.dataset.gallery !== mode) board.dataset.gallery = mode;
     press(expand, expanded);
-    expand.querySelector("span")!.textContent = label(expanded ? "collapse" : "expand");
+    expand.querySelector("span")!.textContent = say(expanded ? "workbench.catalog-board.gallery.collapse" : "workbench.catalog-board.gallery.expand");
     index.style.gridRow = "1 / span " + (1 + (expanded ? sections.length : members.length));
     topics.forEach((tab, i) => current(tab, i === topic && !expanded));
     sections.forEach(section => {
@@ -82,24 +82,24 @@ function wireExamples(section: HTMLElement): void {
   controls.className = "mw-example-nav";
   const select = document.createElement("select");
   select.dataset.mwSelectSkip = "true";
-  select.setAttribute("aria-label", label("pick"));
+  select.setAttribute("aria-label", say("workbench.catalog-board.gallery.pick"));
   const active = document.createElement("span");
   active.setAttribute("aria-live", "polite");
   const picker = document.createElement("label");
   picker.append(active, select);
   const count = document.createElement("small");
-  const titles: Record<string, string[]> = {
-    composition: ["current", "original", "rules"],
-    "platform-feedback": ["busy", "toast", "autosave", "optimistic", "confirm"],
-    "compare-adopt-bar": ["passed", "failed", "conflict"],
-    "settings-rows": ["notification", "places", "runtime", "memory"],
-    "service-connections": ["services", "connecting", "need", "usage"],
-    charts: ["overview", "empty", "loading"],
+  const titles: Record<string, () => string[]> = {
+    composition: () => [say("workbench.catalog-board.gallery.current"), say("workbench.catalog-board.gallery.original"), say("workbench.catalog-board.gallery.rules")],
+    "platform-feedback": () => [say("workbench.catalog-board.gallery.busy"), say("workbench.catalog-board.gallery.toast"), say("workbench.catalog-board.gallery.autosave"), say("workbench.catalog-board.gallery.optimistic"), say("workbench.catalog-board.gallery.confirm")],
+    "compare-adopt-bar": () => [say("workbench.catalog-board.gallery.passed"), say("workbench.catalog-board.gallery.failed"), say("workbench.catalog-board.gallery.conflict")],
+    "settings-rows": () => [say("workbench.catalog-board.gallery.notification"), say("workbench.catalog-board.gallery.places"), say("workbench.catalog-board.gallery.runtime"), say("workbench.catalog-board.gallery.memory")],
+    "service-connections": () => [say("workbench.catalog-board.gallery.services"), say("workbench.catalog-board.gallery.connecting"), say("workbench.catalog-board.gallery.need"), say("workbench.catalog-board.gallery.usage")],
+    charts: () => [say("workbench.catalog-board.gallery.overview"), say("workbench.catalog-board.gallery.empty"), say("workbench.catalog-board.gallery.loading")],
   };
+  const shortTitles = titles[section.id]?.();
   items.forEach((item, index) => {
     const title = item.querySelector("figcaption")?.textContent?.trim();
-    const short = titles[section.id]?.[index];
-    const text = short ? label(short) : title;
+    const text = shortTitles?.[index] ?? title;
     select.add(new Option(text || String(index + 1), String(index)));
     item.dataset.example = String(index);
   });
@@ -118,7 +118,7 @@ function wireExamples(section: HTMLElement): void {
   const move = (offset: number) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.setAttribute("aria-label", label(offset > 0 ? "next" : "previous"));
+    button.setAttribute("aria-label", say(offset > 0 ? "workbench.catalog-board.gallery.next" : "workbench.catalog-board.gallery.previous"));
     button.dataset.move = String(offset);
     button.addEventListener("click", () => show((select.selectedIndex + offset + items.length) % items.length));
     return button;
@@ -135,7 +135,7 @@ function fitWidths(controls: HTMLElement) {
   const widths = document.createElement("div");
   widths.className = "mw-example-width";
   widths.setAttribute("role", "group");
-  widths.setAttribute("aria-label", label("width"));
+  widths.setAttribute("aria-label", say("workbench.catalog-board.gallery.width"));
   let requested = 0;
   return (item: HTMLElement) => {
     const cards = all(item, ":is(.mw-is-board__stage,.mw-cn-board__stage) > .mw-platform-area");
@@ -184,7 +184,7 @@ function wireWelcome(section: HTMLElement): void {
   });
   const restore = document.createElement("button");
   restore.type = "button";
-  restore.textContent = label("restore");
+  restore.textContent = say("workbench.catalog-board.gallery.restore");
   restore.hidden = true;
   restore.className = "mw-btn mw-btn--link mw-btn--sm";
   files.append(restore);
@@ -238,11 +238,14 @@ function wireCompare(section: HTMLElement): void {
     const bar = frame.querySelector<HTMLElement>(".mw-compare-adopt-bar")!;
     const versions = document.createElement("div");
     versions.className = "mw-versions";
-    for (const kind of ["old", "new"]) {
+    for (const [caption, heading, lede] of [
+      [say("workbench.catalog-board.gallery.old-copy"), say("workbench.catalog-board.gallery.old-heading"), say("workbench.catalog-board.gallery.old-lede")],
+      [say("workbench.catalog-board.gallery.new-copy"), say("workbench.catalog-board.gallery.new-heading"), say("workbench.catalog-board.gallery.new-lede")],
+    ] as const) {
       const copy = document.createElement("article");
-      for (const [tag, key] of [["small", "copy"], ["h3", "heading"], ["p", "lede"]] as const) {
+      for (const [tag, text] of [["small", caption], ["h3", heading], ["p", lede]] as const) {
         const block = document.createElement(tag);
-        block.textContent = label(kind + "-" + key);
+        block.textContent = text;
         copy.append(block);
       }
       versions.append(copy);
@@ -254,7 +257,7 @@ function wireCompare(section: HTMLElement): void {
     const undo = document.createElement("button");
     undo.type = "button";
     undo.className = "mw-btn mw-btn--ghost mw-btn--sm";
-    undo.textContent = label("undo");
+    undo.textContent = say("workbench.catalog-board.gallery.undo");
     result.append(status, undo);
     bar.before(versions);
     bar.after(result);
@@ -263,7 +266,7 @@ function wireCompare(section: HTMLElement): void {
       if (section.closest("[data-gallery=all]")) return;
       const keep = !button.classList.contains("mw-btn--primary");
       frame.dataset.decision = keep ? "kept" : "used";
-      status.textContent = label(frame.dataset.decision);
+      status.textContent = say(keep ? "workbench.catalog-board.gallery.kept" : "workbench.catalog-board.gallery.used");
       undo.focus();
     });
     undo.addEventListener("click", () => {
@@ -291,7 +294,7 @@ function wireStyle(root: HTMLElement): void {
     const slot = button.querySelector<HTMLElement>("[data-slot=button-label]")!;
     const save = root.dataset.stylePreview === "button" && button.hasAttribute("data-local-save");
     press(button, on);
-    slot.textContent = on ? label(save ? "saved" : "save") : initialLabels.get(button)!;
+    slot.textContent = on ? say(save ? "workbench.catalog-board.gallery.saved" : "workbench.catalog-board.gallery.save") : initialLabels.get(button)!;
   };
   root.addEventListener("click", event => {
     const target = (event.target as Element).closest<HTMLElement>("button");

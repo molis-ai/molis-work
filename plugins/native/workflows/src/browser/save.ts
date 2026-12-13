@@ -77,7 +77,7 @@ export function undo(page: WorkflowsPage) {
   const flow = ui.workflow, last = page.undos.pop();
   if (!flow || !last || last.id !== flow.workflow_id) { page.undos.length = 0; return false; }
   if (pop.matches(":popover-open")) pop.hidePopover();
-  saveFlow(page, { chain: last.chain }); toast(page, uiText.text("workflows.toast.undone"));
+  saveFlow(page, { chain: last.chain, title: last.title }); toast(page, uiText.text("workflows.toast.undone"));
   return true;
 }
 
@@ -106,6 +106,16 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
       if (edit.error) return;
       const answer = await page.api<SaveAnswer>("/" + flow.workflow_id, { ...body, revision: flow.revision });
       flow.revision = answer.workflow.revision;
+      if (answer.previous && ui.workflow === flow) {
+        const prior = answer.previous;
+        page.undos.push({ id: flow.workflow_id, ...(body.title !== undefined ? { title: prior.title } : {}),
+          ...(body.chain ? { chain: copy({ stations: prior.stations, links: prior.links }) } : {}) });
+        toast(page, uiText.text("workflows.toast.other-edit"), "", { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
+        if (edit.pending === 1 && !page.pendingEdits.size) {
+          Object.assign(flow, answer.workflow);
+          drawFlow(page);
+        }
+      }
       const row = ui.workflows.find((item) => item.workflow_id === flow.workflow_id);
       if (row) { Object.assign(row, answer.workflow); drawList(page); }
       if (edit.pending === 1) edit.patch = {};

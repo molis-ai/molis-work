@@ -11,6 +11,7 @@ import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-s
 import { SHELF_ADMIT_ACTION } from "../contract.js";
 import { hashBytes, isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
+import { isDirectShelfHuman } from "./direct-human.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
 
 const text = { type: "string" } as const;
@@ -26,18 +27,42 @@ const read = ["shelf:read"], write = [...read, "shelf:write"];
 const LOCAL: readonly ActionAudience[] = ["user"];
 const SHARED: readonly ActionAudience[] = ["user", "workflow", "agent", "mcp"];
 
-const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
+const ACTION_TEXT = {
+  snapshot: ["shelf.action.snapshot.title", "shelf.action.snapshot.description"],
+  "items.list": ["shelf.action.items-list.title", "shelf.action.items-list.description"],
+  "items.read": ["shelf.action.items-read.title", "shelf.action.items-read.description"],
+  "items.file": ["shelf.action.items-file.title", "shelf.action.items-file.description"],
+  "items.admit-folder": ["shelf.action.items-admit-folder.title", "shelf.action.items-admit-folder.description"],
+  "items.capture": ["shelf.action.items-capture.title", "shelf.action.items-capture.description"],
+  "items.original": ["shelf.action.items-original.title", "shelf.action.items-original.description"],
+  "sample.seed": ["shelf.action.sample-seed.title", "shelf.action.sample-seed.description"],
+  "items.hide": ["shelf.action.items-hide.title", "shelf.action.items-hide.description"],
+  "items.delete": ["shelf.action.items-delete.title", "shelf.action.items-delete.description"],
+  "items.use-material": ["shelf.action.items-use-material.title", "shelf.action.items-use-material.description"],
+  "items.edit": ["shelf.action.items-edit.title", "shelf.action.items-edit.description"],
+  "jobs.generate": ["shelf.action.jobs-generate.title", "shelf.action.jobs-generate.description"],
+  "jobs.extract": ["shelf.action.jobs-extract.title", "shelf.action.jobs-extract.description"],
+  "jobs.cancel": ["shelf.action.jobs-cancel.title", "shelf.action.jobs-cancel.description"],
+  "settings.read": ["shelf.action.settings-read.title", "shelf.action.settings-read.description"],
+  "clipboard.add": ["shelf.action.clipboard-add.title", "shelf.action.clipboard-add.description"],
+  "clipboard.delete": ["shelf.action.clipboard-delete.title", "shelf.action.clipboard-delete.description"],
+  "clipboard.material": ["shelf.action.clipboard-material.title", "shelf.action.clipboard-material.description"],
+  "material.preview": ["shelf.action.material-preview.title", "shelf.action.material-preview.description"],
+  "material.save": ["shelf.action.material-save.title", "shelf.action.material-save.description"],
+} as const;
+
+const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   output: ActionSchema, permissions: readonly string[], audiences: readonly ActionAudience[], resultView?: ActionResultView) => {
-  const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
+  const [titleKey, descriptionKey] = ACTION_TEXT[name];
   // The existing HTTP surface never serialized Shelf: recipes run for minutes while the panel keeps reading and cancelling.
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
-    title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
+    title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
     // The shelf is the person's one Home-wide store, not a space's: a plugin working in a space never reads or changes it (batch 113 P3).
     space: "home" });
 };
 
-function jobDefinition<const S extends ActionSchema>(name: string, title: string, description: string, input: S,
+function jobDefinition<const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, input: S,
   cost: "none" | "metered", permissions: readonly string[]): ActionDefinition<InferActionInput<S>, ShelfJobOutcome> {
   const definition = define<ShelfJobOutcome>()(name, title, description, "local_write", input,
     object({ job, result: { anyOf: [item, { type: "null" }] }, origin_hash: text }), permissions, SHARED);
@@ -135,13 +160,6 @@ export interface ShelfActionPorts {
   extract?: ShelfMaterialPorts["extract"];
 }
 
-function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user"
-    && isDirectHuman(caller)
-    && !("parent_action" in caller && caller.parent_action)
-    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
-}
-
 function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
   if (item?.sensitive && !isDirectShelfHuman(caller)) {
     throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
@@ -157,7 +175,6 @@ async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<She
 export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
   const runJob = async (input: ShelfRunJobInput, caller: ActionExecutionContext) => {
     const targetIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
-    if (!targetIds.length) throw shelfErrors.invalid("请选择动作和材料");
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
@@ -224,10 +241,8 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
       if (input.reference_only === true) {
         if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("只有本人操作可以登记仅引用大文件");
-        if (!filename || input.size_bytes === undefined || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
-          throw shelfErrors.invalid("仅引用材料缺少有效的文件名或大小");
-        }
-        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
+        if (!filename) throw shelfErrors.invalid("请选择要加入的文件");
+        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes ?? 0, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
       }
       if (!filename || !input.bytes_base64) throw shelfErrors.invalid("请选择要加入的文件");
       return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
@@ -272,11 +287,11 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
 
 /** Saving a personal copy into a project writes a project Artifact owned by the person who confirmed it. */
 export interface ShelfMaterialPreview { payload: import("../contract.js").ShelfTextMaterial; fingerprint: string }
-const defineProject = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
+const defineProject = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   output: ActionSchema, permissions: readonly string[]) => {
-  const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
+  const [titleKey, descriptionKey] = ACTION_TEXT[name];
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
-    title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
+    title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scheduling: "concurrent", audiences: LOCAL, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output });
 };
 const material = object({ title: text, text, content_hash: text, source: { type: "object", required: ["item_id"] } });

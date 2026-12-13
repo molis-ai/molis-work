@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
@@ -63,7 +64,7 @@ async function openCoding(t: TestContext, ask: object) {
   // Hold the page still before opening the frame, so the frame is held still too: clicks into the card must not land
   // while it is still rising into place (BL-1074, pointerdown/pointerup on different elements on native Linux).
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  const frame = await pluginFrameBrowser(t, b, "coding");
+  const frame = await pluginFrameBrowser(t, b, builtinPluginUuid("coding"));
   const { click, evaluate } = frame;
 
   const workspace = join(homeDirectory, "coding-question-fixture");
@@ -85,9 +86,9 @@ async function openCoding(t: TestContext, ask: object) {
   await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-question-fixture']) [data-act=set-default]");
   await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-question-fixture')");
   const coding = "[data-coding-workbench]";
-  await b.click(`[data-plugin-strip] [data-work-surface-open="coding"]`);
-  await b.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
-  await b.waitFor("document.querySelector('[data-work-surface=coding]')?.dataset.uiClientState === 'ready'");
+  await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("coding")}"]`);
+  await b.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.getBoundingClientRect().width > 100`);
+  await b.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.dataset.uiClientState === 'ready'`);
   assert.equal(await evaluate<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches"), true, "the Coding frame is held still with its page");
   await click(`${coding} [data-coding-new]`);
   await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
@@ -135,9 +136,15 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
 
   await click(`${card} [data-ix-action="answer"]`);
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  const next = JSON.stringify(bodies[1]?.messages ?? "");
-  assert.match(next, /导出/, "the model hears the option the person picked");
-  assert.match(next, /补测试/);
+  type Part = { type: string; tool_use_id?: string; content?: string };
+  const messages = bodies[1]?.messages as { content: Part[] | string }[];
+  const answers = messages.flatMap(row => Array.isArray(row.content) ? row.content : [])
+    .filter(part => part.type === "tool_result" && part.tool_use_id === "call-1");
+  assert.equal(answers.length, 1);
+  const answer = JSON.parse(answers[0]!.content!);
+  const values = JSON.stringify(answer);
+  assert.ok(values.includes("导出") && values.includes("补测试"), "both selected labels reach the answer");
+  assert.ok(!values.includes("登录") && !values.includes("写说明"), "unselected choices are not answers");
   // The answered card leaves (its receipt shows only until the page reads the run again) and the round goes on with the answer.
   await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding}').innerText.includes('好的，先修导出。')`, 30_000);
   await waitFor(`document.querySelector('${coding} [data-coding-steps]').hidden`, 10_000);
@@ -444,7 +451,7 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
   // Scrolled up with the wheel, as a person reading back does.
   const lane = await evaluate<{ x: number; y: number; room: number }>(`(() => { const node = document.querySelector(${JSON.stringify(turns)}), r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, room: node.scrollHeight - node.clientHeight }; })()`);
   assert.ok(lane.room > 200, `the thread has something above the card to scroll back to (${lane.room} px)`);
-  const offset = await opened.owner.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('iframe[data-plugin-frame=coding]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()");
+  const offset = await opened.owner.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
   await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: offset.x + lane.x, y: offset.y + lane.y, deltaX: 0, deltaY: -200 }, sessionId);
   await new Promise(resolve => setTimeout(resolve, 400));
   const position = `(() => { const node = document.querySelector(${JSON.stringify(turns)}); return { top: Math.round(node.scrollTop), latest: node.scrollHeight - node.clientHeight - node.scrollTop < 8 }; })()`;

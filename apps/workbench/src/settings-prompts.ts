@@ -34,7 +34,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   root.dataset.promptBound = "1";
   // The settings cover passes the address it loaded; the page itself reads its own.
   const address = context || { search: location.search };
-  const say = (key, values) => globalThis.t.text(key, values);
+  const say = globalThis.t.text;
   const body = root.querySelector("[data-prompt-body]");
   const search = root.querySelector("[data-prompt-search]");
   let prompts = [], roles = [], filter = "all", open = null;
@@ -109,9 +109,11 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
       open = null; paint(key); toast(say("common.control.undo"));
     } catch (failure) { if (board()) molisWorkRequest.toast(board(), failure, undefined, { ms: 5000 }); }
   };
+  const drafts = new Map();
   const resetOf = (prompt, error) => (trigger) => {
     const prevEffective = prompt.effective, prevBody = prompt.body;
     return write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), {}, error, () => {
+      drafts.delete(prompt.key);
       open = null; paint(prompt.key);
       toast(say("workbench.settings-prompts.restored-default-toast"), prevEffective === "user" ? restorePrevious(prompt.key, prevEffective, prevBody) : null);
     });
@@ -119,7 +121,8 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   const editor = (prompt) => {
     const box = el("div", "mw-object-row__body prompt-editor");
     const area = el("textarea", "mw-textarea prompt-editor-text");
-    area.value = prompt.body;
+    area.value = drafts.get(prompt.key) ?? prompt.body;
+    area.addEventListener("input", () => drafts.set(prompt.key, area.value));
     area.rows = Math.min(20, Math.max(8, prompt.body.split("\n").length + 1));
     area.setAttribute("aria-label", say("workbench.settings-prompts.edit-prompt-title", { title: display("prompts", prompt, "title") }));
     area.dataset.agentDisplayField = "title";
@@ -134,13 +137,16 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const cancel = button(say("common.control.cancel"), "secondary");
     const save = button(say("common.control.save"), "primary");
     reset.addEventListener("click", () => resetOf(prompt, error)(reset));
-    cancel.addEventListener("click", () => { open = null; paint(prompt.key); });
+    cancel.addEventListener("click", () => { drafts.delete(prompt.key); open = null; paint(prompt.key); });
     save.addEventListener("click", () => {
       // Clearing a prompt is not a way back to the default: that is 恢复默认, so the empty text says so where it is.
       if (!area.value.trim()) { error.textContent = say("workbench.settings-prompts.prompt-cannot-be-empty-use-restore-default-go"); error.hidden = false; area.focus(); return; }
       const prevEffective = prompt.effective, prevBody = prompt.body;
-      write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: area.value }, error, () => {
-        open = null; paint(prompt.key);
+      const submitted = area.value;
+      write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: submitted }, error, () => {
+        if (drafts.get(prompt.key) === submitted) drafts.delete(prompt.key);
+        if (open === prompt.key && !drafts.has(prompt.key)) open = null;
+        paint(prompt.key);
         toast(say("workbench.settings-prompts.saved-takes-effect-next-turn"), restorePrevious(prompt.key, prevEffective, prevBody));
       });
     });

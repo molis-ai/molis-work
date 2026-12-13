@@ -1,7 +1,7 @@
 import { handleConnectorLocalHttp } from "./web-connector-local.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readLocalWebBody, requestAbortSignal, requestHost, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, requestHost, respondLocalWebRefusal, sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput } from "./connectors/mcp-transport.js";
 import { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 import { connectorAuthorizationEnded } from "./connectors/oauth.js";
@@ -104,17 +104,14 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
         connectorAuthorizationEnded(response, url.searchParams.get("error") === "access_denied" ? "cancelled" : "failed");
         return true;
       }
-      const mcpRefusal = error instanceof ActionError && error.code.startsWith("connector.mcp.") && Object.hasOwn(connectorErrors, error.code);
-      if (mcpRefusal) {
-        sendLocalWebJson(response, error.code === "connector.mcp.authorization" ? 401 : 400, { error: error.message, code: error.code });
+      if (error instanceof ActionError && Object.hasOwn(connectorErrors, error.code) && !error.code.startsWith("connector.mcp.")) {
+        sendLocalWebJson(response, 400, { error: "MCP 操作失败，请检查连接配置后重试", code: "connector.mcp.provider" });
         return true;
       }
-      const serviceRefusal = error instanceof ActionError && Object.hasOwn(connectorErrors, error.code);
-      if (error instanceof ActionError && !serviceRefusal) {
-        sendLocalWebJson(response, error.code === "actions.reauthorize" ? 401 : 400, { error: error.message, code: error.code === "actions.reauthorize" ? "connector.mcp.authorization" : error.code });
-        return true;
-      }
-      sendLocalWebJson(response, 400, { error: "MCP 操作失败，请检查连接配置后重试", code: "connector.mcp.provider" });
+      respondLocalWebRefusal({ respond: (_status, body) => {
+        const code = body.code === "actions.reauthorize" ? "connector.mcp.authorization" : body.code;
+        writeLocalJson(response, code === "connector.mcp.authorization" ? 401 : 400, { error: body.error, code });
+      } }, error);
     }
     return true;
   } finally {

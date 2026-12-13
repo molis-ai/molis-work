@@ -3,8 +3,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
-// Choice questions use the SDK ceiling for “other”. Text questions inherit the unlimited SDK default.
-export const QUESTIONNAIRE_OVERRIDES = { maxOtherChars: 1_000_000 };
+// Prologue's questionnaire policy caps both overrides at 1,000,000. Without maxReferenceChars
+// the SDK cuts object fields to its default of 200. The person's text answers have no model-set cap.
+export const QUESTIONNAIRE_OVERRIDES = { maxOtherChars: 1_000_000, maxReferenceChars: 1_000_000 };
 const answerLimits = { ...QUESTIONNAIRE_LIMITS, ...QUESTIONNAIRE_OVERRIDES };
 
 /** Discard model-supplied text limits before the SDK freezes the question. The person's answer never passes through this hook. */
@@ -26,14 +27,16 @@ export function questionUnavailable(pending: { state: string }, live: boolean) {
     : !live ? "offline" : undefined;
 }
 
-/** A malformed question or confirmation may be corrected once. Stop at the second failed receipt,
+/** A malformed question or confirmation may be corrected once. Stop at the second consecutive invalid receipt,
  * before the next model call; a prompt alone cannot enforce this limit. The stop says which of the two was refused twice, in the
  * person's words, without the refusal's internal text. */
 export function withInteractionRepairLimit(stop: (reason: string) => void, listener: (event: ModelEvent) => void) {
   const failures = new Map<string, Set<string>>();
   return (event: ModelEvent) => {
     listener(event);
-    if (event.type !== "tool-result" || !["ask-user", "suggest-action"].includes(event.name) || event.errorCode !== "TOOL_ARGUMENTS_INVALID") return;
+    if (event.type !== "tool-result" || !["ask-user", "suggest-action"].includes(event.name)) return;
+    if (event.outcome === "returned" && !event.errorCode) failures.delete(event.name);
+    if (event.errorCode !== "TOOL_ARGUMENTS_INVALID") return;
     const calls = failures.get(event.name) ?? new Set<string>();
     calls.add(event.callId); failures.set(event.name, calls);
     if (calls.size >= 2) stop(`${event.name === "ask-user" ? "要向你提的问题" : "要给你的操作建议"}连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续`);

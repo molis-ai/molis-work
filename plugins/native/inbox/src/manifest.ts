@@ -11,8 +11,6 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { inboxPresentationActions } from "./presentation.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
-/** What the project database stores for this Plugin. */
-export const INBOX_PROJECT_PLUGIN_ID = "inbox";
 
 /** What Inbox needs of the platform to run: its entries are Attention's, its scene and its judgments are its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [
@@ -37,7 +35,7 @@ const PLATFORM_PERMISSIONS = [
  */
 export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
-  name: "Inbox",
+  name: "Inbox", name_text: { key: "inbox.directory.name" },
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

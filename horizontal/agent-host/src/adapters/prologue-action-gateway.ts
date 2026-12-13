@@ -3,10 +3,11 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -724,15 +725,58 @@ export function readableInput(schema: Record<string, unknown>, input: unknown): 
 
 interface ReadableProperty { title?: string; description?: string; properties?: Record<string, ReadableProperty> }
 
-const booleanWords = (value: boolean) => [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] as const;
+function valuePresentation(value: unknown) {
+  if (typeof value === "boolean") return { value: [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] };
+  if (Array.isArray(value) && value.every(item => typeof item === "string")) {
+    return { value: [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }] };
+  }
+  return {};
+}
 const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =>
-  actionFieldValue(key, value, declared) || JSON.stringify(value) || "";
+  actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "";
+
+const INPUT_KEYS = {
+  title: "workbench.assistant-review.field.title",
+  name: "workbench.assistant-review.field.name",
+  text: "workbench.assistant-review.field.text",
+  body: "workbench.assistant-review.field.body",
+  content: "workbench.assistant-review.field.content",
+  notes: "workbench.assistant-review.field.notes",
+  note: "workbench.assistant-review.field.note",
+  description: "workbench.assistant-review.field.description",
+  summary: "workbench.assistant-review.field.summary",
+  kind: "workbench.assistant-review.field.kind",
+  type: "workbench.assistant-review.field.type",
+  status: "workbench.assistant-review.field.status",
+  priority: "workbench.assistant-review.field.priority",
+  category_id: "workbench.assistant-review.field.category_id",
+  tags: "workbench.assistant-review.field.tags",
+  url: "workbench.assistant-review.field.url",
+  date: "workbench.assistant-review.field.date",
+  start_date: "workbench.assistant-review.field.start_date",
+  end_date: "workbench.assistant-review.field.end_date",
+  due_date: "workbench.assistant-review.field.due_date",
+  start_time: "workbench.assistant-review.field.start_time",
+  end_time: "workbench.assistant-review.field.end_time",
+  time_zone: "workbench.assistant-review.field.time_zone",
+  starts_at: "workbench.assistant-review.field.starts_at",
+  ends_at: "workbench.assistant-review.field.ends_at",
+  remind_at: "workbench.assistant-review.field.remind_at",
+  expected_revision: "workbench.assistant-review.field.expected_revision",
+  expected_version: "workbench.assistant-review.field.expected_version",
+  id: "workbench.assistant-review.field.id",
+  item: "workbench.assistant-review.field.item",
+  markdown: "workbench.assistant-review.field.markdown",
+  folder_id: "workbench.assistant-review.field.folder_id",
+  project_id: "workbench.assistant-review.field.project_id",
+  starred: "workbench.assistant-review.field.starred",
+} as const satisfies Record<keyof typeof COMMON_ACTION_FIELD_KEYS, `workbench.assistant-review.field.${string}`>;
 
 function inputField(key: string, value: unknown, declared?: ReadableProperty): ToolReviewField {
   const label = actionFieldLabelSource(key, declared), words = reviewValue(key, value, declared);
   return { key: label.defaultKey ?? key, label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
-    ...(label.defaultKey ? { label: [reviewText("field." + label.defaultKey)] } : {}),
-    ...(typeof value === "boolean" ? { value: booleanWords(value) } : {}),
+    ...(label.defaultKey ? { label: [reviewText(INPUT_KEYS[label.defaultKey])] } : {}),
+    ...valuePresentation(value),
     ...(typeof value === "string" ? { subject: true } : {}),
   } };
 }
@@ -742,7 +786,7 @@ const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 
 function inputFields(schema: Record<string, unknown>, input: unknown): ToolReviewField[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return [reviewField("内容", reviewValue("", input), "content", typeof input === "boolean" ? { value: booleanWords(input) } : {})];
+    return [reviewField("内容", reviewValue("", input), "content", valuePresentation(input))];
   }
   const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ReadableProperty>;
   // Each supplied business value stays visible, except the two bookkeeping fields.
@@ -774,7 +818,7 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown) 
     typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
   return presentToolReview({ kind: "tool-operation", tool, summary: `${view.provider.title} · ${view.action.title}`, ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
     reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
-      { value: [reviewText(isIrreversible(effect) ? "value.irreversible" : "value.reversible")] }),
+      { value: [reviewText(isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
     ...inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),
     reviewField("能力", `${view.action.description}（${view.capability_id}，${view.provider.provider_id}）`, "capability", { format: "exact" }),

@@ -859,7 +859,7 @@ function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
   if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
-    && when(event.occurred_at) && when(event.observed_at) && event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload))) {
+    && (event.occurred_at === null || when(event.occurred_at)) && when(event.observed_at) && event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload))) {
     throw connectorSourcePullErrors.provider_invalid("来源返回的事件不符合约定，这次拉取没有采用");
   }
 }
@@ -1134,10 +1134,11 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   const revision = provider.account ? withConnectorConnections(home, store => store.require(source.source_id, provider.id).updated_at, "required") : undefined;
   await call.beforeEffect();
   call.signal.throwIfAborted();
-  const driver = await provider.resolve();
-  if (driver.max_query_characters && [...query].length > driver.max_query_characters) {
-    throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${driver.max_query_characters} 个字符，请缩短搜索词`);
+  const limit = provider.max_query_characters;
+  if (limit !== undefined && [...query].length > limit) {
+    throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${limit} 个字符，请缩短搜索词`);
   }
+  const driver = await provider.resolve();
 
   async function search(signal: AbortSignal): Promise<WebSearchQueryResponse> {
     const scope = provider.account;

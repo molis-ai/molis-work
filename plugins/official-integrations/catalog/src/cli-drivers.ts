@@ -16,7 +16,7 @@ const graph = (scope: string, resource: string): CliDriver => ({ binary: "pwsh",
   login: ["-NoProfile", "-Command", `Import-Module Microsoft.Graph.Authentication; Connect-MgGraph -Scopes 'User.Read','${scope}' -UseDeviceCode -ContextScope CurrentUser -NoWelcome`],
   identity: ["-NoProfile", "-Command", "Import-Module Microsoft.Graph.Authentication; Connect-MgGraph -ContextScope CurrentUser -NoWelcome; Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/me' | ConvertTo-Json -Depth 8"],
   read: ["-NoProfile", "-Command", `Import-Module Microsoft.Graph.Authentication; Connect-MgGraph -ContextScope CurrentUser -NoWelcome; Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/${resource}' | ConvertTo-Json -Depth 12`],
-  note: "workbench.connector-cli.powershell" });
+  note: { owner: "workbench", key: "workbench.connector-cli.powershell" } });
 
 const FEISHU_REFUSED = { status: 401, body: { code: 99991668, msg: "飞书 CLI 授权或权限不足，请检查连接" } };
 const FEISHU_API: CliApiBridge = {
@@ -45,14 +45,14 @@ const FEISHU_API: CliApiBridge = {
 const larkSuite = (brand: "feishu" | "lark"): CliDriver => ({ ...(brand === "feishu" ? { api: FEISHU_API } : {}), setup: ["config", "init", "--brand", brand],
   binary: "lark-cli",
   login: ["auth", "login", "--scope", "contact:user.base:readonly calendar:calendar:readonly calendar:calendar.event:read docx:document:readonly wiki:wiki:readonly im:chat:readonly offline_access"],
-  identity: ["auth", "status", "--json", "--verify"], read: ["calendar", "+agenda", "--as", "user"], install: "https://github.com/larksuite/cli", note: `workbench.connector-cli.${brand}`, verify_read: true,
+  identity: ["auth", "status", "--json", "--verify"], read: ["calendar", "+agenda", "--as", "user"], install: "https://github.com/larksuite/cli", note: { owner: "workbench", key: brand === "feishu" ? "workbench.connector-cli.feishu" : "workbench.connector-cli.lark" }, verify_read: true,
   account(value, refuse) {
     const obj = record(value), user = record(record(obj.identities).user);
     if (obj.brand !== brand || user.available !== true || user.verified !== true || !user.openId || !obj.appId) refuse("CLI 当前应用地区或用户身份不匹配；请配置对应地区应用并完成用户授权");
     return { label: user.userName || user.openId, stable: [obj.brand, obj.appId, user.openId] };
   } });
 
-const appCredentials: readonly CliEnvironmentField[] = [{ name: "CLIENT_ID", label: "workbench.connector-cli.app-client-id", secret: false }, { name: "CLIENT_SECRET", label: "workbench.connector-cli.app-client-secret", secret: true }];
+const appCredentials: readonly CliEnvironmentField[] = [{ name: "CLIENT_ID", label: { owner: "workbench", key: "workbench.connector-cli.app-client-id" }, secret: false }, { name: "CLIENT_SECRET", label: { owner: "workbench", key: "workbench.connector-cli.app-client-secret" }, secret: true }];
 const SENTRY = "https://sentry.io";
 
 export const CATALOG_CLI_DRIVERS: Readonly<Record<string, CliDriver>> = Object.freeze({
@@ -76,7 +76,7 @@ export const CATALOG_CLI_DRIVERS: Readonly<Record<string, CliDriver>> = Object.f
       return { label: obj.email || accounts[0]?.name, stable: typeof obj.email === "string" ? obj.email.toLowerCase() : (obj.authType === "Account API Token" && accounts.length === 1 ? accounts[0]?.id : undefined) };
     } },
   huggingface: { environment: { HF_HUB_DISABLE_UPDATE_CHECK: "1" }, version: ["version"], binary: "hf", login: ["auth", "login"], identity: ["auth", "whoami"], install: "https://huggingface.co/docs/huggingface_hub/guides/cli" },
-  sentry: { binary: "sentry", login: ["auth", "login", "--read-only", "--url", SENTRY], identity: ["auth", "whoami", "--json", "--fresh"], install: "https://cli.sentry.dev/", note: "workbench.connector-cli.sentry",
+  sentry: { binary: "sentry", login: ["auth", "login", "--read-only", "--url", SENTRY], identity: ["auth", "whoami", "--json", "--fresh"], install: "https://cli.sentry.dev/", note: { owner: "workbench", key: "workbench.connector-cli.sentry" },
     environment: { SENTRY_HOST: SENTRY, SENTRY_URL: SENTRY },
     async complete(obj, run, refuse) {
       if (obj.type !== "org-auth-token") return;
@@ -90,13 +90,13 @@ export const CATALOG_CLI_DRIVERS: Readonly<Record<string, CliDriver>> = Object.f
       return obj.type === "org-auth-token" ? { label: obj.organization, stable: obj.organization_id ? [SENTRY, obj.organization_id] : undefined }
         : { label: obj.email || obj.username || obj.name, stable: obj.id ? [SENTRY, obj.id] : undefined };
     } },
-  supabase: { binary: "supabase", login: ["login"], identity: ["whoami", "--output-format", "json"], read: ["projects", "list", "--output", "json"], install: "https://supabase.com/docs/guides/local-development/cli/getting-started", note: "workbench.connector-cli.supabase" },
+  supabase: { binary: "supabase", login: ["login"], identity: ["whoami", "--output-format", "json"], read: ["projects", "list", "--output", "json"], install: "https://supabase.com/docs/guides/local-development/cli/getting-started", note: { owner: "workbench", key: "workbench.connector-cli.supabase" } },
   salesforce: { environment: { SF_AUTOUPDATE_DISABLE: "true" }, binary: "sf", login: ["org", "login", "web", "--set-default"], identity: ["api", "request", "rest", "/services/oauth2/userinfo", "--method", "GET", "--json"], read: ["data", "query", "--query", "SELECT Id,Subject,LastModifiedDate FROM Task ORDER BY LastModifiedDate DESC LIMIT 20", "--json"], install: "https://developer.salesforce.com/tools/salesforcecli",
     account(value) {
       const result = record(record(record(value).result).body);
       return { label: result.preferred_username || result.email || result.user_id, stable: result.user_id && result.organization_id ? [result.organization_id, result.user_id] : undefined };
     } },
-  stripe: { binary: "stripe", login: ["login"], identity: ["get", "/v1/account"], read: ["get", "/v1/events", "-d", "limit=20"], install: "https://docs.stripe.com/stripe-cli", note: "workbench.connector-cli.stripe" },
+  stripe: { binary: "stripe", login: ["login"], identity: ["get", "/v1/account"], read: ["get", "/v1/events", "-d", "limit=20"], install: "https://docs.stripe.com/stripe-cli", note: { owner: "workbench", key: "workbench.connector-cli.stripe" } },
   jira: { binary: "acli", login: ["jira", "auth", "login", "--web"], identity: ["jira", "auth", "status"], read: ["jira", "workitem", "search", "--jql", "assignee=currentUser() ORDER BY updated DESC", "--limit", "20", "--json"], install: "https://developer.atlassian.com/cloud/acli/guides/introduction/", verify_read: true,
     account(value) {
       const text = typeof value === "string" ? value : "";
@@ -109,5 +109,5 @@ export const CATALOG_CLI_DRIVERS: Readonly<Record<string, CliDriver>> = Object.f
       const user = /^\s*User:\s*(.+)$/mu.exec(text)?.[1]?.trim(), portal = /^\s*Portal:\s*(\d+)\s*$/mu.exec(text)?.[1];
       return { label: user === "(HUBSPOT_ACCESS_TOKEN)" ? `HubSpot · ${portal}` : user, stable: portal && user ? [portal, user === "(HUBSPOT_ACCESS_TOKEN)" ? "service-key" : user.toLowerCase()] : undefined };
     } },
-  x: { login_environment: appCredentials, binary: "xurl", login: ["auth", "oauth2"], identity: ["--auth", "oauth2", "/2/users/me"], read: ["--auth", "oauth2", "/2/users/me"], install: "https://github.com/xdevplatform/xurl", note: "workbench.connector-cli.x" },
+  x: { login_environment: appCredentials, binary: "xurl", login: ["auth", "oauth2"], identity: ["--auth", "oauth2", "/2/users/me"], read: ["--auth", "oauth2", "/2/users/me"], install: "https://github.com/xdevplatform/xurl", note: { owner: "workbench", key: "workbench.connector-cli.x" } },
 } satisfies Record<string, CliDriver>);

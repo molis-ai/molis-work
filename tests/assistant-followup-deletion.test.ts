@@ -98,7 +98,7 @@ test("W2-18-FOLLOWUP-DELETE-02 the store refuses a stale callback after deletion
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   try {
     const original = { followup_id: "followup", work_id: "work", label: "daily", text: "do it", repeat: "daily" as const,
-      next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
+      first_at: "2026-10-13T12:00:00Z", next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
     store.followUps.save("web-user", original);
     const edited = { ...original, text: "new instructions" };
     store.followUps.save("web-user", edited);

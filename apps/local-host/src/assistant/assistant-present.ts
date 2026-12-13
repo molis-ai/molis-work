@@ -1,3 +1,4 @@
+import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import type { contextWords } from "./assistant-context-words.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -47,7 +48,6 @@ export function spokenTurns<T extends { kind: string; text: string }>(turns: rea
 /** One round for the developer diagnostics page: its run's frozen start, what it was given, and where it stopped. */
 export function roundDiagnostics(work: StoredWork, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
   const frozen = view?.frozen;
-  const tokens = view?.usage?.tokens;
   return {
     work_id: work.work_id, work_title: work.title, project_id: workPartition(work), session_id: work.session_id,
     run_id: round.run_id, started_at: round.started_at, ended_at: view?.ended_at ?? null, phase: view?.phase ?? "unknown", stop_reason: view?.stop_reason ?? null, ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
@@ -59,7 +59,7 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
       ...(material.object ? { object: { ...material.object } } : {}),
       ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
-    usage: tokens ? { input: tokens.input, output: tokens.output, cached_input: tokens.cached_input ?? 0 } : null,
+    usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
       .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: cutHead(item.summary, 400), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
   };
@@ -238,13 +238,12 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
 function answerOf(output: string | undefined): string {
   let parsed: { kind?: unknown; value?: unknown; picked?: unknown };
   try { parsed = JSON.parse(output ?? ""); } catch { return ""; }
-  const semicolon = readWorkbenchText("common.punctuation.semicolon");
-  const text = parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean") ? String(parsed.value)
-    : parsed.kind === "questionnaire" && Array.isArray(parsed.picked) ? parsed.picked.map(pick => {
-      const one = pick as { labels?: unknown; other?: unknown };
-      return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
-    }).filter(Boolean).join(semicolon) : "";
-  return text;
+  if (parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return String(parsed.value);
+  if (parsed.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return "";
+  return parsed.picked.map(pick => {
+    const one = pick as { labels?: unknown; other?: unknown };
+    return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
+  }).filter(Boolean).join("\n");
 }
 
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {

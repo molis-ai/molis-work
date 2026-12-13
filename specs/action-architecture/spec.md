@@ -435,7 +435,7 @@ Pages 全量业务迁移沿用原文档库与 Artifact owner：文档查询/编�
 
 1. **EXR-01** `parseExactActionReferences` 接受平台做出的每一种提供方 id，含 `#mcp:` 与服务 id 里带空格、中文、斜杠的外部 MCP 提供方；经 Character 内容解析（`parseCharacterContent`）同样通过。
 2. **EXR-02** 点不出任何提供方的 id 一律以 `actions.reference_invalid` 拒绝：空白、含控制字符、超过 512 个字符、不是字符串。
-3. **EXR-03** 动作 id 的字符表、版本为正整数、至多 100 项、不许重复，仍照旧拒绝（同一错误码）。
+3. **EXR-03** `parseExactActionReferences` 保序返回 `capability_id` 与 `provider_id`。用 101 个不同的合法引用核对完整返回，名称相同但提供方不同的引用分别保留。动作标识非法或同一引用重复时仍以 `actions.reference_invalid` 拒绝。
 
 
 各插件、MCP、Runtime 与 Goals 的逐项接线和回归见[迁移验证记录](migration-verification.md)。

@@ -20,10 +20,7 @@ const DATASET_SCHEMA = `
     rows_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    artifact_id TEXT NOT NULL DEFAULT '',
-    artifact_version INTEGER NOT NULL DEFAULT 0,
-    publication_pending_json TEXT
+    version INTEGER NOT NULL
   );
   CREATE TABLE dataset_versions (
     id TEXT PRIMARY KEY,
@@ -32,12 +29,12 @@ const DATASET_SCHEMA = `
     snapshot_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-  CREATE TABLE dataset_receipts (request_id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE dataset_receipts (request_id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, version_uuid TEXT, created_at TEXT NOT NULL);
   ${SOURCE_BINDINGS_SCHEMA}
 `;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row names
- * its project; deleting a project takes its whole library with every saved version. A pinned version is recorded on the table it came from.
+ * its project; deleting a project takes its whole library with every saved version. The platform keeps fixed versions separately.
  */
 export const DATASET_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "dataset.project-deletion.data" }, order: 30 }, version: 1,
   read_permission: "dataset:read", write_permission: "dataset:write", schema: DATASET_SCHEMA };

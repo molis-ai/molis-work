@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -258,7 +259,10 @@ async function open(t: TestContext, locale: "zh" | "en" = "zh") {
   // These pages test a plugin's own composer. Since K3 the bar carries the Assistant's composer too (tests/assistant-composer.e2e.test.ts):
   // it is taken off the page once it is there, so `.mw-composer…` names the plugin's and nothing of the bar sits under its stage.
   const load = async (keepAssistant = false) => {
-    await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) })]);
+    await Promise.all([
+      browser.event("Page.loadEventFired", (_, sessionId) => sessionId === page.sessionId),
+      page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) }),
+    ]);
     await page.wait("typeof window.molisComposer === 'function' && typeof window.molisWorkRequest === 'function' && Boolean(document.querySelector('[data-assistant-composer] .mw-composer'))");
     if (!keepAssistant) await page.evaluate("document.querySelector('[data-assistant-composer]').remove()");
   };
@@ -434,6 +438,7 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   assert.equal(mount.sent.length, beforeAbort, "the canceled request never reaches the plugin");
   // UIC-10: removing the plugin from the project leaves none of its drafts on this machine.
   await page.evaluate("globalThis.composerHandle.insert('！')");
+  assert.notEqual((await state()).state, "failed", "inserting is an edit after a failed send");
   await page.wait(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
   await page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }))`);
   assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null);
@@ -454,13 +459,38 @@ const SEARCH_STUB = `(() => {
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     if (!url.endsWith("/api/search/query")) return real(input, init);
-    globalThis.searchAsked.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ status: "ready", hits: globalThis.searchHits, next_cursor: null, sources: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    const request = JSON.parse(init.body);
+    globalThis.searchAsked.push(request);
+    const start = Number(request.cursor || 0), end = start + request.limit;
+    return new Response(JSON.stringify({ status: "complete", hits: globalThis.searchHits.slice(start, end), next_cursor: end < globalThis.searchHits.length ? String(end) : null, sources: [] }), { status: 200, headers: { "content-type": "application/json" } });
   };
 })()`;
 const searchHit = (id: string, title: string, plugin: string) => ({ hit_id: id, subject: { kind: NOTE_KIND, id }, project_id: null, partition_label: null, plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b", plugin_title: plugin,
   source: { capability_id: "composernotes.search", provider_id: "composernotes" }, title, snippet: title, highlights: [], revision: "r7", updated_at: null, open: null,
   locator: { field: "title", offset: 0, length: title.length, text: title } });
+
+test("The ninth same-name mention can be selected from a later search page", { timeout: 120_000 }, async t => {
+  const c = await open(t);
+  if (!c) return;
+  const { page } = c;
+  await page.evaluate(SEARCH_STUB);
+  await c.mountPlain();
+  const hits = Array.from({ length: 9 }, (_, i) => searchHit("hit" + i, "访谈", "测试笔记"));
+  // Send reads each picked note again through its owner (composerMountPlugin), so the nine hits are notes it holds.
+  c.source.notes.push(...hits.map(hit => ({ id: hit.subject.id, title: hit.title })));
+  await page.evaluate("globalThis.searchHits = " + JSON.stringify(hits));
+  await page.click(".mw-composer__input");
+  await c.type("@");
+  await c.type("访谈");
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 9");
+  await page.click('[data-composer-mention="8"]');
+  await page.wait("document.querySelector('.mw-composer__input').value === ''");
+  assert.equal(await page.evaluate("globalThis.searchAsked.at(-1).cursor"), "8");
+  await c.type("对照");
+  await page.click("[data-composer-send]");
+  await page.wait("document.querySelector('.mw-composer__input').value === ''");
+  assert.equal((c.mount.sent.at(-1)!.materials![0] as { ref: { subject: { id: string } } }).ref.subject.id, "hit8");
+});
 
 test("UIV-14 §3.3: `@` in the text is the system search inside the component; a hit goes to the strip with its plugin and the `@words` come out", { timeout: 120_000 }, async (t) => {
   await mkdir(EVIDENCE, { recursive: true });
@@ -561,7 +591,7 @@ test("§3.1: the program is one shared file fetched on the first mount; one that
 test("§3.1: a sandboxed plugin frame fetches the program only once its page mounts a composer; one it cannot fetch keeps the first screen and says so", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   const handlers = browser.server.listeners("request");
   let asked = 0, refuse = false;
   browser.server.removeAllListeners("request");
@@ -577,8 +607,8 @@ test("§3.1: a sandboxed plugin frame fetches the program only once its page mou
   const lingguang = async () => {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
     await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-    await browser.click("[data-plugin-picker-popover] [data-work-surface-open=lingguang]");
-    await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+    await browser.click(`[data-plugin-picker-popover] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
+    await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   };
   // The plugin draws the first screen itself (renderComposer, from its own SDK) and mounts on it, as a plugin page does.
   const first = renderComposer({ kind: "plain", labels: COMPOSER_PLAIN_LABELS, placeholder: "写评论…" });
@@ -596,7 +626,7 @@ test("§3.1: a sandboxed plugin frame fetches the program only once its page mou
   await child.waitFor("document.querySelector('#probe .mw-composer__status')?.textContent === '评论 现在用不了'");
   assert.equal(await child.evaluate("document.querySelector('#probe [data-composer-send]').disabled"), true, "send waits");
   assert.equal(await child.evaluate("typeof globalThis.molisComposerProgram"), "undefined");
-  assert.equal(await child.evaluate("document.querySelector('[data-work-surface=lingguang]').hidden"), false, "the plugin's page goes on");
+  assert.equal(await child.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`), false, "the plugin's page goes on");
 });
 
 const AI_EN: MwComposerAiLabels = {
@@ -779,11 +809,11 @@ const barReceiverProbe = () => {
 test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's AI composer is the bar's receiver, carried as plain data, and acts on the bar only while in front", { timeout: 180_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-  await browser.click("[data-plugin-picker-popover] [data-work-surface-open=lingguang]");
-  await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+  await browser.click(`[data-plugin-picker-popover] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
+  await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   await child.evaluate(barReceiverProbe());
 
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page'`);
@@ -852,9 +882,9 @@ test("QEA-41 S-composer-source-call: only a person's parent-bar send discloses a
   const store = openTodoStore(browser.homeDirectory, undefined, browser.projectId!);
   const item = (() => { try { return store.create({ title: "只在本人发送时交出的待办", notes: "尚未交给收件人" },
     { actor: "user", actorId: "web-user" }).item; } finally { store.close(); } })();
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=lingguang` }, browser.sessionId));
-  await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("lingguang")}` }, browser.sessionId));
+  await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   await child.evaluate(barReceiverProbe());
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page'`);
   assert.equal(await browser.evaluate("globalThis.molisBarReceivers.front().options.sources"), true);
@@ -899,11 +929,11 @@ test("S-composer-source-call item 5: a framed page's markup in an icon is never 
   if (!browser) return;
   const errors: unknown[] = [];
   t.after(browser.on("Runtime.exceptionThrown", (event, session) => { if (session === browser.sessionId) errors.push(event.exceptionDetails); }));
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-  await browser.click("[data-plugin-picker-popover] [data-work-surface-open=lingguang]");
-  await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+  await browser.click(`[data-plugin-picker-popover] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
+  await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   const EVIL = 'x"></use></svg><img data-injected src=x onerror="globalThis.pwned=1"><svg><use href="#';
   const mount = (extra: string) => child.evaluate(`(() => {
     let root = document.querySelector('#probe');

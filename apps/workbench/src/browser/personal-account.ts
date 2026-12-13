@@ -3,6 +3,7 @@ import { openTeamSpaceSwitcher } from './team-space-switcher.js';
 import { createSyncConsent } from './sync-consent.js';
 import { accountFrameCohort } from './account-frame-cohort.js';
 import { accountTransition } from './account-transition.js';
+import { resumeLoginOpening } from './login-arrival.js';
 import { accountCohort, type AccountPreparation } from './account-cohort.js';
 import { accountRegistration } from './account-registration.js';
 import { createAccountMenuController, requiredElement } from './account-menu.js';
@@ -42,6 +43,7 @@ function guardAccountRequests(transition: ReturnType<typeof accountTransition>):
 
 // Install account storage isolation before the following business scripts read browser caches.
 const transition = accountTransition();
+resumeLoginOpening();
 
 function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>, 'close'>, channel: BroadcastChannel | null, stopTimer: () => void, destination: string, onError: (error: unknown) => void): void {
   addEventListener('pagehide', event => { stopTimer(); channel?.close(); cohort.close(); if (event.persisted) void transition.invalidate(false).catch(onError); }); // Ordinary navigation retains the scope owner's closing actions.
@@ -56,14 +58,13 @@ function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>,
 }
 
 /** What the question says and what its button does, per account change: the button names the step, the title asks, the body says why. */
-const ACCOUNT_QUESTION = {
-  switch: { title: 'workbench.personal-account.switch-accounts-question', confirm: 'workbench.personal-account.switch-accounts-confirm', unsaved: 'workbench.personal-account.switch-unsaved-or-running' },
-  logout: { title: 'workbench.personal-account.sign-out-question', confirm: 'workbench.personal-account.sign-out-confirm', unsaved: 'workbench.personal-account.sign-out-unsaved-or-running' },
-} as const;
+const accountQuestions = () => ({
+  switch: { title: uiText.text('workbench.personal-account.switch-accounts-question'), confirm: uiText.text('workbench.personal-account.switch-accounts-confirm'), unsaved: uiText.text('workbench.personal-account.switch-unsaved-or-running') },
+  logout: { title: uiText.text('workbench.personal-account.sign-out-question'), confirm: uiText.text('workbench.personal-account.sign-out-confirm'), unsaved: uiText.text('workbench.personal-account.sign-out-unsaved-or-running') },
+});
 
 async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparation['intent'], beforeAsk: () => void, signal?: AbortSignal): Promise<boolean> {
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text('workbench.personal-account.switching-accounts-please-wait');
-  const question = ACCOUNT_QUESTION[intent];
   let waiting: HTMLElement[] = [];
   // Shares the exact unsaved-text / draft-flush prompt gate with language reload so unkept view text (`true`),
   // deadline timeouts (`'late'`), typed shell inputs, declared unsaved state, and browser-only drafts all ask once (ui-01, Decision 102, ASR-04).
@@ -84,10 +85,11 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
       if (transition.preparing) for (const node of waiting) node.hidden = !ok;
     },
     prompt(state) {
-      const bodyKey = state.declaredUnsaved || state.editedInputs || state.drafts || state.tasks
+      const question = accountQuestions()[intent];
+      const body = state.declaredUnsaved || state.editedInputs || state.drafts || state.tasks
         ? question.unsaved
-        : 'workbench.personal-account.text-not-saved-lost-on-leaving';
-      return { title: uiText.text(question.title), body: uiText.text(bodyKey), confirmLabel: uiText.text(question.confirm) };
+        : uiText.text('workbench.personal-account.text-not-saved-lost-on-leaving');
+      return { title: question.title, body, confirmLabel: question.confirm };
     },
   });
   if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }

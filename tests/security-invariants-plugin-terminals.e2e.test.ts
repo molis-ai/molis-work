@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
@@ -105,8 +106,8 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
 
 test("PSD-06 desktop file copy reaches the shell from the workbench side panel", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  const side = '#side-panel [data-side-body="plugin:shelf/side"] iframe[data-side-frame]';
-  const child = await pluginFrameBrowser(t, browser, "shelf", side);
+  const side = `#side-panel [data-side-body="plugin:${SHELF_PLUGIN_ID}/side"] iframe[data-side-frame]`;
+  const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID, side);
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (window === top) {
       globalThis.copiedFiles = [];
@@ -119,7 +120,7 @@ test("PSD-06 desktop file copy reaches the shell from the workbench side panel",
     { filename: "sidebar-copy.txt", bytes_base64: Buffer.from("sidebar file handoff").toString("base64") });
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + base + "/" }, browser.sessionId));
   await browser.waitFor("typeof molisWorkOpenPlugin === 'function'");
-  await browser.evaluate("molisWorkOpenPlugin('shelf')");
+  await browser.evaluate(`molisWorkOpenPlugin('${SHELF_PLUGIN_ID}')`);
   await child.waitFor(`document.querySelector('[data-shelf-item="${item.item_id}"]')`);
   assert.equal(await child.evaluate("typeof globalThis.__TAURI__"), "undefined");
   await child.click(`[data-shelf-item="${item.item_id}"] [data-shelf-row-action=copy]`);
@@ -131,12 +132,12 @@ test("PSD-06 desktop file copy reaches the shell from the workbench side panel",
 
 test("SYS-15-F2 Shelf isolated page copies owned files through the shell", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "shelf");
+  const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID);
   // Only the final desktop IPC is captured. Real page authorization, owner-file resolution and trusted mouse activation run.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "if(parent===window){globalThis.nativeCalls=[];globalThis.__TAURI__={core:{invoke:async(name,input)=>{nativeCalls.push({name,input})}}}}" }, browser.sessionId);
   const api = `/projects/${browser.projectId}/api/platform/shelf`;
   const added = await browser.web.post<{ item: { item_id: string; relative_path: string } }>(api + "/items", { filename: "frame-copy.txt", bytes_base64: Buffer.from("owned file handed off through the shell").toString("base64") });
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/side/shelf/side` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/side/${SHELF_PLUGIN_ID}/side` }, browser.sessionId));
   await child.waitFor(`document.querySelector('[data-shelf-item="${added.item.item_id}"]')`);
   await child.click(`[data-shelf-item="${added.item.item_id}"]`);
   await child.waitFor("document.querySelector('[data-shelf-preview]')?.textContent.includes('owned file handed off')");

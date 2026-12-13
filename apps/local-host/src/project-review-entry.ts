@@ -6,7 +6,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEMA, TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA,
   projectApprovalRuleActions, trustedReviewActions, type ProjectApprovalRuleChange, type ProjectApprovalRulePage,
   type TrustedReviewCommand, type TrustedReviewRead } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { entryUserAction } from "./entry-user-action.js";
@@ -15,7 +14,7 @@ import { openProjectPersonContext } from "./local-web-actions.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { shellPageRead, webManagementAuthenticated } from "./web-sessions.js";
 import { requestHost } from "./web-http.js";
 import { castTeamApproval } from "./team-approval-vote.js";
@@ -105,6 +104,7 @@ const projectRuleEntries = {
     description: "本人按已阅版本修改项目默认要求或撤回现有规则，保留原因及历史。", input_schema: PROJECT_APPROVAL_RULE_CHANGE_SCHEMA },
     ({ host, project }, input, caller) => host.withProject(project, async runtime => {
       const owner = projectApprovalRules(runtime.store.db, project.project_id);
+      // The type read from the schema lists every field; which come with which `kind` its `oneOf` has checked, and this type says it.
       await owner.change(input as ProjectApprovalRuleChange, caller.actor_id, new Date().toISOString(), {
         beforeEffect: () => caller.beforeEffect(), assertCurrent: () => requireSynchronous(caller.assert_authority_current?.()),
       });
@@ -139,8 +139,7 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
       : await door.invoke(call, projectReviewEntryActions.decide.definition, body as TrustedReviewCommand);
     sendLocalWebJson(response, 200, result);
   } catch (error) {
-    const refusal = actionErrorResponse(error);
-    if (!response.destroyed) sendLocalWebJson(response, refusal.status, refusal.body);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
 }

@@ -6,8 +6,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, createChosen, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
-import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MolisWorkLocalHost, createChosen, draftIntake, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
+import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { contextualCandidates, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
@@ -57,7 +58,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;
-    await invoke("lingguang.update", { id: before.id, title: "改过的标题", expected_updated_at: before.updated_at });
+    await invoke("lingguang.update", { id: before.id, title: "改过的标题" });
     await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), /别处修改/u);
     const edited = (await listed()).items.find(item => item.id === before.id);
     assert.equal(edited?.title, "改过的标题", "still there, as edited");
@@ -223,6 +224,18 @@ async function openHost(permissions: string[]) {
 }
 type PagesDocument = { id: string; title: string; version: number; body: { content?: { type: string; content?: { text?: string }[] }[] } };
 const paragraphs = (document: PagesDocument) => (document.body.content ?? []).map(node => (node.content ?? []).map(part => part.text ?? "").join(""));
+
+test("W4-2-03: draft with the prepared document alone, or put the passage in Markdown when there is no offer", async () => {
+  const { intake, input_schema } = pagesActions.create.action;
+  assert.ok(intake && takesSelectedText(intake));
+  const text = "  **literal**  ";
+  const draft = { target: { ...intake, input_schema }, material: { text }, request_id: "selection" };
+  const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] };
+  const prepared = await draftIntake({ ...draft, prepared: { input: { body } } }, ports, live);
+  assert.deepEqual(prepared.input, { body, request_id: draft.request_id });
+  const plain = await draftIntake(draft, ports, live);
+  assert.deepEqual(plain.input, { markdown: text, request_id: draft.request_id });
+});
 
 test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and taken back only while no one has changed it", { timeout: 60_000 }, async () => {
   const { actions, invoke, close } = await openHost(["pages:read", "pages:write"]);

@@ -38,7 +38,7 @@ export function renderDiscussionBottomStream(): string {
     <div class="mw-disc-name-gate" data-discussion-name-gate hidden>
       <p>${uiText("workbench.discussion.name-prompt")}</p>
       <form class="mw-disc-name-form" data-discussion-name-form>
-        <input class="mw-input" type="text" maxlength="40" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
+        <input class="mw-input" type="text" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
         ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.name-save"), attrs: { type: "submit" } })}
       </form>
     </div>
@@ -73,7 +73,7 @@ export function renderDiscussionSidePane(): string {
       </div>
       <div class="mw-disc-topic-list" data-discussion-topics role="list"></div>
       <form class="mw-disc-new-topic-form" data-discussion-new-topic-form hidden>
-        <input class="mw-input" type="text" maxlength="120" data-discussion-topic-title placeholder="${uiText("workbench.discussion.topic-title-placeholder")}" aria-label="${uiText("workbench.discussion.topic-title-placeholder")}" required>
+        <input class="mw-input" type="text" data-discussion-topic-title placeholder="${uiText("workbench.discussion.topic-title-placeholder")}" aria-label="${uiText("workbench.discussion.topic-title-placeholder")}" required>
         <input class="mw-input" type="text" data-discussion-topic-body placeholder="${uiText("workbench.discussion.topic-first-placeholder")}" aria-label="${uiText("workbench.discussion.topic-first-placeholder")}">
         <div class="mw-disc-new-topic-acts">
           ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.cancel"), attrs: { "data-discussion-topic-cancel": "" } })}
@@ -113,7 +113,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
       <p>${uiText("workbench.discussion.name-prompt")}</p>
       <form class="mw-disc-name-form" data-discussion-dock-name-form>
-        <input class="mw-input" type="text" maxlength="40" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
+        <input class="mw-input" type="text" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
         <button type="submit" class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.discussion.name-save")}</button>
       </form>
     </div>
@@ -241,7 +241,6 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   if (globalThis.molisWorkDiscussion) return;
   const projectId = () => document.body?.dataset.projectId || "";
-  const say = (key, args) => globalThis.t.text("workbench.discussion." + key, args);
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -307,15 +306,15 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       write: async (text) => {
         const kept = writeDraft(text, key);
         syncDockDraft(key, text, kept);
-        if (!kept) throw Error(say("request-failed"));
+        if (!kept) throw Error(globalThis.t.text("workbench.discussion.request-failed"));
       },
       sent: async () => { /* sendMessage clears only the acknowledged text. */ },
     };
   };
 
   const errorText = (error) => {
-    if (typeof molisWorkRequest?.text === "function") return molisWorkRequest.text(error) || say("request-failed");
-    return (error && typeof error.message === "string" && error.message) || say("request-failed");
+    if (typeof molisWorkRequest?.text === "function") return molisWorkRequest.text(error) || globalThis.t.text("workbench.discussion.request-failed");
+    return (error && typeof error.message === "string" && error.message) || globalThis.t.text("workbench.discussion.request-failed");
   };
 
   const paintStatus = () => {
@@ -365,7 +364,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   const imApi = (path, body) =>
     molisWorkRequest("/im/api" + path, {
       ...(body === undefined ? {} : { body }),
-      fallback: say("request-failed"),
+      fallback: globalThis.t.text("workbench.discussion.request-failed"),
     });
 
   const roomPath = (threadId = state.target.threadId) =>
@@ -432,17 +431,17 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const head = el("div", "mw-disc-msg-head");
     head.append(el("span", "mw-disc-msg-author", msg.author?.display_name || ""), el("span", "mw-disc-msg-time", formatTime(msg.created_at)));
     const acts = el("span", "mw-disc-msg-acts");
-    const quoteBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("reply-quote"));
+    const quoteBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.discussion.reply-quote"));
     quoteBtn.type = "button"; quoteBtn.dataset.discussionAct = "quote"; quoteBtn.dataset.action = "quote";
     quoteBtn.addEventListener("click", () => onQuote(msg));
     acts.append(quoteBtn);
     if (!msg.thread_id) {
-      const topicBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("start-topic"));
+      const topicBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.discussion.start-topic"));
       topicBtn.type = "button"; topicBtn.dataset.discussionAct = "topic";
       topicBtn.addEventListener("click", () => onTopic(msg));
       acts.append(topicBtn);
     } else if (onShare) {
-      const shareBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("share-main"));
+      const shareBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.discussion.share-main"));
       shareBtn.type = "button"; shareBtn.dataset.discussionAct = "share";
       shareBtn.addEventListener("click", () => onShare(msg));
       acts.append(shareBtn);
@@ -477,7 +476,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const onTopic = async (msg) => {
       if (!state.room) return;
       // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 91).
-      const title = String(await globalThis.molisWorkPagePrompt?.({ title: say("topic-title-placeholder"), maxLength: 120, confirmLabel: say("create-topic") }) || "").trim();
+      const title = String(await globalThis.molisWorkPagePrompt?.({ title: globalThis.t.text("workbench.discussion.topic-title-placeholder"), confirmLabel: globalThis.t.text("workbench.discussion.create-topic") }) || "").trim();
       if (!title || !state.room) return;
       try {
         setError("");
@@ -535,7 +534,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       btn.addEventListener("click", () => { void selectTarget(id); });
       return btn;
     };
-    listEl.append(makeRow("", say("main-title"), Boolean(state.unread?.[""]), !state.target.threadId));
+    listEl.append(makeRow("", globalThis.t.text("workbench.discussion.main-title"), Boolean(state.unread?.[""]), !state.target.threadId));
     for (const thread of sortTopics(state.threads, state.unread)) {
       listEl.append(makeRow(thread.id, thread.title, Boolean(state.unread?.[thread.id]), state.target.threadId === thread.id));
     }
@@ -543,9 +542,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
 
   const activeTitle = () => {
     if (state.target.threadId) {
-      return state.threads.find((t) => t.id === state.target.threadId)?.title || say("topic-untitled");
+      return state.threads.find((t) => t.id === state.target.threadId)?.title || globalThis.t.text("workbench.discussion.topic-untitled");
     }
-    return say("main-title");
+    return globalThis.t.text("workbench.discussion.main-title");
   };
 
   const paintAll = () => {
@@ -563,29 +562,29 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const sourceBar = document.querySelector("[data-discussion-source]"), sourceCopy = document.querySelector("[data-discussion-source-copy]");
     if (sourceBar && sourceCopy) {
       sourceBar.hidden = !state.sourceMessage;
-      if (state.sourceMessage) sourceCopy.textContent = say("from-source", { text: (state.sourceMessage.body || "") });
+      if (state.sourceMessage) sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", { text: (state.sourceMessage.body || "") });
     }
     const quoteBar = document.querySelector("[data-discussion-quote]"), quoteCopy = document.querySelector("[data-discussion-quote-copy]");
     if (quoteBar && quoteCopy) {
       quoteBar.hidden = !state.quote;
-      if (state.quote) quoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body });
+      if (state.quote) quoteCopy.textContent = globalThis.t.text("workbench.discussion.quoting", { author: state.quote.author, text: state.quote.body });
     }
 
     // Right-rail dock (View E)
     const dockTitle = document.querySelector("[data-discussion-dock-title]"), dockMeta = document.querySelector("[data-discussion-dock-meta]");
     if (dockTitle) dockTitle.textContent = activeTitle();
-    if (dockMeta) dockMeta.textContent = state.members.length ? say("member-count", { count: state.members.length }) : "";
+    if (dockMeta) dockMeta.textContent = state.members.length ? globalThis.t.text("workbench.discussion.member-count", { count: state.members.length }) : "";
     paintStream(document.querySelector("[data-discussion-dock-messages]"), document.querySelector("[data-discussion-dock-empty]"), document.querySelector("[data-discussion-dock-latest]"));
     paintTopicsInto(document.querySelector("[data-discussion-dock-topics]"));
     const dockSource = document.querySelector("[data-discussion-dock-source]"), dockSourceCopy = document.querySelector("[data-discussion-dock-source-copy]");
     if (dockSource && dockSourceCopy) {
       dockSource.hidden = !state.sourceMessage;
-      if (state.sourceMessage) dockSourceCopy.textContent = say("from-source", { text: (state.sourceMessage.body || "") });
+      if (state.sourceMessage) dockSourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", { text: (state.sourceMessage.body || "") });
     }
     const dockQuote = document.querySelector("[data-discussion-dock-quote]"), dockQuoteCopy = document.querySelector("[data-discussion-dock-quote-copy]");
     if (dockQuote && dockQuoteCopy) {
       dockQuote.hidden = !state.quote;
-      if (state.quote) dockQuoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body });
+      if (state.quote) dockQuoteCopy.textContent = globalThis.t.text("workbench.discussion.quoting", { author: state.quote.author, text: state.quote.body });
     }
     const dockInput = document.querySelector("[data-discussion-dock-input]");
     if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
@@ -668,7 +667,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       state.locate = "";
       state.before = missing ? null : before;
       state.messages = (missing ? initial : page).messages;
-      state.error = missing ? say("message-unavailable") : "";
+      state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : "";
       state.retryRefresh = false;
       if (readState?.unread) state.unread = readState.unread;
       state.sourceMessage = threadState?.context?.at(-1) || null;
@@ -837,7 +836,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const loading = refreshMessages();
     const request = state.seq;
     void loading.catch(() => {
-      if (key === draftKey() && request === state.seq) setError(say("sent-refresh-failed"), true);
+      if (key === draftKey() && request === state.seq) setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), true);
     });
   };
 
@@ -850,9 +849,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const body = String(rawText || "").trim();
     const target = state.target, thread = target.threadId, room = state.room?.id, project = projectId();
     const quote = state.quote, subjects = state.subjects.slice();
-    if (!body && !state.subjects.length) return { state: "failed", message: say("write-placeholder") };
-    if (!await ensureReady() || !state.room) return { state: "failed", message: state.error || say("request-failed") };
-    if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id)) return { state: "failed", message: say("request-failed") };
+    if (!body && !state.subjects.length) return { state: "failed", message: globalThis.t.text("workbench.discussion.write-placeholder") };
+    if (!await ensureReady() || !state.room) return { state: "failed", message: state.error || globalThis.t.text("workbench.discussion.request-failed") };
+    if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id)) return { state: "failed", message: globalThis.t.text("workbench.discussion.request-failed") };
     const key = draftKey();
     const payload = {
       body,
@@ -969,12 +968,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
             const label = (message.author?.display_name || "") + ": " + (message.body || "");
             results.append(button(label, () => choose(message)));
           }
-          if (res.next_cursor) results.append(button(say("search-more"), more => searchPage(res.next_cursor, more)));
-          if (!results.childElementCount) results.append(el("p", "mw-disc-empty", say("search-empty")));
+          if (res.next_cursor) results.append(button(globalThis.t.text("workbench.discussion.search-more"), more => searchPage(res.next_cursor, more)));
+          if (!results.childElementCount) results.append(el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.search-empty")));
         } catch {
           if (!current()) return;
           control?.remove();
-          const row = el("div", "mw-disc-search-error", say("search-failed"));
+          const row = el("div", "mw-disc-search-error", globalThis.t.text("workbench.discussion.search-failed"));
           row.setAttribute("role", "alert");
           row.append(button(globalThis.t.text("common.control.retry"), retry => {
             retry.disabled = true;
@@ -1112,13 +1111,13 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
               paintAll();
             });
             return btn;
-          }) : [el("p", "mw-disc-empty", say("object-search-empty"))]));
+          }) : [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-empty"))]));
         } catch {
           if (controller.signal.aborted) return;
           const row = el("div", "mw-disc-search-error");
           row.setAttribute("role", "alert");
           row.dataset.imObjectSearchError = "";
-          const note = el("span", "", say("object-search-failed"));
+          const note = el("span", "", globalThis.t.text("workbench.discussion.object-search-failed"));
           const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
           retry.type = "button";
           retry.dataset.imObjectSearchRetry = "";

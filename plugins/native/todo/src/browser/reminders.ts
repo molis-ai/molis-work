@@ -4,20 +4,22 @@ import type { ReminderEntry, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
+/** Resolve both relative intervals and local dates when the person clicks. */
+export function laterOptions(now = new Date()): [string, string, Date][] {
+  const at = (hour: number, days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour);
+  const tonight = at(20, 0);
+  const options: [string, string, Date][] = [
+    ["15m", uiText.text("todo.reminder.in-15-minutes"), new Date(now.getTime() + 15 * 60000)],
+    ["1h", uiText.text("todo.reminder.in-1-hour"), new Date(now.getTime() + 60 * 60000)],
+  ];
+  if (tonight.getTime() - now.getTime() > 30 * 60000) options.push(["tonight", uiText.text("todo.reminder.tonight"), tonight]);
+  options.push(["tomorrow", uiText.text("todo.reminder.tomorrow-morning"), at(9, 1)]);
+  return options;
+}
+
 /** The reminders that came due: what to do with each (done, later, noted, switched off), and reading them from the Host. */
 export function installReminders(page: TodoPage): void {
   const { el, state } = page;
-  const laterOptions = (): [string, Date][] => {
-    const now = new Date();
-    const at = (hours: number, minutes: number, dayOffset: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hours, minutes);
-    const tonight = at(20, 0, 0);
-    return [
-      [uiText.text("todo.reminder.in-15-minutes"), new Date(now.getTime() + 15 * 60000)],
-      [uiText.text("todo.reminder.in-1-hour"), new Date(now.getTime() + 60 * 60000)],
-      ...(tonight.getTime() - now.getTime() > 30 * 60000 ? [[uiText.text("todo.reminder.tonight"), tonight] as [string, Date]] : []),
-      [uiText.text("todo.reminder.tomorrow-morning"), at(9, 0, 1)],
-    ];
-  };
   const button = (label: string, attrs: Record<string, string>) => {
     const node = make("button", "mw-btn mw-btn--ghost", label);
     node.type = "button";
@@ -31,14 +33,15 @@ export function installReminders(page: TodoPage): void {
     const title = make("button", "mw-btn mw-btn--link", item.title);
     title.type = "button";
     title.dataset.todoId = item.id;
-    text.append(title, make("small", "", (late ? uiText.text("todo.reminder.missed-prefix") : "") + (item.remind_at ? page.timeLabel(item.remind_at) : "")));
+    const time = item.remind_at ? page.timeLabel(item.remind_at) : "";
+    text.append(title, make("small", "", late ? uiText.text("todo.reminder.missed", { time }) : time));
     const actions = make("div", "todo-reminder-actions");
     const later = make("details", "todo-reminder-later");
     const summaryNode = make("summary", "mw-btn mw-btn--ghost", uiText.text("todo.reminder.later"));
     const menu = make("div", "mw-menu");
     menu.setAttribute("role", "menu");
-    for (const [label, when] of laterOptions()) {
-      const option = button(label, { todoReminderLater: item.id, todoReminderAt: when.toISOString() });
+    for (const [key, label] of laterOptions()) {
+      const option = button(label, { todoReminderLater: item.id, todoReminderAt: key });
       option.className = "mw-menu__item";
       menu.append(option);
     }

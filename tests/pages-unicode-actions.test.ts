@@ -1,6 +1,8 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
+import { pageText } from "./fixtures/page-text.js";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 
 // What the person wrote is kept whole: titles, quotes and selections far past any old limit, emoji (two UTF-16 units each) included.
@@ -10,9 +12,9 @@ const longTitle = `题 ${wide(400)} 结尾`;
 test("RAC-1857: 存为文档 titles the document with the whole first line, and names its source whole", async () => {
   await fixture(async ({ bound }) => {
     const offered = (await bound.invoke(actions.intakeOffers, selection({ object: { kind: "pages_document", id: "doc-1", version: 3, title: longTitle },
-      targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; markdown: string };
+      targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; body: { content: Array<{ content: Array<{ text: string }> }> } };
     assert.equal(offered.title, longTitle, "the whole first line is the title");
-    assert.equal(offered.markdown, `${longTitle}\n第二行\n\n摘自『${longTitle}』`, "the text and its source are whole");
+    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, `摘自『${longTitle}』`]);
     assert.equal((await bound.invoke(actions.create, offered as never)).document.title, longTitle, "Pages stores the title as given");
   });
 });
@@ -90,7 +92,8 @@ test("RAC-1689: the synthesis offered for several documents hands over every doc
     assert.ok(synthesize, "several documents offer a synthesis");
     const input = synthesize.input as { title: string; inputs: { body: string }[] };
     assert.deepEqual(input.inputs.map((item) => item.body), texts, "all ten documents, each whole");
-    assert.equal(input.title, `综合：${titles.slice(0, 3).join(" · ")}`, "the title keeps each title it names whole");
+    const listed = listArg(titles.slice(0, 3));
+    assert.equal(input.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles: listed }), "the title keeps each title it names whole");
     for (const title of titles) assert.ok(synthesize.summary!.includes(`「${title}」`), "the card names every document whole");
   });
 });

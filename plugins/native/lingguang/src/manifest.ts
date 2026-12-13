@@ -1,15 +1,16 @@
+import { sparkPublication } from "./publication.js";
 import { lingguangPrompts } from "./prompts.js";
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { lingguangContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID } from "./contract.js";
+import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 import { LINGGUANG_UI_CONTRIBUTION_ID } from "./ui.js";
 import { lingguangSync } from './replication.js';
 import { LINGGUANG_DATABASE } from "./database.js";
 
-export { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID };
+export { LINGGUANG_PLUGIN_ID };
 
 const MATERIAL_BYTES = 36_000_000;
 const BODY_BYTES = 1_000_000;
@@ -45,7 +46,8 @@ export const lingguangManifest: PluginManifest = {
     { route_id: "lingguang.update", method: "POST", path: "/sparks/:id", max_body_bytes: SPARK_BYTES },
     { route_id: "lingguang.discard", method: "POST", path: "/sparks/:id/discard", max_body_bytes: BODY_BYTES },
   ],
-  artifacts: { produces: [], consumes: [] },
+  artifacts: { produces: [sparkPublication.produces], consumes: [] },
+  push: { kinds: [sparkPublication.push] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "lingguang" },
     help: {
       default_topic: "page",

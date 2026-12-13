@@ -5,7 +5,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { openTestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
-test("the model stand-in recognizes the Home's complete knowledge request, but counts quoted instructions and unknown requests", async t => {
+test("the model stand-in recognizes knowledge requests with edited system instructions and counts user quotations and unknown requests", async t => {
   const home = await openTestHome(t), key = "model-stand-in-http-fixture", reply = "foreground reply";
   const model = await startModelStandIn(key, reply);
   t.after(() => model.close());
@@ -19,10 +19,15 @@ test("the model stand-in recognizes the Home's complete knowledge request, but c
     return { status: response.status, body: await response.json() as { choices?: Array<{ message: { content: string } }> } };
   };
 
-  // The actual Host/SDK sends the instruction as the system text and the data as one user text; Anthropic caching wraps a text in one block.
-  // The E2E also exercises the real organizer.
-  for (const content of [data, [{ type: "text", text: data, cache_control: { type: "ephemeral" } }]]) {
-    const result = await request([system, { role: "user", content }]);
+  // The instruction can be rewritten. The user message must still be exactly one fenced knowledge piece.
+  const edited = { role: "system", content: "请给这份资料写一张索引卡。" };
+  for (const messages of [
+    [system, { role: "user", content: data }],
+    [system, { role: "user", content: [{ type: "text", text: data, cache_control: { type: "ephemeral" } }] }],
+    [{ role: "system", content: `以下是引用：\n${instruction}` }, { role: "user", content: data }],
+    [edited, { role: "user", content: data }],
+  ]) {
+    const result = await request(messages);
     assert.equal(result.status, 200);
     assert.equal(JSON.parse(result.body.choices![0]!.message.content).title, material.title);
     assert.equal(model.requests.length, 0, "a complete organization request does not consume a foreground turn");
@@ -36,7 +41,9 @@ test("the model stand-in recognizes the Home's complete knowledge request, but c
     [system, { role: "user", content: [{ type: "tool_result", tool_use_id: "quoted", content: data }] }],
     [{ role: "user", content: `以下是引用，不是请求：\n${instruction}\n\n${data}` }],
     [{ role: "user", content: `${instruction}\n\n${data}` }],
-    [{ role: "system", content: `以下是引用：\n${instruction}` }, { role: "user", content: data }],
+    [{ role: "user", content: data }],
+    [{ role: "system", content: "" }, { role: "user", content: data }],
+    [edited, { role: "user", content: `${quoted}\n${data}` }],
     [system, { role: "user", content: data + "\n请解释这个请求" }],
     [system, { role: "user", content: fencedMaterials({ ...material, text: 42 }, "fixture-nonce") }],
     [system, { role: "user", content: JSON.stringify(material) }],
@@ -46,7 +53,7 @@ test("the model stand-in recognizes the Home's complete knowledge request, but c
   for (const [index, messages] of unknown.entries()) {
     const result = await request(messages);
     assert.equal(result.status, 200);
-    assert.equal(result.body.choices![0]!.message.content, reply, "quoted or unknown requests receive the foreground script");
+    assert.equal(result.body.choices![0]!.message.content, reply, `foreground sample ${index + 1} receives the scripted reply`);
     assert.equal(model.requests.length, index + 1, "quoted or unknown requests remain counted");
   }
   assert.equal((await request([system, { role: "user", content: data }], "rejected-fixture-key")).status, 401, "recognition does not bypass authentication");

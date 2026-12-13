@@ -346,7 +346,7 @@ PF-03/05/07/13 是采用或职责收口候选，即使目前只有一个实际�
 | [BL-107](../backlog/BL-107.md) | 引导已经 Host 后台执行，缺后台任务登记 | 收窄为登记/进度/返回入口，复用现有任务贡献，不新做执行引擎；新main已注明45/57批排期，保留该归属 |
 | [BL-177](../backlog/BL-177.md) | 第 34 批已合入，原 BL 已标部分实现。索引中的「尚未实现」已按现行 spec 更新 | 保留已安排的场景与来源缺口，实际整合随后续，原本人验收继续 |
 | [BL-b42-followups](../archive/bl-b42-followups/spec.md) | ③ 地址消费与 Home 草稿回执以及 ④ 共用导航控件均有本地实操和最终候选验收。① 本轮修复了文字调用的结果有效性 | ③④随 #2101 合入归档。① 用量采集归 Observation，②、⑤–⑧由 #2271 完成 |
-| [第 36 批主线遗留结清记录](../../docs/backlog-removed.md) | 主干已补角色过期选择恢复、撤销及事项归属事务。本轮核对主线与任务的写入仍归不同服务，现有任务面板只提交事件去处 | 保留 [ROLE-14 本人体验](../backlog/BL-b36-roles-acceptance.md)、[角色细节](../backlog/BL-b36-review-followups-roles.md) 和第 37 批项。事项页面若同时提交两种去处，应明确分别结算的结果；独立事项修订与下一步 schema 已由 BL-b36-review-followups 结清 |
+| [第 36 批主线遗留结清记录](../../docs/backlog-removed.md) | 主干已补角色过期选择恢复、撤销及事项归属事务。本轮核对主线与任务的写入仍归不同服务，现有任务面板只提交事件去处 | 保留 [ROLE-14 本人体验](../backlog/BL-b36-roles-acceptance.md)和第 37 批项。[角色细节已结清](../../docs/backlog-removed.md)。事项页面若同时提交两种去处，应明确分别结算的结果；独立事项修订与下一步 schema 已由 BL-b36-review-followups 结清 |
 | [BL-state-machine-migration](../backlog/BL-state-machine-migration.md) | 144/89/55/32是旧盘点口径；SDK 已有，但所有布尔组合不都是真状态机 | 按实际 owner/合法迁移/取消恢复复核，剔除纯派生与资源句柄；保留逐批迁移，不宣称本轮确认了全部144条 |
 | [BL-acceptance-first-slice-limits](../backlog/BL-acceptance-first-slice-limits.md) | modules/acceptance 已有项目范围事实；个人范围及可信决定接线未齐 | 保留对39/44批的依赖，别再开第二套“要求—证据—认可”存储 |
 | [BL-1064](../archive/bl-1064-node-sandbox/spec.md) | 锁定 Node 已有；本轮也发现默认24.14与要求24.15不符，切换后相关初始化恢复 | 2026-11-23 已补 Homebrew 动态库启动、拒绝诊断与 CLI 安装验证，见规格书 |
@@ -1102,7 +1102,7 @@ QEA-146 的真实项目删除完成，目标行的撤回时间落库，其他项
 | --- | --- |
 | 状态 | `modules/characters/src/roles.ts:363` 区分任务明确选择、项目默认、个人默认和助理。当前任务保存稳定引用，`apps/local-host/src/characters-host.ts:108` 在执行前取固定版本。主线排列与修订归 `horizontal/mainline/src/store.ts:55` |
 | 防御 | 角色版本与成员须对应当前人和项目，由角色服务读回。主线从可信上下文取得调用者和项目，再核来源声明和对象可读，见 `horizontal/mainline/src/items.ts:148,211`。保留等待后的副作用检查 |
-| 用户体验 | 角色草稿在当前设置抽屉恢复，固定版本供执行回溯。事项的名字、位置与顺序通过同一服务读回。角色原件多次写的恢复和界面细节已登记，见 [角色后续事项](../backlog/BL-b36-review-followups-roles.md) |
+| 用户体验 | 角色草稿在当前设置抽屉恢复，固定版本供执行回溯。事项的名字、位置与顺序通过同一服务读回。角色原件多次写的恢复和界面细节已登记，见 [角色后续事项的结清记录](../../docs/backlog-removed.md) |
 | 冗余 | `modules/characters/src/roles.ts:311` 的角色列表为选择器和设置共同提供完整数据。主线合用原任务总表及关系合同。继续沿真实 Coding List Runtimes 调用核原 BL 中的重复读取 |
 | 边界 | `apps/local-host/src/mainline-actions.ts:31` 负责开关服务连接。事项只保存名字、对象引用和排列，源插件写业务对象。Coding 会话角色选择和材料校验按原路由合并，见 `plugins/native/coding/src/routes-sessions.ts:221,279,362` |
 | 平台化 | 事项来源、关联和主线呈现沿 `platform/work-items` 和 Placement。Sources 要申明可创建和打开的动作，以受信安装身份匹配。角色版本与继承沿模块服务，Agent Host 复用同一执行核定 |

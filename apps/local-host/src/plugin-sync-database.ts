@@ -104,7 +104,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
   if (Object.keys(shape.tables).some(name => platformTables!.has(name.toLowerCase())))
     throw new ActionError('actions.forbidden', '同步集合不能声明平台自有的数据表');
   // C-11: names remapped by the replica connection cannot also be portable business tables.
-  return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.includes('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
+  return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.startsWith('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
     .map(([name, table]) => [name, new Set(table.columns.map(column => column.name))]));
 }
 

@@ -8,7 +8,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 // A reader accepts every protocol argument and guarantees the common result fields. Owners may describe more fields or annotations.
 function schemaFits(actual: unknown, expected: Record<string, unknown>, input: boolean): boolean {
   if (!isRecord(actual)) return false;
-  if (expected.const !== undefined && actual.const !== expected.const) return false;
+  // Every input accepted by the protocol must fit the owner. For results, the inclusion runs the other way.
+  const [offered, accepted] = input ? [expected, actual] : [actual, expected];
+  for (const key of ["maxLength", "maximum", "maxItems", "maxProperties"]) {
+    const limit = accepted[key], bound = offered[key];
+    if (typeof limit === "number" && (typeof bound !== "number" || bound > limit)) return false;
+  }
+  for (const key of ["minLength", "minimum", "minItems", "minProperties"]) {
+    const limit = accepted[key], bound = offered[key] ?? (key === "minimum" ? undefined : 0);
+    if (typeof limit === "number" && (typeof bound !== "number" || bound < limit)) return false;
+  }
+  if (accepted.pattern !== undefined && accepted.pattern !== offered.pattern) return false;
+  if (accepted.const !== undefined && accepted.const !== offered.const) return false;
+  if (input && Array.isArray(actual.enum) && !Array.isArray(expected.enum) && !actual.enum.includes(expected.const)) return false;
   if (Array.isArray(expected.enum)) {
     if (!Array.isArray(actual.enum)) return false;
     const expectedSet = new Set(expected.enum);

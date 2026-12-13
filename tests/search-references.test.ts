@@ -51,3 +51,36 @@ test("QEA-13 reference reads preserve cancellation instead of calling it an unav
   await rejected;
   assert.ok((await readReferences(f.access(person("a")), [{ kind: "goal", id: "g1" }]))[0], "a new valid read still succeeds");
 });
+
+test("a person can select any matching object beyond the first page of references", async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 10; i++) {
+    const id = "same" + i;
+    f.goals.set(id, { ...f.goals.get("g1")!, id, title: "重复名称" });
+  }
+  const query = { kinds: ["goal"], query: "重复名称" };
+  const all = await findReferenceCandidates(f.search, f.access(person("a")), query);
+  assert.deepEqual(all.candidates.map(item => item.id).sort(), Array.from({ length: 10 }, (_, i) => "same" + i));
+  const limited = await findReferenceCandidates(f.search, f.access(person("a")), { ...query, limit: 2 });
+  assert.equal(limited.candidates.length, 2);
+});
+
+test("search and submission each read the owner’s current title and revision without following body pages", async t => {
+  const f = await fixture(t);
+  const row = f.pages.get("p1")!;
+  f.pages.set("p1", { ...row, body: "文".repeat(96_000) });
+  const calls: unknown[] = [];
+  const access = f.access(person("a"));
+  const observed = { ...access, client: fakeActionClient({
+    discover: access.client.discover.bind(access.client),
+    invoke: async (...args) => {
+      if (args[1].capability_id === "pages.subject.read") calls.push(args[2]);
+      return access.client.invoke(...args);
+    },
+  }) };
+  const found = await findReferenceCandidates(f.search, observed, { kinds: ["page"], query: "试用" });
+  assert.deepEqual(found.candidates.map(item => item.label), [row.title]);
+  f.pages.set("p1", { ...row, body: "文".repeat(96_000), version: 2, title: "新标题" });
+  assert.deepEqual(await readReferences(observed, [{ kind: "page", id: "p1" }]), [{ label: "新标题", revision: "2" }]);
+  assert.deepEqual(calls, [{ subject_id: "p1", page_size: 1 }, { subject_id: "p1", page_size: 1 }]);
+});

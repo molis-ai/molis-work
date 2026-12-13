@@ -1,14 +1,15 @@
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { sparkPublication } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInput, id, listInput, sourceInput, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
-import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
+import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions } from "./search.js";
 import { lingguangErrors } from "./error.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const ids = { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: id } as const;
 const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
@@ -54,7 +55,7 @@ export const lingguangActions = {
   create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "在当前项目保存一条灵光；带同一 request_id 重试同样的内容时返回第一次保存的那条，同一 request_id 换了内容会被拒绝", "local_write",
     createInput, object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "修改当前项目灵光；默认以最后写入为准并返回修改前内容供撤销（expected_updated_at 仅作可选观察基线）", "local_write",
+  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "修改当前项目灵光；以最后写入为准，返回修改前的内容供撤销", "local_write",
     updateInput, object({ spark, previous: spark }), write),
   discard: define<{ ok: true }>()("discard", "丢弃灵光", "全部对象校验通过后将所选灵光移出列表，保留原数据；按灵光 id 提供读取时的 updated_at 可防止丢掉别处刚写了字的那条，其中任何一条已变化则整批不丢",
     "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),
@@ -81,19 +82,20 @@ export const lingguangActions = {
 };
 /** The complete `lingguang.create` input for a fragment; pure. The same request id saves it once. */
 export function prepareLingguangFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
-  const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n\n");
+  const text = input.fragment.targets.map(target => target.text).join("\n").trim();
   if (!text) return [];
   // The whole first line is the title (decision 91); the page shortens it only in display.
   const title = text.split("\n")[0]!.trim();
   const from = input.fragment.object.title ? `\n\n出自：${input.fragment.object.title}` : "";
   const body = text + from;
   return [{ offer_id: "capture", title: "记下灵光", action: { capability_id: "lingguang.create" },
-    input: { title, body, request_id: cutHead(input.request_id, 160) }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
+    input: { title, body, request_id: input.request_id }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
 }
 
-export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = Object.values(lingguangActions);
+export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = [...Object.values(lingguangActions), ...sparkPublication.actions];
 export const LINGGUANG_ACTION_PERMISSIONS = [...new Set(LINGGUANG_ACTIONS.flatMap(definition => definition.action.permissions))];
 export interface LingguangActionPorts extends LingguangStores {
+  fixedVersions?: PluginFixedVersionsClient;
   /** Reading files and public pages, where this machine can. */
   readFile?(input: MaterialUpload, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
   readSource?(input: MaterialSource, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
@@ -102,7 +104,20 @@ export interface LingguangActionPorts extends LingguangStores {
 }
 
 export function createLingguangActionHandlers(ports: LingguangActionPorts): ActionHandlerBinding[] {
+  // Only the spark is published. A conversation may discuss other, private sparks.
+  const publication = sparkPublication.bind(ports.fixedVersions!, {
+    snapshot: id => ports.read(store => {
+      const { title, body } = store.get(id);
+      return { title, body };
+    }),
+    preview: spark => ({ media_type: "text/plain", text: spark.body }),
+    save: ({ title, body }, caller, copyId) => ports.write(caller, store => {
+      const spark = store.create({ title, body, request_id: "publish:" + copyId });
+      return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title };
+    }),
+  });
   return [
+    ...publication,
     bindActionHandler(lingguangActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(lingguangActions.placementPut, (input, caller) => {
       if (input.kind !== "lingguang_spark") throw lingguangErrors.invalid("这里只能放灵光");

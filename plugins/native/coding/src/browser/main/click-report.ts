@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { errorMessage } from "../dom.js";
@@ -34,7 +35,7 @@ export const REPORT_CLICKS: readonly ClickRule[] = [
   ["[data-coding-artifact-refresh]", page => loadArtifacts(page)],
   ["[data-coding-artifact]", (page, target, event) => {
     event.preventDefault();
-    page.host.openItem("coding", "/artifacts/versions/" + target.dataset.codingArtifact, target.querySelector("strong")?.textContent || "");
+    page.host.openItem(CODING_PLUGIN_ID, "/artifacts/versions/" + target.dataset.codingArtifact, target.querySelector("strong")?.textContent || "");
   }],
   ["[data-coding-report-open]", async (page, target) => {
     const { s } = page;
@@ -48,14 +49,14 @@ export const REPORT_CLICKS: readonly ClickRule[] = [
     const { host, s } = page, fromArtifact = s.reportItem;
     s.reportItem = "";
     closeReport(page, true);
-    if (fromArtifact) host.openItem("coding", s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
+    if (fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
   }],
   ["[data-coding-report-progress],[data-coding-progress-refresh]", page => openProgress(page)],
   ["[data-coding-progress-close]", page => closeProgress(page)],
   ["[data-coding-progress-goal]", page => {
     const { host, s } = page, goal = s.progressView?.preview?.report_goal;
     if (!goal || s.progressSaving) return;
-    const surface = typeof host.surfaceFor === "function" ? host.surfaceFor("goal") : "goals";
+    const surface = host.surfaceFor?.("goal");
     if (!surface) return;
     closeProgress(page);
     host.openItem(surface, goal.goal_id, goal.title);

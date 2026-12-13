@@ -9,7 +9,7 @@ import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
 
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
-import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type StoredArtifactOriginal } from "./artifact-original-store.js";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type StagedArtifactOriginal } from "./artifact-original-store.js";
 export { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 
 export interface ImportedArtifactDocument {
@@ -38,12 +38,12 @@ export type ArtifactOriginalFile = { filename: string; mime: string; data_base64
 
 /**
  * The file the person gave the Host for this import (`ActionCallContext.original_file`), as the Host reads it: never business input.
- * `store` keeps it in the 成果库's store, for one over the inline size.
+ * `stage` prepares a private copy, for one over the inline size.
  */
 export interface OfferedOriginal {
   size_bytes: number;
   read(): Promise<Buffer>;
-  store(): Promise<StoredArtifactOriginal>;
+  stage(): Promise<StagedArtifactOriginal>;
 }
 
 /**
@@ -84,7 +84,6 @@ export interface ArtifactDocumentImportPorts {
   /** The file the Host was given for this import, when an `original_file` comes without its bytes. */
   offered?: OfferedOriginal;
   signal?: AbortSignal;
-  now?: () => string;
   /** Trusted Host checks cancellation/revocation again after external reads and before writes. */
   beforeSave?: () => void | Promise<void>;
 }
@@ -92,7 +91,7 @@ export interface ArtifactDocumentImportPorts {
 interface PendingOriginal {
   filename: string;
   mime: string;
-  store(): Promise<StoredArtifactOriginal>;
+  stage(): Promise<StagedArtifactOriginal>;
   sourceFilename?: string;
 }
 
@@ -106,7 +105,6 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
   let document: ImportedArtifactDocument;
   let pendingOriginal: PendingOriginal | undefined;
   const readFileText = ports.readFileText;
-  const told = () => ({ text_available: document.content.trim().length > 0 });
   ports.signal?.throwIfAborted();
   const localFile = source === "file" && !Object.hasOwn(input, "url");
   if (localFile) {
@@ -119,7 +117,7 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
       : [];
     if (!allowed.includes(source)) throw documentErrors.source_invalid("请选择支持的文档来源");
     const url = requiredString(input.url, "请输入文档链接", 4096);
-    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接", 100);
+    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接");
     document = await ports.readExternal({ source, url, ...(connection_id ? { connection_id } : {}) });
   } else throw documentErrors.source_invalid("请选择支持的文档来源");
 
@@ -127,8 +125,12 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
   await ports.beforeSave?.();
   ports.signal?.throwIfAborted();
   // Defer persisting >6 MiB originals until extraction, beforeSave (beforeEffect) and abort checks all pass (R-05 / F-modules-server-07).
-  if (pendingOriginal) {
-    const stored = await pendingOriginal.store();
+  const filename = localFile ? String(input.filename) : undefined;
+  if (!pendingOriginal) return registerDocument(ports, document, filename);
+  const staged = await pendingOriginal.stage();
+  let registered = false;
+  try {
+    const stored = staged.original;
     await ports.beforeSave?.();
     ports.signal?.throwIfAborted();
     document = {
@@ -136,11 +138,18 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
       ...(pendingOriginal.sourceFilename !== undefined ? { source_id: `${pendingOriginal.sourceFilename}:${stored.sha256}` } : {}),
       original_file: { filename: pendingOriginal.filename, mime: pendingOriginal.mime, ...stored },
     };
-  }
+    const result = registerDocument(ports, document, filename, staged.publish);
+    registered = true;
+    return result;
+  } finally { staged.finish(registered); }
+}
+
+function registerDocument(ports: ArtifactDocumentImportPorts, document: ImportedArtifactDocument, filename?: string, publish?: () => void) {
+  const told = () => ({ text_available: document.content.trim().length > 0 });
   // Project-scoped identity: the same source can be independently imported into two projects.
   const identity = [ports.projectId, document.source, document.source_id];
   // R8 catalog data. A declared document_import named "file" has a separate identity from an uploaded file with the same id.
-  if (!localFile && document.source === "file") identity.push("document_import");
+  if (filename === undefined && document.source === "file") identity.push("document_import");
   const artifactId = `document-${digest(JSON.stringify(identity))}`;
   const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
   if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("这个来源的固定版本格式暂不支持，请更新 Molis Work 后再导入");
@@ -151,6 +160,7 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
   const sameContent = previous && typeof previous === "object" && !Array.isArray(previous)
     && isDeepStrictEqual(withoutSourceUrl(previous as Record<string, unknown>), withoutSourceUrl(payload as Record<string, unknown>));
   if (latest?.schema_version === IMPORTED_DOCUMENT_SCHEMA_VERSION && sameContent && latest.lifecycle_state === "active" && latest.availability === "available") {
+    publish?.();
     return { version_uuid: latest.version_uuid, artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
       url: ports.routePrefix + artifactVersionPath(latest), warnings, ...told() };
   }
@@ -160,14 +170,16 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
     artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
     producer: ARTIFACT_PRODUCER,
     content: { kind: "inline", payload },
+    // The version’s created_at records the import time. Metadata is compared across independent imports.
     metadata: { source: document.source, source_id: document.source_id, source_url: document.source_url,
-      title: document.title, imported_at: (ports.now ?? (() => new Date().toISOString()))(), ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
+      title: document.title, ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
     scope: "personal", supersedes_version: latest?.version ?? null,
     // An imported document keeps its file name and the type of the text it was read into (artifact-positioning A1).
-    origin: { kind: "imported", file_name: localFile ? String(input.filename) : document.title },
+    origin: { kind: "imported", file_name: filename ?? document.title },
     title: document.title, media_type: document.format === "file" ? document.original_file!.mime
       : document.format === "text" ? "text/plain" : "text/markdown",
-  });
+  }, publish ? { beforeCommit: publish } : undefined);
+  if (result.replayed) publish?.();
   return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
     url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
 }
@@ -193,7 +205,7 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
     }) : null;
     const read = held ? await ports.readFileText!({ filename, bytes: held }) ?? null : null;
     const unread = !media && ports.readFileText !== undefined && held === null;
-    const text = read?.text.trim() ?? "";
+    const text = read?.text ?? "";
     const title = givenTitle(input.title) ?? (filename.replace(/\.[^.]+$/u, "") || filename);
     const warnings = [...media ? [{ key: "workbench.import.warning-media-original-only" }] : [], ...unread ? [{ key: "workbench.import.warning-original-too-big" }] : [],
       ...read?.warnings ?? []];
@@ -226,7 +238,7 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
     document: {
       source: "file",
       // A filename is not a durable remote document ID. Different files with the same name remain separate snapshots.
-      source_id: input.source_id === undefined ? `${filename}:${digest(original)}` : requiredString(input.source_id, "文档来源标识无效", 512),
+      source_id: input.source_id === undefined ? `${filename}:${digest(originalFile && "data_base64" in originalFile ? originalFile.data_base64 : original)}` : requiredString(input.source_id, "文档来源标识无效", 512),
       source_url: null, title,
       content: extracted?.content ?? original,
       format: format?.document === "text" ? "text" : "markdown",
@@ -234,7 +246,7 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
       ...(html ? { original_html: original } : {}),
       ...(originalFile ? { original_file: originalFile } : {}),
     },
-    ...(pendingOriginal ? { pendingOriginal } : {}),
+    ...(pendingOriginal ? { pendingOriginal: { ...pendingOriginal, ...(input.source_id === undefined ? { sourceFilename: filename } : {}) } } : {}),
   };
 }
 
@@ -273,7 +285,7 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
       const bytes = await offered.read();
       return { original: { filename: name, mime, data_base64: bytes.toString("base64") }, bytes: async () => bytes };
     }
-    return { pending: { filename: name, mime, store: () => offered.store() }, bytes: () => offered.read() };
+    return { pending: { filename: name, mime, stage: () => offered.stage() }, bytes: () => offered.read() };
   }
   if (typeof data !== "string" || data.length > 8_000_000 || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)
     || Buffer.from(data, "base64").toString("base64") !== data || Buffer.from(data, "base64").length > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
@@ -282,8 +294,8 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   return { original: { filename: name, mime, data_base64: data }, bytes: async () => Buffer.from(data, "base64") };
 }
 
-function requiredString(value: unknown, message: string, maxLength: number): string {
-  if (typeof value !== "string" || !value.trim() || value.length > maxLength) throw documentErrors.input_invalid(message);
+function requiredString(value: unknown, message: string, maxLength?: number): string {
+  if (typeof value !== "string" || !value.trim() || maxLength !== undefined && value.length > maxLength) throw documentErrors.input_invalid(message);
   return value.trim();
 }
 

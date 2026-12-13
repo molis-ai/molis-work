@@ -76,6 +76,21 @@ test("K01-01 indexed cards organize and update with exact usage across successiv
   assert.equal(f.cards.get("a", { kind: "page", id: "p1" }), null, "deletion after FTS writes succeeds too");
 });
 
+test("K1: the organizer distinguishes a partial set of section anchors from a complete outline", async t => {
+  const f = await fixture(t);
+  f.goals.clear();
+  const chapters = Array.from({ length: 64 }, (_, i) => "# Chapter " + (i + 1) + "\n" + "abc ".repeat(64));
+  const body = chapters.join("\n");
+  f.pages.set("p1", { id: "p1", title: "完整章节", body, version: 7 });
+  await f.indexAll();
+  await f.organizer.kick("a");
+  const sent = f.written.find(input => input.title === "完整章节")!;
+  assert.equal(sent.section_count, chapters.length);
+  assert.equal(sent.sections.at(-1)?.anchor, "h60");
+  assert.equal(sent.material?.length, body.length);
+  assert.equal(card(f, "p1").state, "ready");
+});
+
 test("Decision 91: the production organizer reads the end of a long source on demand and only its final answer becomes a card", { timeout: 30_000 }, async t => {
   let writer: KnowledgeWriter;
   const f = await fixture(t, { writer: (...args) => writer(...args) });
@@ -467,6 +482,7 @@ test("decision 70: a card the model wrote out of shape, cut off or in prose is k
   await f.organizer.kick("a");
   assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明", reply],
     "a cut-off card is not closed up from its text: the answer is the brief, whole, under the title the card has");
+  assert.equal(card(f, "p1").unstructured_reply, true);
   assert.deepEqual(asked[0], [undefined, "model-window"], "no clock of organizing's own and no output number of ours (D-30)");
   reply = "这份手册讲十月内部试用怎么开始。";
   assert.equal(f.manage.organize(owner, { subjects: [{ kind: "page", id: "p1" }] }).queued, 1);
@@ -511,6 +527,9 @@ test("BL-knowledge-restore-partial-catalog cards survive an emptied and partly l
   const before = { cards: f.cards.list("a"), rows: rows(), quota: organizer.quota("a"), written: f.written.length };
   assert.deepEqual(before.cards.map(item => [item.subject.id, item.state]).sort(), [["g1", "ready"], ["g2", "ready"], ["g3", "listed"], ["p1", "ready"]]);
   assert.equal(before.written, 3);
+  const locked = f.goals.get("g3")!;
+  assert.equal(card(f, "g3").content_policy, "summary");
+  assert.ok(!f.written.some(input => input.title === locked.title), "a refused body never reaches the writer");
 
   // Restore: the index holds nothing, though every owner still lists its pieces.
   for (const source of f.index.sources().filter(record => record.project_id === "a")) f.index.removeSource(source.source_key);
@@ -539,6 +558,13 @@ test("BL-knowledge-restore-partial-catalog cards survive an emptied and partly l
   await organizer.reconcile("a");
   assert.equal(f.cards.get("a", { kind: "goal", id: "g1" }), null, "a piece its owner removed goes once its source is listed completely");
   assert.deepEqual([card(f, "g2").state, card(f, "g2").excluded, card(f, "p1").state, card(f, "p1").brief], ["missing", true, "missing", "本人写的简介"]);
+
+  // A complete listing still retries a previously locked body, even without a new revision.
+  locked.refuse = false;
+  await f.indexAll();
+  await organizer.kick("a");
+  assert.equal(card(f, "g3").state, "ready");
+  assert.deepEqual(f.written.slice(before.written).map(input => [input.title, input.text]), [[locked.title, locked.body]]);
 });
 
 test("PMAT-01 managing cards is the person's own: user-only actions under knowledge:manage", () => {

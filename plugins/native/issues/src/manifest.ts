@@ -1,6 +1,6 @@
 import { issuesPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ISSUES_ACTIONS } from "./actions.js";
+import { ISSUES_PLUGIN_ID, ISSUES_ACTIONS } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { issuesSkills } from "./skills.js";
@@ -8,11 +8,11 @@ import { ISSUES_DATABASE } from "./database.js";
 import { ISSUE_BODY_BYTES } from "./images.js";
 import { issuesSync } from './replication.js';
 
-export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
+export { ISSUES_PLUGIN_ID };
 export const ISSUES_UI_CONTRIBUTION_ID = "io.molis.work.native.issues.ui.v1";
 export const issuesManifest: PluginManifest = {
   prompts: issuesPrompts,
-  plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" },
+  plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", name_text: { key: "issues.directory.name" }, summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" },
   publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },

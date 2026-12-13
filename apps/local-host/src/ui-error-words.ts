@@ -1,9 +1,9 @@
 import { syncErrorKey } from "./sync-error-keys.js";
-import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { actionErrorResponse, isRecord, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
@@ -82,20 +82,6 @@ const COMMON_ERROR_KEYS = [
 ] as const;
 
 export type CommonErrorKey = (typeof COMMON_ERROR_KEYS)[number];
-
-const KIND_KEYS: Readonly<Record<ActionErrorKind, CommonErrorKey>> = {
-  invalid: "common.error.invalid",
-  forbidden: "common.error.forbidden",
-  not_found: "common.error.not-found",
-  conflict: "common.error.conflict",
-  too_large: "common.error.too-large",
-  rate_limited: "common.error.rate-limited",
-  cancelled: "common.error.cancelled",
-  internal: "common.error.internal",
-  upstream: "common.error.upstream",
-  unavailable: "common.error.unavailable",
-  timeout: "common.error.timeout",
-};
 
 const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   // Platform codes (strictly validated against ACTION_ERROR_KINDS)
@@ -415,7 +401,7 @@ function keyForError(code: string | undefined, details: unknown, status: number)
     if (code.startsWith("account.")) return "common.error.account-service-unavailable";
     if (code.startsWith("sync_replication.") || code.startsWith("sync.")) return "common.error.sync-unavailable";
     const platformKind = platformErrorKind(code);
-    if (platformKind) return KIND_KEYS[platformKind];
+    if (platformKind) return ACTION_ERROR_TEXT_KEYS[platformKind];
   }
   return statusToErrorKey(status);
 }
@@ -425,8 +411,12 @@ export function readSyncReason(code: string, options: {
 } = {}): string {
   const {count, collection_id, waiting, plugin} = options;
   if (plugin && code.includes(".error.")) {
-    const words = pluginRefusalWords({text_key: syncReasonTextKey(code)}, plugin());
-    if (words !== null) return words;
+    const reader = plugin(), pack = reader?.pack(reader.default);
+    const reference = pack && syncReasonText(code, pack.messages);
+    if (reference) {
+      const words = pluginRefusalWords(reference, reader);
+      if (words !== null) return words;
+    }
   }
   const key = syncErrorKey(code, collection_id) ?? (Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] : undefined)
     ?? (waiting ? "workbench.sync-error.dependency-pending" : "common.error.sync-unavailable");
@@ -597,12 +587,20 @@ export function gatewayActionErrorResponse(error: unknown, locale: string | null
   return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
 }
 
+/** Only the original refusal carries its trusted owner. A plugin's diagnostic message is never page text,
+ * even if it is in the page language. Unkeyed Host errors keep the transition rules below until 104-2. */
+function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
+  const keyed = resolveActionErrorText(error, locale);
+  if (keyed !== null || !refusingActivation(error)) return keyed;
+  return syncRefusalWords(body, locale) ?? readErrorWord(keyForError(body.code, body.details, status), locale);
+}
+
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
 export function localizeActionErrorResponse(error: unknown, localeOverride?: string | null): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);
-  const keyed = resolveActionErrorText(error, localeOverride);
-  if (keyed !== null) {
-    return { status: response.status, body: { ...response.body, error: keyed } };
+  const words = webRefusalWords(error, response, localeOverride);
+  if (words !== null) {
+    return { status: response.status, body: { ...response.body, error: words } };
   }
   const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;
   return { status: response.status, body: localized };
@@ -621,9 +619,9 @@ export function localizeWebErrorMessage(
     if (locale && isWrongLanguageForLocale(error, locale)) return readErrorWord(fallbackKey, locale);
     return error.trim() || readErrorWord(fallbackKey, locale);
   }
-  const keyed = resolveActionErrorText(error, localeOverride);
-  if (keyed !== null) return keyed;
   const response = actionErrorResponse(error);
+  const words = webRefusalWords(error, response, locale);
+  if (words !== null) return words;
   const syncWords = syncRefusalWords(response.body, locale);
   if (syncWords !== null) return syncWords;
   const raw = response.body.error;

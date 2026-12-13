@@ -1,8 +1,9 @@
+import { CODING_PLUGIN_ID } from "./contract.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitleFor } from "./session-title.js";
 import { CODING_SETTINGS_STYLES } from "./settings-styles.js";
 import { codingUsageSummary } from "./usage.js";
-import { CODING_SESSION_ASKS, CODING_SESSION_MARKS } from "./session-marks.js";
+import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "./session-marks.js";
 import type {
   SettingsPageModel,
   UiContribution,
@@ -32,12 +33,28 @@ export type CodingUiSurface = "workbench";
  * the session list, the session's task outline, its Goal, the saved results, or the workspace files. The main area
  * keeps whatever it shows; the full-width TaskBoard is a view of the main area, switched from its own header.
  */
+const FACE_WORD = {
+  sessions: "coding.face.sessions",
+  taskboard: "coding.face.taskboard",
+  goals: "coding.face.goals",
+  artifacts: "coding.face.artifacts",
+  files: "coding.face.files",
+} as const;
+const ROLE_WORD = {
+  reader: "coding.role.reader",
+  planner: "coding.role.planner",
+  reviewer: "coding.role.reviewer",
+  writer: "coding.role.writer",
+  builder: "coding.role.builder",
+  coordinator: "coding.role.coordinator",
+  writers: "coding.role.writers",
+} as const;
 export const CODING_DIRECTORY_FACES = [
-  { face: "sessions", label: "coding.face.sessions", icon: "message" },
-  { face: "taskboard", label: "coding.face.taskboard", icon: "board" },
-  { face: "goals", label: "coding.face.goals", icon: "target" },
-  { face: "artifacts", label: "coding.face.artifacts", icon: "package" },
-  { face: "files", label: "coding.face.files", icon: "folder" },
+  { face: "sessions", label: FACE_WORD.sessions, icon: "message" },
+  { face: "taskboard", label: FACE_WORD.taskboard, icon: "board" },
+  { face: "goals", label: FACE_WORD.goals, icon: "target" },
+  { face: "artifacts", label: FACE_WORD.artifacts, icon: "package" },
+  { face: "files", label: FACE_WORD.files, icon: "folder" },
 ] as const;
 
 export type CodingDirectoryFace = (typeof CODING_DIRECTORY_FACES)[number]["face"];
@@ -63,7 +80,6 @@ export interface CodingUiModel {
 export const codingUiDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "coding",
   label: "Coding",
   surfaces: [
     // The session list is the page's own left column (its five faces follow the session on show); the workbench draws no second
@@ -133,13 +149,13 @@ function renderCodingFilesFace(p: CodingUiPrimitives): string {
 
 export function renderCodingDirectory(model: CodingUiModel): string {
   const { primitives: p } = model;
-  const faces = CODING_DIRECTORY_FACES.map((face) => `<button type="button" class="mw-toggle coding-face" data-coding-face="${face.face}" aria-pressed="${face.face === model.face}" title="${p.escape(uiText.text(face.label))}" aria-label="${p.escape(uiText.text(face.label))}">${p.icon(face.icon)}<span class="coding-face-name">${p.escape(uiText.text(face.label))}</span></button>`).join("");
+  const faces = CODING_DIRECTORY_FACES.map((face) => `<button type="button" class="mw-toggle coding-face" data-coding-face="${face.face}" aria-pressed="${face.face === model.face}" title="${p.escape(faceLabel(face.face))}" aria-label="${p.escape(faceLabel(face.face))}">${p.icon(face.icon)}<span class="coding-face-name">${p.escape(faceLabel(face.face))}</span></button>`).join("");
   const filters = (["all", "running", "needs-you"] as const).map((filter) => `<button type="button" class="mw-toggle coding-filter" data-coding-filter="${filter}" aria-pressed="${filter === model.filter}">${p.escape(filterLabel(filter, p))}</button>`).join("");
   const groups = groupByGoal(filterSessions(model.sessions, model.filter))
     .map((group) => renderCodingSessionGroup(group.goal_id, group.goal_id === null ? uiText.text("coding.directory.no-goal") : group.title, group.entries, p))
     .join("");
   return renderSidebar({className:"coding-directory",attrs:{"data-coding-directory":"","data-coding-current-face":model.face},
-    body: renderDirectoryPanel({pluginId:"coding",embedded:true,label:faceLabel(model.face),listLabel:uiText.text("coding.directory.list"),listRole:"none",
+    body: renderDirectoryPanel({pluginId:CODING_PLUGIN_ID,embedded:true,label:faceLabel(model.face),listLabel:uiText.text("coding.directory.list"),listRole:"none",
       // The column's one way to start a session sits beside search; the stage's own button only shows while no session is open.
       tools: renderButton({label:uiText.text("coding.directory.search-toggle"),icon:"search",iconOnly:true,variant:"ghost",attrs:{"data-coding-search-toggle":"","aria-expanded":false}})
         + renderButton({label:uiText.text("coding.directory.new"),icon:"plus",iconOnly:true,variant:"ghost",attrs:{"data-coding-new":"",title:uiText.text("coding.directory.new")}}),
@@ -174,11 +190,11 @@ export function renderCodingDirectory(model: CodingUiModel): string {
  */
 export function renderCodingSessionRow(entry: CodingSessionEntry, p: CodingUiPrimitives): string {
   const mark = CODING_SESSION_MARKS[entry.state], id = p.escape(entry.session_id), shown = sessionTitleFor(entry);
-  const state = p.escape(uiText.text(mark.label)), short = CODING_SESSION_ASKS[entry.state];
+  const state = p.escape(sessionLabel(entry.state)), short = sessionAsk(entry.state);
   return `<a class="mw-dir-row mw-dir-row--meta coding-session-row" href="#session-${p.escape(encodeURIComponent(entry.session_id))}" data-coding-session="${id}" aria-current="false">`
     + `<span class="mw-dir-row__icon">${p.icon(CODING_DIRECTORY_FACES[0].icon)}</span><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">`
     + `<strong class="coding-session-title" title="${p.escape(shown)}">${p.escape(shown)}</strong><time class="mw-dir-row__count coding-session-time" datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time></span>`
-    + `<small class="coding-session-state" data-state="${p.escape(entry.state)}" data-mw-state="${mark.ring}" title="${state}"${short ? ` data-word="${p.escape(uiText.text(short))}"` : ` data-quiet="true"`}><span class="mw-sr-only">${state}</span></small></span></a>`;
+    + `<small class="coding-session-state" data-state="${p.escape(entry.state)}" data-mw-state="${mark.ring}" title="${state}"${short ? ` data-word="${p.escape(short)}"` : ` data-quiet="true"`}><span class="mw-sr-only">${state}</span></small></span></a>`;
 }
 
 /** A Goal's sessions under its heading (or the real group of sessions with no Goal). */
@@ -223,13 +239,13 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
   const { primitives: p } = model;
   // Relative global URL survives the host's project-local link prefixing.
   const up = "../".repeat(model.route_prefix.split("/").filter(Boolean).length), project = encodeURIComponent(model.route_prefix.split("/").filter(Boolean).at(-1) ?? "");
-  const settingsHref = up + "settings/coding-settings?project=" + project;
+  const settingsHref = up + "settings/" + CODING_PLUGIN_ID + "?project=" + project;
   const accessHref = up + "settings/runtimes?client=agent%3Aprologue&project=" + project;
   const tools = model.tools.map((tool) => renderToolTab(tool, p)).join("");
   const panels = model.tools.map((tool) => renderToolPanel(tool, p)).join("");
   // The results panel is in reading order (screen-polish §6.5): what changed, what waits on a decision, the checks, the
   // outcomes, the checkpoints; then how the work was split, and the run's own details (paths, capability ids, usage) last.
-  return `<section class="desktop-work-surface plugin-stage-shell mw-layout-primitives" data-work-surface="coding" data-work-surface-label="Coding" hidden data-coding-workbench data-character-run-target data-coding-prefix="${p.escape(model.route_prefix)}">
+  return `<section class="desktop-work-surface plugin-stage-shell mw-layout-primitives" data-work-surface="${CODING_PLUGIN_ID}" data-work-surface-label="Coding" hidden data-coding-workbench data-character-run-target data-coding-prefix="${p.escape(model.route_prefix)}">
     <dialog class="mw-dialog mw-dialog--form" data-coding-step-dialog aria-label="${p.escape(uiText.text("coding.step.title"))}"><div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.step.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-step-close":""}})}</header>
       <section class="mw-form__body"><div data-coding-step-detail></div><p>${p.escape(uiText.text("coding.step.note"))}</p>
@@ -440,7 +456,7 @@ function renderToolPanel(tool: CodingToolAvailability, p: CodingUiPrimitives): s
 }
 
 function faceLabel(face: CodingDirectoryFace): string {
-  return uiText.text(CODING_DIRECTORY_FACES.find((entry) => entry.face === face)?.label ?? face);
+  return uiText.text(FACE_WORD[face]);
 }
 
 function filterLabel(filter: CodingDirectoryFilter, _p: CodingUiPrimitives): string {
@@ -471,7 +487,6 @@ export interface CodingSettingsModel {
 export const codingSettingsDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
   kind: "settings-page",
-  navigation_id: "coding-settings",
   label: "Coding",
   surfaces: [
     { surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" },
@@ -493,7 +508,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
   const roles = model.roles.map((role) => {
     const id = CODING_ROLE_IDS.find(id => id === role.role_id);
     return renderSettingRow({
-      name: id ? uiText.text(`coding.role.${id}`) : role.name,
+      name: id ? uiText.text(ROLE_WORD[id]) : role.name,
       hint: role.role_id === "writers" ? uiText.text("coding.settings.role.writers") : role.role_id === "coordinator" ? uiText.text("coding.settings.role.coordinator") : executionLabel(role.execution, p),
     });
   }).join("");
@@ -515,7 +530,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `${renderSettingRow({
         name: uiText.text("coding.settings.project-line", { name: model.project_name ?? uiText.text("coding.settings.current-project") }), nameAttrs: { "data-coding-project-line": true },
         hint: uiText.text("coding.settings.mcp.note"),
-        control: `<a class="mw-btn mw-btn--secondary" href="/settings/coding-settings">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
+        control: `<a class="mw-btn mw-btn--secondary" href="/settings/${CODING_PLUGIN_ID}">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
       })}<div class="mw-settings-section__block" data-mcp-servers></div>` })}
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.add"), titleAttrs: { "data-mcp-form-title": true }, body: `<form data-mcp-config class="mw-settings-section__block coding-mcp-fields">
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
@@ -537,7 +552,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
         </form><p class="mw-settings-section__note" role="status" data-mcp-status>${p.escape(uiText.text("coding.settings.mcp.loading"))}</p>` })}
     </div>` : renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `<p class="mw-settings-section__note">${p.escape(uiText.text("coding.settings.choose-project"))}</p>${(model.projects ?? []).map(project => renderSettingRow({
       name: project.name,
-      control: `<a class="mw-btn mw-btn--ghost" href="/settings/coding-settings?project=${encodeURIComponent(project.project_id)}" aria-label="${p.escape(project.name)}">${icon("chevron-right")}</a>`,
+      control: `<a class="mw-btn mw-btn--ghost" href="/settings/${CODING_PLUGIN_ID}?project=${encodeURIComponent(project.project_id)}" aria-label="${p.escape(project.name)}">${icon("chevron-right")}</a>`,
     })).join("")}` })}
   </section>`;
 }

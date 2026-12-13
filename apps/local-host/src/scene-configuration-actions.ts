@@ -1,5 +1,4 @@
-import { ActionError, retainActionAuthority, sceneConfigurationActions, type ActionProviderRegistration, type ActionSceneClient,
-  type SceneConfigurationInput, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, retainActionAuthority, sceneConfigurationActions, type ActionProviderRegistration, type ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** These adapters share the original provider registration and the Host's scene execution path. */
 export function withSceneConfigurationActions(registration: ActionProviderRegistration, scenes: ActionSceneClient): ActionProviderRegistration {
@@ -10,17 +9,13 @@ export function withSceneConfigurationActions(registration: ActionProviderRegist
     const actions = sceneConfigurationActions(scene);
     const reference = { scene_id: scene.scene_id, scene_version: scene.version, provider_id: registration.provider.provider_id };
     definitions.push(...Object.values(actions));
-    handlers.push({ ...actions.targets, availability: owner.configuration_availability, handle: async (caller, input) => {
-      const targets = await scenes.targets(caller, (input as { judgment?: ActionReference }).judgment, reference);
+    handlers.push(bindActionHandler(actions.targets, async (input, caller) => {
+      const targets = await scenes.targets(caller, input.judgment, reference);
       await caller.validate_authority?.({ ...actions.targets, provider_id: reference.provider_id });
       return { targets };
-    } });
+    }, { availability: owner.configuration_availability }));
     for (const [definition, enabled] of [[actions.enable, true], [actions.disable, false]] as const) {
-      handlers.push({ ...definition, availability: caller => {
-        const configuration = owner.configuration_availability?.(caller) ?? { available: true };
-        return configuration.available && enabled ? owner.availability?.(caller) ?? configuration : configuration;
-      }, handle: async (caller, input) => {
-        const args = input as SceneConfigurationInput;
+      handlers.push(bindActionHandler(definition, async (args, caller) => {
         const origin = { ...definition, provider_id: reference.provider_id };
         const nested = retainActionAuthority(caller, origin);
         const target = (await scenes.targets(nested, undefined, reference)).find(row => row.binding_id === args.binding_id);
@@ -29,7 +24,10 @@ export function withSceneConfigurationActions(registration: ActionProviderRegist
           title: target.title, href: target.href, enabled }, { provider_id: reference.provider_id, expected_revision: args.expected_revision,
           before_write: () => caller.validate_authority?.(origin) });
         return { ok: true };
-      } });
+      }, { availability: caller => {
+        const configuration = owner.configuration_availability?.(caller) ?? { available: true };
+        return configuration.available && enabled ? owner.availability?.(caller) ?? configuration : configuration;
+      } }));
     }
   }
   return { ...registration, definitions, handlers };

@@ -1,3 +1,4 @@
+import { PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesCollection } from "./replication.js";
 import { createPagesSyncContent } from "./sync-content.js";
@@ -9,7 +10,8 @@ import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type Pages
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
 import { pagesErrors } from "./error.js";
-import { preparePagesImport, type PagesImportFile, type PreparedPagesImport } from "./import-files.js";
+import type { PagesImportFile } from "./action-schema.js";
+import { preparePagesImport, type PreparedPagesImport } from "./import-files.js";
 import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
 import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
@@ -63,7 +65,7 @@ export function createPagesPlugin(): PluginDefinition {
       readFixedVersion: (id, versionUuid) => readPagesFixedVersion(fixed, id, versionUuid),
       versionChoices: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null)
         .map(({ version_uuid, ordinal }) => ({ version_uuid, ordinal })),
-      kept: versionUuid => fixed.readJson(versionUuid),
+      kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
         const changes = new PagesChanges();
@@ -105,7 +107,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pagesRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const pageRequest = ({ query }: PluginRouteRequest) => ({
     ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),

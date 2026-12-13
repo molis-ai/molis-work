@@ -13,6 +13,8 @@ export interface StoredItem extends Omit<ShelfItemRecord, 'hidden' | 'size_bytes
   preview_text: string | null;
   relative_path: string;
   copy_hash: string;
+  /** Local immutable copies displaced by a save from another baseline. */
+  retained_paths?: string[];
   origin_realpath: string | null;
 }
 export interface CatalogFile {
@@ -55,6 +57,8 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     || raw.items.some(item => !item || !Array.isArray(item.source_item_ids) || !Array.isArray(item.children)
       || !['done', 'failed'].includes(item.status) || !(item.failure_reason === null || typeof item.failure_reason === 'string')
       || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
+      || (item.retained_paths !== undefined && (!Array.isArray(item.retained_paths) || item.retained_paths.some((p: unknown) =>
+        typeof p !== "string" || !p.startsWith("files/" + item.item_id + "/") || p.split("/").some(part => !part || part === "." || part === ".."))))
       || !(item.origin_realpath===null||typeof item.origin_realpath==='string')
       || !(item.sensitive === undefined || typeof item.sensitive === 'boolean')
       || (item.artifact_source !== undefined && !isUuid(item.artifact_source?.reference?.version_uuid))

@@ -65,7 +65,7 @@ const entry = (packagePath, contract, status = {}) => {
  * in its own package, and nothing here names it. In directory order, which is code-point order. The block may only carry the keys
  * in NATIVE_PLUGIN_BLOCK_KEYS (W5-15): the layer comes from the path, and the contract from NATIVE_PLUGIN_CONTRACT.
  */
-function nativePluginEntries(root) {
+export function nativePluginEntries(root) {
   const directory = path.join(root, NATIVE_PLUGINS);
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory).sort().flatMap((name) => {
@@ -592,8 +592,15 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-runtime",
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-translation-check"
     ]
+  }),
+  entry("tooling/translation-check", "@molis-ai/molis-work-contracts/platform/ui", {
+    maturity: "production",
+    capabilities: ["translation.check.v1"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
+    extraDependencies: { typescript: "^5.8.0" }
   }),
   entry("tooling/design-board", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "production",
@@ -619,6 +626,7 @@ export const WORKSPACE_GLOBS = [
   "plugins/native/*",
   "plugins/official-integrations/*",
   "tooling/plugin-cli",
+  "tooling/translation-check",
   "tooling/design-board",
 ];
 

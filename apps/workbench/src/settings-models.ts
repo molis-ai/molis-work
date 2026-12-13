@@ -1,4 +1,4 @@
-import { t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderStateRing, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderStateRing, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ModelApiFormat,
   ModelProviderCheck,
@@ -9,7 +9,7 @@ import type {
   ModelRecord,
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { renderConnectionProgress } from "./service-connection-parts.js";
@@ -78,13 +78,13 @@ const API_FORMATS: ReadonlyArray<{ value: ModelApiFormat; label: string }> = [
 ];
 
 const PROMPT_CACHE_MODES: ReadonlyArray<{ value: ModelPromptCacheMode; label: string }> = [
-  { value: "off", label: "workbench.settings-models.prompt-cache-off" },
-  { value: "best-effort", label: "workbench.settings-models.prompt-cache-best-effort" },
-  { value: "required", label: "workbench.settings-models.prompt-cache-required" },
+  { value: "off", get label() { return uiText.text("workbench.settings-models.prompt-cache-off"); } },
+  { value: "best-effort", get label() { return uiText.text("workbench.settings-models.prompt-cache-best-effort"); } },
+  { value: "required", get label() { return uiText.text("workbench.settings-models.prompt-cache-required"); } },
 ];
 
 /** The first key's three steps, the same names the component board's key specimen uses. */
-const KEY_STEPS = ["workbench.settings-models.enter-key", "workbench.settings-models.check-key", "workbench.settings-models.ready"] as const;
+const keySteps = () => [uiText.text("workbench.settings-models.enter-key"), uiText.text("workbench.settings-models.check-key"), uiText.text("workbench.settings-models.ready")] as const;
 
 /** Status maps to the family colours already in the palette, never to new ones. */
 const STATUS_TONE: Record<ModelProviderStatus, string> = {
@@ -98,16 +98,16 @@ const STATUS_TONE: Record<ModelProviderStatus, string> = {
 const STATUS_RING: Record<ModelProviderStatus, StateRingState> = { ready: "ready", "needs-credential": "reauth", "credential-unavailable": "unavailable", "no-models": "unavailable", disabled: "disabled" };
 
 /** A failed check's reason (`ModelProviderCheck.code`) in the person's words, with the ring and tone it shows in. */
-const CHECK_FAILURES: Readonly<Record<string, readonly [string, StateRingState, MwStatusTone]>> = {
-  "model_provider.key_rejected": ["workbench.settings-models.check-key-rejected", "failed", "blocked"],
+const CHECK_FAILURES: Readonly<Record<string, readonly [() => string, StateRingState, MwStatusTone]>> = {
+  "model_provider.key_rejected": [() => uiText.text("workbench.settings-models.check-key-rejected"), "failed", "blocked"],
   // The model path reports the status only, so a throttle and an exhausted account read the same (§13.2, user 11-05).
-  "model_provider.rate_limited": ["workbench.settings-models.check-rate-limited", "retrying", "hold"],
-  "model_provider.request_refused": ["workbench.settings-models.check-request-refused", "failed", "attention"],
-  "model_provider.provider_failed": ["workbench.settings-models.check-provider-failed", "failed", "attention"],
-  "model_provider.unreachable": ["workbench.settings-models.check-unreachable", "unavailable", "attention"],
-  "model_provider.keyless_remote": ["workbench.settings-models.check-keyless-remote", "failed", "attention"],
-  "model_provider.timed_out": ["workbench.settings-models.check-timed-out", "unavailable", "attention"],
-  "model_provider.response_invalid": ["workbench.settings-models.check-response-invalid", "failed", "attention"],
+  "model_provider.rate_limited": [() => uiText.text("workbench.settings-models.check-rate-limited"), "retrying", "hold"],
+  "model_provider.request_refused": [() => uiText.text("workbench.settings-models.check-request-refused"), "failed", "attention"],
+  "model_provider.provider_failed": [() => uiText.text("workbench.settings-models.check-provider-failed"), "failed", "attention"],
+  "model_provider.unreachable": [() => uiText.text("workbench.settings-models.check-unreachable"), "unavailable", "attention"],
+  "model_provider.keyless_remote": [() => uiText.text("workbench.settings-models.check-keyless-remote"), "failed", "attention"],
+  "model_provider.timed_out": [() => uiText.text("workbench.settings-models.check-timed-out"), "unavailable", "attention"],
+  "model_provider.response_invalid": [() => uiText.text("workbench.settings-models.check-response-invalid"), "failed", "attention"],
 };
 
 export function renderModelSettingsDocument(model: ModelSettingsModel): string {
@@ -119,7 +119,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
     <header class="settings-heading">
       <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-models.models")}</h1></div>
       <div class="model-settings-head">
-        <p>${uiText("workbench.settings-models.configure-model-providers-coding-conversations")}</p>
+        <p>${uiText("workbench.settings-models.configure-model-providers")}</p>
         <div class="model-settings-actions">
           <button type="button" class="mw-btn" data-model-refresh aria-label="${uiText("workbench.settings-models.refresh-provider-configuration")}">${p.icon("refresh")}</button>
           <button type="button" class="mw-btn mw-btn--primary" data-model-add-provider>${p.icon("plus")}${uiText("workbench.settings-models.add-provider")}</button>
@@ -197,7 +197,14 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     renderThinkingField(provider, p),
     draft ? "" : renderDiagnostics(provider, health, model, p),
   ].join("");
-  return `<div class="model-provider-detail" data-model-detail="${id}"${!draft && hasCredential ? " data-model-saved" : ""}>
+  // Removal undo can restore only what was saved, never a draft key or changes in the live form.
+  const restore = draft ? "" : p.escape(JSON.stringify({
+    check_connection: false, display_name: provider.display_name, base_url: provider.base_url,
+    api_format: provider.api_format, enabled: provider.enabled, prompt_cache: provider.prompt_cache,
+    thinking: provider.thinking, auth_mode: provider.auth_mode, models: provider.models,
+    connection_id: model.selected_connection_ids?.[provider.provider_id],
+  }));
+  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-restore="${restore}"${!draft && hasCredential ? " data-model-saved" : ""}>
     <header class="model-provider-detail-head">
       ${p.icon("package")}
       <h2>${p.escape(provider.display_name)}</h2>
@@ -217,7 +224,7 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     ${renderCollapsible({ summary: uiText.text("workbench.settings-models.advanced-name-address-api-format-prompt-cache-thinking"), body: advanced, className: "model-advanced" })}
     <div class="mw-alert mw-alert--warning" role="status" data-model-limited hidden><strong>${uiText("workbench.settings-models.name-says-too-many-requests-out-credit", { name: provider.display_name })}</strong><p></p>${renderButton({ label: uiText.text("workbench.settings-models.check-now"), variant: "secondary", size: "sm", attrs: { "data-model-recheck": "" } })}</div>
     <footer class="model-settings-actions model-save-bar">
-      ${draft ? renderConnectionProgress({ steps: KEY_STEPS.map((step) => uiText.text(step)), at: 0, state: "running" }, p.readText) : ""}
+      ${draft ? renderConnectionProgress({ steps: keySteps(), at: 0, state: "running" }, p.readText) : ""}
       <span class="model-save-note">${uiText("workbench.settings-models.saved-next-run-test-model-verify-its-response")}</span>
       <div class="model-save-buttons">
       <button class="mw-btn" type="button" data-model-discard>${uiText("workbench.settings-models.discard-unsaved-changes")}</button>
@@ -279,9 +286,9 @@ function reachability(health: ModelProviderHealth | undefined, _p: ModelSettings
   const time = checkTime(last.at);
   if (last.outcome === "connected") return last.current ? mark(uiText.text("workbench.settings-models.reachable-checked-time", { time }), "connected", "done")
     : mark(uiText.text("workbench.settings-models.not-checked-since-change-reachable-time", { time }), "idle", "quiet");
-  const [words, state, tone] = CHECK_FAILURES[last.code ?? ""] ?? ["workbench.settings-models.check-incomplete", "failed", "attention"] as const;
+  const [words, state, tone] = CHECK_FAILURES[last.code ?? ""] ?? [() => uiText.text("workbench.settings-models.check-incomplete"), "failed", "attention"] as const;
   const retry = last.retry_at ? ` · ${uiText.text("workbench.settings-models.checks-again-after-time", { time: checkTime(last.retry_at) })}` : "";
-  return mark(`${uiText.text(words)} · ${time}${retry}`, state, tone);
+  return mark(`${words()} · ${time}${retry}`, state, tone);
 }
 
 /**
@@ -294,7 +301,7 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   const connections = model.connections ?? [], keys = model.selected_connection_ids ?? {};
   const key = connections.find((connection) => connection.connection_id === keys[provider.provider_id]);
   const enabled = provider.models.filter((entry) => entry.enabled).map((entry) => entry.model_id);
-  const named = enabled.slice(0, 2).join(uiText.text("common.list.separator"));
+  const named = listArg(enabled.slice(0, 2));
   const models = enabled.length === 0 ? uiText.text("workbench.settings-models.no-model-turned") : enabled.length <= 2 ? uiText.text("workbench.settings-models.uses-list", { list: named })
     : uiText.text("workbench.settings-models.uses-list-more-count-count", { list: named, count: enabled.length });
   const ready = (one: ModelProviderRecord) => model.health.find((entry) => entry.provider_id === one.provider_id)?.status === "ready";
@@ -306,7 +313,7 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
       : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
     row(uiText.text("workbench.settings-models.reachable"), uiText.text("workbench.settings-models.checked-before-each-save"), reachability(health, p)),
     row(uiText.text("workbench.settings-models.what-can-do"), uiText.text("workbench.settings-models.each-call-billed-account-service"), `<span>${p.escape(models)}</span>`),
-    row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: sharing.join(uiText.text("common.list.separator")) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
+    row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: listArg(sharing) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
   ].join("") });
 }
 
@@ -337,7 +344,7 @@ function renderPromptCacheField(
   const current = provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
   const options = PROMPT_CACHE_MODES
     .filter((mode) => controllable || mode.value !== "required")
-    .map((mode) => `<option value="${mode.value}"${mode.value === current ? " selected" : ""}>${p.escape(uiText.text(mode.label))}</option>`)
+    .map((mode) => `<option value="${mode.value}"${mode.value === current ? " selected" : ""}>${p.escape(mode.label)}</option>`)
     .join("");
   const note = controllable
     ? uiText.text("workbench.settings-models.requesting-cache-does-not-guarantee-hit-provider-reported")
@@ -360,14 +367,14 @@ const SUGGESTED_THINKING_BUDGET = 8_192;
 
 function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {
   const current: ModelThinkingMode = provider.thinking ?? "off";
-  if (provider.api_format !== "anthropic-messages") return `<div class="model-field">
+  if (!TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return `<div class="model-field">
       <label for="model-thinking">${uiText("workbench.settings-models.thinking")}</label>
       <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}" disabled><option value="off" selected>${p.escape(uiText.text("common.control.close"))}</option></select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.format-has-no-thinking-level-turn"))}</p>
     </div>`;
   const chosen = typeof current === "object" ? "budget" : current;
-  const options = ([["off", "common.control.close"], ["adaptive", "workbench.settings-models.thinking-adaptive"], ["budget", "workbench.settings-models.thinking-budget"]] as const)
-    .map(([value, label]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${p.escape(uiText.text(label))}</option>`).join("");
+  const options = ([["off", uiText.text("common.control.close")], ["adaptive", uiText.text("workbench.settings-models.thinking-adaptive")], ["budget", uiText.text("workbench.settings-models.thinking-budget")]] as const)
+    .map(([value, label]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${p.escape(label)}</option>`).join("");
   const tokens = typeof current === "object" ? current.budget_tokens : SUGGESTED_THINKING_BUDGET;
   return `<div class="model-field">
       <label for="model-thinking">${uiText("workbench.settings-models.thinking")}</label>
@@ -400,7 +407,7 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   const keyField = `<div class="model-field" data-model-key-field${selectedId ? " hidden" : ""}>
       <label for="model-api-key">${replacing ? uiText("workbench.settings-models.new-api-key") : uiText("workbench.settings-models.name-api-key", { name: provider.display_name })}</label>
       <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" data-model-api-key>
-      <p class="model-field-note">${replacing ? uiText("workbench.settings-models.current-key-keeps-working-new-one-replaces-only") : `${p.escape(where)}${uiText.text("workbench.settings-models.encrypted-computer-never-shown-again-after-saving")}`}</p>
+      <p class="model-field-note">${replacing ? uiText("workbench.settings-models.current-key-keeps-working-new-one-replaces-only") : uiText("workbench.settings-models.encrypted-computer-never-shown-again-after-saving", { where })}</p>
     </div>`;
   if (!usable.length && !missing) return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}>${keyField}</div>`;
   return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>

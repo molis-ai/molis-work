@@ -3,10 +3,9 @@ import { createHash } from "node:crypto";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow, type ResultAnalysis } from "./pagination.js";
-import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  questionContent,
-  type FormOption,
+  formContent, questionContent, type FixedForm,
   type FormQuestion,
   type FormQuestionInput,
   type FormQuestionType,
@@ -15,14 +14,13 @@ import {
   type FormSubmissionRecord,
   type FormSubmissionSource,
 } from "./contract.js";
-import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { formErrors } from "./error.js";
 import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
 import { FORM_DATABASE } from "./database.js";
 export { FORM_DATABASE };
 
-type ReadonlyFields<T> = { readonly [K in keyof T]: ReadonlyFields<T[K]> };
 
 type FormRow = {
   id: string;
@@ -35,9 +33,6 @@ type FormRow = {
   created_at: string;
   updated_at: string;
   version: number;
-  artifact_id?: string;
-  artifact_version?: number;
-  publication_pending_json?: string | null;
 };
 
 interface SubmissionRow {
@@ -111,22 +106,28 @@ export class FormStore {
     return fromRow(row, this.partition);
   }
 
+  createOnce(title: string, requestId?: string): FormRecord {
+    return this.once(requestId && "create:" + requestId, null, () => this.create({ title }));
+  }
+
   create(input: FormCreate & Pick<FormRecord, "source_text">): FormRecord {
+    return this.newDraft({ title: normalizeTitle(input.title ?? ""), description: "", questions: [] }, input.source_text);
+  }
+
+  private newDraft(content: FixedForm, sourceText?: string): FormRecord {
     const now = new Date().toISOString();
     const record: FormRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeTitle(input.title ?? "未命名问卷"),
-      description: "",
-      ...(input.source_text === undefined ? {} : { source_text: input.source_text }),
+      title: content.title,
+      description: content.description,
+      ...(sourceText === undefined ? {} : { source_text: sourceText }),
       status: "draft",
       share_id: null,
-      questions: [],
+      questions: stampItems([], normalizeQuestions(content.questions), 1, sameQuestion),
       created_at: now,
       updated_at: now,
       version: 1,
-      artifact_id: "",
-      artifact_version: 0,
     };
     this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.source_text ?? null, record.status, record.share_id,
       JSON.stringify(record.questions), record.created_at, record.updated_at, record.version]);
@@ -134,7 +135,7 @@ export class FormStore {
     return record;
   }
 
-  update(id: string, patch: ReadonlyFields<Omit<FormUpdate, "id">>): FormRecord {
+  update(id: string, patch: DeepReadonly<Omit<FormUpdate, "id">>): FormRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const next: FormRecord = {
@@ -205,7 +206,7 @@ export class FormStore {
       if (prior) return prior;
       const created = this.create({ title, source_text: sourceText });
       const draft = this.update(created.id, { description: reply });
-      this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["draft:" + requestId, "", draft.id, draft.updated_at]);
+      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at) VALUES (?, ?, ?)", ["draft:" + requestId, draft.id, draft.updated_at]);
       return draft;
     });
   }
@@ -217,7 +218,7 @@ export class FormStore {
       if (prior) return prior;
       const created = this.create({ title, source_text: sourceText });
       const filled = this.update(created.id, { questions, description });
-      this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
+      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at) VALUES (?, ?, ?)", ["receive:" + requestId, filled.id, filled.updated_at]);
       return filled;
     });
   }
@@ -276,7 +277,7 @@ export class FormStore {
 
   /**
    * One form as the record placement carries to another partition (`placement.export`): its questions, whether it collects, and every
-   * answer people gave it. Its pinned versions stay with this place's results.
+   * answer people gave it. The platform carries fixed versions separately.
    */
   exportRecord(id: string): PlacementExport {
     const current = this.get(id);
@@ -292,21 +293,12 @@ export class FormStore {
   /**
    * Writes a carried form here (`placement.put`). With `targetId` (a move) it keeps its id, version, sharing and answers, replacing what an
    * earlier attempt of the same move put; without (a copy) it is a new draft of the same questions with no answers, and the same request
-   * makes the same one. Pinned versions belonged to where it came from, so the numbering starts again here.
+   * makes the same one.
    */
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): FormRecord {
     const carried = carriedForm(record);
+    if (targetId === undefined) return this.copyDraft(formContent(carried), requestId, null, carried.source_text);
     return this.atomically(() => {
-      if (targetId === undefined) {
-        const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["copy:" + requestId]) as { target_id: string } | undefined;
-        if (prior) return this.get(prior.target_id);
-        const now = new Date().toISOString(), copyId = crypto.randomUUID();
-        this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, 'draft', NULL, ?, ?, ?, 1)",
-          [copyId, carried.title, carried.description, carried.source_text ?? null, JSON.stringify(stampItems([], carried.questions, 1, sameQuestion)), now, now]);
-        this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copyId, now]);
-        this.changed?.(copyId);
-        return this.get(copyId);
-      }
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM forms WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
@@ -325,12 +317,31 @@ export class FormStore {
     });
   }
 
+  /** New question and option IDs, no submissions or collection state. Only a direct placement copy carries the author's handoff. */
+  copyDraft(content: FixedForm, requestId: string | undefined, versionUuid: string | null, sourceText?: string): FormRecord {
+    const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
+    return this.once(key, versionUuid, () => this.newDraft(content, sourceText));
+  }
+
+  private once(key: string | undefined, versionUuid: string | null, create: () => FormRecord): FormRecord {
+    return this.atomically(() => {
+      if (!key) return create();
+      const prior = this.db.get("SELECT target_id, version_uuid FROM form_copies WHERE request_id = ?", [key]);
+      if (prior) {
+        if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("这次另存请求已经用于其他版本");
+        return this.get(String(prior.target_id));
+      }
+      const copy = create();
+      this.db.run("INSERT INTO form_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.created_at]);
+      return copy;
+    });
+  }
+
   /** Lets a form that went to another partition go from here (`placement.remove`), with its answers, only while it is still the version carried. */
   removeCarried(id: string, revision: string): boolean {
     return this.atomically(() => {
-      const row = this.db.get("SELECT version, publication_pending_json FROM forms WHERE id = ?", [id]);
+      const row = this.db.get("SELECT version FROM forms WHERE id = ?", [id]);
       if (!row) return false;
-      if (row.publication_pending_json) throw formErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
       if (this.exportRecord(id).revision !== revision) throw formErrors.conflict("问卷刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       const removed = this.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
@@ -341,8 +352,7 @@ export class FormStore {
 
   delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id);
-      if (current.publication_pending) throw formErrors.publication_pending("请先恢复上次成果发布，再删除问卷");
+      this.get(id);
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       this.db.run("DELETE FROM forms WHERE id = ?", [id]);
       this.changed?.(id);
@@ -395,7 +405,7 @@ export class FormStore {
 
   submissionPage(id: string, request: PageRequest): Page<FormSubmissionRecord> & { analysis: ResultAnalysis } {
     const { size, after } = pageWindow(request, formErrors.invalid);
-    const form = this.get(id);
+    this.get(id);
     const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
     const rows = this.rows<SubmissionRow>(`SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
       [id, ...(after ?? []), size + 1]);
@@ -403,12 +413,13 @@ export class FormStore {
     if (after) return { ...page, analysis: this.countSubmissions(id) };
     const sources = this.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
       .map(row => ({ source: String(row.source), count: Number(row.count) }));
-    const choices = form.questions.filter(question => usesOptions(question.type) || question.type === "rating").map(question => question.id);
-    const answers = this.db.all(`SELECT answer.key AS question_id,
-        CASE WHEN answer.key IN (SELECT value FROM json_each(?)) THEN answer.value ELSE '' END AS bucket,
-        COUNT(*) AS count FROM submissions, json_each(submissions.answers_json) AS answer
-        WHERE form_id = ? AND answer.value <> '' GROUP BY answer.key, bucket`, [JSON.stringify(choices), id])
-      .map(row => ({ question_id: String(row.question_id), value: String(row.bucket), count: Number(row.count) }));
+    // Interpret each answer using the question saved with it. Text is counted here and read only on the requested page.
+    const answers = this.db.all(`SELECT a.key AS question_id, q.value ->> 'type' AS question_type, q.value ->> 'title' AS title,
+        CASE WHEN q.value ->> 'type' IN ('text','date') THEN '' ELSE a.value END AS bucket, COUNT(*) AS count
+        FROM submissions s, json_each(s.answers_json) a JOIN json_each(s.questions_json) q ON a.key = q.value ->> 'id'
+        WHERE s.form_id = ? AND a.value <> '' GROUP BY question_id, question_type, title, bucket`, [id])
+      .map(row => ({ question_id: String(row.question_id), type: row.question_type as FormQuestionType, title: String(row.title),
+        value: String(row.bucket), count: Number(row.count) }));
     return { ...page, analysis: { form_id: id, submission_count: sources.reduce((sum, row) => sum + row.count, 0), statistics: { sources, answers } } };
   }
 
@@ -447,8 +458,22 @@ function mergeQuestions(current: readonly FormQuestion[], input: readonly FormQu
   return stampItems(current, merged.map((question, index) => ({ ...question, order: index + 1 })), version, sameQuestion);
 }
 
-export function fromRow(row: FormRow, partition: string): FormRecord {
-  const pending = row.publication_pending_json ? JSON.parse(row.publication_pending_json) as NonNullable<FormRecord["publication_pending"]> : null;
+/** Validate the whole questionnaire before either preview or save. Never copy undeclared fields from a version. */
+export function readFixedForm(value: unknown): FixedForm {
+  const question = (q: unknown): q is FixedForm["questions"][number] => {
+    if (!isRecord(q) || typeof q.title !== "string" || !q.title.trim() || typeof q.required !== "boolean") return false;
+    const type = QUESTION_TYPES.find(type => type === q.type);
+    if (!type) return false;
+    return usesOptions(type)
+      ? Array.isArray(q.options) && q.options.every(option => isRecord(option) && typeof option.label === "string" && option.label.trim())
+      : q.options === undefined;
+  };
+  if (!isRecord(value) || typeof value.title !== "string" || !value.title.trim() || typeof value.description !== "string" ||
+    !Array.isArray(value.questions) || !value.questions.every(question)) throw formErrors.invalid("这一版问卷的内容不完整");
+  return formContent({ title: value.title, description: value.description, questions: value.questions });
+}
+
+function fromRow(row: FormRow, partition: string): FormRecord {
   return {
     id: row.id,
     project_id: partition,
@@ -461,9 +486,6 @@ export function fromRow(row: FormRow, partition: string): FormRecord {
     created_at: row.created_at,
     updated_at: row.updated_at,
     version: row.version,
-    artifact_id: row.artifact_id ?? "",
-    artifact_version: Number(row.artifact_version) || 0,
-    ...(pending ? { publication_pending: { version: pending.version, source_version: pending.source_version } } : {}),
   };
 }
 
@@ -505,7 +527,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
     const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
     const options = usesOptions(type)
-      ? (question.options ?? []).map((option: Partial<FormOption>, optionIndex: number) => ({
+      ? (question.options ?? []).map((option, optionIndex) => ({
         id: option.id || crypto.randomUUID(),
         label: String(option.label ?? "").trim() || `选项 ${optionIndex + 1}`,
       }))
@@ -555,7 +577,7 @@ function normalizeAnswers(
 const SUBMISSION_SOURCES: readonly string[] = ["preview", "fill", "file", "agent", "mcp", "workflow", "plugin"];
 
 /** A carried form's record, as `exportRecord` wrote it; its questions and every answer are checked before a row is written. */
-function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_id" | "artifact_id" | "artifact_version"> & { submissions: SubmissionRow[] } {
+function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_id"> & { submissions: SubmissionRow[] } {
   const { title, description, source_text, status, share_id, questions_json, created_at, updated_at, version, submissions } = record;
   const invalid = () => formErrors.invalid("带来的问卷内容不完整");
   if (typeof title !== "string" || typeof description !== "string" || source_text !== null && typeof source_text !== "string" || !["draft", "published", "closed"].includes(status as string)

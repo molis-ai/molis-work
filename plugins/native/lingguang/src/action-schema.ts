@@ -7,9 +7,9 @@ const fields = { title: text, body: text } as const;
 
 export const listInput = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);
 export type LingguangList = InferActionInput<typeof listInput>;
-export const createInput = object({ ...fields, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []);
+export const createInput = object({ ...fields, request_id: { type: "string", minLength: 1 } }, []);
 export type LingguangCreate = InferActionInput<typeof createInput>;
-export const updateInput = object({ id, ...fields, expected_updated_at: text }, ["id"]);
+export const updateInput = object({ id, ...fields }, ["id"]);
 export type LingguangUpdate = InferActionInput<typeof updateInput>;
 export const uploadInput = object({ file_name: { type: "string", minLength: 1, maxLength: 240 }, data_base64: { type: "string", minLength: 1 } }, ["file_name", "data_base64"]);
 export type MaterialUpload = InferActionInput<typeof uploadInput>;

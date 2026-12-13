@@ -578,6 +578,15 @@ test("F-hc2-01 malformed request URLs return 400 and never crash single-Home or 
     ["single-home web-server", await startHost(t)],
     ["installation space-web-server", await startHost(t, {}, createMolisWorkWebServer)],
   ] as const) {
+    // Listening precedes catalog readiness. Establish a healthy baseline before the exercise.
+    // The health check afterwards must still pass on its first request.
+    let initial = await send(host, "GET", "/health");
+    while (initial.status === 503 && !t.signal.aborted) {
+      assert.equal(JSON.parse(initial.body).status, "starting", label);
+      await new Promise(resolve => setTimeout(resolve, 25));
+      initial = await send(host, "GET", "/health");
+    }
+    assert.equal(initial.status, 200, `${label}: host is ready before the exercise`);
     for (const target of ["//[", "//[::1", "http://[", "http://127.0.0.1:99999/x"]) {
       const response = await rawRequest(host.port, `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nConnection: close\r\n\r\n`);
       assert.match(response, /^HTTP\/1\.1 400 /u, `${label} ${target}: returns HTTP 400 instead of crashing`);
@@ -597,7 +606,7 @@ test("F-hc2-01 malformed request URLs return 400 and never crash single-Home or 
 test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escapes </script> payloads", () => {
   installHostUiText();
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === "todo");
+  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "todo is registered as a Home plugin");
   const xssName = "</script><script>window.__xss=1</script>&\u2028\u2029";
   const escapedName = "\\u003c/script\\u003e\\u003cscript\\u003ewindow.__xss=1\\u003c/script\\u003e\\u0026\\u2028\\u2029";
@@ -614,11 +623,10 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
       display_name: xssName,
     }),
     sideHtml: renderer.renderSideViewDocument({
-      projectPluginId: "lingguang",
+      projectPluginId: builtinPluginUuid("lingguang"),
       viewId: "side",
       projectId: xssProjectId,
       routePrefix: `/projects/${xssProjectId}`,
-      // A5 keys the enabled set by UUID while the side-view URL keeps its route key.
       enabled: [builtinPluginUuid("lingguang")],
       controlToken: TOKEN,
     }),

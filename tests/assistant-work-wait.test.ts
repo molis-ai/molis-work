@@ -6,7 +6,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { installHostUiText, onPlatformChange } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
@@ -24,11 +24,38 @@ test("Assistant work updates flow over /api/events SSE (`assistant` topic), reti
     if (calls === 1) await answer.promise;
     return "会议纪要已整理好。";
   });
+  // node:test runs after hooks in registration order. Finish reading before the fixture closes the HTTP connections.
+  const controller = new AbortController();
+  let reading: Promise<unknown> | undefined;
+  t.after(async () => {
+    controller.abort();
+    const error = await reading;
+    if (error !== undefined && error !== controller.signal.reason) throw error;
+  });
   const env = await serveHomeRuntime(t, { homeDirectory: home });
 
   const topics: PlatformShellTopic[] = [];
-  const off = onPlatformChange(env.home, topic => topics.push(topic));
-  t.after(off);
+  const response = await env.request("/api/events", { signal: controller.signal, headers: { accept: "text/event-stream" } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type")?.split(";")[0], "text/event-stream");
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  reading = (async () => {
+    let buffered = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        assert.ok(controller.signal.aborted, "the event stream must stay open until the client disconnects");
+        return;
+      }
+      const lines = (buffered + value).split(/\r?\n/);
+      buffered = lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const frame = JSON.parse(line.slice(6));
+        if (frame.kind === "platform") topics.push(frame.topic);
+      }
+    }
+  })().catch((error: unknown) => error);
 
   // Start a live Assistant work through the real HTTP door.
   const sentRes = await env.request("/api/assistant/send", {

@@ -80,9 +80,9 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 界面短句在 SDK 的 `t`／`say` 中引用稳定键。HTML 插值用 `t`／`say`，节点的 `textContent` 或会自行转义的控件用 `t.text`／`say.text`。日期、数字与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `dateTimeLocale()` / `htmlLang()`，禁止写死区域串、中文顿号 `.join("、")` 或二元 `zh`/`en` 分支。用户原文作为参数，不能作为键，也不把译好的句子写进业务记录、闭包缓存或逻辑判断。
 
-平台语言目录由 [`resources/languages.json`](resources/languages.json) 声明（并行支持 `zh` / `en` / `ja` 三语并可扩展至 N 语种），平台短句在 [`resources/locales/`](resources/locales/)、场景词包 [`resources/locales/scene/`](resources/locales/scene/) 和仅在组件板页面加载的 [`resources/locales/catalog/`](resources/locales/catalog/)；每个插件自己声明 `ui.locales`，拥有自己的 `locales/<语言>.json`。键用 `<主人>.<位置>.<元素>`，不要以显示文字或对象 ID 拼键，也不做半句裸拼接（改用带占位符的整句键）；一组状态值可以用一张固定的键表。确需让各插件读取的词与 Host 出口错误用平台的 `common.*` / `common.error.*`。切语言时先存草稿再整页重新加载（地址不变，同源的侧窗、`/im` 页经 `BroadcastChannel("molis-work-ui-language")` 收到 `{ tag }`，先比语言，变了才按同一套存草稿与确认重新加载），没有就地重译；正文输入接 `host.drafts` 才能在重新加载后恢复，没接的由切换前的白话确认兜底。详细写法与五条语感标尺见 [作者指南](../../skills/molis-plugin-dev/text-and-appearance.md) 和 [UI Platform](../../docs/platform/UI-PLATFORM.md#5-界面文字语言与外观)。
+平台语言目录由 [`resources/languages.json`](resources/languages.json) 声明（并行支持 `zh` / `en` / `ja` 三语并可扩展至 N 语种），平台短句在 [`resources/locales/`](resources/locales/)（含场景词） 和仅在组件板页面加载的 [`resources/locales/catalog/`](resources/locales/catalog/)；每个插件自己声明 `ui.locales`，拥有自己的 `locales/<语言>.json`。键用 `<主人>.<位置>.<元素>`，不要以显示文字或对象 ID 拼键，也不做半句裸拼接（改用带占位符的整句键）；一组状态值可以用一张固定的键表。确需让各插件读取的词与 Host 出口错误用平台的 `common.*` / `common.error.*`。切语言时先存草稿再整页重新加载（地址不变，同源的侧窗、`/im` 页经 `BroadcastChannel("molis-work-ui-language")` 收到 `{ tag }`，先比语言，变了才按同一套存草稿与确认重新加载），没有就地重译；正文输入接 `host.drafts` 才能在重新加载后恢复，没接的由切换前的白话确认兜底。详细写法与五条语感标尺见 [作者指南](../../skills/molis-plugin-dev/text-and-appearance.md) 和 [UI Platform](../../docs/platform/UI-PLATFORM.md#5-界面文字语言与外观)。
 
-`node scripts/gates/translations.mjs --missing` 找声明、全声明语种（含 `zh` / `en` / `ja` 及 `locales/scene/`、`locales/catalog/`）缺漏、重复键、参数名不一致及私有词越界；同一规则随 `pnpm health:check` 运行。检查按源码和同程序内转交文字的调用扫描（包括模板中的浏览器脚本）；计算出来的键和后端动态投影还需运行核对。`--dead` 只报告未找到字面量的键，删除前须排除动态拼接前缀；`workbench.native-*` 由桌面壳 `apps/desktop/src-tauri/build.rs` 在编译期按每个已登记语言读成原生文字表（Rust 以 `words::*` 取词），不经 TypeScript 调用，也不是死词条。`--calls` 列可静态解析的调用。`node scripts/audit-ui-copy.mjs --strict` 按五条语感标尺只读巡检词包中的公文冷词、内部黑话、退役术语、标点引号与英文大小写。改语言入口同时跑 `tests/workbench-language.e2e.test.ts`，核对 `zh → en → ja → zh` 原地切换不丢焦点、选区、草稿，不残留旧语言，也不接受旧响应覆盖。
+`node scripts/gates/translations.mjs --missing` 找声明、全声明语种（含 `zh` / `en` / `ja` 及 `locales/catalog/`）缺漏、重复键、参数名不一致及私有词越界；同一规则随 `pnpm health:check` 运行。检查按源码和同程序内转交文字的调用扫描（包括模板中的浏览器脚本）；计算出来的键和后端动态投影还需运行核对。`--dead` 只报告未找到字面量的键，删除前须排除动态拼接前缀；`workbench.native-*` 由桌面壳 `apps/desktop/src-tauri/build.rs` 在编译期按每个已登记语言读成原生文字表（Rust 以 `words::*` 取词），不经 TypeScript 调用，也不是死词条。`--calls` 列可静态解析的调用。`node scripts/audit-ui-copy.mjs --strict` 按五条语感标尺只读巡检词包中的公文冷词、内部黑话、退役术语、标点引号与英文大小写。改语言入口同时跑 `tests/workbench-language.e2e.test.ts`，核对 `zh → en → ja → zh` 原地切换不丢焦点、选区、草稿，不残留旧语言，也不接受旧响应覆盖。
 
 ## 开发要求
 
@@ -187,7 +187,7 @@ Memory 设置的正式条目经 `/api/memory/page` 分页查询；筛选变化�
 本片仅对已接受遗忘与已确认批量补离页发现，普通编辑等正文请求仍只留当前页。选中时可见序号；原计划保存无正文选择顺序，分组、部分失败及重启后的逐项结果沿同一次序。结果序号可标在当前仍获准展示的条目上，不恢复已遗忘正文。原清空的详细部分结果与导入原请求重试继续保留；列表刷新复用同身份重试行。
 
 原清空按钮与通用恢复卡共用原清空结果展示。complete:false 只更新真实已删除/冲突/未知/未执行计数，保留原 fingerprint 和重试入口，不提示完成；只有 complete:true 才移除原卡并显示清空完成。离页和 Host 重开后仍从服务核验的原计划继续，不重新预览后继范围。
-账号入口使用 `src/browser/account.ts` 的 typed 浏览器程序，构建后并入既有页面脚本；入口页与工作台共用弹窗，凭据仅经 Host 窄入口，不写浏览器持久存储。`src/browser/account-management.ts` 提供资料与登录方式管理，`src/browser/account-verification.ts` 共用当前/新身份验证表单。WORK-03 至 WORK-05 的注册登录、第三方回跳和资料安全联调及复现方式见 [账号规范](../../specs/unified-account/spec.md)。
+[独立登录页](../../specs/login-arrival/spec.md)与工作台账号弹窗共用 `src/browser/account.ts` 的表单。独立入口直接在页面内展示，保留原生窗口拖动区。凭据仅经 Host 窄入口，不写入浏览器持久存储。`src/browser/account-management.ts` 提供资料与登录方式管理，`src/browser/account-verification.ts` 共用当前和新身份验证表单。WORK-03 至 WORK-05 的注册登录、第三方回跳和资料安全联调及复现方式见 [账号规范](../../specs/unified-account/spec.md)。
 
 WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台租户操作经现有账号入口和同一动作目录接入，中央负责权限与版本；不切换本地 Home。专项验证：`MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-tenants.test.mjs`（临时 Home/D1、Chrome，外部服务 mock）。
 

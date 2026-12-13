@@ -24,6 +24,7 @@ import {
   createPluginOutputsClient,
   currentPluginInvocation,
   inPluginInstance,
+  isFrozenRegisteredManifest,
   type StoppedServiceCalls,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
@@ -42,6 +43,7 @@ import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { pluginDueFor, pluginPersonSettingsFor } from "./plugin-partition-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
+import { pluginPageFiles } from "./plugin-page-files.js";
 import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
@@ -203,12 +205,14 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
     const record = readRecord();
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
+    const authorizePage = (permission?: string) => { assertActive(); if (permission) pageGrant(context, permission); };
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
-      assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
+      resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
+      assertCurrent: authorizePage }) : undefined;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
@@ -314,7 +318,10 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
   return Object.freeze({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: options.actor_id,
     project_id: options.actions.project_id,
-    declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+    declaration: {
+      manifest: isFrozenRegisteredManifest(manifest) ? manifest : structuredClone(manifest),
+      ...structuredClone({ prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+    },
     signal,
     assertActive: () => {
       assertActive();

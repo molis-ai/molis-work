@@ -1,4 +1,4 @@
-import type { AgentRunView, AgentRuntimeCapabilityMatrix } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * Pure projections behind Coding's three regions.
@@ -38,11 +38,18 @@ export function sessionState(run: Pick<AgentRunView, "phase">): CodingSessionSta
   return "running";
 }
 
+/** An unreadable runtime cannot establish that the last round completed. */
+export function stateFromStatus(status: AgentSessionStatus | { error: string } | undefined): CodingSessionState {
+  if (!status || "error" in status || status.recovery) return "reconcile-required";
+  return status.latest_phase ? sessionState({ phase: status.latest_phase }) : "idle";
+}
+
 export interface CodingSessionEntry {
   session_id: string;
   /** The user's own task title. Run ids are secondary facts and never the label. */
   title: string;
   /** Made to take on another session's delegation (`CodingSessionRecord.delegated`). */
+  untitled?: boolean;
   delegated?: boolean;
   state: CodingSessionState;
   updated_at: string;

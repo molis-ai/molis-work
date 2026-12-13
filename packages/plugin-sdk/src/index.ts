@@ -37,7 +37,7 @@ export { contentPackageDraft, contentPackagePayload, skillFromFolder, type Conte
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-parts.js';
-export { definePluginSyncErrors, syncFailureCode, syncReasonTextKey } from "./sync-errors.js";
+export { definePluginSyncErrors, syncFailureCode, syncReasonText } from "./sync-errors.js";
 export { parseSyncDocumentValue } from "./sync-document-state.js";
 export { openPrivateSyncDocument } from './private-sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
@@ -45,7 +45,7 @@ export { syncTupleLocation } from './sync-location.js';
 export { createSyncConflictState } from './sync-conflict.js';
 export { createSyncConflictIndex } from './sync-conflict-index.js';
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-export { parsePluginPackageManifest } from "./package-manifest.js";
+export { codePackageFiles, parsePluginPackageManifest } from "./package-manifest.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
 export { extractActionDelegation } from "./action-delegation.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
@@ -69,8 +69,9 @@ export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_F
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
 export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
+export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
-export { createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
+export { callerProject, createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
@@ -191,7 +192,7 @@ export function pollingSource({ manifest, createProvider, presentAccount, now }:
             events: result.items.map((item, index) => ({
               raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
               provider_dedupe_id: item.externalId,
-              occurred_at: normalizeDate(item.occurredAt, observedAt),
+              occurred_at: normalizeDate(item.occurredAt) ?? normalizeDate(item.sourceUpdatedAt) ?? normalizeDate(item.sourceCreatedAt),
               observed_at: observedAt,
               payload: structuredClone(item) as unknown as Record<string, unknown>,
               ...(index === result.items.length - 1
@@ -237,8 +238,8 @@ function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
-function normalizeDate(value: string | undefined, fallback: string): string {
-  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : fallback;
+function normalizeDate(value: string | undefined): string | null {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 }
 
 export { defineWorkflowContentActions, bindWorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";

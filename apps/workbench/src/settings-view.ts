@@ -46,6 +46,7 @@ export interface WebPeriodicTask {
 
 /** Settings section discovered dynamically from a running plugin's runtime Manifest (`ui.views[slot="settings"]` or `settings_entries`). */
 export interface DynamicPluginSettingsNavItem {
+  readonly kind?: "entries" | "view";
   readonly section_id: string;
   readonly plugin_id: string;
   readonly label: string;
@@ -83,6 +84,7 @@ export interface MolisWorkSettingsView {
    * `tenant`: a service on each tenant's own origin (BL-595), which sends nothing without an account whose site is pinned.
    */
   plugin_slots?: ReadonlyArray<{ install_id: string; plugin_id: string; plugin_name: string; slot_id: string; service_id: string; reason: string; connection_id: string | null; tenant: boolean }>;
+  can_create_project?: boolean;
   projects: WebSettingsProject[];
   web_service: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;
@@ -96,6 +98,7 @@ export interface MolisWorkSettingsView {
 }
 
 export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry, "ui_kind" | "category"> {
+  mark_uri?: string;
   source_available?: boolean;
   connector_id: string;
   title: string;

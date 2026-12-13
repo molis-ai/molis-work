@@ -23,7 +23,6 @@ export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache
 
 export {
   CODING_PLUGIN_ID,
-  CODING_PROJECT_PLUGIN_ID,
   codingManifest,
 } from "./manifest.js";
 export {

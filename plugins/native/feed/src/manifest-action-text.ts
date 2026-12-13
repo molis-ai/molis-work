@@ -1,4 +1,12 @@
 export const ACTION_TEXT = {
+  "feed.source.pin": ["feed.source.artifact.pin.title", "feed.source.artifact.pin.description"],
+  "feed.source.preview": ["feed.source.artifact.preview.title", "feed.source.artifact.preview.description"],
+  "feed.source.compare": ["feed.source.artifact.compare.title", "feed.source.artifact.compare.description"],
+  "feed.source.continue": ["feed.source.artifact.continue.title", "feed.source.artifact.continue.description"],
+  "feed.rule.pin": ["feed.rule.artifact.pin.title", "feed.rule.artifact.pin.description"],
+  "feed.rule.preview": ["feed.rule.artifact.preview.title", "feed.rule.artifact.preview.description"],
+  "feed.rule.compare": ["feed.rule.artifact.compare.title", "feed.rule.artifact.compare.description"],
+  "feed.rule.continue": ["feed.rule.artifact.continue.title", "feed.rule.artifact.continue.description"],
   "feed.artifacts.preview": ["feed.actions.artifacts-preview.title", "feed.actions.artifacts-preview.description"],
   "feed.content.list": ["feed.actions.content-list.title", "feed.actions.content-list.description"],
   "feed.content.read": ["feed.actions.content-read.title", "feed.actions.content-read.description"],

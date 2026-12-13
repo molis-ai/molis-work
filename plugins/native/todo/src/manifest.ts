@@ -1,7 +1,8 @@
+import { todoPublication } from "./publication.js";
 import { todoPrompts } from "./prompts.js";
 import { todoSync } from "./replication.js";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID } from "./contract.js";
+import { TODO_PLUGIN_ID } from "./contract.js";
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -9,7 +10,7 @@ import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
 import { todoAgentManifest, todoSkills } from "./roles.js";
 import { TODO_DATABASE } from "./database.js";
 
-export { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID };
+export { TODO_PLUGIN_ID };
 
 /** The most one request may carry, as on the Host's native path before W5-01. */
 const TODO_BODY_BYTES = 1_000_000;
@@ -24,12 +25,15 @@ export const todoManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
-    ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
+    ...TODO_ACTION_PERMISSIONS.map(permission => permission === "artifact:write"
+      ? { permission, reason: "将所选内容固定为可发布的版本", reason_text: { key: "todo.permission.artifact-write.reason" } }
+      : { permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),
   ],
   capabilities: { provides: [] },
   // The open todo lists the Assistant's works related to it: they change outside Todo, and the Host says so for Todo's own objects.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
-  artifacts: { produces: [], consumes: [] },
+  artifacts: { produces: [todoPublication.produces], consumes: [] },
+  push: { kinds: [todoPublication.push] },
   actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync:todoSync,
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "todo", title: "待办", title_text: { key: "todo.read-group.todo.title" },

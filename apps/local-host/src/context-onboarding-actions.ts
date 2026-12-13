@@ -1,4 +1,6 @@
 import type { Readable } from "node:stream";
+import { requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { secretDecision } from "./context-onboarding-action-schema.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
 import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, updateContextDraft,
   type ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -20,21 +22,25 @@ const journey = { type: "string", minLength: 1, maxLength: 200, pattern: "^[a-z0
 const body = { type: "object", additionalProperties: true } as const;
 const scope = "home", door = contextOnboardingDoor;
 
+/** The call a handler runs for is still the one it began with; asked after a wait, right before a write. */
+const assertCurrent = (caller: ActionExecutionContext) => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); };
+
 export const contextOnboardingActions = {
   create: door.define({ capability_id: "onboarding.context.create", scope, effect: "local_write",
     title: "开始一轮整理", description: "首次引导：建一轮整理旅程，之后选来源；带上已有项目时，这一轮给那个项目补材料（如外部会话）。",
     input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } } } },
-  async (entry, input) => {
+  async (entry, input, caller) => {
     // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
     if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
+    assertCurrent(caller);
     return withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id));
   }),
   stageFile: door.define({ capability_id: "onboarding.context.stage_file", scope, effect: "local_write",
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
     input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
-  async (entry, input) => {
+  async (entry, input, caller) => {
     if (!entry.body) throw new Error("请求里没有文件");
-    return stageContextFile(entry.home, input.journey, input.path, entry.body);
+    return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCurrent(caller));
   }),
   select: door.define({ capability_id: "onboarding.context.select", scope, effect: "local_write",
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
@@ -60,21 +66,11 @@ export const contextOnboardingActions = {
   (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
   secret: door.define({ capability_id: "onboarding.context.secret", scope, effect: "local_write",
     title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
-    input_schema: { type: "object", properties: {
-      journey,
-      body: {
-        type: "object",
-        required: ["key", "decision"],
-        properties: {
-          key: { type: "string", minLength: 1, maxLength: 500 },
-          decision: { enum: ["strip", "raw", "exclude"] },
-          reorganize: { type: "boolean" },
-        },
-      },
-    }, required: ["journey", "body"] } },
-  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, { ...input.body }, entry.ports, {
+    input_schema: { type: "object", properties: { journey, body: secretDecision }, required: ["journey", "body"] } },
+  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, input.body, entry.ports, {
     signal: caller.signal,
     beforeEffect: () => caller.beforeEffect(),
+    assertCurrent: () => assertCurrent(caller),
   }))),
 };
 

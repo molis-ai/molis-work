@@ -1,3 +1,5 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -142,7 +144,10 @@ test("RAC-2605 a package installed in a partition is switched off and on and tak
 
 test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project", sandboxTimeout, async t => {
   const home = await openTestHome(t);
-  const one = await home.createProject("一");
+  const todo = builtinPluginUuid("todo"), coding = builtinPluginUuid("coding");
+  const one = await home.createProject("一", [coding]);
+  const belongs = async () => home.withCatalog({ homeDirectory: home.home }, (catalog: MolisWorkProjectCatalog) => catalog.projectPluginMembership(PERSONAL_SPACE_PROJECT_ID).plugins);
+  if (!(await belongs()).includes(todo)) await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, todo);
   // A package only in project one, one in the personal space, and a personal Skill pack confirmed from project one (a member of every partition).
   await partitionDoor(home, one.project_id).install(codeBundle(packageAuthor()));
   await partitionDoor(home, PERSONAL_SPACE_PROJECT_ID).install(codeBundle(packageAuthor(), undefined, { pluginId: SECOND_PLUGIN_ID }));
@@ -154,8 +159,11 @@ test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 
   // Batch 113-4: Shelf (`system.shelf`) is hosted as a pure platform part (`ShelfPart`), not an installation row in `personalSpacePlugins`.
   assert.equal(listed.includes("system.shelf"), false, "Shelf is a platform part, never listed in plugin-runtime personalSpacePlugins");
   // A built-in runs in each partition: its row in the Home's one install table is listed only while it is a member of the personal space.
-  const members = await home.withCatalog({ homeDirectory: home.home }, (catalog: MolisWorkProjectCatalog) => catalog.projectPluginMembership(PERSONAL_SPACE_PROJECT_ID).plugins);
-  for (const pluginId of listed.filter(id => id.startsWith("io.molis.work."))) assert.ok(members.includes(pluginId), `${pluginId} is listed only as a member of the personal space`);
+  assert.equal(listed.includes(todo), true);
+  assert.equal(listed.includes(coding), false);
+  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, coding);
+  const updated = (await home.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins;
+  assert.equal(updated.some(plugin => plugin.plugin_id === coding), true);
 });
 
 test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", sandboxTimeout, async t => {

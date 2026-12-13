@@ -1,7 +1,7 @@
 import type { TodoMaterialInput } from "./action-schema.js";
 import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
@@ -40,15 +40,15 @@ export function normalizeForMatch(value: string): string {
   return value.toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
-/** Whether a passage really comes from the text: exactly, or at least most of its pieces in order-free form. */
+/** Keep the actual source passage, including signs and word order. The model may add spaces or a sentence ending. */
+function sourcePassage(excerpt: string, text: string): string | null {
+  if (excerpt && text.includes(excerpt)) return excerpt;
+  const compact = excerpt.replace(/\s+/gu, "").replace(/\p{Sentence_Terminal}$/u, "");
+  return compact && text.includes(compact) ? compact : null;
+}
+
 export function passageFound(excerpt: string, text: string): boolean {
-  const needle = normalizeForMatch(excerpt), hay = normalizeForMatch(text);
-  if (needle.length < 2) return false;
-  if (hay.includes(needle)) return true;
-  if (needle.length < 12) return false;
-  const pieces: string[] = [];
-  for (let index = 0; index + 6 <= needle.length; index += 6) pieces.push(needle.slice(index, index + 6));
-  return pieces.filter(piece => hay.includes(piece)).length / pieces.length >= 0.8;
+  return sourcePassage(excerpt, text) !== null;
 }
 
 /**
@@ -66,16 +66,15 @@ export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt:
 
 
 /**
- * When the words were written: the nearest time written before the phrase (a chat line's stamp, a mail header), else the
- * material's own time, else the first date written near its top. Only times that are in the material count.
+ * Use the material's timestamp when known. For undated imports, consult the chat line or mail header.
  */
 export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string): string | null {
+  if (material.received_at) return material.received_at;
   const at = material.text.indexOf(phrase);
   if (at >= 0) {
     const before = writtenStamps(material.text.slice(0, at)).at(-1);
     if (before) return before.at;
   }
-  if (material.received_at) return material.received_at;
   return writtenStamps(material.text.slice(0, 400))[0]?.at ?? null;
 }
 
@@ -166,9 +165,10 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const title = cleanText(value.title);
     if (!title) continue;
     const cited = (value.evidence ?? []).flatMap(entry => {
-      const index = entry.material - 1, excerpt = text(entry.excerpt, 600);
-      const material = materials[index];
-      return material && excerpt ? [{ material: index + 1, excerpt, found: passageFound(excerpt, material.text) }] : [];
+      const material = materials[entry.material - 1], excerpt = entry.excerpt.trim();
+      if (!material || !excerpt) return [];
+      const original = sourcePassage(excerpt, material.text);
+      return [{ material: entry.material, excerpt: original ?? excerpt, found: original !== null }];
     });
     // BP todo unverified candidates: a passage not found word for word does not drop the candidate. It is listed with what
     // the model quoted, marked unverified, and the person judges it.
@@ -176,21 +176,20 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const evidence = cited.filter(entry => unverified || entry.found).map(({ material, excerpt }) => ({ material, excerpt }));
     const uncertain = (value.uncertain ?? []).map(entry => text(entry, 200)).filter(Boolean);
     const due = value.due ?? {};
-    const phrase = text(due.phrase, 60) || null;
+    const phrase = due.phrase?.trim() || null;
     const when = todoDateExpression(due.when ? { ...due.when, ambiguity: due.ambiguity } : null);
-    const quoted = phrase !== null && evidence.some(entry => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
+    const sources = phrase ? [...new Set(evidence.map(entry => materials[entry.material - 1]!))]
+      .filter(material => material.text.includes(phrase)) : [];
     let dueDate = isTodoDate(due.date) ? due.date : null;
     let dueTime = isTodoTime(due.time) ? due.time : null;
     let suggested = isTodoDate(value.suggested_date) ? value.suggested_date : null;
-    if (phrase && quoted) {
+    if (phrase && sources.length) {
       // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
       // Every evidence material that uses the phrase reads it against its own time; if they disagree, it is ambiguous.
-      const sources = [...new Set(evidence.map(entry => entry.material))].map(index => materials[index - 1]!)
-        .filter(material => normalizeForMatch(material.text).includes(normalizeForMatch(phrase)));
       const readings = when ? sources.map(material => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
-        ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: dates.join(tryUiText("common.list.separator") ?? "、") }) }
+        ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: listArg(dates) }) }
         : readings[0] ?? null;
       if (reading?.ambiguous) {
         suggested = reading.date;
@@ -208,7 +207,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         uncertain.push(todoNote("todo.organize.day-estimated", { phrase, date: suggested }));
       }
     }
-    if (dueDate && !quoted) {
+    if (dueDate && !sources.length) {
       // A date the material does not state is at most a suggestion.
       suggested = suggested ?? dueDate;
       dueDate = null;
@@ -245,14 +244,14 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: text(match.reason, 300) };
     }
-    const ref = text(value.ref, 20) || `c${position + 1}`;
+    const ref = value.ref?.trim() || `c${position + 1}`;
     if (refs.has(ref)) continue;
     refs.add(ref);
     candidates.push({
       ref, kind, title, why: text(value.why, 500), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
       suggested_date: suggested, topic: text(value.topic, 80) || null,
-      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => text(entry, 20)).filter(Boolean),
+      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => entry.trim()).filter(Boolean),
       existing: existingLink,
       ...(unverified ? { unverified: true } : {}),
     });
@@ -270,15 +269,20 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     // Unverified only while neither side has a passage found in the material.
     const { unverified: strongerUnverified, ...strongerRest } = stronger;
     const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified && weaker.unverified ? { unverified: true } : {}),
+      depends_on: [...stronger.depends_on, ...weaker.depends_on],
       evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
       uncertain: [...new Set([...stronger.uncertain, ...weaker.uncertain])] };
     folded[folded.indexOf(kept)] = combined;
     keptFor.set(itemId, combined);
     alias.set(weaker.ref, combined.ref);
   }
+  const resolve = (ref: string) => {
+    while (alias.has(ref)) ref = alias.get(ref)!;
+    return ref;
+  };
   const known = new Set(folded.map(candidate => candidate.ref));
   const cleaned = folded.map(candidate => ({ ...candidate,
-    depends_on: [...new Set(candidate.depends_on.map(ref => alias.get(ref) ?? ref))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
+    depends_on: [...new Set(candidate.depends_on.map(resolve))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
   const reference_only = reply.reference_only.flatMap(entry => {
     const summary = text(entry.summary, 200), index = entry.material;
     return summary && index <= materials.length ? [{ summary, material: index }] : [];

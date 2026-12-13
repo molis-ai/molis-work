@@ -46,6 +46,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
+const NOTES_PLUGIN_ID = "51356ef3-5972-4da7-acd6-9636384c01ff";
 /** A small notes plugin with what the continuity protocol asks of an owner: a subject reader and version-checked writes. */
 const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, text: { type: "string" } } };
 const create: ActionDefinition = { capability_id: "fixture.notes.create", operation: "command", action: {
@@ -73,14 +74,14 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     notes.set(id, value);
     return { note: { id, ...value } };
   };
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [create, update, subject],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, kind: "plugin", title: "Notes" }, definitions: [create, update, subject],
     handlers: [
       { ...create, handle(_c, input) { const id = `n${++next}`; notes.set(id, { text: (input as { text: string }).text, version: 1 }); return { note: { id, version: 1, text: (input as { text: string }).text } }; } },
       { ...update, handle(_c, input) { const value = input as { id: string; text: string; expected_version?: number }; return bump(value.id, value.text, value.expected_version); } },
       { ...subject, handle(_c, input) {
         const id = (input as { subject_id: string }).subject_id, value = notes.get(id);
         if (!value) throw new ActionError("notes.not_found", "没有这条笔记");
-        return subjectContext({ subject: { kind: "note", id }, revision: String(value.version), title: value.text.slice(0, 20), content: value.text, open: { surface: "notes", id } });
+        return subjectContext({ subject: { kind: "note", id }, revision: String(value.version), title: value.text.slice(0, 20), content: value.text, open: { surface: NOTES_PLUGIN_ID, id } });
       } },
     ] });
   const requests: any[] = [];
@@ -110,7 +111,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   return { service, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-const ref = (capability_id: string) => ({ capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
+const ref = (capability_id: string) => ({ capability_id, provider_id: NOTES_PLUGIN_ID });
 
 test("a work keeps what it used and produced; an edit by hand shows as changed and the next round is told; the related query finds it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -125,14 +126,14 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
     // The person starts from a note they are looking at, and puts another one into the round.
     f.notes.set("bg", { text: "background", version: 4 });
     const sent = await f.service.send({ text: "按背景写一份 Q4 草稿", request_id: "req-00000101",
-      context: { source: { surface: "notes", title: "Notes" }, object: { kind: "note", id: "bg", version: 4, title: "background" }, captured_at: new Date().toISOString() },
+      context: { source: { surface: NOTES_PLUGIN_ID, title: "Notes" }, object: { kind: "note", id: "bg", version: 4, title: "background" }, captured_at: new Date().toISOString() },
       materials: [{ material_id: "m1", kind: "object", title: "background", explicit: true, object: { kind: "note", id: "bg", version: 4 }, text: "background" }] }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     let view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "first round");
     const produced = view.objects.find(object => object.relation === "result")!;
     assert.deepEqual({ relation: produced.relation, kind: produced.subject.kind, recorded: produced.recorded_revision, state: produced.state, open: produced.open },
-      { relation: "result", kind: "note", recorded: "1", state: "current", open: { surface: "notes", id: produced.subject.id } });
+      { relation: "result", kind: "note", recorded: "1", state: "current", open: { surface: NOTES_PLUGIN_ID, id: produced.subject.id } });
     assert.deepEqual(view.objects.filter(object => object.relation !== "result").map(object => [object.relation, object.subject.id, object.recorded_revision, object.state]),
       [["origin", "bg", "4", "current"], ["material", "bg", "4", "current"]]);
 
@@ -255,7 +256,7 @@ test("an object the person moved to another project is named where it went, not 
       if (!now) return { state: "missing", reason: "已删除", object, title: object.id, plugin: null, location: null, moved_from: null, associations: [], can: { move: false, copy: false, use_in_project: false }, open: null };
       return { state: "ok", reason: null, object: { ...object, project_id: now.project_id }, title: object.id === "t1" ? "Ship it" : "background", plugin: null,
         location: { kind: "project", project_id: now.project_id, title: now.title, access: "project", access_label: "项目成员" }, moved_from: here,
-        associations: [], can: { move: true, copy: true, use_in_project: true }, open: { project_id: now.project_id, surface: "notes", id: object.id } };
+        associations: [], can: { move: true, copy: true, use_in_project: true }, open: { project_id: now.project_id, surface: NOTES_PLUGIN_ID, id: object.id } };
     } }] });
   // A Home-kept to-do says which project it belongs to; the reader alone would still hand it over.
   let todoProject = "project";
@@ -265,7 +266,7 @@ test("an object the person moved to another project is named where it went, not 
   try {
     f.notes.set("bg", { text: "background", version: 4 });
     f.notes.set("old", { text: "old note", version: 1 });
-    const page = { source: { surface: "notes", title: "Notes" }, object: { kind: "note", id: "bg", version: 4, title: "background" }, captured_at: new Date().toISOString() };
+    const page = { source: { surface: NOTES_PLUGIN_ID, title: "Notes" }, object: { kind: "note", id: "bg", version: 4, title: "background" }, captured_at: new Date().toISOString() };
     const sent = await f.service.send({ text: "看看这两条", request_id: "req-00000131", context: page,
       materials: [{ material_id: "m1", kind: "object", title: "old note", explicit: true, object: { kind: "note", id: "old", version: 1 }, text: "old note" },
         { material_id: "m2", kind: "object", title: "Ship it", explicit: true, object: { kind: "todo", id: "t1", version: 1 }, text: "ship" }] }, { project_ref: f.project });
@@ -318,9 +319,9 @@ test("STRIP-05: the Host keeps a landing only in the object the Send carries and
     f.notes.set("bg", { text: "background", version: 4 });
     // Another note its owner can read: only the object match keeps a landing in it out of the round.
     f.notes.set("other", { text: "other note", version: 1 });
-    const landing = (id: string, position: string) => ({ plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff", object: { kind: "note", id }, position, heading_path: ["步骤"], before: "第二步，" });
+    const landing = (id: string, position: string) => ({ plugin_id: NOTES_PLUGIN_ID, object: { kind: "note", id }, position, heading_path: ["步骤"], before: "第二步，" });
     const asked = async (text: string, context: Record<string, unknown>) => {
-      await f.service.send({ text, request_id: `req-${text}`, context: { source: { surface: "notes", title: "Notes" }, captured_at: new Date().toISOString(), ...context } } as never, { project_ref: f.project });
+      await f.service.send({ text, request_id: `req-${text}`, context: { source: { surface: NOTES_PLUGIN_ID, title: "Notes" }, captured_at: new Date().toISOString(), ...context } } as never, { project_ref: f.project });
       return JSON.stringify(await until(() => f.requests.find(body => JSON.stringify(body).includes(text)), text));
     };
     const object = { object: { kind: "note", id: "bg", version: 4, title: "background" } };
@@ -340,8 +341,8 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
   const selected = "选中的文字 🟢\n".repeat(9_000), headings = ["第一章 🟢", "一节", "二节", "三节", "四节", "五节", `很长的小节标题${"题".repeat(300)}`];
   const title = `对象🟢${"名".repeat(300)}`;
   const object = { kind: "note", id: "n1", title };
-  const context = { source: { surface: "notes" }, object, captured_at: "2026-12-09T00:00:00.000Z",
-    landing: { plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff", object, position: "selection" as const, heading_path: headings, selected } };
+  const context = { source: { surface: NOTES_PLUGIN_ID }, object, captured_at: "2026-12-09T00:00:00.000Z",
+    landing: { plugin_id: NOTES_PLUGIN_ID, object, position: "selection" as const, heading_path: headings, selected } };
   const landing = checkLanding(context).landing!;
   assert.deepEqual([landing.selected, landing.heading_path, landing.object.title], [selected, headings, title]);
   const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing });

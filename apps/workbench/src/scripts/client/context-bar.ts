@@ -23,6 +23,18 @@ export const CONTEXT_BAR_SCRIPT = String.raw`  const toolbar = makeToolbar({
         : fallback === "unconfigured" ? globalThis.t.text("workbench.context-bar.no-judgment-model-ordered-shape-selection-only") : globalThis.t.text("workbench.context-bar.rule-order-shape-selection-not-its-meaning") };
   };
   // The plan as plain data for the toolbar: no function in it, so it crosses to a pane as it is.
+  const groupTitles = {
+    understand: "workbench.context-bar.group-understand",
+    question: "workbench.context-bar.group-question",
+    expand: "workbench.context-bar.group-expand",
+    organize: "workbench.context-bar.group-organize",
+    relate: "workbench.context-bar.group-relate",
+    rewrite: "workbench.context-bar.group-rewrite",
+    combine: "workbench.context-bar.group-combine",
+    capture: "workbench.context-bar.group-capture",
+    advance: "workbench.context-bar.group-advance",
+    whole: "workbench.context-bar.group-whole",
+  };
   const viewOf = (out, rulesOnly, mine) => {
     const plan = out.plan, byKey = new Map(plan.candidates.map((item) => [item.key, item]));
     // Another plugin's action says whose it is.
@@ -30,7 +42,7 @@ export const CONTEXT_BAR_SCRIPT = String.raw`  const toolbar = makeToolbar({
     const entry = (item) => ({ key: item.key, label: item.title, disabled: !item.available, note: item.available ? other(item) : item.reason || globalThis.t.text("workbench.context-bar.unavailable") });
     return { context_id: plan.context_id, assistant: true, basis: basisOf(out, rulesOnly),
       actions: plan.primary.map((key) => { const item = byKey.get(key); return { key, label: item.title, hint: item.hint, emphasis: plan.emphasis === key, badge: other(item) }; }),
-      more: [...plan.more.map((group) => ({ title: group.title, items: group.keys.map((key) => entry(byKey.get(key))) })),
+      more: [...plan.more.map((group) => ({ title: globalThis.t.text(groupTitles[group.intent]), items: group.keys.map((key) => entry(byKey.get(key))) })),
         { title: globalThis.t.text("workbench.context-bar.all-actions-independent-suggestions"), items: plan.candidates.map(entry) }] };
   };
   const bar = {
@@ -97,8 +109,9 @@ export const CONTEXT_BAR_SCRIPT = String.raw`  const toolbar = makeToolbar({
       if (!plan.candidates.some((item) => item.available)) { this.idle(); return; }
       this.plan = plan; this.published = plan; this.shown = { context_id: plan.context_id, primary: [...plan.primary] };
       this.view = viewOf(out, rulesOnly, focus.plugin_id);
-      const words = plan.primary.map((key) => (plan.candidates.find((item) => item.key === key) || {}).title).filter(Boolean).join(globalThis.t.text("common.list.separator"));
-      if (!rulesOnly && words && words !== this.announced) { this.announced = words; window.molisAnnounce?.(globalThis.t.text("workbench.context-bar.can") + words); }
+      const titles = plan.primary.map((key) => (plan.candidates.find((item) => item.key === key) || {}).title).filter(Boolean);
+      const words = titles.length ? globalThis.t.text("workbench.context-bar.can", { actions: globalThis.listArg(titles) }) : "";
+      if (!rulesOnly && words && words !== this.announced) { this.announced = words; window.molisAnnounce?.(words); }
       clearTimeout(this.timer);
       // Writing shows nothing by itself; a selection shows once it has been steady for a moment.
       if (focus.activity === "editing" && this.summoned !== plan.context_id) return;

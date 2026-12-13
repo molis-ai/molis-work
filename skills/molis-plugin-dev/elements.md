@@ -17,6 +17,38 @@ Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` a
 - **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
 - **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
 
+## Work records
+
+With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
+
+Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage` (S22). The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
+
+For example, an external TypeScript plugin can use the following fragment. Supply your existing `PLUGIN_UUID`, include `observation` in the Manifest and run the reporting block inside the authorized command after a successful commit. Here `deliveryId` identifies one delivery across retries, and `revision` is the version the owner actually saved.
+
+```ts
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+
+const fact = `${PLUGIN_UUID}.delivery`;
+const observation = { coverage: [{ fact, entries: ["plugin"], state: "complete" }] } as const;
+
+// Inside the command, after the owner has confirmed this delivery
+try {
+  await context.services?.actions?.invoke(observationActions.report, {
+    facts: [{
+      fact, stage: "completed", outcome: "succeeded",
+      work: { work_ref: deliveryId },
+      subjects: [{ kind: "document", id: documentId, version: revision }],
+    }],
+  });
+} catch {
+  // A reporting failure leaves the committed result intact.
+}
+```
+
+Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
+
+When checking a new fact, use an isolated Home and a permitted reader. Compare `observation.records.query` with the saved revision. Check `observation.coverage.get` for gaps. For a retry, look for separate attempts and one effective delivery. A declaration or an accepted report alone cannot prove this. See the [platform guide](../../docs/horizontal/observation.md#integration) for shared capture and counting rules.
+
 ## Publishing a fixed version to a project
 
 Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each object `kind` once and name three of your own actions by `capability_id`.
@@ -27,6 +59,49 @@ Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each ob
 | `preview_action` | `defineArtifactPreviewAction` | Open that version read-only. |
 | `continue_action` | `defineArtifactContinueAction` | Start a new object from that version. |
 
-Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` for a field that only means something in the personal space: the platform leaves it out when the version is fixed, so fix JSON content. `strip` is the only choice. Unknown fields are refused.
+Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` for a field that only means something in the personal space: the platform leaves it out when the version is fixed, so fix JSON content. For a list of related objects, declare `{ path: "/links", on_push: "remap" }` and supply an array of `{ kind, id }` subjects. The personal version keeps the original ids privately. The published bytes contain only opaque lineage ids. Opening the publication returns `related` in the same order, with a project reference or `null` for each subject not published here. Opening a related reference goes through the same read check. Unknown fields are refused.
+
+### Example: a note with an editable copy
+
+Use the same Manifest and `start` code in Studio, a packaged plugin, or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together.
+
+```ts
+import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
+
+const note = definePublishedKind<{ title: string; body: string }>({
+  kind: "notebook_note", artifact_type_id: "notebook.note",
+  title: "Note", title_text: { key: "notebook.note.title" },
+  read: ["notes:read"], write: ["notes:write"],
+});
+
+// Include these in your Manifest along with the partition database, permissions and locale keys.
+const publishing = {
+  actions: note.actions,
+  artifacts: { produces: [note.produces], consumes: [] },
+  push: { kinds: [note.push] },
+};
+
+// Inside start(context), return these bindings with your other actions.
+const { fixedVersions, database } = context.services ?? {};
+if (!fixedVersions || !database) throw new Error("Notes requires partition storage and fixed versions");
+const bindings = note.bind(fixedVersions, {
+  snapshot(id) {
+    const { title, body } = notes.get(id);
+    return { title, body };
+  },
+  preview: ({ body }) => ({ media_type: "text/plain", text: body }),
+  async save({ title, body }, caller, copyId) {
+    const saved = await database.transaction(() => caller.beforeEffect(), tx => {
+      tx.run("INSERT INTO notes (id, title, body) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING", [copyId, title, body]);
+      return tx.get("SELECT title FROM notes WHERE id = ?", [copyId])!;
+    });
+    return { surface: context.plugin_id, id: copyId, title: String(saved.title) };
+  },
+});
+```
+
+Here `notes.get` reads the current partition and reports a missing note with the plugin’s own not-found error. Use a random primary key for each original. Declare `storage:private`, `artifact:write` and your read and write permissions. Localize the actions and permission reasons with your usual Manifest helpers.
+
+Keep the snapshot independent of the original. Include only portable content, omit local bindings and credentials, and preserve the order of child records. The Host compares content, assigns an ordinal and version UUID, and authorizes reads in the target. The same save request supplies the same `copyId`. Use it as the new primary key or as the request key for your existing creation operation. A retry must leave subsequent edits intact. For binary assets or an existing artifact type, use the individual actions above with `fixedVersions.open(versionUuid)` or `fixedVersions.readJson(versionUuid, artifactTypeId)`. A blob handle cannot outlive the call.
 
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.

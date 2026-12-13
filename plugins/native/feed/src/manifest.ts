@@ -8,6 +8,7 @@ import { FEED_DATABASE } from "./database.js";
 import { feedPresentation } from "./presentation.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
+import { sourcePublication, rulePublication } from "./publication.js";
 import { FEED_ACTIONS } from "./runtime-actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -15,8 +16,6 @@ import { feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
 import { FEED_UI_CONTRIBUTION_ID } from "./ui.js";
 export { FEED_PLUGIN_ID } from "./identity.js";
-/** What the project database stores for this Plugin. */
-export const FEED_PROJECT_PLUGIN_ID = "feed";
 
 /**
  * Feed's declaration: each partition that enables Feed runs one instance over its partition library (`databases.partition`). The evidence bodies its
@@ -26,7 +25,7 @@ export const FEED_PROJECT_PLUGIN_ID = "feed";
 export const feedManifest: PluginManifest = {
   prompts: feedPrompts,
   plugin_uuid: FEED_PLUGIN_ID,
-  name: "Feed",
+  name: "Feed", name_text: { key: "feed.directory.name" },
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -35,7 +34,8 @@ export const feedManifest: PluginManifest = {
   capabilities: { provides: [] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
-  artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
+  push: { kinds: [sourcePublication.push, { ...rulePublication.push, local_refs: [{ path: "/links", on_push: "remap" }] }] },
+  artifacts: { produces: [sourcePublication.produces, rulePublication.produces, { artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
     preview: { capability_id: "feed.artifacts.preview" } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
@@ -60,7 +60,7 @@ export const feedManifest: PluginManifest = {
   connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "读取你为这个来源选好的账号" }] },
   action_scenes: [feedRuntimeCaptureScene],
   // The page's requests: each adapts one HTTP call to Feed's own actions (`createFeedRouteHandlers`), under /api/plugins/<plugin_id>/. The
-  // project instance answers them; the page's HTML is the shell's (`/api/stage/feed`).
+  // project instance answers them; the page's HTML is the shell's.
   routes: [
     { route_id: "feed.snapshot", method: "GET", path: "/snapshot", permission: "feed:read" },
     { route_id: "feed.out-rules.judgments", method: "GET", path: "/out-rules/judgments", permission: "feed:read" },
@@ -96,7 +96,7 @@ export const feedManifest: PluginManifest = {
         ],
       }],
     },
-    page_routes: [{ route_id: "feed-stage", path: "/api/stage/feed", query: FEED_PAGE_INPUTS }],
+    page_routes: [{ route_id: "feed-stage", path: `/api/stage/${FEED_PLUGIN_ID}`, query: FEED_PAGE_INPUTS }],
     style_features: ["keep-edits", "source-ladder", "detail-reading"],
     search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },

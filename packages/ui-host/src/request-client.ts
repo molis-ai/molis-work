@@ -34,6 +34,11 @@ export interface UiRequestPorts {
   readonly token: () => string;
   /** Bind reads to a page scope without changing the caller's global fetch. */
   readonly readHeaders?: () => Record<string,string>;
+  /**
+   * The page's language (`document.documentElement.lang`), sent as `accept-language` so the Host answers in the language the page is
+   * in, also where the web view sends no such header on `fetch` (the desktop's). A language cookie the person set still wins on the Host.
+   */
+  readonly language?: () => string;
   /** Optional native transport; null delegates to the ordinary scoped browser port. */
   readonly intercept?: (input:string,init:UiFetchInit)=>Promise<Response>|null|undefined;
   /** A new one-time key. */
@@ -99,6 +104,8 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     if (!target || target.origin !== ports.origin) throw failure(fallback(), codes.crossOrigin, 0, null, null);
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(init.headers ?? {})) if (!controlHeaders.includes(name.toLowerCase())) headers[name] = value;
+    const language = ports.language?.();
+    if (language && !Object.keys(headers).some(name => name.toLowerCase() === "accept-language")) headers["accept-language"] = language;
     if (!read) Object.assign(headers, writeHeaders(init.key));
     else {
       Object.assign(headers, ports.readHeaders?.());
@@ -304,6 +311,7 @@ export const UI_REQUEST_CLIENT_SCRIPT = `
     intercept: (input, init) => globalThis.molisWorkUiTransport?.(input, init),
     token: () => document.querySelector('meta[name="molis-work-page-session"]')?.content || "",
     readHeaders: () => ({"x-molis-work-page-session": document.querySelector('meta[name="molis-work-page-session"]')?.content || ""}),
+    language: () => document.documentElement.lang,
     newKey: () => crypto.randomUUID(), readText,
   }, ${JSON.stringify(UI_HOST_CLIENT_CODES)});
   const view = (${compact(createUiFailureView.toString())})({

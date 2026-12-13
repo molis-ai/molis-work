@@ -1,3 +1,4 @@
+import { TODO_PLUGIN_ID } from "../contract.js";
 import type { TodoBatch, TodoCandidate, TodoItem } from "../contract.js";
 import { isoDay, pad } from "./dom.js";
 import { todoRequest } from "./request.js";
@@ -30,7 +31,7 @@ function elements(bench: HTMLElement): TodoElements {
 function initialState(): TodoState {
   return {
     view: "today", query: "", items: [], counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [],
-    history: { items: [], next_cursor: null }, backlinks: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
+    history: { items: [], next_cursor: null }, backlinks: [], related: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
     saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
     reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", choices: new Map(), linkRelation: "blocked_by",
   };
@@ -100,7 +101,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const todoObject = (item: TodoItem) => ({ kind: "todo_item", id: item.id, title: item.title, version: item.revision });
   const tellAssistant = (purpose: string, item: TodoItem, extra?: Record<string, unknown>) => {
     window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
-      message_id: crypto.randomUUID(), purpose, source: { surface: "todo", title: uiText.text("todo.page.title") }, object: todoObject(item), ...(extra || {}),
+      message_id: crypto.randomUUID(), purpose, source: { surface: TODO_PLUGIN_ID, title: uiText.text("todo.page.title") }, object: todoObject(item), ...(extra || {}),
     } }));
   };
   // What the Assistant sees when the person turns to it: the open todo, its revision and unsaved input.

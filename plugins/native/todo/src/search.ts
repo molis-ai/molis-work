@@ -1,21 +1,22 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
-import { TODO_PROJECT_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoItem } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoItem } from "./contract.js";
 import type { TodoAccess, TodoStore } from "./store.js";
 import { todoErrors } from "./error.js";
 
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "待办", ["todo:read"]);
 // The unified input's ＋ (unified-input-voice K5): a todo picked there goes with the words as a reference, read again by
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
-const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
+const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
   capability_id: "todo.composer.pick", operation: "query",
   action: { title: "选待办", description: "按标题找还没做完的待办，交给输入框作为资料", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
 
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
 /** The source and its refresh policy are declared on the listing action (`search_source`). */
 const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } };
 
@@ -42,14 +43,19 @@ export function todoText(item: TodoItem): string {
     item.important ? "重要：是（本人标记）" : "",
     item.status === "waiting" && item.waiting ? `在等：${[item.waiting.who, item.waiting.what].filter(Boolean).join("，")}${item.waiting.follow_up_on ? `；${item.waiting.follow_up_on} 跟进` : ""}` : "",
     item.notes ? `说明：\n${item.notes}` : "",
-    ...item.sources.map(source => `来源：${source.title}${source.reason ? `（${source.reason}）` : ""}${source.excerpt ? `\n  依据：${source.excerpt}` : ""}`),
+    ...item.sources.map(source => {
+      const reason = source.reason ? tryUiText("todo.source.reason", { reason: source.reason }) ?? `（${source.reason}）` : "";
+      const evidence = source.excerpt ? tryUiText("todo.source.evidence", { text: source.excerpt }) ?? `依据：${source.excerpt}` : "";
+      const title = tryUiText("todo.source.title-line", { title: source.title }) ?? `来源：${source.title}`;
+      return title + reason + (evidence ? "\n  " + evidence : "");
+    }),
     ...item.links.map(link => `关联：${link.title}${link.relation ? `（${link.relation}）` : link.outcome === "draft" ? "（草稿）" : link.outcome === "done" ? "（已完成的动作）" : ""}`),
     item.edited_fields.length ? `你手动改过：${item.edited_fields.map(field => FIELD[field] ?? field).join("、")}` : "",
   ];
   return lines.filter(Boolean).join("\n");
 }
 
-const open = (id: string) => ({ surface: TODO_PROJECT_PLUGIN_ID, id });
+const open = (id: string) => ({ surface: TODO_PLUGIN_ID, id });
 const entry = (item: TodoItem): SearchEntry => ({
   subject: { kind: TODO_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title,
   summary: searchText(item.notes, 1000), updated_at: item.updated_at, content: "context", open: open(item.id),

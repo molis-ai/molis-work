@@ -152,6 +152,8 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     const KIND = { preference: "workbench.settings-memory.preference", convention: "workbench.settings-memory.convention", fact: "workbench.settings-memory.background-fact", experience: "workbench.settings-memory.lesson" };
     const FORMAL_KIND = { ...KIND, habit: "workbench.settings-memory.habit", "project-decision": "workbench.settings-memory.project-decision" };
     const CLASS = { assistant: "workbench.settings-memory.assistant", common: "workbench.settings-memory.common", "long-term": "workbench.settings-memory.long-term", "short-term": "workbench.settings-memory.short-term", session: "workbench.settings-memory.within-session" };
+    const lifecycleLabel = key => readText(CLASS[key] ? CLASS[key] : "common.text.unavailable");
+    const kindLabel = (key, formal) => readText(formal ? FORMAL_KIND[key] : KIND[key]);
     // Plugin scenes are what plugins declare (memory_scene), listed and named by the Host with the page's data; the platform's are words here.
     const pluginScenes = () => data?.scenes || [];
     const sceneText = scene => scene === "assistant" || scene === "common" ? readText(CLASS[scene]) : pluginScenes().find(row => row.scene === scene)?.name || scene;
@@ -164,6 +166,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         }
       }
     };
+    const PREFERENCE_SOURCE = { project: "workbench.scene.project", personal: "workbench.scene.personal", provider_default: "workbench.scene.provider_default" };
     const SOURCE = { said: "workbench.settings-memory.said", accepted: "workbench.settings-memory.accepted", auto: "workbench.settings-memory.kept-automatically", manual: "workbench.settings-memory.added", imported: "workbench.settings-memory.imported", plugin: "workbench.settings-memory.kept-plugin" };
     const STATE = { active: "workbench.settings-memory.active", disabled: "workbench.settings-memory.state-disabled" };
     const REASON = { person: "workbench.settings-memory.disabled-reason.person", assistant: "workbench.settings-memory.disabled-reason.assistant",
@@ -172,15 +175,14 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       disabled: "workbench.settings-memory.switch-off", auto_disabled: "workbench.settings-memory.switched-off-automatically", enabled: "workbench.settings-memory.switch", resumed: "workbench.settings-memory.resumed", removed: "workbench.settings-memory.delete", accepted: "workbench.settings-memory.accepted-2", imported: "workbench.settings-memory.imported", cleared: "workbench.settings-memory.cleared" };
     const day = (iso) => { const date = new Date(iso); return !iso || isNaN(date) ? "" : (date.getMonth() + 1) + "/" + date.getDate(); };
     const appliesText = (applies, itemScope, classification) => {
-      const sep = readText("common.list.separator");
       const parts = classification?.lifecycle === "session" ? [readText("workbench.settings-memory.within-session")] : [];
-      if (applies?.plugin_ids?.length) parts.push(readText("workbench.settings-memory.plugins-list", { list: applies.plugin_ids.join(sep) }));
-      if (applies?.object_kinds?.length) parts.push(readText("workbench.settings-memory.object-list", { list: applies.object_kinds.join(sep) }));
+      if (applies?.plugin_ids?.length) parts.push(readText("workbench.settings-memory.plugins-list", { list: globalThis.listArg(applies.plugin_ids) }));
+      if (applies?.object_kinds?.length) parts.push(readText("workbench.settings-memory.object-list", { list: globalThis.listArg(applies.object_kinds) }));
       // Associated objects: by name where their owner can still read them (labelled with the owner); the rest by plugin/kind:id.
       const objects = applies?.objects || [];
-      if (objects.length) parts.push(readText("workbench.settings-memory.object-list", { list: objects.map(o => {
+      if (objects.length) parts.push(readText("workbench.settings-memory.object-list", { list: globalThis.listArg(objects.map(o => {
         const key = o.plugin_id + "/" + o.kind + ":" + o.id, label = data?.labels?.objects?.[key];
-        return label ? readText("workbench.settings-memory.object-title", { owner: label.owner, title: label.title }) : readText("workbench.settings-memory.object-unreadable", { object: key }); }).join(sep) }));
+        return label ? readText("workbench.settings-memory.object-title", { owner: label.owner, title: label.title }) : readText("workbench.settings-memory.object-unreadable", { object: key }); })) }));
       if (applies?.task) parts.push(applies.task);
       if (applies?.until) parts.push(readText("workbench.settings-memory.until-date", { date: globalThis.format.date(applies.until, "date") }));
       return parts.length ? parts.join(" · ") : readText(itemScope === "character" ? "workbench.settings-memory.work-character-does-project" : scope === "project" ? "workbench.settings-memory.all-work-project" : "workbench.settings-memory.all-work");
@@ -209,7 +211,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       for (const name of ["upkeep-run", "export", "import"]) part(name).closest(".mw-setting-row").hidden = true;
       if (project) {
         const label = el("label", "memory-toolbar", readText("workbench.settings-memory.memory-scope")), choices = el("select", "mw-select"); choices.dataset.memoryScopeChoice = ""; choices.setAttribute("aria-label", readText("workbench.settings-memory.memory-scope"));
-        for (const [value, title] of [["personal", "workbench.settings-memory.personal"], ["project", "workbench.settings-memory.project"]]) { const option = el("option", "", readText(title)); option.value = value; choices.append(option); }
+        for (const [value, title] of [["personal", readText("workbench.settings-memory.personal")], ["project", readText("workbench.settings-memory.project")]]) { const option = el("option", "", title); option.value = value; choices.append(option); }
         choices.value = scope; choices.addEventListener("change", () => { scope = choices.value; selected.clear(); invalidateRead(); void load(); }); label.append(choices); root.querySelector(".memory-heading").append(label);
       }
     }
@@ -269,7 +271,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const row = el("li", "memory-row"), copy = el("strong", "memory-row-copy", command.title);
         const retry = button(readText("workbench.settings-memory.retry-operation"), "mw-btn--secondary", readText("workbench.settings-memory.retry-operation-named", { title: command.title }));
         retry.dataset.memoryRetry = "";
-        retry.addEventListener("click", () => run(() => dispatch(command), command.path === "/import" || command.path === "/clear" ? undefined : "workbench.settings-memory.operation-completed"));
+        retry.addEventListener("click", () => command.path === "/import" || command.path === "/clear" ? run(() => dispatch(command)) : run(() => dispatch(command), "workbench.settings-memory.operation-completed"));
         row.dataset.memoryCommand = command.id; row.append(copy, retry); list.append(row);
       }
       for (const row of existing.values()) row.remove();
@@ -330,7 +332,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
           text: result.memory.text, undoable: true } : undefined);
         const changes = change?.undoable ? [change.change_id] : (result?.items || []).flatMap(item => item.change_id ? [item.change_id] : []);
         if (changes.length && window.molisToast) {
-          window.molisToast(readText(message || "workbench.settings-memory.operation-completed"), { tone: "success", undo: async () => {
+          window.molisToast(message ? readText(message) : readText("workbench.settings-memory.operation-completed"), { tone: "success", undo: async () => {
             if (!await allowUndo(change, document.activeElement)) return;
             await run(async () => {
               for (const id of changes) await mutation()("/changes/" + encodeURIComponent(id) + "/undo", {});
@@ -437,7 +439,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       if (typeof by === "string") {
         const keys = { person: "workbench.settings-memory.actor-person", assistant: "workbench.settings-memory.assistant",
           agent: "workbench.settings-memory.actor-agent", policy: "workbench.settings-memory.actor-policy", maintenance: "workbench.settings-memory.actor-maintenance" };
-        return readText(keys[by] || "workbench.settings-memory.actor-unknown");
+        return readText(keys[by] ? keys[by] : "workbench.settings-memory.actor-unknown");
       }
       switch (by.kind) {
         case "plugin": return readText("workbench.settings-memory.actor-plugin", { id: by.plugin_uuid });
@@ -457,8 +459,8 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const row = el("li", "memory-change" + (change.state === "undone" ? " is-undone" : ""));
         const copy = el("div", "memory-change-copy");
         const head = change.state === "undone" ? readText("workbench.settings-memory.undone-deleted-memory")
-          : change.text ? readText("workbench.settings-memory.change-named", { change: readText(CHANGE[change.kind] || change.kind), text: change.text })
-            : readText(CHANGE[change.kind] || change.kind) + (change.moved_to ? " · " + readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : "workbench.settings-memory.moved-to-project")
+          : change.text ? readText("workbench.settings-memory.change-named", { change: readText(CHANGE[change.kind] ? CHANGE[change.kind] : "common.text.unavailable"), text: change.text })
+            : readText(CHANGE[change.kind] ? CHANGE[change.kind] : "common.text.unavailable") + (change.moved_to ? " · " + readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : "workbench.settings-memory.moved-to-project")
               : change.memory_id && change.kind !== "removed" ? " · " + readText("workbench.settings-memory.since-deleted-its-text-not-kept") : "");
         copy.append(el("strong", "", head));
         const meta = [day(change.at), actorText(change.by), change.undone_by ? readText("workbench.settings-memory.undone-by", { actor: actorText(change.undone_by) }) : "", change.rule, change.reason, change.work ? readText("workbench.settings-memory.work-named", { title: change.work.title }) : ""].filter(Boolean).join(" · ");
@@ -487,7 +489,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const copy = el("div", "memory-row-copy");
         copy.append(el("strong", "memory-text", candidate.text));
         const meta = el("div", "memory-meta");
-        meta.append(el("span", "memory-tag", readText(KIND[candidate.kind] || candidate.kind)));
+        meta.append(el("span", "memory-tag", readText(KIND[candidate.kind] ? KIND[candidate.kind] : "common.text.unavailable")));
         // Held by the gate, the reason it waits is its whole basis: said once, below, not twice.
         if (candidate.why && candidate.why !== candidate.hold_reason) meta.append(el("span", "", readText("workbench.settings-memory.because-named", { why: candidate.why })));
         if (candidate.work) meta.append(el("span", "", readText("workbench.settings-memory.work-named", { title: candidate.work.title })));
@@ -510,7 +512,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     }
 
     const { textEditor, classificationText, expiryText, renewalEditor, itemEditor, historyPanel } = (${MEMORY_EDITORS_CLIENT_SCRIPT})({
-      L, el, button, paint, run, fail, api, mutation, day, actorText, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
+      L, el, editorButton: button, paint, run, fail, api, mutation, day, actorText, appliesText, lifecycleLabel, kindLabel, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
       scope: () => scope, busy: () => busy, reader: () => reader, removing: () => removing });
 
     const BATCH_STATES = { completed: "workbench.settings-memory.done", "already-absent": "workbench.settings-memory.removed", conflict: "workbench.settings-memory.version-conflicts", "not-executed": "workbench.settings-memory.not-run-yet", unknown: "workbench.settings-memory.outcome-unknown" };
@@ -525,7 +527,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     function paintBatchResults(items) {
       batchPositions.clear(); items.forEach((item, index) => batchPositions.set(item.memory_id, index + 1));
       const list = part("batch-results"); list.replaceChildren(); list.hidden = !items.length;
-      for (const [index, item] of items.entries()) list.append(el("li", "settings-muted", readText("workbench.settings-memory.batch-item-index", { n: index + 1 }) + " · " + readText(BATCH_STATES[item.outcome] || "workbench.settings-memory.needs-checking")
+      for (const [index, item] of items.entries()) list.append(el("li", "settings-muted", readText("workbench.settings-memory.batch-item-index", { n: index + 1 }) + " · " + readText(BATCH_STATES[item.outcome] ? BATCH_STATES[item.outcome] : "workbench.settings-memory.needs-checking")
         + (item.cleanup === "needs-reconcile" ? " · " + readText("workbench.settings-memory.needs-checking") : "")));
     }
     function paintSelection() {
@@ -577,13 +579,13 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const position = el("span", "settings-muted"); position.dataset.memorySelectionIndex = ""; position.hidden = true;
         heading.append(choice, position, el("strong", "memory-text", item.text)); copy.append(heading);
         const meta = el("div", "memory-meta");
-        meta.append(el("span", "memory-tag", readText(FORMAL_KIND[item.kind] || item.kind)));
+        meta.append(el("span", "memory-tag", readText(FORMAL_KIND[item.kind] ? FORMAL_KIND[item.kind] : "common.text.unavailable")));
         meta.append(el("span", "memory-tag", classificationText(item.classification)));
         meta.append(el("span", "", readText("workbench.settings-memory.valid-until-named", { value: expiryText(item.expires_at) })));
         if (item.expired) meta.append(el("span", "memory-tag memory-tag--state", readText("workbench.settings-memory.expired-2")));
         if (item.scope === "character") meta.append(el("span", "memory-tag memory-tag--character", readText("workbench.settings-memory.role-named", { title: item.character_title || item.character_id })));
         if (item.plugin_id) meta.append(el("span", "memory-tag", readText("workbench.settings-memory.plugins-n", { name: item.plugin_id })));
-        meta.append(el("span", "memory-tag memory-tag--" + item.source, readText("workbench.settings-memory.source-at", { source: readText(SOURCE[item.source] || item.source), at: day(item.created_at) })));
+        meta.append(el("span", "memory-tag memory-tag--" + item.source, readText("workbench.settings-memory.source-at", { source: readText(SOURCE[item.source] ? SOURCE[item.source] : "common.text.unavailable"), at: day(item.created_at) })));
         if (item.state !== "active") { const status = el("span", "memory-tag memory-tag--state", readText(STATE[item.state]) + (REASON[item.state_reason] ? " · " + readText(REASON[item.state_reason]) : "")); status.dataset.mwState = item.state; meta.append(status); }
         meta.append(el("span", "", readText("workbench.settings-memory.applies-named", { value: appliesText(item.applies, item.scope, item.classification) })));
         meta.append(el("span", "", item.last_used ? readText("workbench.settings-memory.last-referenced-turn-named", { title: item.last_used.title }) + " · " + day(item.last_used.at) : readText("workbench.settings-memory.no-confirmed-reference")));
@@ -648,7 +650,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     function paintPrefs() {
       const prefs = (data.prefs) || {};
       const setting = data.preference_setting, layer = scope === "project" ? "project" : "personal";
-      part("preference-source").textContent = setting ? globalThis.t.text("workbench.settings-memory.value-source", { source: globalThis.t.text("workbench.scene." + setting.source) }) : "";
+      part("preference-source").textContent = setting ? globalThis.t.text("workbench.settings-memory.value-source", { source: globalThis.t.text(PREFERENCE_SOURCE[setting.source]) }) : "";
       part("preference-inherit").hidden = !setting || !Object.hasOwn(setting.layers, layer);
       root.querySelectorAll("[data-memory-pref]").forEach((box) => {
         const path = box.dataset.memoryPref.split(".");
@@ -676,7 +678,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         copy.append(el("span", "memory-tag memory-tag--state", readText(pair.kind === "conflict" ? "workbench.settings-memory.may-conflict" : "workbench.settings-memory.may-repeat") + (pair.why ? " · " + pair.why : "")));
         [["a", pair.a], ["b", pair.b]].forEach(([side, item]) => {
           const line = el("div", "memory-pair-line");
-          line.append(el("strong", "memory-text", item.text), el("span", "settings-muted", readText(SOURCE[item.source] || item.source)));
+          line.append(el("strong", "memory-text", item.text), el("span", "settings-muted", readText(SOURCE[item.source] ? SOURCE[item.source] : "common.text.unavailable")));
           const keep = button(readText("workbench.settings-memory.keep-one"), "mw-btn--secondary", readText("workbench.settings-memory.keep-2-named", { text: item.text }));
           keep.addEventListener("click", () => run(() => api("/pairs/" + encodeURIComponent(pair.pair_id) + "/resolve", { keep: side }), "workbench.settings-memory.kept-other-switched-off"));
           line.append(keep);

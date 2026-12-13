@@ -1,3 +1,4 @@
+import { itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { remember } from "./list.js";
 import type { FormAnswer, FormPage } from "./page.js";
 import { applySavedQuestions, editedQuestions, questionsFromDom } from "./questions.js";
@@ -18,10 +19,11 @@ const drain = async (page: FormPage) => {
       // Sent with the version this page read and the questions changed since: what another writer added or changed meanwhile
       // stays. The title and description go only when the person changed them, so a page that read earlier does not put back
       // what another writer changed since.
+      const edited = editedQuestions(read.questions, edits.questions);
       const payload = await page.request<FormAnswer>("POST", "/" + encodeURIComponent(read.id), {
         ...(edits.title !== read.title ? { title: edits.title } : {}),
         ...(edits.description !== read.description ? { description: edits.description } : {}),
-        questions: edits.questions, read_version: read.version, edited: editedQuestions(read.questions, edits.questions),
+        questions: itemsForSave(read.questions, edits.questions, new Set(edited)), read_version: read.version, edited,
       });
       page.savedRevision = revision;
       applySavedQuestions(page, edits.questions, read.version, payload.form);
@@ -30,7 +32,7 @@ const drain = async (page: FormPage) => {
       if (page.descriptionInput.value === read.description) page.descriptionInput.value = payload.form.description;
       // The Host's record, so the next save says what changed since it; edits made while this one was in flight are still on the page.
       remember(page, payload.form, false);
-      if (page.noteScope === "save" || (page.noteScope === "publication" && page.sel.publication_pending)) showNote(page, "", false);
+      if (page.noteScope === "save") showNote(page, "", false);
     } catch (error) {
       page.saveError = error as FormFailure;
       throw error;

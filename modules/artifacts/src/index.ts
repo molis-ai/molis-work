@@ -140,7 +140,7 @@ export {
 export {createArtifactSyncContent} from './sync-content.js';
 
 export { ARTIFACTS_HOST_PRODUCER } from "./artifact-host-producer.js";
-export { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROJECT_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_PRODUCER } from "./artifact-provider.js";
+export { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_PRODUCER } from "./artifact-provider.js";
 export { artifactsActions, ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, createArtifactActionHandlers } from "./artifact-actions.js";
 export type { ArtifactActionPorts, ArtifactDocumentSourceOffer, ArtifactLinkSubjectView, ArtifactReferences, ArtifactFileImport, ArtifactExternalImport, ArtifactImportResult, ArtifactPluginInput } from "./artifact-actions.js";
 export { artifactsErrors } from "./artifact-errors.js";
@@ -150,7 +150,7 @@ export { readArtifactBrowser, matchArtifactBrowserRoute, exportArtifactVersion, 
 export type { ArtifactBrowserView, ArtifactBrowserRoute } from "./artifact-browser.js";
 export { importArtifactDocument, documentErrors, DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-import.js";
 export type { ArtifactDocumentImportPorts, ArtifactOriginalFile, ImportedArtifactDocument, OfferedOriginal } from "./artifact-document-import.js";
-export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactsProjectData, openArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
-export type { StoredArtifactOriginal } from "./artifact-original-store.js";
+export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactsProjectData, openArtifactOriginal, stageArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
+export type { StagedArtifactOriginal, StoredArtifactOriginal } from "./artifact-original-store.js";
 export { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 export { artifactLinkKindKey, linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";

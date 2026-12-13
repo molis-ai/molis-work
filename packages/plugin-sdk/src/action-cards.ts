@@ -4,7 +4,7 @@ import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/a
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorKind } from "./errors.js";
-import { trySharedUiText } from "./ui/text.js";
+import { tryUiText } from "./ui/text.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
 
 /**
@@ -89,6 +89,13 @@ const allowsNull = (declared: unknown): boolean => {
   if (schema.type === "null" || Array.isArray(schema.type) && schema.type.includes("null")) return true;
   return ([schema.oneOf, schema.anyOf].find(Array.isArray) as unknown[] | undefined)?.some(allowsNull) ?? false;
 };
+function isTextField(schema?: Schema): boolean {
+  if (!schema) return false;
+  if (schema.type === "string") return true;
+  if (Array.isArray(schema.type)) return schema.type.includes("string") && schema.type.every(type => type === "string" || type === "null");
+  const choices = [schema.oneOf, schema.anyOf].find(Array.isArray) as Schema[] | undefined;
+  return Boolean(choices?.some(isTextField) && choices.every(option => option.type === "null" || isTextField(option)));
+}
 const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id;
 
 /**
@@ -163,7 +170,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
  * A card's outcome is kept and drawn later, maybe in another language: the platform's sentence by key with the raw values as
  * arguments (a date as a date, never formatted here), or the owner's own words as they came.
  */
-const said = (key: string, ...args: TextArg[]): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key: `common.action-card.${key}`, ...(args.length ? { args } : {}) });
+const said = (key: string, ...args: TextArg[]): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key, ...(args.length ? { args } : {}) });
 const textArg = (name: string, text: string): TextArg => ({ name, kind: "text", text });
 const dateArg = (name: string, at: string, style: TextDateStyle, zone?: string): TextArg => ({ name, kind: "date", at, style, ...(zone ? { time_zone: zone } : {}) });
 const ownWords = (text: string): OwnedTextRef => ({ literal: text });
@@ -191,8 +198,8 @@ function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts,
   for (const [key, value] of Object.entries(plainObject(input) ? input : {})) {
     if (typeof value !== "string" || !value) continue;
     const kind = actionFieldInput(properties[key]);
-    if (kind === "datetime" && Date.parse(value) < now.getTime()) return said("time-passed", dateArg("time", value, "datetime", zone));
-    if (kind === "date" && value < today && value >= prepared) return said("date-passed", dateArg("date", value, "date"));
+    if (kind === "datetime" && Date.parse(value) < now.getTime()) return said("common.action-card.time-passed", dateArg("time", value, "datetime", zone));
+    if (kind === "date" && value < today && value >= prepared) return said("common.action-card.date-passed", dateArg("date", value, "date"));
   }
   return null;
 }
@@ -201,8 +208,8 @@ function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts,
 async function targetMoved(card: ActionCard, ports: Pick<ActionCardPorts, "readSubject">): Promise<OwnedTextRef | null> {
   if (!card.target) return null;
   const now = await ports.readSubject(card.target);
-  if (now === "missing") return said("target-deleted", textArg("title", card.target.title));
-  if (now && now.revision !== card.target.revision) return said("target-changed", textArg("title", card.target.title));
+  if (now === "missing") return said("common.action-card.target-deleted", textArg("title", card.target.title));
+  if (now && now.revision !== card.target.revision) return said("common.action-card.target-changed", textArg("title", card.target.title));
   return null;
 }
 
@@ -241,7 +248,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
     }
     // A day or a moment the person cleared, on a field that may be empty, is "none".
     if (raw === "" && actionFieldInput(schema) && allowsNull(schema)) value = null;
-    else if (schema?.type !== "string") { try { value = JSON.parse(raw); } catch { value = raw; } }
+    else if (!isTextField(schema) ) { try { value = JSON.parse(raw); } catch { value = raw; } }
     if (child) {
       const parent = prepared[head];
       if (!plainObject(parent)) throw refuse("invalid", `字段「${key}」不能在这里修改`);
@@ -275,9 +282,9 @@ function isCancelledOrRevoked(error: unknown): boolean {
 /** How a run that threw reads, by the failure's code and kind alone, never by its wording (specs/ai-interaction-experience D26). */
 function settled(error: unknown): Partial<ActionCard> {
   const message = error instanceof Error ? error.message : String(error);
-  if (OUTCOME_UNKNOWN.has(String((error as { code?: unknown } | null)?.code ?? ""))) return { status: "unknown", outcome: said("unknown", textArg("message", message)) };
+  if (OUTCOME_UNKNOWN.has(String((error as { code?: unknown } | null)?.code ?? ""))) return { status: "unknown", outcome: said("common.action-card.unknown", textArg("message", message)) };
   // The data moved on since the suggestion: say so, and let the person ask for a fresh one; never re-aim it quietly.
-  if (actionErrorKind(error) === "conflict") return { status: "stale", outcome: said("data-changed", textArg("message", message)) };
+  if (actionErrorKind(error) === "conflict") return { status: "stale", outcome: said("common.action-card.data-changed", textArg("message", message)) };
   return { status: "failed", outcome: ownWords(message) };
 }
 
@@ -323,7 +330,7 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   const authority = await ports.authority();
   const view = await exactBoundActionView(authority, card.reference);
   // The card runs what it shows or not at all: never another capability, version or provider.
-  if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("unavailable") });
+  if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("common.action-card.unavailable") });
   let checked: unknown;
   try { checked = await authority.check(view, prepared); }
   catch (error) { throw ports.refuse("invalid", `填写的内容不符合要求：${error instanceof Error ? error.message : String(error)}`); }
@@ -343,7 +350,7 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
     const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
     const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
     // Background work it started: the card shows it running, then how it ended.
-    if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("started") });
+    if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("common.action-card.started") });
     claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });
     return claimed;
   });
@@ -372,9 +379,9 @@ const labelOf = (properties: SchemaProperties | undefined, key: string, readText
  * A field with declared choices is shown by its label and edited by picking one; a day or a moment is picked too. The raw
  * value is what runs.
  */
-const choices = (declared: unknown, value: unknown) => {
+const choices = (declared: unknown, value: unknown, readText: ActionFieldTextReader) => {
   const raw = typeof value === "string" ? { raw: value } : {};
-  const options = actionFieldOptions(declared);
+  const options = actionFieldOptions(declared, readText);
   if (options) return { options, ...raw };
   const input = actionFieldInput(declared);
   return input ? { input, ...raw } : {};
@@ -386,7 +393,7 @@ const choices = (declared: unknown, value: unknown) => {
  * object it acts on by its title. This is the `AssistantCard` the platform draws (`services.interaction.cardHtml`).
  */
 export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"] }, reader?: ActionFieldTextReader): AssistantCard {
-  const readText: ActionFieldTextReader = reader ?? trySharedUiText;
+  const readText: ActionFieldTextReader = reader ?? tryUiText;
   const properties = (card.input_schema.properties ?? {}) as SchemaProperties;
   const input = plainObject(card.input) ? card.input : null;
   const missingField = (key: string) => card.missing.some(item => item.field === key);
@@ -400,7 +407,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
         for (const [child, inner] of Object.entries(value)) {
           if (inner === undefined || inner === null || inner === "") continue;
           fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child, readText), value: actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
-            ...choices(properties[key]?.properties?.[child], inner) });
+            ...choices(properties[key]?.properties?.[child], inner, readText) });
         }
         continue;
       }
@@ -408,13 +415,13 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       if (listed) {
         const declared = properties[key] as Schema | undefined, now = picked(declared, value) ?? [];
         const labels = now.map(item => listed.find(choice => choice.value === item)?.label ?? item);
-        fields.push({ key, label: labelOf(properties, key, readText), value: labels.join(readText("common.list.separator") || "、"), editable, options: listed.map(choice => ({ ...choice })),
+        fields.push({ key, label: labelOf(properties, key, readText), value: actionFieldValue(key, labels, declared, readText), editable, options: listed.map(choice => ({ ...choice })),
           ...(isArrayField(declared) ? { multiple: true, raw: JSON.stringify(now) } : now[0] !== undefined ? { raw: now[0] } : {}) });
         continue;
       }
       // The object it acts on reads by its title, not by its identifier.
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
-      fields.push({ key, label: labelOf(properties, key, readText), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value) });
+      fields.push({ key, label: labelOf(properties, key, readText), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value, readText) });
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,

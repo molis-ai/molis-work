@@ -1,3 +1,4 @@
+import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OFFSET_TIMESTAMP_FORMAT, nullableSchema as nullable, objectSchema as object, arraySchema as array, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -42,8 +43,7 @@ export const batchChange = {
 } as const;
 export type TodoBatchChange = InferActionInput<typeof batchChange>;
 
-export const createInput = object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), maxItems: 20, title: "来源与形成原因" }, request_id: { ...id, title: "请求号" } }, ["title"]);
-type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
+export const createInput = object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), title: "来源与形成原因" }, request_id: { ...text, minLength: 1, title: "请求号" } }, ["title"]);
 export type TodoCreateInput = DeepReadonly<InferActionInput<typeof createInput>>;
 /** `read_*` is what the caller read before editing: title and notes written from an older reading merge with what changed since (roadmap item 75). */
 export const updateInput = object({ id, read_revision: revision, read_title: text, read_notes: text, ...fieldInput }, ["id"]);

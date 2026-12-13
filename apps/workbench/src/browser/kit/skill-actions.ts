@@ -3,7 +3,7 @@ import { fieldsOfSource, ownership, readSource, removeSkill, setState } from "./
 import { act, readText } from "./common.js";
 import type { EditorTyping } from "./editor-typing.js";
 import { listCases, messageOf, readSourceFields, saveSkill } from "./editor.js";
-import { written, type SkillEntry, type WritingContext } from "./writing-context.js";
+import { type SkillEntry, type WritingContext } from "./writing-context.js";
 
 // A Skill's own actions on the 「能力包」 page: open the form for it (a change or a copy), delete it and take
 // that back, set it to auto; and what its detail shows under 08's heading.
@@ -22,19 +22,19 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     let skillId: string;
     try {
       try { skillId = (await saveSkill(project, { scope: source.scope, fields: fieldsOfSource(source) })).skill_id; }
-      catch (cause) { say(written("restore-failed", { n: source.name, m: messageOf(cause) }), "danger", { label: readText("common.control.retry"), attrs: act("au-undelete") }); return; }
+      catch (cause) { say(readText("workbench.skill-authoring.restore-failed", { n: source.name, m: messageOf(cause) }), "danger", { label: readText("common.control.retry"), attrs: act("au-undelete") }); return; }
       removed = undefined;
       await c.reload();
       const entry = c.showOwn(source.scope, skillId);
       if (entry && state !== "off") { await setState(project, entry.skill, state); await c.reload(); c.showOwn(source.scope, skillId); }
       draw("detail");
-      say(written("restored", { n: source.name }));
+      say(readText("workbench.skill-authoring.restored", { n: source.name }));
     } finally {
       undeleting = false;
     }
   }
   async function open(name: string, entry: SkillEntry): Promise<void> {
-    if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(written("now-auto", { n: entry.name })); }
+    if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(readText("workbench.skill-authoring.now-auto", { n: entry.name })); }
     if (name === "skill-delete") {
       const source = await readSource(project, entry.skill);
       await removeSkill(project, entry.skill);
@@ -42,7 +42,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
       view.item = undefined;
       await c.reload();
       draw("detail");
-      return say(written("deleted", { n: source.name }), "success", { label: written("restore-content"), attrs: act("au-undelete") });
+      return say(readText("workbench.skill-authoring.deleted", { n: source.name }), "success", { label: readText("workbench.skill-authoring.restore-content"), attrs: act("au-undelete") });
     }
     if (name === "skill-edit") {
       const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id;

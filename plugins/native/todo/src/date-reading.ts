@@ -1,5 +1,5 @@
-import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isTodoTime, localDate } from "./dates.js";
+import { activeUiIntlLocale, firstDayOfWeek } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 
 /**
  * Which day some words name, as the model understood them (any language). The model only says what the words mean; the day
@@ -11,7 +11,7 @@ import { isTodoTime, localDate } from "./dates.js";
  * - `week`: `weekday` of the week `offset` weeks from the anchor's week (this week 0, next week 1).
  * - `weekday`: the next `weekday` after the anchor day (a bare "Friday" said on a Friday is the one a week later).
  * - `month`: `day` (or the last day) of the month `offset` months from the anchor's month.
- * - `month_day`: the coming `day` of a month, the anchor day included; null when this month has no such day.
+ * - `month_day`: use this month's day (today included), or next month's if it has passed. A missing day in either required month gives no date.
  * - `time`: no day, only a time: the next time the clock shows it after the anchor.
  */
 export type TodoDateWhen =
@@ -40,7 +40,8 @@ export function todoDateExpression(value: unknown): TodoDateExpression | null {
   const raw = value as Record<string, unknown>;
   const time = isTodoTime(raw.time) ? raw.time : null;
   const extra = { time, ambiguity: note(raw.ambiguity) };
-  const offset = int(raw.offset, -120, 120), weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
+  const offset = typeof raw.offset === "number" && Number.isSafeInteger(raw.offset) ? raw.offset : null;
+  const weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
   switch (raw.kind) {
     case "date": {
       const year = raw.year === null || raw.year === undefined ? null : int(raw.year, 1900, 2999);
@@ -80,7 +81,11 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
       }
       break;
     case "days": day = at(year, month, date + expression.offset); break;
-    case "week": day = at(year, month, date - isoWeekday + 1 + expression.offset * 7 + expression.weekday - 1); break;
+    case "week": {
+      const start = firstDayOfWeek(activeUiIntlLocale());
+      day = at(year, month, date - (isoWeekday + 7 - start) % 7 + expression.offset * 7 + (expression.weekday + 7 - start) % 7);
+      break;
+    };
     case "weekday": day = at(year, month, date + ((expression.weekday - isoWeekday + 7) % 7 || 7)); break;
     case "month": day = expression.day === "last" ? at(year, month + expression.offset + 1, 0) : exact(year, month + expression.offset, expression.day); break;
     case "month_day": {
@@ -94,7 +99,9 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
       break;
     }
   }
-  return day ? { date: localDate(day), time: expression.time } : null;
+  if (!day || !Number.isFinite(day.getTime())) return null;
+  const resolved = localDate(day);
+  return isTodoDate(resolved) ? { date: resolved, time: expression.time } : null;
 }
 
 /** The wall-clock fields of a written time (the written day and hour are independent of the reader’s zone); null when there is none. */

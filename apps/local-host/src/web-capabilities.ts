@@ -32,9 +32,19 @@ export async function projectActionLocaleReaders(
   return readers;
 }
 
+const SYSTEM_LIBRARY_TITLES: Readonly<Record<string, string>> = {
+  "system.account/account.tenant.leave": "workbench.capability-library.system-account--account-tenant-leave.title",
+  "system.account/account.tenant.update": "workbench.capability-library.system-account--account-tenant-update.title",
+  "system.home/home.events.read": "workbench.capability-library.system-home--home-events-read.title",
+  "system.placement/placement.link": "workbench.capability-library.system-placement--placement-link.title",
+  "system.placement/placement.unlink": "workbench.capability-library.system-placement--placement-unlink.title",
+  "system.project-workspaces/projects.directories.get": "workbench.capability-library.system-project-workspaces--projects-directories-get.title",
+  "system.connectors/connectors.project_mcp.usages": "workbench.capability-library.system-connectors--connectors-project_mcp-usages.title",
+} as const;
+
 /**
  * Resolve localized action titles, descriptions, provider names and destination buttons (`intake` / `attach` `verb_text`) from `*_text`
- * declarations, falling back to capability-library keys and raw fields.
+ * declarations; a system action that declares no title falls back to its capability-library word (`SYSTEM_LIBRARY_TITLES`), the rest to raw fields.
  */
 export function resolveActionLibraryWords(
   actions: readonly ActionView[],
@@ -82,12 +92,12 @@ export function resolveActionLibraryWords(
     const resolve = manifestWordResolver(reader, locale);
     if (view.action.title_text !== undefined) {
       titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
-    } else if (useLibraryKeyTitles && reader) {
-      const scope = kind === "system" ? provider_id.replaceAll(".", "-") + "--" : "";
-      const baseKey = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}`;
+    } else if (useLibraryKeyTitles && reader && kind === "system") {
+      // A plugin titles its actions with `title_text`; only these system actions name a word of the platform's own.
+      const key = SYSTEM_LIBRARY_TITLES[`${provider_id}/${view.capability_id}`];
       const selected = locale ? reader.pack(locale) : null;
       const fallback = reader.pack(reader.default);
-      const message = selected?.messages[`${baseKey}.title`] ?? fallback?.messages[`${baseKey}.title`];
+      const message = key && (selected?.messages[key] ?? fallback?.messages[key]);
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);
     }
     if (view.action.description_text !== undefined) {
@@ -127,7 +137,9 @@ export async function capabilitiesView(options: {
     const caller = await callerFor();
     const actions = await (reference ? host.actionClient(reference) : host.homeActionClient()).discover(caller);
     const selectedId = url.searchParams.get("action");
-    const selected = actions.find(item => item.capability_id === selectedId);
+    const provider = url.searchParams.get("provider");
+    const candidates = actions.filter(item => item.capability_id === selectedId && (provider === null || item.provider.provider_id === provider));
+    const selected = candidates.length === 1 ? candidates[0] : undefined;
     const scenes = host.sceneClient(reference);
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
     // Where it is used comes from the owners of saved references, through the same query MCP and Agents use.

@@ -282,3 +282,12 @@ test("S-project-space-preflight D0276: existing-only Home reads refuse foreign o
     });
   }
 });
+
+test('an oversized descriptor cannot leave a newly created Home unusable', t => {
+  const home = mkdtempSync(join(tmpdir(), 'space-publication-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  assert.throws(() => ensureStorageSpace(home, personalStorageSpace('issuer', 'app', '人'.repeat(1400))), /SPACE_METADATA_INVALID/);
+  const owner = personalStorageSpace('issuer', 'app', 'person');
+  assert.deepEqual(ensureStorageSpace(home, owner), owner);
+  assert.deepEqual(ensureStorageSpace(home), owner);
+});

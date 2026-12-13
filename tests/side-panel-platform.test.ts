@@ -33,7 +33,7 @@ import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/br
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { withPageText } from "./fixtures/page-text.js";
+import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /*
@@ -42,7 +42,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  * declarations alone and leaving when it stops.
  */
 
-const kinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
+const kinds = [{ kind: "memo", title: "备忘", surface: testPluginUuid("memos") }];
 const canonical = (value: unknown) => JSON.stringify(value);
 
 test("file source declarations pass the manifest check only in the protocol's exact shape", () => {
@@ -90,16 +90,16 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_uuid, contextSurface: "example" }] as const;
+  const tabs = [{ key: `${manifest.plugin_uuid}/notes`, title: "随手记", icon: "note", src: `/projects/p1/side/${manifest.plugin_uuid}/notes`, contextOwner: manifest.plugin_uuid, contextSurface: manifest.plugin_uuid }] as const;
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
     strip: renderSideStrip(primitives, tabs, { tasks: true }),
     html: renderSidePanel(primitives, tabs, { tasks: true }),
     withoutTasks: renderSideStrip(primitives, tabs),
   }));
-  assert.match(strip, /data-side-tab="plugin:example\/notes"/u);
-  assert.match(strip, /data-side-context-owner="38417993-d5e0-48b1-94d0-d25b01854d52" data-side-context-surface="example" hidden/u);
-  assert.match(html, /data-side-body="plugin:example\/notes" data-side-src="\/projects\/p1\/side\/example\/notes"/u);
+  assert.match(strip, new RegExp(`data-side-tab="plugin:${manifest.plugin_uuid}/notes"`, "u"));
+  assert.match(strip, new RegExp(`data-side-context-owner="${manifest.plugin_uuid}" data-side-context-surface="${manifest.plugin_uuid}" hidden`, "u"));
+  assert.match(html, new RegExp(`data-side-body="plugin:${manifest.plugin_uuid}/notes" data-side-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`, "u"));
   assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
   assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);
   assert.doesNotMatch(html, /data-side-tab=/u, "the panel holds views only; its tabs are in the title bar");
@@ -165,9 +165,10 @@ test("real Host: the file tab lists and previews plugin files through the action
   await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
-  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
+  const NEWCOMER_PLUGIN_ID = "b59617e6-ba5e-4a4e-a07e-440406988be4";
+  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: NEWCOMER_PLUGIN_ID }], "新插件文件", ["newcomer:read"]);
+  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: NEWCOMER_PLUGIN_ID }], "新插件文件", ["newcomer:read"]);
+  const plugin = definePlugin({ manifest: { plugin_uuid: NEWCOMER_PLUGIN_ID, name: "新插件",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { actions: [
@@ -218,9 +219,9 @@ test("real Host: the file tab lists and previews plugin files through the action
 
     // A plugin's side tab renders for a plugin the project enables (灵光); a view that is not there answers the panel's frame
     // with a sentence, not a JSON body.
-    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`);
+    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`);
     assert.equal(sideTab.status, 200);
-    assert.match(await sideTab.text(), /data-side-view="lingguang\/side"/u);
+    assert.match(await sideTab.text(), new RegExp(String.raw`data-side-view="${builtinPluginUuid("lingguang")}\/side"`, "u"));
     const gone = await fetch(`${origin}/projects/${a.project_id}/side/nothing/side`);
     assert.equal(gone.status, 404);
     assert.match(gone.headers.get("content-type") ?? "", /text\/html/u);
@@ -234,10 +235,10 @@ test("real Host: the file tab lists and previews plugin files through the action
     await membership(true);
     const hiddenSources = (await get("/api/side/files/sources")).body.sources as typeof sources;
     assert.ok(!hiddenSources.some(source => source.plugin_id === pages.plugin_id), "a hidden plugin lists no files");
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 404);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 404);
     await membership(false);
     assert.ok(((await get("/api/side/files/sources")).body.sources as typeof sources).some(source => source.plugin_id === pages.plugin_id));
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 200);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 200);
     void randomUUID;
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
@@ -255,9 +256,10 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const called = { good: 0, broken: 0, unset: 0 };
   // Three sources as test fixtures, run in the project's partition (batch 109-3).
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
-    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
+    const plugin_uuid = testPluginUuid(`com.example.${name}-files`);
+    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: plugin_uuid }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
+    const plugin = definePlugin({ manifest: { plugin_uuid, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
@@ -401,20 +403,91 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 
 // 决定 91: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
-test("the side panel's content search sends the words as typed", async () => {
+function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
   const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
     get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
   });
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
-  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : fake(), addEventListener() {} });
-  const page = vm.createContext({
-    document: { querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
-    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
-    t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { asked.push(path); return { cards: [] }; },
+  const edits: unknown[] = [];
+  const createElement = () => {
+    let input!: () => void;
+    return {
+      dataset: {}, value: "", setAttribute() {},
+      addEventListener(type: string, listener: () => void) { if (type === "input") input = listener; },
+      typeText(value: string) { this.value = value; input(); },
+    };
+  };
+  const fields: ReturnType<typeof createElement>[] = [];
+  const keys = { append(field: ReturnType<typeof createElement>) { fields.push(field); } };
+  const save = { disabled: false };
+  const form = {
+    isConnected: true, elements: { title: { value: "" }, brief: { value: "" } },
+    querySelector: (selector: string) => selector === "[data-keyword-fields]" ? keys : selector === "[type=submit]" ? save : null,
+  };
+  let submit!: (event: unknown) => Promise<void>, click!: (event: unknown) => void;
+  const card = fake({
+    querySelector: (selector: string) => selector === "[data-side-card-form]" ? form : fake(),
+    addEventListener(type: string, listener: typeof submit) {
+      if (type === "submit") submit = listener;
+      if (type === "click") click = listener;
+    },
   });
+  const edit = () => {
+    const current = card.cardRecord as { title: string; brief: string };
+    form.elements.title.value = current.title;
+    form.elements.brief.value = current.brief;
+    fields.length = 0;
+    click({ target: { closest: () => ({ dataset: { sideCard: "edit" } }) } });
+    return { brief: form.elements.brief, fields, save: () => submit({ target: form, preventDefault() {} }) };
+  };
+  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
+  const page = vm.createContext({
+    document: { documentElement: {}, createElement, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
+    molisWorkRequest: async (path: string, options: { body: object }) => {
+      asked.push(path);
+      if (path === "/api/knowledge/edit") {
+        edits.push(structuredClone(options.body));
+        return { ...card.cardRecord as object, ...options.body };
+      }
+      return { cards: [] };
+    },
+  });
+  vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
     kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
+  return { asked, filter, typed, timers, card, edits, edit };
+}
+
+test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
+  const { card, edits, edit } = sideFilesPage();
+  const subject = { kind: "document", id: "1" };
+  card.cardRecord = { subject, title: "Plan", brief: "Draft", keywords: ["Q1, 2026"] };
+  const first = edit();
+  assert.deepEqual(first.fields.map(field => field.value), ["Q1, 2026", ""]);
+  first.brief.value = "Final";
+  await first.save();
+  assert.deepEqual(edits, [{ subject, brief: "Final" }]);
+
+  const second = edit();
+  assert.equal(second.brief.value, "Final");
+  second.fields[0]!.typeText("Q2，2026；Plan");
+  await second.save();
+  assert.deepEqual(edits[1], { subject, keywords: ["Q2，2026；Plan"] });
+
+  const third = edit();
+  assert.deepEqual(third.fields.map(field => field.value), ["Q2，2026；Plan", ""]);
+  third.fields[0]!.typeText("Q2");
+  third.fields[1]!.typeText("2026");
+  third.fields[2]!.typeText("Plan");
+  await third.save();
+  assert.deepEqual(edits[2], { subject, keywords: ["Q2", "2026", "Plan"] });
+  assert.deepEqual(edit().fields.map(field => field.value), ["Q2", "2026", "Plan", ""]);
+});
+
+test("the side panel's content search sends the words as typed", async () => {
+  const { asked, filter, typed, timers } = sideFilesPage();
   for (const words of ["Q3 Budget for ACME", "Q3 " + "Budget ".repeat(5000) + "ACME"]) {
     asked.length = 0;
     filter.value = "  " + words + " ";

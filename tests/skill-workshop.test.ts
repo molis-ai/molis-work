@@ -17,6 +17,13 @@ import { packageAuthor } from "./fixtures/package-author.js";
 import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { observed } from "./fixtures/observation-block.js";
 
+test("a category ends before the next word of the author’s sentence", () => {
+  const text = "Use ~~chat to send updates. Open ~~project tracker to review.";
+  const found = skillPlaceholders(text);
+  assert.deepEqual(found, ["~~chat", "~~project tracker"]);
+  assert.equal(text.replace(found[0]!, "Slack"), "Use Slack to send updates. Open ~~project tracker to review.");
+});
+
 // Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept). The
 // person edits the form and saves it: the Skill's content is the save, at once. Known answers are kept with a saved Skill; trying the
 // form against one calls only the text model, in the `trial` observation source, for each entry the Skill applies to and the Skill in

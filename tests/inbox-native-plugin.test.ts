@@ -99,7 +99,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
     model: model(),
   });
   assert.equal(directory, "");
-  assert.doesNotMatch(directory, /data-directory-panel="inbox"/);
+  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
   const workbench = host.render({
     contribution_id: INBOX_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -409,7 +409,9 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   const record = (id: string, subject_type: AttentionEntryRecord["subject_type"]): InboxActionEntry => ({ entry_id: id, entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_OWNER, entry_id: id }), owner_plugin_uuid: FEED_OWNER, project_id: "owner-stage", subject_type,
     subject_id: id + "-subject", reason: subject_type === "source_fault" ? "source_fault" : subject_type === "goal_decision" ? "goal_decision" : "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {},
     created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", completed_at: null });
-  const records = [record("present", "feed_item"), record("missing-item", "feed_item"), record("missing-source", "source_fault"), record("missing-goal", "goal_decision")];
+  const missingGoal = { ...record("missing-goal", "goal_decision"), owner_plugin_uuid: builtinPluginUuid("goals") };
+  missingGoal.entry_key = attentionEntryKey(missingGoal);
+  const records = [record("present", "feed_item"), record("missing-item", "feed_item"), record("missing-source", "source_fault"), missingGoal];
   let failure: Error | undefined, allMissing = false;
   let reached: ReadonlySet<string> | undefined;
   let listReads = 0;
@@ -438,6 +440,14 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   const html = render(data);
   assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);
   for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
+  const custom = { ...record("outside", "review"), owner_plugin_uuid: builtinPluginUuid("pages"), object_kind: "document" };
+  custom.entry_key = attentionEntryKey(custom);
+  const shown = render({ ...data, partial: true, entries: [custom], subjects: [{ entry_key: custom.entry_key, title: "Owner draft", source_label: null, open: { surface: "pages", id: "opening-id" } }] });
+  assert.match(shown, /data-inbox-open-original="pages" data-original-id="opening-id"/);
+  assert.match(shown, /data-origin-kind="document"/);
+  assert.match(shown, /部分来源暂时无法读取/);
+  const handled = render({ ...data, entries: [{ ...records[0]!, status: "done" }] });
+  assert.doesNotMatch(handled, /data-inbox-compose-mode/);
   allMissing = true;
   assert.match(render(await bound.invoke(inboxActions.stage, {})), /原消息内容已不可用/);
   assert.equal(reached?.size, 0);

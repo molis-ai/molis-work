@@ -1,8 +1,8 @@
 # 第 61 批定样：服务差异、默认网页搜索、推荐及采用
 
-状态：三块都已选定（2026-11-18）。用户 11-18 选 **① B 按用途对照表**、**② B 单独一页**；③ 第一轮三个方案（对话框、项目设置页、到达页三件事）都没选，用户要「通过个人助理对话主动式触达」；第二轮用户定 **A 的一张卡勾选**，时机不限第一次：「每当发现有可以让用户优化的都可以做这个」。第二个及以后的网页搜索来源：Brave Search、DeepSeek Search（付费，能搜文档）、Tavily 都接。需求来源：[服务接入](../../../specs/assistant-service-connections/spec.md)（§3.1、§3.3、§8.1、§8.2、§12，ASC-38～55）与[项目自动化建议](../../../specs/automation-recommender/spec.md)（AUT-01～08）；排期见[第 61 批](../../../specs/post-anticorruption-roadmap/reference/batches/61.md)。
+状态：三块都已选定（2026-11-18）。用户 11-18 选 **① B 按用途对照表**、**② B 单独一页**；③ 第一轮三个方案（对话框、项目设置页、到达页三件事）都没选，用户要「通过个人助理对话主动式触达」；第二轮用户定 **A 的一张卡勾选**，时机不限第一次：「每当发现有可以让用户优化的都可以做这个」。第二个及以后的网页搜索来源：Brave Search、DeepSeek Search（付费，能搜文档）、Tavily 都接。需求来源：[服务接入](../../../../specs/assistant-service-connections/spec.md)（§3.1、§3.3、§8.1、§8.2、§12，ASC-38～55）与[项目自动化建议](../../../../specs/automation-recommender/spec.md)（AUT-01～08）；排期见[第 61 批](../../../../specs/post-anticorruption-roadmap/reference/batches/61.md)。
 
-这是参考原型，不是产品界面。控件和样式都取自组件板实件（[`../kit/`](../kit/README.md) 的 `kit.css`、`kit.js`、`settings.css`）；`proto.css` 只排位置、只用令牌。已经定下的不重画：服务连接页沿第 13 批定样 A（按用途分组的一列、就地展开，[§13.1](../../../specs/assistant-service-connections/spec.md#131-服务与模型连接的界面定样第-13-批2026-11-04)），原处连接卡沿 13 批块 ③。
+这是参考原型，不是产品界面。控件和样式都取自组件板实件（[`../kit/`](../../kit/README.md) 的 `kit.css`、`kit.js`、`settings.css`）；`proto.css` 只排位置、只用令牌。已经定下的不重画：服务连接页沿第 13 批定样 A（按用途分组的一列、就地展开，[§13.1](../../../../specs/assistant-service-connections/spec.md#131-服务与模型连接的界面定样第-13-批2026-11-04)），原处连接卡沿 13 批块 ③。
 
 ## 怎么打开
 

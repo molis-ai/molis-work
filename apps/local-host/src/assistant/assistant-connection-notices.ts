@@ -14,6 +14,12 @@ import { registerConnectorNoticeCallbacks } from "../connectors/store.js";
  * did with it ("知道了" included), and a new run after the problem was over raises again.
  */
 
+const FAILURE_KEYS = {
+  denied: "workbench.assistant-connection.denied",
+  reauth: "workbench.assistant-connection.reauth",
+  unavailable: "workbench.assistant-connection.unavailable",
+} as const;
+
 export type ConnectionFailureClass = NonNullable<ConnectorCallObservation["failure_class"]>;
 
 /**
@@ -55,7 +61,7 @@ export function raiseConnectionNotice(home: string, input: ConnectionNoticeInput
     return withAssistantNotices(home, true, store => {
       store.settleNoticesByDedupe(LOCAL_PERSON_ACTOR_ID, dedupePrefix(input.connection_id), "resolved", version);
       return store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "connection", work_title: input.name,
-        text: assistantWords(`workbench.assistant-connection.${input.failure_class}`, { name: input.name }), ...(path ? { settings_path: path } : {}) },
+        text: assistantWords(FAILURE_KEYS[input.failure_class], { name: input.name }), ...(path ? { settings_path: path } : {}) },
       `${version}${input.failure_class}:${input.failing_since}`) !== null;
     }) ?? false;
   } catch (error) {

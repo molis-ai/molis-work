@@ -81,6 +81,11 @@ test("the inputs an undo command takes and requires are read through its schema'
   assert.deepEqual(problems(add({ undo: undo({ input: { other: "note.id" } }) }), branches(false)), []);
   const together = remove({ input_schema: { type: "object", allOf: [{ properties: { note_id: ID, reason: ID }, required: ["note_id", "reason"] }] } });
   assert.deepEqual(problems(add(), together), ["能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 reason"], "what every branch of an allOf requires is required");
+  const ref = { $ref: "#/definitions/reason" };
+  for (const allOf of [[{ anyOf: [ref, {}] }, ref], [ref, { anyOf: [ref, {}] }]]) {
+    const command = remove({ input_schema: { ...REMOVE_INPUT, allOf, definitions: { reason: { properties: { reason: ID }, required: ["reason"] } } } });
+    assert.deepEqual(problems(add(), command), ["能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 reason"]);
+  }
   const referenced = remove({ input_schema: { $ref: "#/definitions/input", definitions: { input: REMOVE_INPUT } } });
   assert.deepEqual(problems(add(), referenced), []);
   assert.deepEqual(problems(add({ undo: undo({ input: { extra: "note.id" } }) }), referenced),

@@ -1,3 +1,5 @@
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -20,21 +22,24 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["coding"], prepareHome: home => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], endpoint) });
   if (!b) return;
   const project = b.projectId!, sessions = codingSessions(b.homeDirectory, project);
-  const at = new Date(Date.now() - 60_000).toISOString();
-  await sessions.create(noEffect, { project_id: project, session_id: "recent-session", title: "首页最近验收", runtime_id: "prologue", at });
   const service = ensureSystemAgentService(b.localHost, b.homeDirectory); await service.ready;
   const adapter = service.agentHost.adapter("prologue");
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: codingManifest.plugin_uuid, install_id: installIdentity(codingManifest) };
-  const session = await adapter.createSession({ ...owner, title: "首页最近验收", workspace: "none", role_id: "recent-fixture" });
-  await sessions.setRuntimeSession(noEffect, project, "recent-session", session.session_id, at);
-  const run = await adapter.start({ ...owner, session, task: "结束本轮", workspace: "none", role_id: "recent-fixture", model_selection: { provider_id: "fixture", model_id: "fixture" },
-    role: { role_id: "recent-fixture", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } });
-  for (const deadline = Date.now() + 20_000;;) {
-    const view = await adapter.read(run.ref);
-    if (view.phase === "completed") { await sessions.setState(noEffect, project, "recent-session", "done", view.ended_at!); break; }
-    assert.ok(Date.now() < deadline, `actual round did not complete: ${view.phase}`);
-    await new Promise(resolve => setTimeout(resolve, 20));
+  for (const [id, title, task] of [["recent-session", "首页最近验收", "打开并核实这一轮原文"], ["other-session", "另一个会话", "这是用来排除的会话"]] as const) {
+    const at = new Date(Date.now() - 60_000).toISOString();
+    await sessions.create(noEffect, { project_id: project, session_id: id, title, runtime_id: "prologue", at });
+    const session = await adapter.createSession({ ...owner, title, workspace: "none", role_id: "recent-fixture" });
+    await sessions.setRuntimeSession(noEffect, project, id, session.session_id, at);
+    const run = await adapter.start({ ...owner, session, task, workspace: "none", role_id: "recent-fixture", model_selection: { provider_id: "fixture", model_id: "fixture" },
+      role: { role_id: "recent-fixture", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } });
+    for (const deadline = Date.now() + 20_000;;) {
+      const view = await adapter.read(run.ref);
+      if (view.phase === "completed") { await sessions.setState(noEffect, project, id, "done", view.ended_at!); break; }
+      assert.ok(Date.now() < deadline, `actual round did not complete: ${view.phase}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
   }
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("coding"));
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
   await b.waitFor("[...document.querySelectorAll('[data-home-recent]')].some(row => row.textContent.includes('首页最近验收'))", 25_000);
   for (const width of [1440, 390]) {
@@ -47,9 +52,12 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
     }
   }
   await b.setViewport(1440, 950);
-  await b.click('[data-home-recent] [data-home-control]');
-  await b.waitFor("Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]'))", 20_000);
-  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=\"coding\"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]')?.getClientRects().length)"), true);
+  await b.evaluate(`[...document.querySelectorAll("[data-home-recent] [data-home-control]")].find(button => button.textContent.includes("首页最近验收")).click()`);
+  await child.waitFor(`document.querySelector('[data-coding-session="recent-session"]')?.getAttribute("aria-current") === "true"`);
+  await child.waitFor("document.body.innerText.includes('打开并核实这一轮原文')");
+  assert.equal(await child.evaluate("document.body.innerText.includes('这是用来排除的会话')"), false);
+  await b.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]'))`, 20_000);
+  assert.equal(await b.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]')?.getClientRects().length)`), true);
 });
 
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {

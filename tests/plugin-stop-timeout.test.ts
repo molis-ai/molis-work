@@ -74,14 +74,15 @@ test("B27-STOP-01 B27-STOP-04 a partition plugin whose stop hook never returns i
   const old = probe.contexts.at(-1)!;
   probe.behavior.stop = hang.hook;
   const { ms } = await watched("项目里停用", disable());
-  assert.ok(ms >= PLUGIN_STOP_HOOK_MS - 50, `宿主等了期限（${Math.round(ms)} 毫秒）`);
+  assert.equal(PLUGIN_STOP_HOOK_MS, 2_000, "the author stop-hook allowance is two seconds");
+  assert.ok(ms >= 2_000 - 50, `宿主等了期限（${Math.round(ms)} 毫秒）`);
   assert.equal(hang.entered.length, 1, "钩子进去过一次");
   const record = current();
   assert.deepEqual([record.state, record.last_error_code, record.recovery_count], ["disabled", null, 0], "超时不是故障：不记错误码、不占恢复额度");
   assert.notEqual((await request(route("state"))).status, 200, "旧实例的路由不再答");
   assert.equal(old.services!.storage!.get("note"), undefined, "旧服务在停之后什么都不做（BL-411）");
   assert.deepEqual(lines().map(entry => [entry.level, entry.area, entry.fields]), [["warn", "plugins", { code: "plugin.stop_timeout", plugin_id: probe.id,
-    install_id: install.install_id, installation_generation: old.installation_generation, scope: "project", timeout_ms: PLUGIN_STOP_HOOK_MS }]],
+    install_id: install.install_id, installation_generation: old.installation_generation, scope: "project", timeout_ms: 2_000 }]],
     "一行，只有 id 和数字");
 
   // The late hook settling (a rejection here) reaches nothing: no unhandled rejection, no second line, no change to the record.
@@ -141,11 +142,11 @@ test("B27-STOP-01 B27-STOP-02 a project plugin's hanging hook: the stop ends aft
   const { runtime, installId, starts, id } = projectRig(t, context => hook(context));
   await runtime.start(installId);
   const { ms } = await watched("项目停止", runtime.stop(installId));
-  assert.ok(ms >= PLUGIN_STOP_HOOK_MS - 50, `等了期限（${Math.round(ms)} 毫秒）`);
+  assert.ok(ms >= 2_000 - 50, `等了期限（${Math.round(ms)} 毫秒）`);
   assert.equal(runtime.get(installId).state, "disabled", "显式停止照常进 disabled");
   assert.deepEqual([runtime.get(installId).last_error_code, runtime.get(installId).recovery_count], [null, 0]);
   assert.deepEqual(lines().map(entry => entry.fields), [{ code: "plugin.stop_timeout", plugin_id: id, install_id: installId,
-    installation_generation: starts[0]!.installation_generation, scope: "project", timeout_ms: PLUGIN_STOP_HOOK_MS }]);
+    installation_generation: starts[0]!.installation_generation, scope: "project", timeout_ms: 2_000 }]);
 
   hook = async () => {};
   await runtime.start(installId);

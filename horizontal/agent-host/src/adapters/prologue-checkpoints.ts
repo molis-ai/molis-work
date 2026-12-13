@@ -126,7 +126,7 @@ async function sessionCheckpoints(runtime: Runtime, queue: AgentReviewQueue, ind
       if (item.sessionId !== sessionId || !item.paths.every(safePath)) continue;
       result.push({ checkpoint_id: item.checkpointId, session_id: sessionId,
         ...(item.runId ? { origin_run_id: item.runId } : {}), paths: [...item.paths], directory: { canonical_path: directory.canonical_path, realpath_verified: directory.realpath_verified },
-        label: item.paths.join("、"), created_at: new Date(item.takenAtMs).toISOString(),
+        label: item.paths.join("\n"), created_at: new Date(item.takenAtMs).toISOString(),
         ...(rewound.has(item.checkpointId) ? { rewound_at: rewound.get(item.checkpointId)! } : {}) });
     }
   }

@@ -1,6 +1,6 @@
 const RECORDS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS records (
-    seq INTEGER PRIMARY KEY,
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
     record_id TEXT NOT NULL UNIQUE,
     owner_kind TEXT NOT NULL,
     owner_id TEXT,
@@ -79,12 +79,6 @@ const RECORDS_SCHEMA_SQL = `
     reason TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS coverage_gaps_project ON coverage_gaps (project_id, started_at);
-  CREATE TABLE IF NOT EXISTS report_quota (
-    reporter TEXT NOT NULL,
-    day TEXT NOT NULL,
-    bytes INTEGER NOT NULL,
-    PRIMARY KEY (reporter, day)
-  );
   CREATE TABLE IF NOT EXISTS writer_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

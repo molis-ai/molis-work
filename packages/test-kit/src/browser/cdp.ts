@@ -363,7 +363,7 @@ export class ChromeHarness {
   }
 
   /** Resolves with the first event of this kind that satisfies `predicate`. */
-  event(method: string, predicate: (params: CdpParams) => boolean = () => true, timeoutMs = 15_000): Promise<CdpParams> {
+  event(method: string, predicate: (params: CdpParams, sessionId?: string) => boolean = () => true, timeoutMs = 15_000): Promise<CdpParams> {
     return new Promise((resolve, reject) => {
       if (this.closed || this.closing) { reject(new Error(`CDP connection closed before ${method}`)); return; }
       let off = () => {};
@@ -371,8 +371,8 @@ export class ChromeHarness {
         timer: setTimeout(() => waiter.reject(new Error(`CDP event timeout: ${method}`)), timeoutMs),
         reject: (error) => { clearTimeout(waiter.timer); this.waiters.delete(waiter); off(); reject(error); },
       };
-      off = this.on(method, (params) => {
-        if (!predicate(params)) return;
+      off = this.on(method, (params, sessionId) => {
+        if (!predicate(params, sessionId)) return;
         clearTimeout(waiter.timer);
         this.waiters.delete(waiter);
         off();

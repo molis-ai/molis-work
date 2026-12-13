@@ -122,8 +122,10 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   await feedTurnedOn(host);
-  const withCatalog = async <T>(_options: unknown, operation: (catalog: { listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
+  const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
     operation({
+      assertCurrentSchema: () => {},
+      catalogDataStamp: () => null,
       listPartitions: () => [{ database_path: database, project_id: DEMO_PROJECT_ID }],
       listProjects: () => [],
       projectPluginMembership: () => ({ plugins: [builtinPluginUuid("feed")] }),
@@ -205,7 +207,7 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
       const view = (await host.inspectActions(mcpCaller, reference)).find(row => row.capability_id === feedSourceActions.sync.capability_id)!;
       await served.grant(mcpCaller.actor_id, PROJECT, [view]);
       const authorized = await authorizeMcpActions(host, mcpCaller, reference);
-      const input: { source_id: string; idempotency_key?: string; mode?: "normal" | "rebuild_cursor" } = { source_id: source.source_id, idempotency_key: "public-authority-1" };
+      const input = { source_id: source.source_id };
       const pending = authorized.service.invoke({ ...authorized.context, signal: controller.signal }, feedSourceActions.sync, input);
       const error = mode === "cancelled" ? { name: "AbortError" } : code(mode === "disabled" ? "actions.plugin_disabled"
         : mode === "paused" ? "feed.source_paused" : mode === "reconfigured" ? "feed.source_configuration_changed"
@@ -239,13 +241,10 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
       await served.grant(mcpCaller.actor_id, PROJECT, [view]);
       const restored = await authorizeMcpActions(host, mcpCaller, reference);
       const restoredService = typedActionClient(restored.service);
-      // Intelligence retains cancellation/failure receipts. An explicit new pull uses a new key.
-      const retryInput: typeof input = mode === "cancelled" || mode === "revoked-provider-failure"||mode.startsWith('replica-restored') ? { ...input, idempotency_key: "public-authority-recovered" } : input;
-      const recovered = await restoredService.invoke(restored.context, feedSourceActions.sync, retryInput);
+      const recovered = await restoredService.invoke(restored.context, feedSourceActions.sync, input);
       assert.equal(recovered.run.outcome, "completed", JSON.stringify(recovered.run));
       assert.equal(sources.feed.snapshot(PROJECT).feed_items.filter(item => item.source_id === source.source_id).length, 1);
-      const replay = await restoredService.invoke(restored.context, feedSourceActions.sync, retryInput);
-      assert.equal(replay.replayed, true);
+      assert.equal((await restoredService.invoke(restored.context, feedSourceActions.sync, input)).created, 0, "pulling twice brings nothing in twice");
       assert.equal(sources.feed.snapshot(PROJECT).feed_items.filter(item => item.source_id === source.source_id).length, 1);
     } finally { release.resolve(); await served.close(); await host.close(); store.close(); await rm(home, { recursive: true, force: true }); }
   });
@@ -348,7 +347,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       events: feedDb.prepare("SELECT * FROM events WHERE project_id = ? AND object_id = ? ORDER BY event_id").all(DEMO_PROJECT_ID, source.source_id) });
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
     try {
-      const input: { source_id: string; idempotency_key?: string; mode?: "normal" | "rebuild_cursor" } = { source_id: source.source_id, idempotency_key: "account-authority-1" };
+      const input = { source_id: source.source_id };
       const pending = mode === "scheduled-revoked" ? actions.invoke(context, feedSourceActions.tick, {}) : actions.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
@@ -381,9 +380,10 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       assert.equal(recovered.credential_ref, null);
       assert.equal(JSON.stringify(recovered.config).includes(recoveryAccount.connection_id), false);
       const calls = requests;
-      if (mode === "scheduled-revoked") assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).due, 0);
-      else assert.equal((await actions.invoke(context, feedSourceActions.sync, input)).replayed, true);
-      assert.equal(requests, calls);
+      if (mode === "scheduled-revoked") {
+        assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).due, 0);
+        assert.equal(requests, calls);
+      }
     } finally { release.resolve(); dispose(); store.close(); await rm(home, { recursive: true, force: true }); }
   });
 }

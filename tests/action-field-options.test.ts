@@ -4,15 +4,17 @@ import {
   actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatMessage, installTextForTest, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-test("a field's declared choices read by their labels: oneOf titles, or value=label pairs in the description", () => {
+test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
   assert.deepEqual(actionFieldOptions(titled), [{ value: "personal", label: "个人空间" }, { value: "project", label: "当前项目" }]);
   assert.equal(actionFieldValue("placement", "project", titled), "当前项目");
-  // The style the Assistant's own rule actions use.
   const described = { enum: ["pages", "coding", "home"], description: "pages=Pages，coding=Coding，home=项目主页" };
-  assert.equal(actionFieldValue("surface", "home", described), "项目主页");
+  assert.equal(actionFieldValue("surface", "home", described), "home");
+  const plan = { oneOf: [{ const: "review", title: "Review, then sign" }] };
+  assert.equal(actionFieldValue("action", "review", plan), "Review, then sign");
+  assert.equal(actionFieldValue("steps", ["review"], { items: plan }), "Review, then sign");
   // An enum without labels keeps its values; a value outside the choices and a field without them read as they are.
   assert.deepEqual(actionFieldOptions({ enum: ["a", "b"] }), [{ value: "a", label: "a" }, { value: "b", label: "b" }]);
   assert.equal(actionFieldValue("placement", "elsewhere", titled), "elsewhere");
@@ -35,7 +37,7 @@ test("a day or a moment is picked: the standard formats, through a nullable wrap
   assert.equal(actionFieldValue("remind_at", "不是时间", moment), "不是时间");
 });
 
-test("action field labels, booleans and list joiners localize via readText while preserving defaultKey and fallback", () => {
+test("action field labels, booleans and lists localize via readText while preserving defaultKey and fallback", () => {
   assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 34);
   assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 28);
   assert.equal(actionFieldLabelKey("goal_id"), undefined);
@@ -49,19 +51,21 @@ test("action field labels, booleans and list joiners localize via readText while
     "common.action-field.due-date": "Due date",
     "common.action-field.tags": "Tags",
     "common.action-field.content": "Content",
-    "common.list.separator": ", ",
+    "common.generated.formatted": "{value}",
     "common.generated.yes": "Yes",
     "common.generated.no": "No",
   };
   const jaWords: Record<string, string> = {
     "common.action-field.title": "タイトル",
     "common.action-field.tags": "タグ",
-    "common.list.separator": "、",
+    "common.generated.formatted": "{value}",
     "common.generated.yes": "はい",
     "common.generated.no": "いいえ",
   };
-  const readEn = (key: string) => enWords[key];
-  const readJa = (key: string) => jaWords[key];
+  const reader = (locale: string, words: Record<string, string>) => (key: string, args?: Parameters<typeof textArgs>[0]) =>
+    words[key] === undefined ? undefined : formatMessage(words[key], textArgs(args ?? {}), locale);
+  const readEn = reader("en", enWords);
+  const readJa = reader("ja", jaWords);
 
   // Exact { label, defaultKey } shape preserved; declared.title takes priority over default labels.
   assert.deepEqual(actionFieldLabelSource("due_date", undefined, readEn), { label: "Due date", defaultKey: "due_date" });
@@ -74,9 +78,11 @@ test("action field labels, booleans and list joiners localize via readText while
   assert.equal(actionFieldValue("starred", false, undefined, readEn), "No");
   assert.equal(actionFieldValue("starred", true, undefined, readJa), "はい");
   assert.equal(actionFieldValue("starred", false, undefined, readJa), "いいえ");
-  assert.equal(actionFieldValue("tags", ["alpha", "beta"], undefined, readEn), "alpha, beta");
-  assert.equal(actionFieldValue("tags", ["alpha", "beta"], undefined, readJa), "alpha、beta");
-  assert.equal(actionFieldValue("tags", ["alpha", "beta"]), "alpha、beta");
+  const tags = ["alpha", "beta"], values = { value: listArg(tags) };
+  for (const read of [readEn, readJa]) {
+    assert.equal(actionFieldValue("tags", tags, undefined, read), read("common.generated.formatted", values));
+  }
+  assert.equal(actionFieldValue("tags", tags), formatMessage("{value}", textArgs(values)));
 
   // actionCardView localizes via explicit reader AND via active UI text context, and never throws without one.
   const baseCard: ActionCard = {
@@ -121,4 +127,37 @@ test("action field labels, booleans and list joiners localize via readText while
   }
   // Outside any UI text context, actionCardView falls back cleanly to Chinese defaults.
   assert.equal(actionCardView(baseCard).fields[0]?.label, "标题");
+});
+
+test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {
+  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
+  const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
+  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
+  const rule = ASSISTANT_RULE_ACTIONS.add.action.input_schema;
+  const follow = ASSISTANT_FOLLOW_UP_ACTIONS.add.action.input_schema;
+  const checkRule = compileActionSchema(rule);
+  const checkFollow = compileActionSchema(follow);
+  const quiet = { kind: "quiet", surfaces: ["system.shelf"], except: ["failed"], label: "later" };
+  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: "weekly", label: "review" };
+  assert.ok(checkRule(quiet));
+  assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
+  assert.ok(checkFollow(reminder));
+  assert.equal(checkFollow({ ...reminder, repeat: "sometimes" }), false);
+  const { kind, except } = rule.properties as Record<string, unknown>;
+  const { repeat } = follow.properties as Record<string, unknown>;
+  for (const [locale, weekly, pause, failed, once] of [
+    ["zh", "每周", "暂停提醒", "一轮失败", "一次"],
+    ["en", "Weekly", "Pause notifications", "A turn failed", "Once"],
+    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "1 回のみ"],
+  ] as const) {
+    const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    assert.equal(actionFieldValue("repeat", "weekly", repeat, read), weekly);
+    assert.equal(actionFieldValue("repeat", "none", repeat, read), once);
+    assert.equal(actionFieldValue("kind", "pause", kind, read), pause);
+    assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
+    assert.deepEqual(actionFieldOptions(repeat, read)?.at(-1), { value: "weekly", label: weekly });
+  }
+  assert.equal(actionFieldValue("repeat", "weekly", repeat), "每周");
+  const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
+  assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
 });

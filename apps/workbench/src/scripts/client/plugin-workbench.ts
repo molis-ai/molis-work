@@ -31,7 +31,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     return heading ? heading.textContent : id;
   };
   // One sentence with the names filled in; no sentence when the list is empty (so a button has no empty title).
-  const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: ids.map(marketName).join(globalThis.t.text("common.list.separator")) }) : "";
+  const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: globalThis.listArg(ids.map(marketName)) }) : "";
   const paintUpdateCount = () => {
     const count = updates?.length ?? 0;
     if (updateCount) {
@@ -311,6 +311,17 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   const artifactBase = route("/artifacts"), artifactKey = "molis-work-artifact-selection:" + route("/");
   const inArtifactStage = path => path === artifactBase || path?.startsWith(artifactBase + "/");
   let artifactPath = null, artifactRequest = null;
+  // A write belongs to the fragment that submitted it, including in a cloned workspace pane.
+  const refreshArtifactAfterWrite = source => {
+    const holder = source.closest("[data-artifact-detail]");
+    const path = holder?.dataset.artifactFragmentPath, reference = source.dataset.artifactReference;
+    return () => {
+      if (!path || !inArtifactStage(path) || !source.isConnected || source.closest("[data-artifact-detail]") !== holder ||
+        holder.dataset.artifactFragmentPath !== path || source.dataset.artifactReference !== reference) return;
+      if (holder === detail) void loadArtifacts(path, true);
+      else holder.dispatchEvent(new CustomEvent("molis-work:refresh-artifact-pane", { bubbles: true }));
+    };
+  };
   try {
     const storedPath = sessionStorage.getItem(artifactKey);
     if (inArtifactStage(storedPath)) artifactPath = storedPath;
@@ -344,8 +355,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         button.dataset.artifactFileOpen = "";
         button.dataset.handlerSurface = entry.surface_id;
         button.dataset.handlerMode = mode;
-        const labelKey = mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin";
-        button.textContent = globalThis.t.text(labelKey, { plugin });
+        button.textContent = globalThis.t.text(mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin", { plugin });
         nodes.push(button);
       }
     }

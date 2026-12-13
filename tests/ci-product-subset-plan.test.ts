@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { classifyFile } from "../scripts/ci-linux-probe/select.mjs";
+import { buildTestIndex } from "../scripts/affected-tests/index.mjs";
+import { discoverPackages, listFiles } from "../scripts/affected-tests/repository.mjs";
+import { classifyFile, isMacOnlyTest } from "../scripts/ci-linux-probe/select.mjs";
 import { BROWSER_SMOKES, datingProblems, dayNumber, LIST_FILE, parseList, parseQuarantine, QUARANTINE_FILE, QUARANTINE_LIMITS, readPlan, REQUIRED_ENTRIES, resolvePlan } from "../scripts/ci-product-subset/plan.mjs";
 import { blockingJobs, jobBlock, testRunsInJob } from "./fixtures/ci-workflow.js";
 
@@ -216,11 +218,18 @@ test("quarantine is small: at most 10 entries, and at least 3 browser smokes mus
   noProblems({ ...many, quarantine: quarantine(...files.slice(0, 10).map((file) => entry({ file }))) });
   only(problemsOf({ ...many, quarantine: quarantine(...files.map((file) => entry({ file }))) }), /11 entries, at most 10/);
   assert.equal(QUARANTINE_LIMITS.maxEntries, 10);
-  only(problemsOf({ quarantine: quarantine(entry({ file: SMOKES[0]! })) }), /1 of 3 browser smokes are quarantined, which leaves 2 that count; at least 3 must/);
+  const three = scratch({ quarantine: quarantine(entry({ file: SMOKES[0]! })) });
+  assert.deepEqual(readPlan(three).problems, [], "static membership validation has no clock");
+  only(readPlan(three, "2026-10-15").problems, /1 of 3 browser smokes are quarantined, which leaves 2 that count; at least 3 must/);
+  assert.deepEqual(readPlan(three, "2026-10-16").problems, [], "the expired smoke counts again");
   const four = [...ALWAYS, "tests/smoke-four.e2e.test.ts"];
   const withFour = { list: four, files: { "tests/smoke-four.e2e.test.ts": "" } };
-  noProblems({ ...withFour, quarantine: quarantine(entry({ file: "tests/smoke-four.e2e.test.ts" })) }); // 3 still count
-  only(problemsOf({ ...withFour, quarantine: quarantine(entry({ file: "tests/smoke-four.e2e.test.ts" }), entry({ file: SMOKES[0]! })) }), /2 of 4 browser smokes are quarantined, which leaves 2 that count; at least 3 must/);
+  const fourth = entry({ file: "tests/smoke-four.e2e.test.ts", expires: "2026-10-20" });
+  assert.deepEqual(readPlan(scratch({ ...withFour, quarantine: quarantine(fourth) }), "2026-10-15").problems, []);
+  const mixed = scratch({ ...withFour, quarantine: quarantine(fourth, entry({ file: SMOKES[0]! })) });
+  only(readPlan(mixed, "2026-10-15").problems, /2 of 4 browser smokes are quarantined, which leaves 2 that count; at least 3 must/);
+  assert.deepEqual(readPlan(mixed, "2026-10-16").problems, []);
+  assert.equal(resolvePlan(readPlan(mixed), "2026-10-16").counted.filter(item => item.browser).length, 3);
 });
 
 test("a quarantine holds through its last day and the file counts again the day after", () => {
@@ -257,15 +266,28 @@ test("a listed file that is gone is a problem of the plan, which the runner refu
 });
 
 test("on this repository: the list and the quarantine file are valid, the i18n test and 3 to 5 smokes are in, and every quarantined file is listed", () => {
-  const plan = readPlan(repoRoot);
+  const today = new Date().toISOString().slice(0, 10);
+  const plan = readPlan(repoRoot, today);
   assert.equal(plan.applies, true);
   assert.deepEqual(plan.problems, []);
-  assert.ok(plan.entries.some((item) => item.file === "tests/i18n.test.ts"));
-  const smokes = plan.entries.filter((item) => item.browser);
+  assert.deepEqual(datingProblems(plan, today), []);
+  const { counted } = resolvePlan(plan, today);
+  assert.ok(counted.some((item) => item.file === "tests/i18n.test.ts"));
+  const smokes = counted.filter((item) => item.browser);
   assert.ok(smokes.length >= BROWSER_SMOKES.min && smokes.length <= BROWSER_SMOKES.max, smokes.map((item) => item.file).join(", "));
-  // Decision 85: curated high-signal product subset (<= 80 files covering i18n, 5 browser smokes, core contracts & per-vertical fast flows).
-  assert.ok(plan.entries.length >= 40 && plan.entries.length <= 80, `Decision 85 curated subset expects 40..80 entries, got ${plan.entries.length}`);
-  assert.ok(smokes.every((item) => /\.e2e\.test\.ts$/.test(item.file)), "the smokes are browser tests by name");
+  assert.ok(plan.entries.length <= 80, `Decision 85 allows at most 80 files, got ${plan.entries.length}`);
+  for (const item of plan.entries) {
+    assert.equal(isMacOnlyTest(repoRoot, item.file), false, item.file);
+    assert.equal(classifyFile(repoRoot, item.file).run, !item.browser, item.file);
+  }
+  // Ask the same dependency reader used by affected-tests which counted non-browser contracts reach each core area.
+  const packages = discoverPackages(repoRoot, listFiles(repoRoot));
+  const fast = buildTestIndex(repoRoot, counted.filter(item => !item.browser).map(item => item.file), packages);
+  for (const dir of ["apps/local-host", "packages/storage", "packages/plugin-runtime", "packages/plugin-sdk", "horizontal/agent-host"]) {
+    const owner = packages.find(item => item.dir === dir);
+    assert.ok(owner, dir);
+    assert.ok(fast.importing(owner.name).size || fast.underFolder(dir).size, `no fast contract reaches ${dir}`);
+  }
   // No file of the list is also run by a blocking job (one that verify needs): the subset adds to what those jobs check. What they run is read
   // from their steps in ci.yml and from the root package.json scripts those steps reach through `pnpm <script>` (blockingTestPatterns).
   const blocking = blockingJobs().map((name) => jobBlock(name)).join("\n");

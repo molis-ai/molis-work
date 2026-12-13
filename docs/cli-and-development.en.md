@@ -57,7 +57,7 @@ review-request | review-decide
 
 Each v1 command names its project with `--project <id|name>`, which finds the project's database in this Home's catalog (an id first; a name several projects share is refused with each of their ids), or with `--db PATH`. With `--db` the JSON carries the project's `project_id`; the CLI resolves a relative path against the working directory and refuses a missing path. There is no default. Supply input with `--json` or `--file payload.json`. `review-request` reads the original owner's current request, using `action` and `request_id` or an exact `reference`. After reviewing the choice, use `review-decide` with the returned reference, `choice_id`, a stable `request_key` and an optional note. The resident Host supplies the person's identity and records the management entry. Notes, reports, agreements, closure and resume use MCP or Web.
 
-The plugin author's four commands (`molis-work plugin create`, `dev`, `pack`, `install`) are documented in the [plugin development manual](platform/PLUGIN-DEVELOPMENT.md) (Chinese). `pack` checks as it packs and also reads the language files the Manifest declares in `ui.locales`: blocking errors fail the pack, while missing-translation advisories go into `locale_notes`.
+The plugin author's four commands (`molis-work plugin create`, `dev`, `pack`, `install`) are documented in the [plugin development manual](platform/PLUGIN-DEVELOPMENT.md) (Chinese). `dev` and `pack` reject missing translations and mismatched argument names across declared languages. This also applies to `pack` for content packs. Unused words and keys chosen at runtime appear in `locale_notes`.
 
 `molis-work plugin pack` checks Manifests, files, and declarations as it packs; when `state_machines` are declared, it prints the machine list (it reads the source directory only and never starts the plugin, see [elements.md](../skills/molis-plugin-dev/elements.md)).
 
@@ -191,7 +191,7 @@ Follow [Decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 ```bash
 # T0 · Single-package build and unit test (coding loop, no global slot)
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
-node --test tests/goals-example.test.ts
+node --test tests/goal-events-state.test.ts
 
 # T1 · Final pre-PR handoff (run once before opening PR): build, affected-tests, health:check, boundary:check, lint:ci, secrets:check
 pnpm t1
@@ -246,7 +246,7 @@ Scan for secrets before pushing: run `git fetch origin main`, then `pnpm secrets
 
 The Desktop payload contains root dist, production workspace dependencies, Runtime Skill, Node and vendor provenance/license assets, not a second business implementation. For npm, use `pnpm package:npm`: it builds the workspace and invokes Local Host tooling to stage `release/npm/*.tgz`. Pass an absolute output directory as its argument when needed. Direct npm/pnpm pack at the source root prints this command instead of producing an uninstallable workspace:* archive.
 
-The npm archive bundles required workspace and vendor JavaScript packages using their declared files. Consumers install registry dependencies normally, including target-platform PTY binaries; Node itself is not bundled and Node 24.15.x is required: project libraries use the SQLite that comes with it, and on another Node every plugin statement is refused, which the service says at start. In a new consumer directory run `npm install /absolute/archive.tgz` without skipping install scripts, then run `node tests/npm-distribution-smoke.mjs /absolute/consumer` from this repository. This checks the actual CLI, SQLite persistence, PTY, planning assets, Home installation and source-independent MCP handshake. The smoke script targets a Unix host; passing locally does not certify other platforms.
+The npm archive bundles required workspace and vendor JavaScript packages using their declared files. Consumers install registry dependencies normally, including target-platform PTY binaries; Node itself is not bundled and Node 24.15.x is required: project libraries use the SQLite that comes with it, and on another Node every plugin statement is refused, which the service says at start. In a new consumer directory run `npm install /absolute/archive.tgz` without skipping install scripts, then run `node tests/npm-distribution-smoke.mjs /absolute/consumer` from this repository. This checks the installed CLI, bundled dependency declarations, SQLite data after reopening, PTY output, Home installation and upgrade rollback, an MCP handshake while the source package is unavailable, and uninstall preview and confirmation. The smoke script targets a Unix host; passing locally does not certify other platforms.
 
 That sentence describes the current release; DV4's full release acceptance in a clean environment is still pending.
 

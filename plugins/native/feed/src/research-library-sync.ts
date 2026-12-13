@@ -33,7 +33,6 @@ export interface ResearchLibrarySyncPorts {
  */
 export async function syncResearchLibrary(ports: ResearchLibrarySyncPorts, source: FeedSourceRecord, input: FeedSourceSyncInput): Promise<FeedSourceSyncResult> {
   const { feed } = ports;
-  if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$/.test(input.idempotencyKey)) throw feedErrors.source_idempotency_required("同步需要 8–128 位幂等键");
   if (!source.enabled || source.status === "paused" || source.status === "disconnected") throw feedErrors.source_paused("来源已暂停，请先恢复");
   const beforeEffect = createFeedSourceSyncGuard(feed, source, input);
   // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).
@@ -73,7 +72,7 @@ export async function syncResearchLibrary(ports: ResearchLibrarySyncPorts, sourc
           occurredAt: entry.published_at, tags: [...entry.tags], attention: false,
           material: { material_id: `research-${hash(`${repository}:${entry.id}`).slice(0, 32)}`,
             canonical_url: entry.url, title: entry.title, source_name: source.name, published_at: entry.published_at,
-            preview: entry.body, content_hash: hash(entry.body), content_ref: `research:${entry.id}`,
+            preview: entry.body, content_hash: hash(entry.body), content_ref: null,
             content_available: false, content_type: "text/markdown", character_count: entry.body.length,
             captured_at: at, provenance: { ...entry.provenance } },
         });

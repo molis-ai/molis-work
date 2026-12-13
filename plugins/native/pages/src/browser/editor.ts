@@ -19,7 +19,7 @@ export function remember(page: PagesPage, record: PagesRecord) {
     const scroller = page.el(".pages-workspace"), top = scroller?.scrollTop;
     page.filling = true;
     try {
-      if (page.unshowable !== unsupported) page.Editor.setDoc(page.editor, unsupported ? page.Editor.emptyDoc() : record.body);
+      if (page.unshowable || unsupported) page.Editor.setDoc(page.editor, record.body);
       else if (!unsupported) page.Editor.absorb(page.editor, prior.body, record.body);
     } finally {
       page.filling = false;
@@ -181,7 +181,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
     if (sameRoom && page.editor && !page.unshowable) {
       Editor.absorb(page.editor, Editor.getDoc(page.editor), record.body);
     } else {
-      ensureEditor(page, page.unshowable ? Editor.emptyDoc() : record.body || Editor.emptyDoc());
+      ensureEditor(page, record.body || Editor.emptyDoc());
     }
   } finally {
     page.filling = false;
@@ -207,6 +207,10 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
       receiveTitle(title) {
         page.titleInput.value = page.titleEl.textContent = title;
         if (!page.roomReadOnly) queueSave(page);
+      },
+      storageFailed: () => {
+        page.statusEl.textContent = uiText.text("pages.error.save");
+        page.statusEl.dataset.mwState = "failed";
       },
       rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
     });

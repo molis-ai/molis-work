@@ -1,6 +1,6 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash } from "node:crypto";
-import { isTerminalAgentPhase, type AgentRunUsage, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunUsage, AgentRunView, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { submittedPlan } from "./plan-content.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -46,17 +46,17 @@ export function codingRunSummary(run: CodingRunView): CodingRunSummary {
   };
 }
 
-/** A settled round's summary never changes, so it is computed once; a live one is recomputed on every read. */
+/** Even a settled round can receive late usage. Share only concurrent reads, never a previous snapshot. */
 export function summaryCache() {
-  const settled = new Map<string, CodingRunSummary>();
+  const loading = new Map<string, Promise<CodingRunSummary>>();
   return {
     async read(session: string, refs: ReadonlyArray<AgentRunView["ref"]>, load: (ref: AgentRunView["ref"]) => Promise<CodingRunView>): Promise<CodingRunSummary[]> {
-      return Promise.all(refs.map(async ref => {
-        const key = `${session}:${ref.run_id}`, known = settled.get(key);
+      return Promise.all(refs.map(ref => {
+        const key = JSON.stringify([session, ref.run_id]), known = loading.get(key);
         if (known) return known;
-        const summary = codingRunSummary(await load(ref));
-        if (isTerminalAgentPhase(summary.phase)) settled.set(key, summary);
-        return summary;
+        const current = load(ref).then(codingRunSummary).finally(() => loading.delete(key));
+        loading.set(key, current);
+        return current;
       }));
     },
   };
@@ -72,6 +72,7 @@ export function summariesFingerprint(summaries: readonly CodingRunSummary[]): st
  */
 export interface CodingSessionUsage {
   rounds: number;
+  coverage: Record<"input" | "output" | "cached_input", AgentUsageCoverage>;
   tokens: { input: number; output: number; cached_input?: number };
   cost_usd?: number;
   /** Rounds whose usage is partly unknown or estimated. */
@@ -98,15 +99,30 @@ export function recordDigestUsage(context: PluginStartContext, sessionId: string
 }
 
 export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: CodingSessionUsage["digests"] | null): CodingSessionUsage {
-  let input = 0, output = 0, cached: number | undefined, cost: number | undefined, uncertain = 0;
+  const candidates = (field: keyof CodingSessionUsage["coverage"]) => {
+    let sum = 0, known = false, missing = false, estimated = false;
+    for (const usage of usages) {
+      const source = usage.coverage?.[field] ?? (usage.unavailable_reason ? "unknown" : "reported");
+      const value = usage.tokens[field];
+      if (source === "unknown" || value === undefined) { missing = true; continue; }
+      known = true;
+      sum += value;
+      if (source === "partial" || source === "partial-estimated") missing = true;
+      if (source === "estimated" || source === "partial-estimated") estimated = true;
+    }
+    if (digests?.calls && field !== "cached_input") { sum += digests.tokens[field]; known = true; }
+    const coverage: AgentUsageCoverage = !known ? "unknown" : missing ? estimated ? "partial-estimated" : "partial" : estimated ? "estimated" : "reported";
+    return { sum, coverage };
+  };
+  const input = candidates("input"), output = candidates("output"), cached = candidates("cached_input");
+  let cost: number | undefined, uncertain = 0;
   for (const usage of usages) {
-    input += usage.tokens.input; output += usage.tokens.output;
-    if (usage.tokens.cached_input !== undefined) cached = (cached ?? 0) + usage.tokens.cached_input;
     if (usage.cost_usd !== undefined) cost = (cost ?? 0) + usage.cost_usd;
-    if (usage.unavailable_reason) uncertain++;
+    if (usage.unavailable_reason || (usage.coverage && (usage.coverage.input !== "reported" || usage.coverage.output !== "reported"))) uncertain++;
   }
-  if (digests?.calls) { input += digests.tokens.input; output += digests.tokens.output; }
-  return { rounds: usages.length, tokens: { input, output, ...(cached === undefined ? {} : { cached_input: cached }) }, ...(cost === undefined ? {} : { cost_usd: cost }), uncertain_rounds: uncertain,
+  return { rounds: usages.length, tokens: { input: input.sum, output: output.sum, ...(cached.coverage === "unknown" ? {} : { cached_input: cached.sum }) },
+    coverage: { input: input.coverage, output: output.coverage, cached_input: cached.coverage },
+    ...(cost === undefined ? {} : { cost_usd: cost }), uncertain_rounds: uncertain,
     ...(digests?.calls ? { digests } : {}) };
 }
 

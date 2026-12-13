@@ -52,9 +52,10 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const declared = (table, key) => Object.prototype.hasOwnProperty.call(table, key) ? table[key] : "";
   // A plugin settings page's own address parameters (BL-543) come from its directory row: the Manifest declares them, the server
   // renders them as data-settings-address-*, and only the pages that declared some have them.
+  const settingsRows = () => [...document.querySelectorAll("[data-directory-panel=settings] [data-settings-section]")];
+  const settingsRow = (section) => settingsRows().find(row => row.dataset.settingsSection === section);
   const addressOf = (section) => {
-    const row = [...document.querySelectorAll("[data-directory-panel=settings] [data-settings-section]")]
-      .find((row) => row.dataset.settingsSection === section);
+    const row = settingsRow(section);
     return { query: row?.dataset.settingsAddressQuery || "", hash: row?.dataset.settingsAddressHash || "" };
   };
   const keptQuery = (search, defaults, extras, section) => {
@@ -231,8 +232,8 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       }
       const requestKey = fetchPath || section;
       // The same page is still loading (the cover was closed and opened again meanwhile): it is the place shown, so the cover says so.
-      if (loading?.key === requestKey) { host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : "")); return; }
-      const request = { key: requestKey };
+      if (loading?.path === requestKey) { host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : "")); return; }
+      const request = { path: requestKey };
       loading = request;
       host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : ""));
       const status = document.createElement("p");
@@ -363,9 +364,11 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     const slug = pathname.replace(/^\\/settings\\//, "").split("/")[0];
     if (!slug || slug === pathname) return "";
     if (declared(UNLISTED_ROWS, slug)) return UNLISTED_ROWS[slug];
-    const known = [...document.querySelectorAll("[data-directory-panel=settings] [data-settings-section]")]
-      .map((row) => row.dataset.settingsSection);
-    return known.includes(slug) ? slug : "";
+    const rows = settingsRows();
+    if (rows.some(row => row.dataset.settingsSection === slug)) return slug;
+    // A plugin's short address can pick a form only if this project has just one matching installation.
+    const forms = rows.filter(row => row.dataset.settingsFormOwner === slug);
+    return forms.length === 1 ? forms[0].dataset.settingsSection : "";
   };
   let opened = null;
   const covered = () => ["settings", "project-settings"].includes(host.coverKind?.() || "");
@@ -425,8 +428,9 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     opened = { kind: "settings", section };
     setDirectory?.("settings", true, true);
     setExclusive?.("settings");
-    if (section === "appearance" && pathname === "/settings/appearance") {
-      void globalSettings.loadSection("appearance");
+    if (settingsRow(section)?.dataset.settingsFormOwner || (section === "appearance" && pathname === "/settings/appearance")) {
+      // A form always loads with the workbench's own project, including after a direct address was redirected here.
+      void globalSettings.loadSection(section);
       return true;
     }
     // A page without a row (全部能力, 调用记录) opens under another's row but keeps what it reads itself.
@@ -444,8 +448,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       returns?.open(detail, opened.kind + " " + opened.section, wasOpen);
     } else returns?.refuse(detail.return_id);
   });
-  const knownGlobalSection = (section) => [...document.querySelectorAll("[data-directory-panel=settings] [data-settings-section]")]
-    .some((row) => row.dataset.settingsSection === section);
+  const knownGlobalSection = (section) => Boolean(settingsRow(section));
   document.addEventListener("molis-work:open-settings-section", (event) => {
     const section = event.detail?.section;
     if (event.detail?.scope === "project") {

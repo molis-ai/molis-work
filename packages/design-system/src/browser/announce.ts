@@ -1,5 +1,4 @@
 import type { AnnounceOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { readLocaleText } from "../ui-text-safe.js";
 
 /**
  * The page's one announcer: `window.molisAnnounce(text, { urgent })` reads `text` out once. A page keeps two regions for it, one
@@ -58,7 +57,11 @@ function speak(text: string, options?: AnnounceOptions): void {
     const words = queued(node) ?? [];
     node.removeAttribute(QUEUED);
     if (node.isConnected) {
-      node.textContent = words.join(readLocaleText("common.punctuation.semicolon", "; "));
+      node.replaceChildren(...words.map(text => {
+        const line = document.createElement("div");
+        line.textContent = text;
+        return line;
+      }));
       return;
     }
     // The page has replaced its body since: the words go ahead of whatever the region it has now is waiting to say.

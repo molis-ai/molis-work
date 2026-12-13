@@ -2,6 +2,7 @@ import { goalsPrompts } from "./prompts.js";
 import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } from "./sync-sections.js";
 import { ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_TREE_UI_CONTRIBUTION_ID } from "./tree-ui.js";
+import { goalPublication } from "./publication.js";
 import { GOALS_ACTIONS } from "./actions.js";
 import { GOALS_DATABASE } from "./project-database.js";
 import { goalsPresentation, goalsPresentationActions } from "./presentation.js";
@@ -13,8 +14,6 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 export { GOALS_PLUGIN_ID };
-/** What the project database stores for this Plugin. */
-export const GOALS_PROJECT_PLUGIN_ID = "goals";
 /** The one job Goals keeps: the board and the decision reminders catch up once when a project opens (it writes Attention, which only an action or a job may). */
 export const GOALS_CATCH_UP_JOB = "goals-catch-up";
 
@@ -53,7 +52,7 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
 export const goalsManifest: PluginManifest = {
   prompts: goalsPrompts,
   plugin_uuid: GOALS_PLUGIN_ID,
-  name: "Goals",
+  name: "Goals", name_text: { key: "goals.directory.name" },
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -64,6 +63,7 @@ export const goalsManifest: PluginManifest = {
   permissions: [
     { permission: "goals:read", reason: "读取项目里的目标、进展、关系与历史记录", reason_text: { key: "goals.permission.goals-read.reason" } },
     { permission: "goals:write", reason: "新建、更新和推进项目里的目标", reason_text: { key: "goals.permission.goals-write.reason" } },
+    { permission: "artifact:write", reason: "将所选目标固定为可发布的版本", reason_text: { key: "goals.permission.artifact-write.reason" } },
     { permission: "artifacts:read", reason: "读取与目标关联的成果版本", reason_text: { key: "goals.permission.artifacts-read.reason" } },
     { permission: "goals:decide", reason: "记录你对目标事项或结构提案的决定", reason_text: { key: "goals.permission.goals-decide.reason" } },
     { permission: "model:invoke", reason: "在你选择拆分时，从选中的内容拟定目标步骤", reason_text: { key: "goals.permission.model-invoke.reason" } },
@@ -81,7 +81,7 @@ export const goalsManifest: PluginManifest = {
   ],
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
   capabilities: { provides: [] },
-  actions: localizeManifestActions([...GOALS_ACTIONS, ...goalsPresentationActions], ACTION_TEXT),
+  actions: localizeManifestActions([...GOALS_ACTIONS, ...goalsPresentationActions, ...goalPublication.actions], ACTION_TEXT),
   presentation: goalsPresentation,
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
@@ -93,7 +93,8 @@ export const goalsManifest: PluginManifest = {
       "goals.history.read", "goals.relations.list", "goals.inputs.list", "goals.deliverables.list", "goals.artifact_inputs.list"] }],
   // The four kinds of edge Goals writes from a Goal to an exact version in the 成果库 (its inputs and deliverables, and the proposals
   // of either that a person confirms). `deliverable-actions.ts` writes them; the 成果库 reads them from here, by kind.
-  artifacts: { produces: [], consumes: [], links: [
+  push: { kinds: [{ ...goalPublication.push, local_refs: [{ path: "/links", on_push: "remap" }] }] },
+  artifacts: { produces: [goalPublication.produces], consumes: [], links: [
     { kind: "goal.input", role: "input" }, { kind: "goal.input.proposal", role: "input", proposal: true },
     { kind: "goal.output", role: "output" }, { kind: "goal.output.proposal", role: "output", proposal: true },
   ] },

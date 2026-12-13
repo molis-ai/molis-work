@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import fs from "node:fs";
 import path from "node:path";
 import { hostErrors } from "./host-errors.js";
@@ -105,7 +106,7 @@ export function readProjectReference(
     );
   }
   const content = fs.readFileSync(resolved.realFile);
-  if (content.includes(0) || content.toString("utf8").includes("\uFFFD")) {
+  if (content.includes(0) || !isUtf8(content)) {
     throw hostErrors.project_reference_invalid("Molis Work 只能打开项目内的文本引用");
   }
   return {

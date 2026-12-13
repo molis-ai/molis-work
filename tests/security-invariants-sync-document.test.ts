@@ -8,12 +8,14 @@ import { createSyncDocument, defineErrorCodes, parseSyncDocumentValue, readField
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
+const NOTES_PLUGIN_ID = '0420c694-8c8b-4234-8a69-735df17e0c58';
 type Data = { items: { id: string; body: string }[] };
 const errors = defineErrorCodes('fixture', { invalid: 'invalid', waiting: 'conflict', revoked: 'forbidden', unavailable: 'unavailable' });
 function fixture(storage?: SyncDocumentStorage) {
   let text: string | null = null, active = true, missing = false, bad = false, unavailable = false;
   const port = storage ?? { read: () => text, compareAndSet(expected, value) { if (expected !== text) return false; text = value; return true; } };
-  const open = () => createSyncDocument<Data>({ spaceId: 'personal:alice', storage: port,authorizeKey(){},
+  const open = (visibleKey?: string) => createSyncDocument<Data>({ spaceId: 'personal:alice', storage: port,
+    authorizeKey(_data, key) { if (visibleKey && key !== visibleKey) throw errors.revoked('outside project'); },
     authorize() { if (!active) throw errors.revoked('revoked'); }, initial: () => ({ items: [] }),
     validate(value) {
       if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)
@@ -21,7 +23,7 @@ function fixture(storage?: SyncDocumentStorage) {
         || new Set(value.items.map(row => row.id)).size !== value.items.length) throw errors.invalid('invalid facts');
       return value as Data;
     },
-    locate(data,key){return data.items.some(row=>row.id===key)?'/?openPlugin=sample&openItem='+encodeURIComponent(key):null;},
+    locate(data,key){return data.items.some(row=>row.id===key)?`/?openPlugin=${NOTES_PLUGIN_ID}&openItem=${encodeURIComponent(key)}`:null;},
     observe: data => new Map(data.items.map(row => [row.id, createHash('sha256').update(row.body).digest('hex')])),
     read(data, key) { if (bad) throw new SyntaxError('PRIVATE_DOCUMENT_SENTINEL'); if(unavailable&&key==='one')throw errors.unavailable('PRIVATE_ORIGINAL_PATH'); return data.items.find(row => row.id === key)?.body ?? null; },
     apply(data, key, value) {
@@ -114,7 +116,7 @@ test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the 
 
 test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects revoked and contended writes without replay', () => {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
-  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes',
+  const manifest: PluginManifest = { plugin_uuid: NOTES_PLUGIN_ID, name: 'Notes',
     publisher: { publisher_id: 'example' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   let active = true;
@@ -140,7 +142,7 @@ test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects re
 
 test('PCSYNC-16/25 owner location is read-only, unavailable for deleted content and rechecks authorization',()=>{
  const f=fixture();f.edit('one','local body');const before=f.raw();
- assert.equal(f.doc.replica.locate!('one'),'/?openPlugin=sample&openItem=one');assert.equal(f.raw(),before,'locating must not freeze or acknowledge content');
+ assert.equal(f.doc.replica.locate!('one'),`/?openPlugin=${NOTES_PLUGIN_ID}&openItem=one`);assert.equal(f.raw(),before,'locating must not freeze or acknowledge content');
  f.edit('one',null);assert.equal(f.doc.replica.locate!('one'),null);f.revoke();assert.throws(()=>f.doc.replica.locate!('one'),{code:'fixture.revoked'});
 });
 
@@ -256,4 +258,31 @@ test('a sync document reads a frozen upload past 100 MB: no byte cap of the SDK,
     changes: [{ key: 'notes/1', seq: 1 }], heads: [], outbox: [{ through: 1, operation: { operationId: 'op-1', key: 'notes/1', base: 0, value } }],
     conflicts: [], history: [] }, 'space-1', data => data);
   assert.equal(state.outbox.length, 1);
+});
+
+test('document recovery lists older visible versions even after other projects resolve conflicts', () => {
+  const f = fixture();
+  for (let revision = 1; revision <= 51; revision++) {
+    const key = revision === 1 ? 'mine' : 'other';
+    f.edit(key, 'local');
+    f.doc.replica.receive({ key, operationId: 'remote:' + revision, revision, base: 0, value: 'remote' });
+    f.doc.replica.resolve(key, 'remote', revision);
+  }
+  const scoped = f.open('mine').replica;
+  const versions = scoped.recoveries!();
+  assert.deepEqual(versions.map(row => row.key), ['mine']);
+  assert.equal(scoped.inspectRecovery!(versions[0]!.id)!.local, 'local');
+});
+
+test('waiting items outside the current project cannot block a ready change inside it', () => {
+  const f = fixture();
+  f.missing(true);
+  for (let revision = 1; revision <= 21; revision++) {
+    const key = revision === 21 ? 'mine' : 'other-' + revision;
+    f.doc.replica.receive({ key, operationId: 'remote:' + revision, revision, base: 0, value: 'received' });
+  }
+  f.missing(false);
+  f.open('mine').replica.retryWaiting!();
+  assert.deepEqual(f.open().read().items, [{ id: 'mine', body: 'received' }]);
+  assert.equal(f.open().replica.conflicts().length, 20);
 });

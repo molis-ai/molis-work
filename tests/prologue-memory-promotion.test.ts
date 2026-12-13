@@ -45,7 +45,8 @@ async function fixture(t: TestContext) {
   const promote = (candidate: { candidate_id: string; version: number }, id = "promote", signal?: AbortSignal) => bound().candidates.promote({
     scope: "project", owner: "project-a", candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: id,
     policy: promotion.policy, version: promotion.version, signal, meta });
-  return { bound, propose, promote, seen, behavior, memory, get adapter() { return adapter; }, revoke: () => { allowed = false; }, restore: () => { allowed = true; },
+  const published = () => adapter.memory!.withCaller({ ...caller, person: true }).list("project", "project-a");
+  return { bound, published, propose, promote, seen, behavior, memory, get adapter() { return adapter; }, revoke: () => { allowed = false; }, restore: () => { allowed = true; },
     withdraw: () => { currentSource = false; }, reopen: async () => { await adapter.close(); adapter = await open(); } };
 }
 
@@ -57,7 +58,7 @@ test("promotion bridges canonical sources, original identity and complete metada
   assert.deepEqual(f.seen.decide[0]?.desired, { kind: "create", change: { text: candidate.text, origin: candidate.origin, meta: { ...meta, approved_by: { by: "policy", policy: "molis.learning", version: 3 } } } });
   assert.deepEqual(f.seen.callers, [caller]);
   // The entry sits in the "assistant" namespace, which this caller (no plugin of its own) does not read; the person reads every namespace.
-  await f.reopen(); assert.equal((await f.adapter.memory!.withCaller({ ...caller, person: true }).list("project", "project-a"))[0]?.memory_id, entry.memory_id);
+  await f.reopen(); assert.equal((await f.published())[0]?.memory_id, entry.memory_id);
 });
 
 test("replacement is decided on the actual target and returns the SDK current version without changing identity", async t => {
@@ -73,20 +74,20 @@ test("replacement is decided on the actual target and returns the SDK current ve
 test("a hold or a failing decision never creates formal memory", async t => {
   const f = await fixture(t), candidate = await f.propose("hold"); f.behavior.decide = async () => "hold";
   await assert.rejects(f.promote(candidate), { code: "MEMORY_PROMOTION_HELD" });
-  assert.deepEqual(await f.bound().list("project", "project-a"), []);
+  assert.deepEqual(await f.published(), []);
   f.behavior.decide = async () => { throw new Error("private policy body"); };
   await assert.rejects(f.promote(candidate), error => { assert.doesNotMatch(String(error), /private policy body/); return true; });
-  await f.reopen(); assert.deepEqual(await f.bound().list("project", "project-a"), []);
+  await f.reopen(); assert.deepEqual(await f.published(), []);
 });
 
 test("a revoke or cancel while the App decides stops the commit, and callback mutation cannot change the bound caller", async t => {
   const f = await fixture(t), candidate = await f.propose("revoke"), abort = new AbortController();
   f.behavior.decide = async () => { f.seen.callers.at(-1)!.facts!.plugins![0] = "foreign"; f.revoke(); return "promote"; };
   await assert.rejects(f.promote(candidate, "revoke", abort.signal), { code: "MEMORY_SCOPE_DENIED" });
-  f.restore(); assert.deepEqual(await f.bound().list("project", "project-a"), []);
+  f.restore(); assert.deepEqual(await f.published(), []);
   const next = await f.propose("cancel"); f.behavior.decide = async () => { abort.abort(); return "promote"; };
   await assert.rejects(f.promote(next, "cancel", abort.signal), { code: "CANCELLED" });
-  assert.deepEqual(await f.bound().list("project", "project-a"), []);
+  assert.deepEqual(await f.published(), []);
   assert.equal(f.seen.callers[0]?.facts?.plugins?.[0], "foreign");
   assert.deepEqual(caller.facts?.plugins, ["assistant"]);
 });
@@ -97,7 +98,7 @@ test("unbound and foreign callers cannot invoke the App promotion callbacks", as
     operation_id: "bad-caller", policy: "molis.learning", version: 3, meta };
   await assert.rejects(f.adapter.memory!.candidates.promote(input), { code: "agent.capability_unavailable" });
   await assert.rejects(f.adapter.memory!.withCaller({ ...caller, actor_id: "outsider" }).candidates.promote(input), { code: "MEMORY_SCOPE_DENIED" });
-  assert.equal(f.seen.decide.length, 0); assert.deepEqual(await f.bound().list("project", "project-a"), []);
+  assert.equal(f.seen.decide.length, 0); assert.deepEqual(await f.published(), []);
 });
 
 
@@ -123,5 +124,5 @@ test("revoking the original invocation after candidate reservation prevents the 
   } });
   await assert.rejects(controlled.candidates.promote({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
     expected_version: candidate.version, operation_id: "revoked-invocation", policy: "molis.learning", version: 3, meta }), { code: "MEMORY_SCOPE_DENIED" });
-  assert.deepEqual(await f.bound().list("project", "project-a"), [], "current invocation authority guards the SDK commit");
+  assert.deepEqual(await f.published(), [], "current invocation authority guards the SDK commit");
 });

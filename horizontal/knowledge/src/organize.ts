@@ -89,6 +89,8 @@ export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog">, proj
 /** What the model is given for one piece: its title, its text (or each section's opening when it is long) and the section anchors. */
 export interface KnowledgeDraftInput {
   title: string; summary: string; text: string; sections: Array<{ anchor: string; title: string; offset?: number }>;
+  /** Total from this source revision when only a prefix of its anchors is shown. */
+  section_count?: number;
   material?: { id: string; delivery: "on-demand"; length: number; owner_truncated?: true };
 }
 interface DraftReader {
@@ -98,7 +100,7 @@ interface DraftReader {
 }
 /** What the model proposes. Anything outside these bounds is cut; a section anchor the piece does not have is dropped. */
 /** What a model wrote for one piece: only a title and a brief are certain; keywords and section notes may be missing or partial. */
-export interface KnowledgeDraft { title: string; brief: string; keywords?: string[]; sections?: Array<{ anchor?: string; summary?: string }> }
+export interface KnowledgeDraft { unstructured_reply?: true; title: string; brief: string; keywords?: string[]; sections?: Array<{ anchor?: string; summary?: string }> }
 export type KnowledgeWriter = (input: KnowledgeDraftInput, signal?: AbortSignal, beforeDispatch?: () => void, reader?: DraftReader) => Promise<KnowledgeDraft>;
 
 export interface KnowledgeSource { provider_id: string; plugin_id: string; source_key: string; state_required?: true }
@@ -187,16 +189,18 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
 
 /** Short pieces travel whole. A long piece has an initial preview and positions in the same revision for later reads. */
 export function draftInput(piece: KnowledgePiece): KnowledgeDraftInput {
-  const sections = piece.content.length >= OUTLINE_MIN_CHARS ? outlineOf(piece.content).slice(0, MAX_NOTES) : [];
+  const outline = piece.content.length >= OUTLINE_MIN_CHARS ? outlineOf(piece.content) : [];
+  const sections = outline.slice(0, MAX_NOTES);
   const long = piece.content.length > ORGANIZE_TEXT_CHARS;
   const heads = sections.length >= 2 ? sections.map(section => ({ anchor: section.anchor, title: section.title, ...(long ? { offset: section.start } : {}) })) : [];
+  const sectionInfo = { sections: heads, ...(outline.length > sections.length ? { section_count: outline.length } : {}) };
   const material = long ? { material: { id: "source", delivery: "on-demand" as const, length: piece.content.length, ...(piece.content_truncated ? { owner_truncated: true as const } : {}) } } : {};
   if (piece.content.length <= ORGANIZE_TEXT_CHARS || heads.length < 2) {
-    return { title: piece.title, summary: piece.summary, text: cutHead(piece.content, ORGANIZE_TEXT_CHARS), sections: heads, ...material };
+    return { title: piece.title, summary: piece.summary, text: cutHead(piece.content, ORGANIZE_TEXT_CHARS), ...sectionInfo, ...material };
   }
   const each = Math.max(200, Math.floor(ORGANIZE_TEXT_CHARS / sections.length));
   const text = cutHead(sections.map(section => `[${section.anchor}] ${cutHead(piece.content.slice(section.start, section.start + section.own), each)}`).join("\n\n"), ORGANIZE_TEXT_CHARS);
-  return { title: piece.title, summary: piece.summary, text, sections: heads, ...material };
+  return { title: piece.title, summary: piece.summary, text, ...sectionInfo, ...material };
 }
 
 /**
@@ -214,7 +218,7 @@ export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftIn
     outline.push({ anchor, title, summary });
   }
   const kept = (field: KnowledgeEditableField) => card.edited.includes(field);
-  const next: KnowledgeCardRecord = { ...card, outline, organized_revision: card.revision, state: "ready", error: null, organized_at: at,
+  const next: KnowledgeCardRecord = { ...card, outline, unstructured_reply: draft.unstructured_reply === true, organized_revision: card.revision, state: "ready", error: null, organized_at: at,
     title: kept("title") ? card.title : proposed.title, brief: kept("brief") ? card.brief : proposed.brief, keywords: kept("keywords") ? card.keywords : proposed.keywords };
   const suggestion: Partial<KnowledgeCardFields> = {};
   if (kept("title") && card.title !== proposed.title) suggestion.title = proposed.title;

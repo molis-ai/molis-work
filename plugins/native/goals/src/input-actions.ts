@@ -148,7 +148,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   };
   /** A fixed version, checked with the materials service as the caller before anything is written: it must be its own snapshot, readable now. */
   const bindFixed = async (caller: ActionExecutionContext, value: MaterialBinding) => {
-    const ref = value.ref as MaterialRef;
+    const ref = value.ref;
     if (ref.pin.mode !== "snapshot") throw new ActionError("actions.input_invalid", "这里只收平台资料固定下来的版本；跟着原文的资料请按对象关联");
     ports.read(() => requireGoal(value.goal_id));
     const read = await ports.readMaterial(caller, ref);
@@ -280,7 +280,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
         const { goal_id, binding_id, expected_old_digest, observed_new_digest, decision, note } = input;
         const { binding } = find(goal_id, binding_id, expected_old_digest);
         const target = proof.review.target;
-        if (!observed_new_digest || target.subject.kind !== "goal" || target.subject.id !== goal_id
+        if (target.subject.kind !== "goal" || target.subject.id !== goal_id
           || target.version !== sourceReviewVersion(binding, observed_new_digest)) throw stale();
         if (!inputs.acknowledgeSourceChange) throw new ActionError("actions.unavailable", "当前无法保存来源复核结果");
         const nextDigest = decision === "adopt_latest" ? observed_new_digest : null;

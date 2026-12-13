@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionView, WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -135,7 +136,7 @@ function mountWorkflows(options: {
         if (!handlers.size) {
           const allViews = async () => [...await runtime.actions.discover(), ...(options.getDynamicViews?.() ?? [])];
           const bindings = createWorkflowsActionHandlers(PROJECT, {
-            ...ownWorkflowsStores(run => run(unusedStore)),
+            ...ownWorkflowsStores(run => run(unusedStore)), fixedVersions: emptyFixedVersions,
             content: () => createWorkflowContentPorts(runtime.actions),
             actions: () => ({
               discover: allViews,

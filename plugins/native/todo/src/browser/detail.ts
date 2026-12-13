@@ -1,5 +1,4 @@
 import { setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { readTodoPages } from "./request.js";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
@@ -8,26 +7,26 @@ import { installWorks, renderHistory, renderLinks, renderSources, renderWorks } 
 import { installPops } from "./detail-pops.js";
 import { arrive, fitArea, fromLocalInput, make, toLocalInput } from "./dom.js";
 import { undoOf } from "./page.js";
-import type { DetailPayload, ItemPayload, TodoRow, TodoPage } from "./types.js";
+import type { DetailPayload, ItemPayload, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
 /** The material the Assistant is handed with a todo: its words, dates, who it waits on, notes, sources and links. */
 function todoMaterial(page: TodoPage, item: TodoItem) {
-  const sep = uiText.text("common.punctuation.label-separator");
-  const clause = uiText.text("common.punctuation.clause-separator");
+  const field = (key: string, value: string) => uiText.text("common.punctuation.label-value", { label: uiText.text(key), value });
   return {
-    title: `${uiText.text("todo.page.title")} ${uiText.text("common.punctuation.quoted", { value: item.title })}`,
+    title: uiText.text("todo.material.title", { title: item.title }),
     text: [
-      `${uiText.text("todo.field.what")}${sep}${item.title}`,
-      `${uiText.text("todo.field.status")}${sep}${page.statusName(item.status)}`,
-      item.due_date ? `${uiText.text("todo.field.due-date")}${sep}${item.due_date}${item.due_time ? ` ${item.due_time}` : ""}` : "",
-      item.planned_date ? `${uiText.text("todo.field.planned-date-long")}${sep}${item.planned_date}` : "",
-      item.waiting ? `${uiText.text("todo.field.waiting-who")}${sep}${item.waiting.who}${item.waiting.what ? `${clause}${item.waiting.what}` : ""}` : "",
-      item.notes ? `${uiText.text("todo.field.notes")}${sep}${item.notes}` : "",
+      field("todo.field.what", item.title),
+      field("todo.field.status", page.statusName(item.status)),
+      item.due_date ? field("todo.field.due-date", item.due_date + (item.due_time ? ` ${item.due_time}` : "")) : "",
+      item.planned_date ? field("todo.field.planned-date-long", item.planned_date) : "",
+      item.waiting ? field("todo.field.waiting-who", item.waiting.what ? uiText.text("todo.material.waiting", { who: item.waiting.who, what: item.waiting.what }) : item.waiting.who) : "",
+      item.notes ? field("todo.field.notes", item.notes) : "",
       ...item.sources.filter((source) => !source.manually_entered).map((source) =>
-        `${uiText.text("todo.source.title")}${sep}${source.title}${source.reason ? uiText.text("common.punctuation.in-parens", { value: source.reason }) : ""}${source.excerpt ? `\n${uiText.text("common.punctuation.quoted", { value: source.excerpt })}` : ""}`),
-      ...item.links.map((link) => `${uiText.text("todo.link.title")}${sep}${link.title}`),
+        field("todo.source.title", source.title + (source.reason ? uiText.text("common.punctuation.in-parens", { value: source.reason }) : ""))
+        + (source.excerpt ? `\n${uiText.text("common.punctuation.quoted", { value: source.excerpt })}` : "")),
+      ...item.links.map((link) => field("todo.link.title", link.title)),
     ].filter(Boolean).join("\n"),
   };
 }
@@ -142,6 +141,7 @@ export function installDetail(page: TodoPage): void {
   const adoptDetail = (payload: DetailPayload) => {
     if (state.selected?.id !== payload.item.id) historyDepth = 0;
     state.history = payload.history;
+    state.related = payload.related;
     state.backlinks = payload.backlinks;
     return payload.item;
   };
@@ -149,9 +149,8 @@ export function installDetail(page: TodoPage): void {
     const ticket = ++state.detailTicket;
     opening = ticket;
     try {
-      const [payload, pool] = await Promise.all([readItem(id), readTodoPages<TodoRow>(page.request, "/items?view=all").catch(() => undefined)]);
+      const payload = await readItem(id);
       if (ticket !== state.detailTicket) return;
-      if (pool) state.linkPool = pool;
       return payload;
     } finally { if (opening === ticket) opening = 0; }
   };
@@ -203,6 +202,7 @@ export function installDetail(page: TodoPage): void {
     } else if (payload.item.revision !== selected.revision || payload.item.reminder_acknowledged_at !== selected.reminder_acknowledged_at) {
       fillEditor(adoptDetail(payload));
     } else {
+      state.related = payload.related;
       state.backlinks = payload.backlinks;
       renderLinks(page, selected);
     }
@@ -256,6 +256,7 @@ export function installDetail(page: TodoPage): void {
         el.heading.textContent = item.title;
         paintOtherEdits(page);
         state.history = detail.history;
+        state.related = detail.related;
         state.backlinks = detail.backlinks || [];
         renderHistory(page);
         page.paintDraft();
@@ -301,7 +302,7 @@ export function installDetail(page: TodoPage): void {
     await page.load();
     if (state.selected && state.selected.id === id) await page.openDetail(id, true);
     const title = payload.item.title;
-    page.showNote(status === "done" ? uiText.text("todo.note.completed", { title }) : status === "open" ? uiText.text("todo.note.reopened", { title }) : uiText.text("todo.note.status-now", { title }) + page.statusName(status), { undo: undoOf(payload) });
+    page.showNote(status === "done" ? uiText.text("todo.note.completed", { title }) : status === "open" ? uiText.text("todo.note.reopened", { title }) : uiText.text("todo.note.status-now", { title, status: page.statusName(status) }), { undo: undoOf(payload) });
     if (state.selected?.id === id) {
       // In the open todo: who is being waited for is asked at once, and a completion is felt on the chip.
       if (status === "waiting") page.field("waiting.who").focus();

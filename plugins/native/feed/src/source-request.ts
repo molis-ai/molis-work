@@ -1,8 +1,9 @@
 import type { PluginSourceVocabulary, PublicFeedAddressedDefinition, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRecord } from "./projection.js";
-import type { FeedSourceProviders, RegisterFeedSourceInput } from "./source-ports.js";
-import { sha256, checkedQuery } from "./source-input.js";
+import type { FeedSourceRegistration } from "./action-schema.js";
+import type { FeedSourceProviders } from "./source-ports.js";
+import { checkedQuery } from "./source-input.js";
 const WEB_QUERY_DEFINITION_ID = "web-search";
 /** How many of a web query's first results Feed asks the platform to read the page of: Feed's own choice, the platform fixes none. */
 const WEB_QUERY_PAGES = 3;
@@ -18,11 +19,11 @@ export function addressedDefinition(vocabulary: Pick<PluginSourceVocabulary, "ad
   if (!definition) throw feedErrors.source_definition_unavailable("这种来源现在没有能读取它的集成");
   return definition.definition_id;
 }
-export function normalizeRegistration(input: RegisterFeedSourceInput, providers: FeedSourceProviders): {
+export function normalizeRegistration(input: FeedSourceRegistration, providers: FeedSourceProviders): {
   kind: string;
   definitionId: string;
   config: Record<string, unknown>;
-  configFingerprint: string;
+  matches(config: FeedSourceRecord["config"]): boolean;
   name: string;
   description: string;
 } {
@@ -35,19 +36,19 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       throw feedErrors.source_invalid_configuration("请填写 GitHub 仓库和研究来源 id");
     }
     return { kind: "research_library", definitionId: "research-library", config: { repository_input: repositoryInput, repository, research_source: researchSource },
-      configFingerprint: sha256(`${repository}\n${researchSource}`), name: input.name?.trim() || `研究库：${researchSource}`,
+      matches: c => c.repository === repository && c.research_source === researchSource, name: input.name?.trim() || `研究库：${researchSource}`,
       description: "读取 GitHub 研究库已发布成果，保留证据与限制；使用本机 Git 凭据。" };
   }
   if (input.kind === "rss") {
-    const definitionId = input.definition_id?.trim();
+    const definitionId = input.definition_id.trim();
     const catalog = providers.listCatalog().find((source) => source.sourceId === definitionId && source.enabled);
     if (!catalog) throw feedErrors.source_definition_unavailable("RSS 目录来源不存在");
     return {
       kind: "rss",
       definitionId: catalog.sourceId,
       config: { feed_url: catalog.feedUrl },
-      configFingerprint: sha256(catalog.sourceId),
-      name: catalog.name,
+      matches: () => true,
+      name: input.name?.trim() || catalog.name,
       description: "公开 RSS 来源；注册不联网，只在手动同步时读取。",
     };
   }
@@ -57,7 +58,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       kind: "web_query",
       definitionId: WEB_QUERY_DEFINITION_ID,
       config: { query },
-      configFingerprint: sha256(query),
+      matches: c => c.query === query,
       name: input.name?.trim() || `网页查询：${query}`,
       description: "固定公开网页查询；每次手动同步重新搜索，失败时不回退 Mock。",
     };
@@ -69,7 +70,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       kind: "youtube_channel",
       definitionId: providers.youtube.definitionId,
       config: { channel_input: input.channel_id.trim(), channel_id: channelId },
-      configFingerprint: sha256(channelId),
+      matches: c => c.channel_id === channelId,
       name: input.name?.trim() || "YouTube 公开频道",
       description: "YouTube 官方公开频道最近视频；不读取评论、字幕或账号数据。",
     };
@@ -80,7 +81,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
     kind: "custom_rss",
     definitionId: providers.customRss.definitionId,
     config: { feed_url_input: input.feed_url.trim(), feed_url: feedUrl },
-    configFingerprint: sha256(feedUrl),
+    matches: c => c.feed_url === feedUrl,
     name: input.name?.trim() || "自定义 RSS",
     description: "自定义 HTTPS RSS/Atom；无凭据、无 Cookie，不跟随跨主机跳转。",
   };

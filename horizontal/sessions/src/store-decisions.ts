@@ -341,6 +341,14 @@ export class SessionsDecisionStore {
     };
   }
 
+  previousAttribution(sessionKey: string): Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | null {
+    const row = this.db.prepare(`
+      SELECT previous_decision AS decision, previous_project_id AS project_id, previous_basis AS basis
+      FROM session_attributions WHERE session_key = ?
+    `).get(sessionKey);
+    return row as Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | undefined ?? null;
+  }
+
   allAttributionDecisions(): Map<string, StoredAttributionDecision> {
     const rows = this.db.prepare("SELECT * FROM session_attributions").all() as Record<string, unknown>[];
     const map = new Map<string, StoredAttributionDecision>();
@@ -370,6 +378,9 @@ export class SessionsDecisionStore {
       INSERT INTO session_attributions (session_key, decision, project_id, basis, revision, decided_by, decided_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
+        previous_decision = session_attributions.decision,
+        previous_project_id = session_attributions.project_id,
+        previous_basis = session_attributions.basis,
         decision = excluded.decision,
         project_id = excluded.project_id,
         basis = excluded.basis,

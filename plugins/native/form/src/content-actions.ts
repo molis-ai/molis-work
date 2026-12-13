@@ -4,7 +4,7 @@ import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions,
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { FormQuestionInput, FormRecord } from "./contract.js";
+import type { FixedForm, FormQuestionInput, FormRecord } from "./contract.js";
 import { formErrors } from "./error.js";
 import { type FormStores } from "./store.js";
 
@@ -17,7 +17,7 @@ export const formContentActions = {
   create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
 };
 
-export function formMarkdown(record: FormRecord): string {
+export function formMarkdown(record: FixedForm): string {
   const lines = [`# ${record.title}`];
   if (record.description) lines.push("", record.description);
   lines.push("");
@@ -103,6 +103,6 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
         }
       } finally { lifetime.dispose(); }
     },
-    create: ({ title }, caller) => write(caller, store => { const form = store.create({ title }); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
+    create: ({ title, request_id }, caller) => write(caller, store => { const form = store.createOnce(title, request_id); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
   });
 }

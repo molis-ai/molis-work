@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -18,6 +19,8 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
   const goals = new Map([["g-q4", "Q4 计划"], ["g-other", "别的目标"]]);
   const notes = new Map([["n1", ["g-q4"]]]);
   const feed: Array<WorkEvent & { goal_ids: string[] }> = [];
+  const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+  let held = false, reads = 0;
   const onGoals = (ids: readonly string[]) => ids.map(id => ({ kind: "goal", id }));
   const goalReader = defineSubjectContextAction("fixture.goal.read", "goal", "目标", []);
   const noteReader = defineSubjectContextAction("fixture.note.read", "note", "笔记", []);
@@ -27,8 +30,10 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     { ...goalReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: goals.get(id)!, content: "", attached_to: onGoals([id]) }); } },
     { ...noteReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; return subjectContext({ subject: { kind: "note", id }, revision: "1", title: id, content: "", attached_to: onGoals(notes.get(id) ?? []) }); } },
     { ...itemReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; const item = feed.find(row => row.subject.id === id)!; return subjectContext({ subject: { kind: "feed_item", id }, revision: "1", title: item.title, content: "", attached_to: onGoals(item.goal_ids) }); } },
-    { ...events, handle: (_c, input) => { const window = input as { from: string; to: string };
-      return { source: { surface: "feed", title: "Feed", icon: "rss" }, events: feed.filter(item => item.occurred_at >= window.from && item.occurred_at < window.to).map(({ goal_ids: _goals, ...event }) => event) }; } },
+    { ...events, handle: async (_c, input) => {
+      if (held) { reads++; entered.resolve(); await released.promise; }
+      const window = input as { from: string; to: string };
+      return { source: { surface: builtinPluginUuid("feed"), title: "Feed", icon: "rss" }, events: feed.filter(item => item.occurred_at >= window.from && item.occurred_at < window.to).map(({ goal_ids: _goals, ...event }) => event) }; } },
   ] });
   const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   let clock = new Date("2026-09-29T09:00:00.000Z");
@@ -49,13 +54,21 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     clock = new Date("2026-09-29T09:05:00.000Z");
     feed.push(item("a", "竞品发布了 Q4 路线图", "2026-09-29T09:01:00.000Z", ["g-q4"]), item("b", "午餐菜单", "2026-09-29T09:02:00.000Z", []),
       item("c", "另一个项目的周报", "2026-09-29T09:03:00.000Z", ["g-other"]));
-    assert.equal(await service.notices.scanNewMaterial(), 1, "only the item that shares the work's Goal");
+    held = true;
+    const first = service.notices.scanNewMaterial();
+    await Promise.race([entered.promise, first.then(() => assert.fail("the first scan did not enter the Feed owner"))]);
+    const second = service.notices.scanNewMaterial();
+    try { assert.equal(reads, 1, "only the first request may enter the owner"); }
+    finally { released.resolve(); }
+    assert.deepEqual(await Promise.all([first, second]), [1, 0], "only the item that shares the work's Goal");
+    held = false;
+    assert.equal(reads, 1, "the second scan was not run later");
+    assert.equal(service.notices.notices(null).length, 1);
+    assert.equal(service.notices.notices(null)[0]!.additional_count ?? 0, 0);
     // Each look leaves a record of how far it got in each project, for diagnostics; looks never overlap.
     const record = JSON.parse(store.setting("web-user", "material_scan") ?? "{}");
     assert.equal(record.raised, 1);
     assert.ok(record.finished_at && record.projects[0].sources >= 1 && record.projects[0].goals >= 1 && record.projects[0].events >= 1, JSON.stringify(record));
-    const overlapping = [service.notices.scanNewMaterial(), service.notices.scanNewMaterial()];
-    assert.equal((await Promise.all(overlapping))[1], 0, "a look already running is not joined by another");
     const [notice] = service.notices.notices(null);
     assert.equal(notice!.kind, "material");
     assert.match(noticeText(notice!), /Feed 有新内容「竞品发布了 Q4 路线图」，和这项工作关注的「Q4 计划」有关/);
@@ -74,7 +87,7 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     assert.match(noticeText(merged[0]!, "en"), /There is 1 more item\./u);
 
     // What the Assistant produced itself is not news to it.
-    service.outcomes.recordResult(work, { capability_id: "fixture.item.create", operation: "command", provider: { kind: "plugin", provider_id: "feed", title: "Feed" },
+    service.outcomes.recordResult(work, { capability_id: "fixture.item.create", operation: "command", provider: { kind: "plugin", provider_id: builtinPluginUuid("feed"), title: "Feed" },
       action: { ...itemReader.action, kind: "operation", effect: "local_write" }, availability: { available: true } }, {}, { id: "e", revision: "1" }, false);
     feed.push(item("e", "助理自己写的 Q4 摘要", "2026-09-29T09:16:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:20:00.000Z");
@@ -83,11 +96,11 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     // Settling the merged notice settles all of that work's; a rule can keep new material quiet.
     assert.equal(service.notices.settleNotices({ notice_id: merged[0]!.notice_id }, "seen"), 2);
     assert.deepEqual(service.notices.notices(null), []);
-    service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "写文档时不要提醒" });
+    service.followUps.saveRule({ kind: "quiet", surfaces: [builtinPluginUuid("pages")], except: [], label: "写文档时不要提醒" });
     feed.push(item("f", "Q4 客户反馈", "2026-09-29T09:21:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:25:00.000Z");
     await service.notices.scanNewMaterial();
-    assert.equal(service.notices.notices("pages")[0]!.held?.label, "写文档时不要提醒");
+    assert.equal(service.notices.notices(builtinPluginUuid("pages"))[0]!.held?.label, "写文档时不要提醒");
 
     // A work idle for more than a week is not watched; the Host being away for long does not replay the backlog.
     clock = new Date("2026-10-07T09:30:00.000Z");

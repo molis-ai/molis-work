@@ -7,8 +7,8 @@ import {
   defineErrorCodes,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
@@ -67,7 +67,7 @@ export interface PageInstallView {
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
-  predecessor?: { plugin_id: string; name: string; has_grants: boolean };
+  predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -104,9 +104,7 @@ export async function pagePackageInstall(
   if (
     body?.operation === "preview" &&
     keys.length === 2 &&
-    body.bundle &&
-    typeof body.bundle === "object" &&
-    !Array.isArray(body.bundle)
+    isRecord(body.bundle)
   ) {
     const client = await sheetClient(context, project, page);
     const shown = await client.invoke(pluginInstallActions.preview, { bundle: body.bundle });
@@ -182,7 +180,7 @@ export async function pagePackageInstall(
           .catch(() => undefined);
     return {
       ...done,
-      ...(release ? { open_surface: installedStageSurface(release) } : {}),
+      ...(release ? { open_surface: release.pluginId } : {}),
     };
   }
   throw invalid("安装单请求无效");

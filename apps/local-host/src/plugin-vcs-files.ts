@@ -276,12 +276,11 @@ export async function writeReviewedFiles(root: string, files: readonly VcsReview
       const temporary = path.join(path.dirname(target), `.molis-vcs-${randomBytes(8).toString("hex")}`);
       const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, file.after_mode === "100755" ? 0o755 : 0o644);
       try {
-        await handle.writeFile(file.after_text);
-        await handle.chmod(file.after_mode === "100755" ? 0o755 : 0o644);
-        await handle.sync();
-      }
-      finally { await handle.close(); }
-      try {
+        try {
+          await handle.writeFile(file.after_text);
+          await handle.chmod(file.after_mode === "100755" ? 0o755 : 0o644);
+          await handle.sync();
+        } finally { await handle.close(); }
         await current(file);
         await rename(temporary, target);
       }

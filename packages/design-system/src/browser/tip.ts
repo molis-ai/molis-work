@@ -33,7 +33,7 @@ function cutText(node: Element, at?: Element | null): string {
   for (let up = at ?? null; up && node.contains(up) && !el; up = up.parentElement) if (isCut(up)) el = up;
   // A row is looked into only so deep: a whole card is not a name.
   el ??= [node, ...[...node.querySelectorAll("*")].slice(0, 60)].find(isCut) ?? null;
-  return el?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  return el?.textContent?.trim() ?? "";
 }
 function labelFor(node: HTMLElement): string {
   if (node.matches(".navigator-project-selector")) return node.querySelector("strong")?.textContent?.trim() || node.getAttribute("aria-label") || "";
@@ -82,7 +82,7 @@ function hide() {
   lastHidden = Date.now();
 }
 function queue(node: HTMLElement, wait: number, at?: Element | null) {
-  if (owner === node && tip.textContent?.startsWith(textFor(node, at)[0])) return;
+  if (owner === node && tip.firstChild?.textContent === textFor(node, at)[0]) return;
   hide();
   waiting = node;
   timer = window.setTimeout(() => show(node, at), Date.now() - lastHidden < 500 ? 0 : wait);

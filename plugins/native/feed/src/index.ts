@@ -1,6 +1,6 @@
 export { feedRuleActions, createFeedRuleHandlers, type FeedRulePreview, type FeedJudgmentChoice, type FeedJudgmentCatalog } from "./rule-actions.js";
 export { feedItemActions, createFeedItemHandlers, promoteOffered, FEED_ITEM_ACTIONS, type FeedItemActionPorts, type FeedItemResult, type FeedPromoteResult } from "./item-actions.js";
-export { feedSourceActions, createFeedSourceHandlers, FEED_SOURCE_ACTIONS, type FeedSourceActionPorts, type FeedSourceRegistration, type FeedSourceRegistered } from "./source-actions.js";
+export { feedSourceActions, createFeedSourceHandlers, FEED_SOURCE_ACTIONS, type FeedSourceActionPorts, type FeedSourceRegistered } from "./source-actions.js";
 
 export * from "./routes.js";
 export * from "./ui.js";
@@ -28,7 +28,8 @@ export {
   parseFeedOutRulePatch,
   parseFeedOutRuleWrite,
 } from "./out-rules.js";
-export type { FeedArtifactProducer, FeedOutRuleWrite } from "./out-rules.js";
+export type { FeedArtifactProducer } from "./out-rules.js";
+export type { AddFeedAccountSourceInput, FeedOutRuleWrite, FeedSourceRegistration, UpdateFeedSourceInput } from "./action-schema.js";
 
 
 export { FeedSourceService } from "./source-service.js";
@@ -51,7 +52,7 @@ export { promoteFeedItemToGoal, feedGoalsThroughDirectory, type FeedGoalPromotio
 export { createFeedRouteHandlers } from "./route-handlers.js";
 export { feedSourceCatalog } from "./source-catalog.js";
 export type { FeedRouteHandlerPorts } from "./route-handler-ports.js";
-export { FEED_PLUGIN_ID, FEED_PROJECT_PLUGIN_ID, feedManifest } from "./manifest.js";
+export { FEED_PLUGIN_ID, feedManifest } from "./manifest.js";
 export { feedSync, feedRuleCollection, feedRuleTracking } from "./replication.js";
 export { FEED_ACTION_PERMISSIONS } from "./runtime-actions.js";
 

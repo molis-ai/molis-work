@@ -5,8 +5,8 @@ import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/mol
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, isJoinedHomeDock, openFunctionsService, projectDockChoices, projectDockRecord, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { hostAssetEditPermission } from "./board-permission.js";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { holdAssetEditPermission } from "./board-permission.js";
 
 type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; scenes: ActionSceneClient; projectId?: string };
 
@@ -17,8 +17,8 @@ type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; s
  * so a delete asks `local_write` too; the delete itself stays destructive where the action is dispatched. Only an `allow` lets it
  * through; a prompt, a refusal, a check that throws, or a Host without a permission service is a refusal.
  */
-export function hostJudgmentRuleEditPermission(service: UnifiedPermissionService | undefined): (id: string, caller: ActionCallContext) => boolean {
-  return hostAssetEditPermission(service, "judgment-rule");
+export function hostJudgmentRuleEditPermission(service: LocalPermissionService | undefined): FunctionsActionPorts["holdEdit"] {
+  return holdAssetEditPermission(service, "judgment-rule");
 }
 
 /** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */
@@ -33,9 +33,9 @@ export class SystemFunctionsActions {
   readonly read: FunctionsActionPorts["read"] = operation => operation(this.service());
 
   constructor(private readonly registry: ActionRegistryPort, private readonly home: string, private readonly options: FunctionsHostOptions, context: FunctionContext,
-    permissions: UnifiedPermissionService | undefined) {
+    permissions: LocalPermissionService | undefined) {
     this.ports = {
-      mayEdit: hostJudgmentRuleEditPermission(permissions),
+      holdEdit: hostJudgmentRuleEditPermission(permissions),
       read: this.read,
       run: async operation => operation(this.service()),
       credentialAvailable: () => functionsCredentialConfigured(home, options), connectionStatus: () => functionsConnectionSnapshot(home, options),
@@ -109,14 +109,14 @@ export class SystemFunctionsActions {
       },
       definitions: [...management.definitions, ...Object.values(functionContextActions)],
       handlers: [...management.handlers,
-        { ...functionContextActions.history, handle: caller => {
+        bindActionHandler(functionContextActions.history, (_input, caller) => {
           const { projectId } = context(caller);
           return { judgments: this.ports.read(service => service.listJudgments()).filter(row => caller.project_id
             ? row.subject.project_id === caller.project_id || (projectId !== undefined && row.subject.project_id === projectId)
             : !row.subject.project_id) };
-        } },
-        { ...functionContextActions.targets, handle: async (caller, input) => {
-          const record = this.ports.read(service => service.get((input as { id: string }).id));
+        }),
+        bindActionHandler(functionContextActions.targets, async (input, caller) => {
+          const record = this.ports.read(service => service.get(input.id));
           const { actions, scenes } = context(caller);
           const nested = retainActionAuthority(caller, { ...functionContextActions.targets, provider_id: FUNCTIONS_PROVIDER_ID });
           const [directory, consumers] = await Promise.all([actions.discover(nested), scenes.discoverScenes(nested)]);
@@ -129,7 +129,7 @@ export class SystemFunctionsActions {
             return result.targets;
           }));
           return { targets: targets.flat() };
-        } },
+        }),
         bindActionHandler(functionContextActions.configure, async (args, caller) => {
           const record = this.ports.read(service => service.get(args.id));
           const { actions, scenes } = context(caller);
@@ -143,16 +143,16 @@ export class SystemFunctionsActions {
               ...(args.expected_revision !== undefined ? { expected_revision: args.expected_revision } : {}) });
           return { ok: true };
         }),
-        { ...functionContextActions.catalog, handle: async caller => {
+        bindActionHandler(functionContextActions.catalog, async (_input, caller) => {
           const { actions, scenes } = context(caller);
           const [directory, consumers] = await Promise.all([actions.discover(caller), scenes.discoverScenes(caller)]);
           return { catalog: liveHostJudgmentRuleAuthoringCatalog(directory, consumers) };
-        } },
-        { ...functionContextActions.usages, handle: async (caller, input) => {
-          const record = this.ports.read(service => service.get((input as { id: string }).id));
+        }),
+        bindActionHandler(functionContextActions.usages, async (input, caller) => {
+          const record = this.ports.read(service => service.get(input.id));
           const { scenes } = context(caller);
           return { usages: await scenes.usages(caller, { ...ruleFunctionAction(record), provider_id: FUNCTIONS_PROVIDER_ID }) };
-        } },
+        }),
       ],
     });
   }

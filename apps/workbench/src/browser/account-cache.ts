@@ -5,6 +5,7 @@ export const ONBOARDING_UPLOADS_DB = 'molis-onboarding-uploads';
 export interface AccountStorageEntry {
   readonly kind: 'draft' | 'state';
   readonly match: (key: string) => boolean;
+  readonly emptyValue?: string;
 }
 
 const prefixEntry = (kind: 'draft' | 'state', prefix: string): AccountStorageEntry => ({
@@ -29,10 +30,10 @@ const exactStateKeys = new Set([
 export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   // Browser-only drafts: partitioned, cleared on account leave, and counted by hasDrafts().
   prefixEntry('draft', 'molis-review-feedback:'),
-  prefixEntry('draft', 'molis.characters.drafts:'),
+  { ...prefixEntry('draft', 'molis.characters.drafts:'), emptyValue: '{}' },
   prefixEntry('draft', 'molis.discussion.draft:'),
   prefixEntry('draft', 'molis-connectors-draft:'),
-  prefixEntry('draft', 'molis.work-line.parked:'),
+  { ...prefixEntry('draft', 'molis.work-line.parked:'), emptyValue: '[]' },
   scopedNameEntry('draft', 'molis.assistant.new-draft'),
   prefixEntry('draft', 'molis.assistant.event-draft:'),
   prefixEntry('draft', 'molis.assistant.talk-draft:'),
@@ -56,7 +57,8 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
 ];
 
 export const isAccountStorageOwned = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.match(key));
-export const isAccountDraftKey = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.kind === 'draft' && entry.match(key));
+const draftEntry = (key: string) => ACCOUNT_STORAGE_ENTRIES.find(entry => entry.kind === 'draft' && entry.match(key));
+export const isAccountDraftKey = (key: string): boolean => !!draftEntry(key);
 const owned = isAccountStorageOwned;
 
 /**
@@ -216,11 +218,12 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
     return track((async () => {
     await Promise.allSettled(writes);
     if (revoked) return false;
-    const nonempty = (value: string | null) => !!value && !['', '{}', '[]', 'null'].includes(value.trim());
     for (const area of [localStorage, sessionStorage]) for (const physicalKey of Object.keys(area)) {
       if (!physicalKey.startsWith(prefix)) continue;
-      const key = physicalKey.slice(prefix.length);
-      if (isAccountDraftKey(key) && nonempty(get.call(area, physicalKey))) return true;
+      const entry = draftEntry(physicalKey.slice(prefix.length));
+      if (!entry) continue;
+      const value = get.call(area, physicalKey)?.trim();
+      if (value && value !== entry.emptyValue) return true;
     }
     // Before the tombstone's delete settles, a cache under this scope is the earlier page's, not a draft of this one.
     if (globalThis.caches && !reused) for (const name of await caches.keys()) {

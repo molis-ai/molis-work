@@ -9,7 +9,8 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import type { StartThreadReply, ThreadReplyStatus } from "./assistant-thread-types.js";
+import type { StartThreadReply } from "./assistant-action-schema.js";
+import type { ThreadReplyStatus } from "./assistant-thread-types.js";
 
 interface ThreadPorts {
   actorId: string;

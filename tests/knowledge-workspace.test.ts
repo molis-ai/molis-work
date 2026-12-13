@@ -29,6 +29,12 @@ test("PMAT-13 knowledge.glob lists matching files in the linked folder and skips
   assert.deepEqual(found.files.map(file => file.path).sort(), ["src/index.ts", "src/lib/util.ts"]);
   assert.deepEqual(found.files[0]!.subject.kind, "workspace_file");
   assert.equal(found.more, false);
+  const many = Array.from({ length: 32 }, (_, index) => "other" + index);
+  const expanded = await f.knowledge.glob(f.access(f.agent()), { pattern: "src/{" + [...many, "index.ts"].join(",") + "}" });
+  assert.deepEqual(expanded.files.map(file => file.path), ["src/index.ts"]);
+  assert.equal(expanded.more, false);
+  const product = await f.knowledge.glob(f.access(f.agent()), { pattern: "{a,b}".repeat(10) });
+  assert.equal(product.more, true, "a bounded expansion must not report an exhaustive miss");
   const named = await f.knowledge.glob(f.access(f.agent()), { pattern: "node_modules/**/*.ts" });
   assert.deepEqual(named.files.map(file => file.path), ["node_modules/dep/index.ts"], "a skipped folder is entered when the pattern names it");
   const dot = await f.knowledge.glob(f.access(f.agent()), { pattern: ".github/*" });

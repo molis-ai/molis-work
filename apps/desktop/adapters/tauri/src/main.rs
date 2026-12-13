@@ -45,7 +45,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{
     image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{
+        AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
+        WINDOW_SUBMENU_ID,
+    },
     tray::TrayIconBuilder,
     webview::PageLoadEvent,
     Emitter, Manager, State, Url, WindowEvent,
@@ -486,10 +489,15 @@ fn change_zoom(app: &tauri::AppHandle, menu_id: &str) {
     }
 }
 
-/// The app menu: the system's own, with the zoom commands added to its View menu.
-fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
-    let handle = app.handle();
-    let menu = Menu::default(handle)?;
+/// The app menu in the interface language: the commands of Tauri's default menu, every title read from the
+/// dictionary, with the zoom commands in View. Built at start and again when the page changes the language.
+fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let info = handle.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
     let zoom_in = MenuItem::with_id(
         handle,
         "zoom_in",
@@ -511,29 +519,102 @@ fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         Some("CmdOrCtrl+0"),
     )?;
-    let view = menu
-        .items()?
-        .into_iter()
-        .filter_map(|item| item.as_submenu().cloned())
-        .find(|submenu| submenu.text().is_ok_and(|text| text == "View"));
-    match view {
-        Some(view) => view.insert_items(
-            &[
-                &actual,
-                &zoom_in,
-                &zoom_out,
-                &PredefinedMenuItem::separator(handle)?,
-            ],
-            0,
-        )?,
-        None => menu.append(&Submenu::with_items(
-            handle,
-            text(words::APP_VIEW),
-            true,
-            &[&actual, &zoom_in, &zoom_out],
-        )?)?,
-    }
-    app.set_menu(menu)?;
+    let separator = || PredefinedMenuItem::separator(handle);
+    Menu::with_items(
+        handle,
+        &[
+            #[cfg(target_os = "macos")]
+            &Submenu::with_items(
+                handle,
+                info.name.clone(),
+                true,
+                &[
+                    &PredefinedMenuItem::about(
+                        handle,
+                        Some(text(words::APP_MENU_ABOUT)),
+                        Some(about),
+                    )?,
+                    &separator()?,
+                    &PredefinedMenuItem::services(handle, Some(text(words::APP_MENU_SERVICES)))?,
+                    &separator()?,
+                    &PredefinedMenuItem::hide(handle, Some(text(words::APP_MENU_HIDE)))?,
+                    &PredefinedMenuItem::hide_others(
+                        handle,
+                        Some(text(words::APP_MENU_HIDE_OTHERS)),
+                    )?,
+                    &separator()?,
+                    &PredefinedMenuItem::quit(handle, Some(text(words::APP_MENU_QUIT)))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                handle,
+                text(words::APP_MENU_FILE),
+                true,
+                &[&PredefinedMenuItem::close_window(
+                    handle,
+                    Some(text(words::APP_MENU_CLOSE_WINDOW)),
+                )?],
+            )?,
+            &Submenu::with_items(
+                handle,
+                text(words::APP_MENU_EDIT),
+                true,
+                &[
+                    &PredefinedMenuItem::undo(handle, Some(text(words::APP_MENU_UNDO)))?,
+                    &PredefinedMenuItem::redo(handle, Some(text(words::APP_MENU_REDO)))?,
+                    &separator()?,
+                    &PredefinedMenuItem::cut(handle, Some(text(words::APP_MENU_CUT)))?,
+                    &PredefinedMenuItem::copy(handle, Some(text(words::APP_MENU_COPY)))?,
+                    &PredefinedMenuItem::paste(handle, Some(text(words::APP_MENU_PASTE)))?,
+                    &PredefinedMenuItem::select_all(
+                        handle,
+                        Some(text(words::APP_MENU_SELECT_ALL)),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_items(
+                handle,
+                text(words::APP_VIEW),
+                true,
+                &[
+                    &actual,
+                    &zoom_in,
+                    &zoom_out,
+                    &separator()?,
+                    &PredefinedMenuItem::fullscreen(
+                        handle,
+                        Some(text(words::APP_MENU_FULL_SCREEN)),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(
+                handle,
+                WINDOW_SUBMENU_ID,
+                text(words::APP_MENU_WINDOW),
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(handle, Some(text(words::APP_MENU_MINIMIZE)))?,
+                    &PredefinedMenuItem::maximize(handle, Some(text(words::APP_MENU_ZOOM)))?,
+                    &separator()?,
+                    &PredefinedMenuItem::close_window(
+                        handle,
+                        Some(text(words::APP_MENU_CLOSE_WINDOW)),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(
+                handle,
+                HELP_SUBMENU_ID,
+                text(words::APP_MENU_HELP),
+                true,
+                &[],
+            )?,
+        ],
+    )
+}
+
+fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
+    app.set_menu(app_menu(app.handle())?)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
         if matches!(id, "zoom_in" | "zoom_out" | "zoom_reset") {
@@ -774,6 +855,7 @@ fn native_set_locale(
     }
     let mut language = state.locale.lock().map_err(|error| error.to_string())?;
     let status_kind = state.current_status();
+    let revision = language.revision;
     let result = language.accept(document, sequence, projection, |locale| {
         update_tray_menu(&app, state.inner(), locale)?;
         let (title, tooltip) = locale.status(status_kind);
@@ -783,6 +865,11 @@ fn native_set_locale(
         native_language::set_current(language.displayed.clone());
         #[cfg(target_os = "macos")]
         drop_wheel_macos::refresh_labels();
+        if language.revision != revision {
+            if let Err(error) = app_menu(&app).and_then(|menu| app.set_menu(menu)) {
+                eprintln!("app menu not rebuilt in the new language: {error}");
+            }
+        }
     }
     result
 }
@@ -874,7 +961,7 @@ async fn platform_choose_file(app: tauri::AppHandle) -> Result<Option<ShelfFound
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        Err(text(words::APP_CHOOSING_FILE_ISNT_SUPPORTED_ON).into())
+        Err(text(words::OTHER_PLATFORM_CHOOSING_FILE).into())
     }
 }
 
@@ -924,7 +1011,7 @@ async fn shelf_find_files(query: String) -> Result<Vec<ShelfFoundFile>, String> 
 
 fn shelf_find_files_blocking(query: String) -> Vec<ShelfFoundFile> {
     let needle = query.trim();
-    if needle.chars().count() < 2 {
+    if needle.is_empty() {
         return Vec::new();
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
@@ -1059,7 +1146,7 @@ fn files_copy_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Resul
     #[cfg(not(target_os = "macos"))]
     {
         let _ = files;
-        Err(text(words::APP_COPYING_FILES_ISNT_SUPPORTED_ON).into())
+        Err(text(words::OTHER_PLATFORM_COPYING_FILES).into())
     }
 }
 
@@ -1081,7 +1168,7 @@ async fn files_drag_out(
             #[cfg(not(target_os = "macos"))]
             {
                 let _ = (&app, files, item_ids);
-                Err(text(words::APP_DRAGGING_FILES_OUT_ISNT_SUPPORTED).into())
+                Err(text(words::OTHER_PLATFORM_DRAGGING_FILES_OUT).into())
             }
         })
     })
@@ -1333,8 +1420,37 @@ fn main() {
         }
     };
     native_language::init_from_home(&home);
+    // B-02: use Tauri's normal resource resolver before native setup. The Host and
+    // WebKit start together. Only the main thread can grant capabilities and navigate.
+    let context = tauri::generate_context!();
+    let resource_dir =
+        tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default()).ok();
+    let service = WebServiceState::default();
+    let state = service.clone();
+    let (window_ready, window) = std::sync::mpsc::channel::<tauri::AppHandle>();
+    desktop_config::defer_startup_writes(&home);
+    thread::spawn(move || {
+        let started = start_molis_work_web(resource_dir.as_deref(), &state);
+        // Confirmed exit owns both child shutdown and the final settings write.
+        if state.shutting_down.load(Ordering::Acquire) {
+            return;
+        }
+        if let Err(error) = desktop_config::flush_startup_writes() {
+            eprintln!("{error}");
+        }
+        let Ok(starting) = window.recv() else {
+            stop_owned_web_service(&state);
+            return;
+        };
+        let shown = starting.clone();
+        let _ = starting.run_on_main_thread(move || {
+            refresh_tray_quit_item(&shown);
+            show_molis_work_web(&shown, started);
+            start_web_health_monitor(shown, resource_dir);
+        });
+    });
     let app = tauri::Builder::default()
-    .manage(WebServiceState::default())
+    .manage(service)
     .manage(TrayState::for_home(&home))
     .manage(context_directories::ContextDirectoryState::default())
     .manage(runtime::RuntimeState::default())
@@ -1387,6 +1503,7 @@ fn main() {
       install_app_menu(app)?;
       build_main_window(app)?;
       install_molis_work_tray(app)?;
+      let _ = window_ready.send(app.handle().clone());
       if let Some(instance) = instance {
         let handle = app.handle().clone();
         instance.listen(move || {
@@ -1405,19 +1522,6 @@ fn main() {
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");
       }
-      // B-02: the window is up at once with its placeholder page; the local service is installed, started and waited for on a
-      // thread of its own, so the first frame never waits on it. The result comes back to the main thread to grant and navigate.
-      let starting = app.handle().clone();
-      thread::spawn(move || {
-        let resource_dir = starting.path().resource_dir().ok();
-        let started = start_molis_work_web(resource_dir.as_deref(), starting.state::<WebServiceState>().inner());
-        let shown = starting.clone();
-        let _ = starting.run_on_main_thread(move || {
-          refresh_tray_quit_item(&shown);
-          show_molis_work_web(&shown, started);
-          start_web_health_monitor(shown.clone(), resource_dir);
-        });
-      });
       Ok(())
     })
     .on_page_load(|window, payload| {
@@ -1483,7 +1587,7 @@ fn main() {
         }
       }
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("error while building Molis Work desktop");
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
@@ -1506,12 +1610,20 @@ fn main() {
             }
         }
         if matches!(event, tauri::RunEvent::Exit) {
-            web_identity::clear_verified_process_id();
             let web_service = app.state::<WebServiceState>();
-            web_service.shutting_down.store(true, Ordering::Release);
-            stop_owned_web_service(web_service.inner());
+            finish_desktop_exit(web_service.inner());
         }
     });
+}
+
+// ExitRequested can still be cancelled. On confirmed exit, stop the child
+// before writing the last placement, even if the startup thread never returned.
+fn finish_desktop_exit(web_service: &WebServiceState) {
+    web_service.shutting_down.store(true, Ordering::Release);
+    stop_owned_web_service(web_service);
+    if let Err(error) = desktop_config::flush_startup_writes() {
+        eprintln!("{error}");
+    }
 }
 
 #[cfg(test)]

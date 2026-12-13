@@ -51,6 +51,7 @@ export interface WorkRecordsState {
   preview: ObservationCleanupPreview | null;
   previewScope?: import("@molis-ai/molis-work-contracts/services/observation").ObservationCleanupScopeInput;
   previewSeq: number;
+  previewError?: string;
 }
 
 export interface KindMeta {

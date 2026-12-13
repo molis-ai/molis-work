@@ -15,7 +15,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
 const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
@@ -150,6 +150,7 @@ test("passages must really be in the material; small spacing and punctuation dif
   assert.equal(passageFound("请周五前发新版方案", MAIL.text), true);
   assert.equal(passageFound("请 周五前 发新版方案。", MAIL.text), true);
   assert.equal(passageFound("请在月底前准备季度汇报材料", MAIL.text), false);
+  assert.equal(passageFound("下午核对报表上午提交合同", "上午提交合同，下午核对报表"), false);
 });
 
 test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
@@ -367,6 +368,21 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
+test("one long material keeps the candidates from its successful part when the next call fails", async t => {
+  let calls = 0;
+  const f = fixture(t, () => {
+    if (++calls === 1) return exampleAnswer();
+    throw new ActionError("agent_host.refused", "quota", { kind: "rate_limited" });
+  });
+  const material = { ...MAIL, text: MAIL.text + "附".repeat(40_000) };
+  const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
+  const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
+  assert.equal(calls, 2);
+  assert.deepEqual(saved.materials.map(m => [m.read, m.failure]), [["truncated", "quota"]]);
+  assert.equal(saved.candidates[0]!.title, "发送新版方案");
+  assert.deepEqual(saved.candidates[0]!.evidence, [{ material: 1, excerpt: "请周五前发新版方案" }]);
+});
+
 test("organizing keeps a prose-wrapped answer whole in the saved review batch", async t => {
   const raw = `  Before the list.\n${exampleAnswer()}\nAfter the list.  `;
   const f = fixture(t, () => raw);
@@ -377,16 +393,18 @@ test("organizing keeps a prose-wrapped answer whole in the saved review batch", 
   assert.equal(saved.materials[0]?.read, "failed");
 });
 
-test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async () => {
+test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async t => {
+  t.after(inChinese()); // Monday starts the week, so Sunday Sep 27 belongs to the preceding week.
   const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
   const when = (value: Record<string, unknown>) => todoDateExpression({ time: null, ambiguity: null, ...value })!;
-  const monday = new Date(2026, 8, 28, 9, 12).toISOString(), sunday = new Date(2026, 8, 27, 16, 0).toISOString();
+  const monday = "2026-09-28T09:12:00+08:00", sunday = "2026-09-27T16:00:00+08:00";
   assert.deepEqual(readDueWhen("周四上午10点", when({ kind: "weekday", weekday: 4, time: "10:00" }), monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
   assert.deepEqual(readDueWhen("today before I leave", when({ kind: "days", offset: 0 }), monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
   assert.equal(readDueWhen("今天下班前", when({ kind: "days", offset: 0 }), "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
   // "下周一" said on a Sunday: the model says which day it described and what else it could be; that note decides, not a word list.
-  const nextMonday = readDueWhen("来週の月曜まで", when({ kind: "week", offset: 1, weekday: 1, ambiguity: "Could also mean 10/5." }), sunday, "2026-09-28")!;
-  assert.deepEqual([nextMonday.date, nextMonday.ambiguous], ["2026-09-28", "Could also mean 10/5."]);
+  const ambiguity = "Could also mean 10/5.";
+  const nextMonday = readDueWhen("来週の月曜まで", when({ kind: "week", offset: 1, weekday: 1, ambiguity }), sunday, "2026-09-28")!;
+  assert.deepEqual([nextMonday.date, nextMonday.ambiguous], ["2026-09-28", ambiguity]);
   assert.equal(readDueWhen("下周一前", when({ kind: "week", offset: 1, weekday: 1 }), sunday, "2026-09-28")!.ambiguous, null, "no note from the model, no ambiguity invented");
   assert.ok(readDueWhen("周五前", when({ kind: "weekday", weekday: 5 }), null, "2026-09-28")!.ambiguous, "a relative day with no material time to count from is not a due date");
   assert.deepEqual(readDueWhen("10月2日", when({ kind: "date", year: null, month: 10, day: 2 }), null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
@@ -394,13 +412,16 @@ test("the model's reading of a date phrase is counted against when the material 
 });
 
 test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
+  t.after(installTextForTest({ locale: "en-US", packs: [shippedPagePack("todo", "en")] }));
+  const ambiguity = "Written on a Sunday: may mean Sep 28 or Oct 5.";
   const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
-    due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Written on a Sunday: may mean Sep 28 or Oct 5." },
+    due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity },
     evidence: [{ material: 1, excerpt: "Please send the deck by next Monday." }] }] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Please send the deck by next Monday.", received_at: "2026-09-27T16:00:00+08:00" }] });
   const candidate = batch.candidates[0]!;
-  assert.deepEqual([candidate.due_date, candidate.suggested_date], [null, "2026-09-28"]);
-  assert.ok(candidate.uncertain.includes("Written on a Sunday: may mean Sep 28 or Oct 5."));
+  // In a Sunday-first calendar Sep 28 is still this week. Count from the phrase even when the model gave that date.
+  assert.deepEqual([candidate.due_date, candidate.suggested_date], [null, "2026-10-05"]);
+  assert.ok(candidate.uncertain.includes(ambiguity));
 });
 
 test("a stated due date that differs from an existing todo is an update, or a conflict when the person set that date, even if the model says same", async t => {
@@ -439,6 +460,8 @@ test("two candidates about the same existing todo become one: the one that says 
 
 test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async () => {
   const { phraseWrittenAt } = await import("@molis-ai/molis-work-plugin-todo");
+  const received_at = "2026-10-05T10:00:00+08:00";
+  assert.equal(phraseWrittenAt({ text: "上次盘点于 2026-09-01 完成。明天提交汇总", received_at }, "明天"), received_at);
   const chat = "[2026-09-27 22:10] 阿杰: 收到\n[2026-09-28 09:40] 小王: 好的，我今天下班前把会议纪要发群里。";
   assert.equal(phraseWrittenAt({ text: chat, received_at: null }, "今天下班前"), "2026-09-28T09:40");
   assert.equal(phraseWrittenAt({ text: "Q4 规划会纪要（2026年9月27日）\n小王下周三前整理竞品对比。", received_at: null }, "下周三前"), "2026-09-27T12:00");
@@ -780,4 +803,65 @@ test("onboarding keeps six candidate relations through the registered action; ke
   const changed = await Promise.all(saved.candidates.map(c => f.me.invoke(todoActions.get, { id: c.decision!.item_id! })));
   assert.deepEqual(changed.slice(2).map(({ item }) => [item.due_date, item.status]), [[date, "open"], [null, "open"], [null, "done"], [null, "open"]]);
   assert.deepEqual(await f.me.invoke(keep, input), first, "keeping again skips what is already kept");
+});
+
+test("a sign change in a quoted amount leaves the candidate unverified and unselected", async t => {
+  const source = "应付差额  -500 元";
+  const excerpts = ["应付差额 +500 元", source];
+  const f = fixture(t, () => JSON.stringify({ candidates: excerpts.map((excerpt, index) => ({
+    kind: "request", title: ["核实差额", "登记金额"][index], evidence: [{ material: 1, excerpt }],
+  })), reference_only: [] }));
+  const { batch } = await f.agent.invoke(organize.extract, { materials: [{ title: "清单", text: source }] });
+  const [changed, exact] = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates;
+  assert.equal(changed?.unverified, true);
+  assert.equal(changed?.selected, false);
+  assert.equal(exact?.selected, true);
+  assert.equal(exact?.evidence[0]?.excerpt, source);
+});
+
+test("a long relative date reaches quick entry, while out-of-range dates are omitted", async t => {
+  const { todoDateActions } = await import("@molis-ai/molis-work-plugin-todo");
+  const f = fixture(t, () => JSON.stringify({ dates: [
+    { phrase: "121天后", when: { kind: "days", offset: 121 } },
+    { phrase: "极远的日期", by: true, when: { kind: "days", offset: Number.MAX_SAFE_INTEGER } },
+  ] }));
+  const result = await f.me.invoke(todoDateActions.read, { text: "121天后检查，极远的日期截止", now: "2026-10-05T09:00" });
+  assert.deepEqual(result.parts.map(part => [part.field, part.date]), [["planned_date", "2027-02-03"]]);
+});
+
+test("pasted materials differing after the template have independent ignore decisions", async t => {
+  const prefix = "收货清单".repeat(1050);
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "核对门店收货",
+    owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "收货清单" }] }] }));
+  const read = async (suffix: string) => (await f.me.invoke(organize.extract, { materials: [{ title: "交接", text: prefix + suffix }] })).batch;
+  const first = await read("西门店");
+  await f.me.invoke(organize.apply, { id: first.batch_id, decisions: [{ candidate_id: first.candidates[0]!.candidate_id, action: "ignore" }] });
+  assert.equal((await read("西门店")).candidates.length, 0);
+  assert.equal((await read("东门店")).candidates.length, 1);
+});
+
+test("multi-step folding preserves long ids, dependencies, all evidence, and no unverified preselection after placement", async t => {
+  let reply = "";
+  const f = fixture(t, () => reply);
+  const before = (await f.agent.invoke(todoActions.create, { title: "清点数量" })).item;
+  const prefix = "source".repeat(6);
+  const common = { kind: "request", title: "清点数量", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "待核实" }] };
+  const linked = ["same", "update", "conflict"].map((relation, i) => ({ ...common, ref: prefix + i,
+    existing: { id: before.id, relation, ...(i === 1 ? { changes: { notes: "增加盘点" } } : {}) } }));
+  const materials = Array.from({ length: 6 }, (_, i) => ({ title: String(i), text: "门店 " + i }));
+  const receipts = materials.map(({ text }, i) => ({ ...common, ref: prefix + "receipt" + i, title: "收齐凭证",
+    evidence: [{ material: i + 1, excerpt: text }], depends_on: [prefix + "0"] }));
+  reply = JSON.stringify({ reference_only: [], candidates: [...linked, ...receipts] });
+  const { batch } = await f.me.invoke(organize.extract, { materials });
+  const [kept, receiptsEntry] = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates;
+  assert.equal(kept!.existing?.relation, "conflict");
+  assert.equal(kept!.unverified, true);
+  assert.deepEqual(receiptsEntry!.depends_on, [kept!.candidate_id]);
+  assert.deepEqual(receiptsEntry!.evidence.map(entry => entry.material), [1, 2, 3, 4, 5, 6]);
+  const { record } = await f.me.invoke(todoActions.placementExport, { subject: { kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id } });
+  for (const move of [true, false]) {
+    const { subject } = await f.inA.invoke(todoActions.placementPut, { kind: TODO_BATCH_SUBJECT_KIND, record, request_id: "carry-" + move, ...(move ? { target_id: batch.batch_id } : {}) });
+    const { batch: arrived } = await f.inA.invoke(organize.get, { id: subject.id });
+    assert.deepEqual(arrived.candidates.map(c => [c.existing, c.selected]), [[null, false], [null, true]]);
+  }
 });

@@ -199,7 +199,8 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     const prompt = definitions.prompts.view(promptKey).user;
     assert.ok(prompt);
     definitions.prompts.save(promptKey, 'Recheck the saved facts.', allowedEditor(owner));
-    const title = { literal: 'Updated planning' };
+    // A large valid blueprint travels through the production chunk codec, across a part boundary.
+    const title = { literal: 'Updated planning'.repeat(66_000) };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });
     try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
@@ -288,7 +289,11 @@ test('AC-M1-05 SLIM-08 all six adapters reject oversize, physical paths and susp
         (value.data as { blueprint: { title: { literal: string } } }).blueprint.title.literal = mark;
       } else (value.data as { instructions: string }).instructions = mark;
       const event = { ...mutation, value, revision: index + 1, operationId: 'invalid-config-' + index };
-      assert.throws(() => destination.withReplica(replica => replica.receive(event)), (error: unknown) => error instanceof Error && 'code' in error && (error.code === 'actions.input_invalid' || error.code === 'storage.sync_sections_invalid'), origin.title);
+      if (index === 0 && origin.selection.collection_id === 'blueprints') {
+        // The wire codec, not the decoded draft, owns the inline payload limit.
+        await assert.rejects(destination.content!.decode(event.key, value, async () => assert.fail('inline has no chunks')),
+          { code: 'plugin.sync_limit', details: { reason: 'sync.chunk_manifest_missing', sync_waiting: false } });
+      } else assert.throws(() => destination.withReplica(replica => replica.receive(event)), (error: unknown) => error instanceof Error && 'code' in error && (error.code === 'actions.input_invalid' || error.code === 'storage.sync_sections_invalid'), origin.title);
       assert.equal(destination.withReplica(replica => replica.counts().conflicts), 0, origin.title);
       assert.deepEqual(await read(target), original, origin.title);
     }

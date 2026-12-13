@@ -864,6 +864,8 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
   const recycle = async (recycled: boolean, operation: string) => f.request(`/api/settings/projects/${here.project_id}/recycle`, { method: "POST",
     body: { recycled, operation_id: operation } });
+  // Plugin inspection can still be using a project after setup. Exercise each recycle once the project is idle.
+  await f.host.projectUnused(here.reference);
   const recycled = await recycle(true, "upp21-recycle-here");
   assert.equal(recycled.status, 200, await recycled.clone().text());
   await closed(here, "recycled here");
@@ -879,6 +881,7 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   }
   const remote = { key: synced.project_id, operationId: "upp21-remote-recycle", base: base.get(synced.project_id)!, revision: revision + 1, value: null };
   await registration.prepare(remote);
+  await f.host.projectUnused(synced.reference);
   await registration.withMutation!({ kind: "receive", event: remote, retry: false }, () => registration.withReplica(r => r.receive(remote)));
   assert.equal(await catalog.withCatalog({ homeDirectory: f.home }, value => value.recycle.isRecycled(synced.project_id)), true, "the synced recycle landed");
   await closed(synced, "recycled by sync");
@@ -891,6 +894,22 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   assert.equal(running().includes(here.project_id), true, "the restored project runs its plugin again");
   assert.deepEqual(dueIn(), [here.project_id, synced.project_id].sort());
 });
+
+test("UPP-21 idle sweeps and unrelated stops leave a pending membership read valid", async () => withPartitions(async (home, a, b) => {
+  const gate = Promise.withResolvers<void>();
+  let reads = 0;
+  const assembly = new PartitionPluginAssembly({ home, partitioned: () => true, installation: () => record,
+    members: async () => { reads++; await gate.promise; return [PLUGIN]; },
+    async start() { return { async stop() {} }; } });
+  const waiting = assembly.acquire(PLUGIN, a, "open");
+  await assembly.sweep();
+  await assembly.stopPartition(b);
+  await assembly.stopPlugin(PLUGIN, b);
+  gate.resolve();
+  (await waiting).release();
+  await assembly.close();
+  assert.equal(reads, 1);
+}));
 
 test("UPP-21 batch 107 an instance read as enabled and switched off before it starts never starts; a new instance waits for the old one to finish stopping", async () => withPartitions(async (home, a) => {
   // A use that read the membership before a stop reads it again: the plugin was switched off there in between.

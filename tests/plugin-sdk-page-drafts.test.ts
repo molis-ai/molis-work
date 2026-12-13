@@ -208,7 +208,7 @@ test("two views of one page never write over each other unseen: a change of a li
   first.type(first.fields[1]!, "first view, again");
   await settled();
   assert.equal(first.fields[1]!.kept, false, "a reload would lose these words, so the platform asks first");
-  assert.match(reasons.at(-1)!, /another window just changed this draft/);
+  assert.equal(reasons.at(-1), sdkText.text("common.form-draft.changed-elsewhere"));
   first.type(first.fields[1]!, "first view, typed on");
   await settled();
   assert.equal(JSON.parse(storage.saved.get("form-draft:note:r8")!).fields.body, "second view", "typing on does not write over the other view");
@@ -228,7 +228,7 @@ test("a change made again on another view's value stops after three tries in a r
   storage.compareAndSwap = async () => { tries += 1; storage.saved.set("shots", JSON.stringify([`other ${tries}`])); return false; };
   const states: string[] = [], store = new DraftStore(storage, { changed: state => states.push(state) });
   const entry = await store.update<string[]>("shots", items => [...items ?? [], "mine.png"]);
-  await assert.rejects(entry.saved!, /another window just changed this draft/);
+  await assert.rejects(entry.saved!, { message: sdkText.text("common.form-draft.changed-elsewhere") });
   assert.equal(tries, 4, "the first write and three redos");
   assert.equal(store.state, "failed");
   assert.deepEqual(entry.value, ["other 3", "mine.png"], "the last redo was made on what the other view wrote");
@@ -357,7 +357,7 @@ test("DraftStore: a store that never asked for a key takes it to hold nothing, s
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
   await sidebar.write("k", "sidebar");
-  await assert.rejects(tab.write("k", "tab"), /another window just changed this draft/);
+  await assert.rejects(tab.write("k", "tab"), { message: sdkText.text("common.form-draft.changed-elsewhere") });
   assert.equal(JSON.parse(storage.saved.get("k")!), "sidebar");
   assert.equal(tab.state, "failed");
   assert.equal(tab.unsaved, true);
@@ -489,7 +489,7 @@ test("DraftStore: a key whose base is unknown is still handed over as a swap, wh
   assert.equal(JSON.parse(storage.saved.get("k")!), "b");
 
   swaps.length = 0;
-  await assert.rejects(sidebar.write("k", "c"), /another window just changed this draft/);
+  await assert.rejects(sidebar.write("k", "c"), { message: sdkText.text("common.form-draft.changed-elsewhere") });
   assert.deepEqual(swaps, [[JSON.stringify("c"), JSON.stringify("c")]], "handed over, as a swap that holds only over this very text");
   assert.equal(JSON.parse(storage.saved.get("k")!), "b", "the other view's text stays");
 
@@ -572,4 +572,20 @@ test("DraftStore.#put ABA race: a late failure of write #1 ('A') after write #2 
   await store.write("k", "C");
   assert.equal(swapCalls.at(-1)?.expected, JSON.stringify("A"), "bases was not rolled back by stale ABA write #1");
   assert.equal(saved.get("k"), JSON.stringify("C"));
+});
+
+test("formDraft keeps same-name text controls separately and follows stable ids across redraws", async () => {
+  const storage = drafts();
+  const member = (id = "") => Object.assign(new Field("INPUT", "text", "member"), { id });
+  const first = new Form([member(), member(), member("a"), member("b")]);
+  const draft = formDraft(new DraftStore(storage), "members", asForm(first));
+  const people = ["赵一", "周二", "A", "B"];
+  first.fields.forEach((field, i) => first.type(field, people[i]!));
+  await settled();
+  draft.stop();
+  const again = new Form([member("b"), member(), member("a"), member()]);
+  const back = formDraft(new DraftStore(storage), "members", asForm(again));
+  assert.equal(await back.restore(), true);
+  assert.deepEqual(again.fields.map(field => field.value), ["B", "赵一", "A", "周二"]);
+  back.stop();
 });

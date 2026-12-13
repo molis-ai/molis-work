@@ -53,6 +53,7 @@ export interface ProjectBriefInput {
   /** Null when Home's events could not be read. */
   events: readonly BriefEvent[] | null;
   /** One line on where the item in play stands (its recorded progress, or why it exists), read for that item alone. */
+  current_id?: string;
   current_detail?: string | null;
   workspace_path: string | null;
   now: string;
@@ -97,6 +98,8 @@ export function composeProjectBrief(input: ProjectBriefInput): ProjectBriefModel
     const live = input.progress.filter(item => item.work_status !== "cancelled");
     const done = live.filter(item => item.work_status === "completed").sort((a, b) => a.updated_at.localeCompare(b.updated_at));
     const open = live.filter(item => item.work_status === "open").sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const focused = open.findIndex(item => item.item_id === input.current_id);
+    if (focused > 0) open.unshift(...open.splice(focused, 1));
     const current = open[0] ?? null;
     const track: BriefTrackItem[] = [
       ...done.map(item => ({ title: item.title, state: "done" as const })),
@@ -120,7 +123,7 @@ export function composeProjectBrief(input: ProjectBriefInput): ProjectBriefModel
   const next = ahead.map(event => ({ title: event.title, caption: event.summary || event.source_title, attention: event.needs_attention, open: event.open }));
   const recent = events.filter(event => !aheadIds.has(event.event_id) && event.recent).sort(byNewest).slice(0, RECENT_LIMIT)
     .map(event => ({ at: event.occurred_at, title: event.title }));
-  return { ...input, progress, next, recent, issues };
+  return { ...input, current_detail: input.current_id && input.current_id !== progress?.current?.item_id ? null : input.current_detail, progress, next, recent, issues };
 }
 
 /** What a directory row reads from the brief. When no progress was read the counts stay null rather than zero. */

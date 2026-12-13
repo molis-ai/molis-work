@@ -138,7 +138,7 @@ async fn mutate(
         let read = db
             .prepare("SELECT text FROM team_memory WHERE space=? AND id=?")
             .bind(&[space.into(), id.as_str().into()])?;
-        let result = db.batch(vec![insert, read]).await?;
+        let result = crate::team_access::batch(db, Some(team), vec![insert, read]).await?;
         let rows = result[1].results::<Value>()?;
         require(
             rows.first().is_some_and(|row| row["text"] == text),
@@ -160,7 +160,7 @@ async fn mutate(
         let owner = db
             .prepare("SELECT id FROM team_memory WHERE space=? AND id=? AND publisher=?")
             .bind(&[space.into(), id.into(), user.into()])?;
-        let result = db.batch(vec![update, owner]).await?;
+        let result = crate::team_access::batch(db, Some(team), vec![update, owner]).await?;
         require(
             !result[1].results::<Value>()?.is_empty(),
             403,
@@ -183,10 +183,9 @@ async fn mutate(
                 "UPDATE team_memory SET {assignment},revision={NEXT}
                 WHERE space=?1 AND id=?2 AND text IS NOT NULL RETURNING id"
             ))
-            .bind(&args)?
-            .first::<String>(Some("id"))
-            .await?;
-        require(updated.is_some(), 404, "NOT_FOUND")?;
+            .bind(&args)?;
+        let rows = crate::team_access::batch(db, Some(team), vec![updated]).await?;
+        require(!rows[0].results::<Value>()?.is_empty(), 404, "NOT_FOUND")?;
     }
     Ok(json!({"id":id}))
 }
@@ -205,19 +204,17 @@ pub(crate) async fn handle(mut req: Request, env: Env, trace: &mut Trace) -> Api
         .headers()
         .get("X-Molis-Team-Id")?
         .ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
-    let team = Team::load(&env, &auth, tenant, method.clone(), url.path()).await?;
-    let space = team.space_id(&auth)?;
+    let team = Team::load(&env, &auth, &user.id, tenant, method.clone(), url.path()).await?;
+    let space = &team.access.space;
     let db = env.d1("DB")?;
     trace.enter("team-memory.content");
     let value = if method == Method::Get && url.path() == BASE {
         team.grant("work.sync.use")?;
-        let mut page = changes(&db, &space, &url).await?;
+        let mut page = changes(&db, space, &url).await?;
         page["viewerUserId"] = json!(user.id);
         page["teamId"] = json!(team.id);
         page["canManage"] = json!(
-            write_mode::writable(&env)?
-                && !team.read_only()
-                && team.grant("work.memory.manage").is_ok()
+            write_mode::writable(&env)? && !team.read_only() && team.allows("work.memory.manage")
         );
         page
     } else if method == Method::Post {
@@ -231,9 +228,10 @@ pub(crate) async fn handle(mut req: Request, env: Env, trace: &mut Trace) -> Api
             require(!team.read_only(), 409, "TEAM_SYNC_READ_ONLY")?;
         }
         let input = serde_json::from_slice(&bounded_body(&mut req, 128 * 1024).await?)?;
-        mutate(&db, &team, &space, &user.id, action, &input).await?
+        mutate(&db, &team, space, &user.id, action, &input).await?
     } else {
         return Err(Failure(404, "NOT_FOUND"));
     };
+    team.access.verify(&db).await?;
     Ok(Response::from_json(&value)?)
 }

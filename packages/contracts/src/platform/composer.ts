@@ -42,13 +42,15 @@ export interface ComposerPickItem { ref: MaterialRef; title: string; hint?: stri
 export interface ComposerPickOutput { items: ComposerPickItem[] }
 
 // Fixed by the platform: a declaration must carry these exactly, so a provider cannot widen the input under the same type name.
-export const COMPOSER_PICK_INPUT_SCHEMA: ActionSchema = inputSchemaFor<ComposerPickInput>()(closed({
+export const COMPOSER_PICK_INPUT_SCHEMA = closed({
   query: { type: "string" },
   limit: { type: "integer", minimum: 1, maximum: 50 },
   near: ACTION_SUBJECT_SCHEMA,
-}, ["query", "limit"]));
+}, ["query", "limit"]);
+// Exported with its literals, so a provider reads its input type from it; the interface above is held to it here.
+inputSchemaFor<ComposerPickInput>()(COMPOSER_PICK_INPUT_SCHEMA);
 export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema = closed({
-  items: { type: "array", maxItems: 50, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", minLength: 1, maxLength: 1000 }, hint: { type: "string", maxLength: 300 } }, ["ref", "title"]) },
+  items: { type: "array", maxItems: 50, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", minLength: 1 }, hint: { type: "string", maxLength: 300 } }, ["ref", "title"]) },
 });
 
 /** What a composer hands its mount page on send: an upload the page owns, or a picked reference. */

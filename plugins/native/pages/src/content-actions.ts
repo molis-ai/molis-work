@@ -45,15 +45,15 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
       nodeFromUnknown(page.body).forEach(node => { nodes.push(node); });
       return { title: page.title, body: nodesToMarkdown(nodes).trim(), source: "Pages" };
     },
-    create: async ({ title }, caller) => ref((await invoke(pagesActions.create, { title }, caller)).document),
+    create: async ({ title, request_id }, caller) => ref((await invoke(pagesActions.create, { title, ...(request_id ? { request_id } : {}) }, caller)).document),
     receive: async (input, caller) => {
       const source = input.url && !input.body.includes(input.url) ? `\n来源：${input.source ?? ""} ${input.url}`.replace("： ", "：") : "";
       const markdown = [input.body, source].filter(Boolean).join("\n");
       const blocks = blocksFromMarkdown(markdown);
-      const body = { type: "doc", content: blocks ? blocks.map(pagesNodeJSON)
+      const body = { type: "doc" as const, content: blocks ? blocks.map(pagesNodeJSON)
         : markdown.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] })) };
       // One delivery is one document: a retried handoff returns the original page and keeps later edits.
-      const documents = [{ title: input.title.trim(), body: body as never }];
+      const documents = [{ title: input.title.trim(), body }];
       const request_hash = createHash("sha256").update(JSON.stringify(documents)).digest("hex");
       const imported = await invoke(pagesActions.importDocuments, { request_id: input.request_id, request_hash, documents }, caller);
       return ref(imported.documents[0]!);

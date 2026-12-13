@@ -57,7 +57,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `pages.<原因>`，状态由错误种类决定，Pages 不自带状态表）；第三方依赖见 `package.json`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 发布失败后的 GET 是当前文稿读取，不是本次编辑的保存回执：无新输入时在当前编辑器内吸收新版本，有草稿时保留原版本基线。搜索切换在真正离开前保存等待中新增的输入；页面同步接管 select-item，框架不再补点旧目标行。翻译另存冻结 request_id/内容，未知结果可明确重试；创建已受理后的导航失败不重置身份，取消旧候选约束保存等待后的导航。发布与编辑回归见 `tests/pages-publication.test.ts` 与 `tests/pages-actions.e2e.test.ts`。
-  - Pages 的未保存上下文按完整 JSON 的 UTF-16 长度保持在接收方的 32,000 严格上限内，只缩至多 20,000 的正文摘要且不拆完整代理项对；没有空间时省略可选摘要，对象身份、版本、标题与 unsaved 不改。纯元数据自身超限仍由原接收方拒绝。回归见 `tests/pages-surface-naming.test.ts` 的 PAGESCTX-01..04 与 `tests/pages-actions.e2e.test.ts` 的 PAGESCTX-05。
+  - 未保存文稿以完整的 `draft_text` 连同文档身份与版本交给已获授权的接收方。见 `tests/pages-actions.e2e.test.ts` 和 `tests/pages-body-from-markdown.test.ts`。
   - 导入、模板选择、命名和确认弹窗复用 `mw-dialog--form`：内容单独滚动，底部操作始终留在弹窗内；长列表、展开预览、错误提示和矮窗口不把按钮推到裁切区域。导入与交互回归见 `tests/pages-actions.e2e.test.ts`。
   - 新建、导入打开和提取返回时，先核对正在编辑的文档与本次编辑状态；新输入通过原版本保存，提取与输入冲突时保留草稿并明确报错，不用返回值确认未显示过的编辑。
   - 不支持的正文结构只读保留；返回、导入打开、发布、提取、导出和打印不把编辑器占位正文写回或当成原文。图片读取、写作候选及卡片浮层属于打开它们的文档；切文档结束这些资源，同文档的延迟图片沿原插入位置映射。
@@ -92,10 +92,10 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 
 评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具）。
 
-评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/comment-actions.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
+评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/action-schema.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
 
 ### Team editing
 
-Pages opts into SDK realtime rooms for shared editing. The editor tracks text operations and presence separately, reconnects using its last observed sequence and retains unsent text for recovery. Room access follows the signed-in member’s current tenant and seat.
+Pages opts into SDK realtime rooms for shared editing. The editor tracks text operations and presence separately, reconnects using its last observed sequence and retains unsent text for recovery. The SDK saves title and body operations before sending and checks their original IDs against replay on reopen. The editor tracks surviving human input in ProseMirror transactions and title input events separately from the team operation, excluding AI, seed and replay content from personal recovery. Only confirmed edits enter the document store. Room access follows the signed-in member’s current tenant, seat, live project and enabled plugin.
 
 In a team Home, the Comments & Notes side view keeps unsent comment and note text in `host.drafts`. A reload restores the selected comment draft. Revocation recovers locally typed additions to the person's Shelf. Saving the corresponding comment or note clears its matching draft.

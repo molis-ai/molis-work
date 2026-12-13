@@ -1,5 +1,4 @@
 export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
-export const LINGGUANG_PROJECT_PLUGIN_ID = "lingguang";
 
 export type LingguangSourceKind = "manual";
 export type LingguangStatus = "inbox" | "discarded";

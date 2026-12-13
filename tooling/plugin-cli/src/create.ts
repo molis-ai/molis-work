@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { reminderActions, samplePluginSource, sampleStateMachine, samplePluginActions, samplePluginPermissions, sampleArtifactType } from "./sample-source.js";
+import { reminderActions, samplePluginSource, sampleStateMachine, samplePluginActions, sampleManifestWords, sampleArtifactType } from "./sample-source.js";
 
 export interface CreatePluginProjectInput {
   directory: string;
@@ -72,20 +72,16 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   const safeLocaleName = name ? localeCopyOfName(name) : undefined;
   // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
   const owner = input.plugin_id;
+  const words = sampleManifestWords();
   const directory = resolve(input.directory);
-  // A new or empty directory only: a developer's existing project is never written over.
-  await mkdir(directory, { recursive: true });
-  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
-  await mkdir(join(directory, "locales"));
-  await mkdir(join(directory, "prompts"), { recursive: true });
-  await mkdir(join(directory, "skills/guide"), { recursive: true });
+
   const resultType = sampleArtifactType(input.plugin_id);
-  const manifest = parsePluginManifest({
+  const manifestJson = JSON.stringify({
     plugin_uuid: input.plugin_id,
-    name: name || "Local Plugin Sample", name_text: { key: owner + ".main.title" },
+    name: name || "Local Plugin Sample", name_text: words.name,
     publisher: { publisher_id: input.publisher_id },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: samplePluginPermissions(owner),
+    permissions: words.permissions,
     actions: [...samplePluginActions(owner), ...reminderActions(owner)],
     ...(input.source === undefined ? {} : {
       connection_services: [{ service_id: input.source, title: "Local sample", group_id: "work", summary: "Sample results on this device",
@@ -100,7 +96,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
         write_permission: "storage:private",
       },
     },
-    prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: { key: owner + ".agent-prompt.helper.title" } }],
+    prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: words.helper }],
     agent: {
       roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "read-only" }],
     },
@@ -118,13 +114,14 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
     ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
-  });
+  }, (field, value) => field === "key" && typeof value === "string" ? value.replace(/^notes\./u, `${owner}.`) : value, 2);
+  const manifest = parsePluginManifest(JSON.parse(manifestJson));
   // The sample's text_prefix (in its Manifest only) is its own plugin_uuid, so two samples made side by side never share a prefix; an author
   // renames it to a short word there, and its keys follow.
   const localeFiles = Object.fromEntries(Object.entries(SAMPLE_WORDS).map(([locale, words]) => [`locales/${locale}.json`, JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale,
     owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [`${owner}.${key}`, key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
-    "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
+    "manifest.json": manifestJson + "\n",
     "index.mjs": samplePluginSource.replaceAll('"notes.', `"${owner}.`),
     "prompts/helper.md": "# Helper Role\n\nAssist the user with status checks and scheduled reminders managed by this plugin.\n",
     "skills/guide/SKILL.md": "---\nname: guide\ndescription: Guide for using this sample plugin.\napplies_to: both\n---\n\nUse the status query to inspect delivered reminders, or schedule a reminder through the plugin action.\n",
@@ -144,6 +141,12 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
       + "Health can be explicitly authorized for MCP. Personal results use the local startup owner's identity and are not exposed to other clients.\n"
       + "It performs no network request, Team sharing, or Runtime configuration changes.\n",
   };
+  // Validate and render the whole project first, so a malformed manifest leaves no partial scaffold.
+  await mkdir(directory, { recursive: true });
+  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
+  await mkdir(join(directory, "locales"));
+  await mkdir(join(directory, "prompts"));
+  await mkdir(join(directory, "skills/guide"), { recursive: true });
   for (const [name, contents] of Object.entries(files)) await writeFile(join(directory, name), contents, { flag: "wx" });
   return { directory, plugin_id: manifest.plugin_uuid };
 }

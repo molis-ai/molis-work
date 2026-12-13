@@ -1,4 +1,4 @@
-import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
+import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
@@ -7,7 +7,7 @@ import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, Fix
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
-  workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+  workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, type FileSnapshot, type FilesCollection, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
   type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
@@ -267,14 +267,6 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
 
 /** [L5] Recursion safety cap against extreme nested directory trees; any skipped branch is surfaced via `omitted`. */
 const LIST_L5_MAX_DEPTH = 64;
-const MEDIA: Record<string, string> = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", json: "application/json", ts: "text/typescript", tsx: "text/typescript",
-  js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html", yml: "application/yaml", yaml: "application/yaml", py: "text/x-python",
-  csv: "text/csv", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf" };
-const mediaOf = (name: string) => {
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return Object.hasOwn(MEDIA, ext) ? MEDIA[ext]! : "text/plain";
-};
 
 /**
  * The project's folders as a side panel file source (materials-ui-contract §6): every folder listed under its own name, and a file
@@ -298,7 +290,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
           if (entry.kind !== "file") continue;
           const id = workspaceFileSubjectId(folder.workspace_id, entry.path);
           files.push({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id }, revision: id, title: entry.name, folder: [folder.display_name, ...entry.path.slice(0, -1)],
-            media_type: mediaOf(entry.name), size: null, updated_at: null, open: { surface: MATERIALS_SURFACE, id } });
+            media_type: materialFormatOf(entry.name)?.mime ?? "text/plain", size: null, updated_at: null, open: { surface: MATERIALS_SURFACE, id } });
         }
       };
       for (const folder of (await folders(call)).directories) await walk(folder, [], 0);
@@ -310,9 +302,9 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       // A file named by another device's folder reads from the folder the person named for it here (SSC-26).
       const named = resolveWorkspaceFileSubject({ id: String(input.subject?.id ?? "") }, await folders(call));
       if (!named) throw unavailable("这个文件不在当前项目的文件夹里");
-      const title = named.path.at(-1) ?? "文件", media = mediaOf(title);
-      // Pictures and PDFs are shown as they are; everything else, SVG included, as text.
-      const whole = (media.startsWith("image/") && media !== "image/svg+xml") || media === "application/pdf";
+      const title = named.path.at(-1) ?? "文件", format = materialFormatOf(title), media = format?.mime ?? "text/plain";
+      // Only inline images and PDFs need the original bytes. SVG stays on the text path.
+      const whole = (format?.linked_media && media.startsWith("image/") && media !== "image/svg+xml") || media === "application/pdf";
       let result: WorkspaceFileResult;
       if (whole) {
         if (!ports.bytes) throw new ActionError("actions.service_unavailable", "这里不能预览整份文件");
@@ -322,15 +314,19 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
       if (result.outcome === "missing") throw unavailable("文件已不存在");
+      // Size is checked before binary detection. Office containers cannot be read in text windows. RTF is textual.
+      if (result.outcome === "binary" || (result.outcome === "too-large" && format?.office && format.office !== "rtf")) {
+        return fileContentOf({ subject: input.subject, revision: "unreadable", title, media_type: media,
+          text: readWorkbenchText("workbench.assistant-conversation.material-has-no-text-preview") });
+      }
       const why = result.outcome === "too-large"
         ? readWorkbenchText("workbench.assistant-attachments.file-too-large-bring-only-part-need")
-        : result.outcome === "binary"
-          ? readWorkbenchText("workbench.assistant-conversation.material-has-no-text-preview")
-          : result.outcome === "denied"
-            ? readWorkbenchText("common.presentation.forbidden")
-            : readWorkbenchText("workbench.side-panel-files.cannot-preview-here");
+        : result.outcome === "denied"
+          ? readWorkbenchText("common.presentation.forbidden")
+          : readWorkbenchText("workbench.side-panel-files.cannot-preview-here");
       // A text file too long for one read is named by its size, the revision a windowed read answers to; the reader reads it on.
-      return fileContentOf({ subject: input.subject, revision: result.outcome === "too-large" ? `size:${result.bytes}` : "unreadable", title, media_type: "text/plain", text: why });
+      return fileContentOf({ subject: input.subject, revision: result.outcome === "too-large" ? `size:${result.bytes}` : "unreadable",
+        title, media_type: "text/plain", text: why });
     }),
     // A project-folder file's context by the shared subject protocol (Placement follows it into a Goal): its text page by page under
     // the caller's folder authority, and the revision a live reference compares with (the content's SHA, or its size when too long).
@@ -379,7 +375,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
             workspace: { workspace_id: folder.workspace_id, name: folder.display_name },
             collection: { handle: folder.workspace_id, display_name: folder.display_name, entry_count: root.entries.length, truncated: root.truncated },
             selection: { path: [...path] },
-          }, caller.actor_id);
+          } satisfies FilesCollection, caller.actor_id);
           return true;
         });
         if (handed) graph?.evaluateAll();

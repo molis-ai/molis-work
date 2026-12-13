@@ -29,7 +29,7 @@
 ## 九档归属与模型建议
 
 1. **九档优先级（由高到低）：** 本人已归入现存项目（`confirmed`，若会话后来搬去别的项目目录另附只读提示 `later_suggestion`）→ 本人留作待归类（`left_unfiled`）→ 本人归入的项目已删除（`project_gone`，保留决定供重新归属）→ 文件夹或经双向核对的 Git worktree 唯一命中一个项目（`automatic`；工具自报了别的项目时附 `tool_reported_other`）→ 命中多个项目（`ambiguous`）→ 工具上报的项目仍存在（`reported`）→ 仅命中另一台设备的来源链接（`tool_linked`）→ 工具上报的项目已不存在（`relation_gone`）→ 没有任何项目线索（`no_relation`）。`reported` 不属于「待归类」，它是工具上报绑定下的独立归属状态。
-2. **模型归属建议（`sessions.attribution.suggest`）：** 只在本人在界面点击「帮我判断未归类的」时运行；按目录分组（单次至多 20 组，超出拒 `sessions.too_many_groups`），只读每组最近最多 3 条会话的脱敏标题、目录和开头摘录，送入 Prologue `hostTextGeneration` 的 `fencedMaterials` 非可信数据围栏。建议只缓存在 `session_suggestions`，绝不自动改写 `session_attributions`；卡片显示建议、理由和 evidence，并列出其他候选。
+2. **模型归属建议（`sessions.attribution.suggest`）：** 打开待归类页即发起，翻页再请求下一批。每批最多 100 个会话、20 个目录组。配置的模型可读本批各组的目录、工具、全部去重标题和组内最新会话开头最多三条本人消息，以及候选项目名和目录。标题和消息先脱敏，长内容按需提供全文。建议只缓存在 `session_suggestions`，绝不自动改写 `session_attributions`；卡片显示建议、理由和 evidence，并列出其他候选。
 3. **归属不授读取。** 自动归入或人工归入只决定整理位置；项目的 AI 是否能读，另由 `UnifiedPermissionService` 中该项目的独立 `sessions:read` 开关决定（默认关）。
 
 ## 读取重查、搜索与个人助理单轮边界

@@ -14,7 +14,7 @@ function revealEditor({ workbench, workspace }: LingguangPage["el"]): void {
  * Leaving a blank spark (W2-18 decision 6): `fresh` holds the sparks 「记下」 made blank, with the title the Host gave them. When
  * the person leaves one (back to the list, another spark, another new one) it is read once more from the Host, and if that copy
  * still has no body and the given title or none, it is thrown away with lingguang.discard, without asking. The discard names the
- * updated_at of the copy that decided (expected_updated_at, the guard lingguang.update has), and the Host refuses a spark that
+ * updated_at of the copy that decided (expected_updated_at), and the Host refuses a spark that
  * has changed since: words that arrived from elsewhere between the read and the discard keep it. A spark that went into a
  * brainstorm is in use and stays. A failed read, a refused or a failed discard changes nothing.
  *
@@ -156,11 +156,20 @@ export function installEditor(page: LingguangPage): void {
     const record = s.selected, base = s.editorBase;
     if (!record || !base || s.conversation) return null;
     const title = el.titleInput.value, body = el.bodyInput.value;
+    const captured = base.record, queued = base.submitted;
+    const submitted = base.submitted = { title, body };
     const pending = s.saveQueue.then(async () => {
       const current = base.record;
-      if (current.title === title && current.body === body) return current;
+      const changed = {
+        ...((captured.title !== title || (queued && queued.title !== title)) && current.title !== title ? { title } : {}),
+        ...(((captured.body ?? "") !== body || (queued && queued.body !== body)) && (current.body ?? "") !== body ? { body } : {}),
+      };
+      if (!Object.keys(changed).length) {
+        if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) page.showSave("saved");
+        return current;
+      }
       if (s.editorBase === base) page.showSave("saving");
-      const payload = await request<{ spark: Spark }>("POST", `${api}/${encodeURIComponent(record.id)}`, { title, body, expected_updated_at: current.updated_at });
+      const payload = await request<{ spark: Spark }>("POST", `${api}/${encodeURIComponent(record.id)}`, changed);
       base.record = payload.spark;
       page.remember(payload.spark, base);
       if (s.editorBase === base) {
@@ -176,7 +185,7 @@ export function installEditor(page: LingguangPage): void {
       if (s.editorBase === base) page.showSave("failed");
       throw error;
     });
-    s.saveQueue = pending.catch(() => {});
+    s.saveQueue = pending.catch(() => {}).finally(() => { if (base.submitted === submitted) delete base.submitted; });
     return pending;
   };
 

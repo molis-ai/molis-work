@@ -4,7 +4,7 @@ import type { PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platfo
 import { nextDailyLocalDue } from "./calendar.js";
 import { isScheduleJobNotFound } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
-import type { ScheduleRoundReport } from "./background-actions.js";
+import type { ScheduleRoundReport } from "./action-schema.js";
 import {
   appendScheduleConversationTurn,
   bindScheduleConversationJob,

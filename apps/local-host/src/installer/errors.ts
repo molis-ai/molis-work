@@ -7,6 +7,7 @@ const runtimeErrors = defineErrorCodes("installer", {
   unsupported: "invalid",
 });
 const homeErrors = defineErrorCodes("installer.home", {
+  busy: "conflict",
   not_directory: "invalid",
   unknown_file: "invalid",
 });
@@ -42,6 +43,7 @@ export const installerErrors = {
   "installer.installation_invalid": runtimeErrors.installation_invalid,
   "installer.receipt_invalid": runtimeErrors.receipt_invalid,
   "installer.unsupported": runtimeErrors.unsupported,
+  "installer.home.busy": homeErrors.busy,
   "installer.home.not_directory": homeErrors.not_directory,
   "installer.home.unknown_file": homeErrors.unknown_file,
   "installer.release.conflict": releaseErrors.conflict,

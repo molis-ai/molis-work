@@ -89,20 +89,20 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
   };
   /**
    * A source with no account yet: the platform's connection card in this row (ASC-70, §13.5). Connected, the source is pulled for the
-   * first time, once (the pull's key is this card's, so an answer handled twice pulls once); cancelled, nothing changes and the
+   * first time, once; cancelled, nothing changes and the
    * picker stays. The card's folded line says how it ended, so the row's own status line says nothing more while the card is there
    * (it is the picker's line, back with the picker). A person who left the source (another selection, a redraw) ends the card with
    * nothing done.
    */
   const needAccount = async (region: HTMLElement, slot: { slot_id: string; record_key: string }) => {
-    const check = page.guard(), place = document.createElement("div"), pull = crypto.randomUUID();
+    const check = page.guard(), place = document.createElement("div");
     place.dataset.feedConnectionNeed = ""; q("[data-feed-connection-status]", region)?.before(place);
     const picker = q<HTMLElement>("[data-feed-account-picker]", region); if (picker) picker.hidden = true;
     status(region, "");
     try {
       const outcome = await host.connectionNeed(place, { kind: "slot", slot_id: slot.slot_id, record_key: slot.record_key }, { signal: page.signal() }); check();
       if (outcome.status !== "connected") { if (picker) picker.hidden = false; status(region, uiText.text("feed.sources.choose-account-source-saves-once")); return; }
-      const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", { idempotency_key: pull }); check();
+      const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", {}); check();
       await changed();
       showSyncResult(host, result);
     } catch (error) {
@@ -324,7 +324,7 @@ export function feedSources(page: FeedPage) {
       await run(runtime, async () => {
         const action = runtime.dataset.sourceRuntimeAction || (runtime.dataset.feedSourceSync ? "sync" : runtime.dataset.feedSourceEnabled === "true" ? "pause" : "resume");
         const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync || runtime.dataset.feedSourceToggle!;
-        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", action === "sync" ? { idempotency_key: crypto.randomUUID() } : {});
+        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", {});
         await changed(action === "sync" ? undefined : id);
         if (action === "sync") showSyncResult(host, result);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));

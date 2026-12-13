@@ -192,7 +192,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
           });
           if (button.matches('[data-model-provider-remove]')) {
             const removedId = provider;
-            const restore = snapshotProvider();
+            const restore = JSON.parse(detail.dataset.modelRestore);
             begin();
             const result = await mutate(encodeURIComponent(removedId), undefined, 'DELETE');
             if (result.released_key?.connection_id) restore.connection_id = result.released_key.connection_id;
@@ -212,9 +212,9 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             // Direct save is the primary path (D-16); explicit check-and-save verifies the connection before writing.
             const checking = button.matches('[data-model-save-check], [data-model-recheck]');
             const rows = [...root.querySelectorAll('[data-model-rows] [data-model-row]')];
-            const wrong = rows.map((row) => Number.isNaN(windowOf(row)) ? [row.querySelector('[data-model-window]'), "workbench.settings-models.max-window-invalid"]
-              : row.querySelector('[data-model-compact]').checkValidity() ? undefined : [row.querySelector('[data-model-compact]'), "workbench.settings-models.compaction-rate-invalid"]).find(Boolean);
-            if (wrong) { status(globalThis.t.text(wrong[1]), true); wrong[0].focus(); return; }
+            const wrong = rows.map((row) => Number.isNaN(windowOf(row)) ? [row.querySelector('[data-model-window]'), globalThis.t.text("workbench.settings-models.max-window-invalid")]
+              : row.querySelector('[data-model-compact]').checkValidity() ? undefined : [row.querySelector('[data-model-compact]'), globalThis.t.text("workbench.settings-models.compaction-rate-invalid")]).find(Boolean);
+            if (wrong) { status(wrong[1], true); wrong[0].focus(); return; }
             clearTimeout(recheck); clearRefusal(); find('[data-model-limited]').hidden = true;
             begin(); status(globalThis.t.text(checking ? "workbench.settings-models.checking-connection-then-saving" : "workbench.settings-models.saving")); if (checking) progress(1, 'running');
             const saved = await mutate(encodeURIComponent(provider), { ...snapshotProvider(), check_connection: checking });

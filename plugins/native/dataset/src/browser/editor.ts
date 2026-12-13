@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { DatasetEditedCell } from "../contract.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
@@ -34,23 +34,18 @@ const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCe
  * cell the person changed after sending stays theirs; a column or row they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Dataset => {
-  const gone = <I extends { readonly id: string }>(sentItems: readonly I[], nowItems: readonly I[]) => {
-    const nowIds = new Set(nowItems.map(item => item.id));
-    return new Set(sentItems.filter(item => !nowIds.has(item.id)).map(item => item.id));
-  };
-  const goneColumns = gone(sent.columns, now.columns), goneRows = gone(sent.rows, now.rows);
-  const columns = mergeUnseenItems({
-    server: saved.columns.filter(column => !goneColumns.has(column.id)), body: now.columns, readVersion: read.version,
+  const columns = itemsAfterSave(sent.columns, {
+    server: saved.columns, body: now.columns, readVersion: read.version,
     edited: new Set(editedIds({ columns: sent.columns, rows: [] }, { columns: now.columns, rows: [] })), same: sameColumn, bothChanged: "mine",
-  }).items.map((column, index) => ({ ...column, order: index + 1 }));
+  }).map((column, index) => ({ ...column, order: index + 1 }));
   // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
   const sentRows = new Map(sent.rows.map(row => [row.id, row]));
   const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
-  const rows = mergeUnseenItems({
-    server: saved.rows.filter(row => !goneRows.has(row.id)), body: now.rows, readVersion: read.version,
+  const rows = itemsAfterSave(sent.rows, {
+    server: saved.rows, body: now.rows, readVersion: read.version,
     edited: new Set([...editedIds({ columns: [], rows: sent.rows }, now), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
     bothChanged: (theirs, mine) => ({ ...mine, cells: { ...theirs.cells, ...typed(mine) } }),
-  }).items;
+  });
   return {
     ...saved, columns, rows,
     title: now.title !== sent.title ? now.title : saved.title,
@@ -146,7 +141,7 @@ export function installEditor(page: DatasetPage): void {
 
   // Preserve edits made while the previous request was in flight.
   const drain = async (): Promise<Dataset | null> => {
-    if (s.saveError) throw s.saveError;
+    s.saveError = null;
     const seq = s.editorSeq;
     while (s.selected && s.savedRev < s.editRev) {
       if (seq !== s.editorSeq) return null;
@@ -157,9 +152,12 @@ export function installEditor(page: DatasetPage): void {
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
         const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        const edited = editedIds(read, draft), cells = editedCells(read, draft);
+        const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
         const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, {
-          ...changed, columns: draft.columns, rows: draft.rows, read_version: read.version,
-          edited: editedIds(read, draft), edited_cells: editedCells(read, draft),
+          ...changed, read_version: read.version, edited, edited_cells: cells,
+          columns: itemsForSave(read.columns, draft.columns, touched),
+          rows: itemsForSave(read.rows, draft.rows, touched),
         });
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
@@ -174,7 +172,10 @@ export function installEditor(page: DatasetPage): void {
         page.remember(next, false);
         if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
       } catch (error) {
-        if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
+        if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
+          if (s.editRev > revision) continue;
+          s.saveError = error;
+        }
         throw error;
       }
     }
@@ -196,9 +197,10 @@ export function installEditor(page: DatasetPage): void {
   page.queueSave = () => {
     const seq = s.editorSeq;
     s.editRev += 1;
+    s.saveError = null;
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
-    if (!s.saveError) s.saveTimer = setTimeout(() => {
+    s.saveTimer = setTimeout(() => {
       if (!scope.alive || seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
         if (scope.alive && seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("dataset.save.failed"), true);

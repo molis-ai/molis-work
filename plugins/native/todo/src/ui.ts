@@ -1,3 +1,4 @@
+import { TODO_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiContribution, UiContributionDeclaration, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { calendarFirstDay, calendarWeekdays, icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -18,7 +19,6 @@ export interface TodoUiModel {
 export const todoUiDescriptor: UiContributionDeclaration = {
   contribution_id: TODO_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "todo",
   label: "待办",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -41,9 +41,22 @@ export const todoUiContribution: UiContribution<TodoUiModel> = {
   },
 };
 
-const VIEWS: readonly [string, string][] = [["today", "todo.date.today"], ["waiting", "todo.view.waiting"], ["unscheduled", "todo.view.unscheduled"], ["upcoming", "todo.view.upcoming"], ["all", "todo.view.all"], ["closed", "todo.status.done"]];
-const STATUSES: readonly [string, string][] = [["open", "todo.status.open"], ["doing", "todo.status.doing"], ["waiting", "todo.status.waiting"], ["done", "todo.status.done"], ["cancelled", "todo.status.cancelled"]];
-const RELATIONS: readonly [string, string][] = [["blocked_by", "todo.relation.blocked-by"], ["blocks", "todo.relation.blocks"], ["related", "todo.relation.related"]];
+const VIEWS: Record<string, string> = {
+  today: "todo.date.today",
+  waiting: "todo.view.waiting",
+  unscheduled: "todo.view.unscheduled",
+  upcoming: "todo.view.upcoming",
+  all: "todo.view.all",
+  closed: "todo.status.done",
+};
+const STATUSES: Record<string, string> = {
+  open: "todo.status.open",
+  doing: "todo.status.doing",
+  waiting: "todo.status.waiting",
+  done: "todo.status.done",
+  cancelled: "todo.status.cancelled",
+};
+const RELATIONS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", related: "todo.relation.related" };
 /** The ring each status draws: the platform's state vocabulary, not a colour of our own. */
 const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "doing", waiting: "waiting", done: "done", cancelled: "cancelled" };
 
@@ -52,8 +65,8 @@ const STATUS_HINTS: Record<string, string> = {
 };
 
 /** One status in the status menu: its ring, its name, and a line saying what it means. */
-const statusItem = ([value, label]: readonly [string, string]) =>
-  `<button class="mw-menu__item mw-menu__item--described" type="button" role="menuitemradio" aria-checked="false" tabindex="${value === "open" ? 0 : -1}" data-todo-status="${value}"><span class="todo-menu-ring" data-mw-state="${STATUS_RINGS[value]}" aria-hidden="true"></span><span data-slot="menu-item-label"><span>${uiText(label)}</span></span><span class="todo-menu-tick" aria-hidden="true">${icon("check")}</span><small class="mw-menu__desc">${uiText(STATUS_HINTS[value]!)}</small></button>`;
+const statusItem = (value: string) =>
+  `<button class="mw-menu__item mw-menu__item--described" type="button" role="menuitemradio" aria-checked="false" tabindex="${value === "open" ? 0 : -1}" data-todo-status="${value}"><span class="todo-menu-ring" data-mw-state="${STATUS_RINGS[value]}" aria-hidden="true"></span><span data-slot="menu-item-label"><span>${uiText(STATUSES[value]!)}</span></span><span class="todo-menu-tick" aria-hidden="true">${icon("check")}</span><small class="mw-menu__desc">${uiText(STATUS_HINTS[value]!)}</small></button>`;
 
 /** One row of the side block: its name on the left, its value on the right, the whole row opens its popover. */
 const prop = (name: string, glyph: Parameters<typeof icon>[0], label: string) =>
@@ -61,17 +74,17 @@ const prop = (name: string, glyph: Parameters<typeof icon>[0], label: string) =>
 
 export function renderTodoWorkbench(model: TodoUiModel): string {
   const { primitives: p } = model;
-  const toggle = (attribute: string, [value, label]: readonly [string, string], current: boolean, extra = "") =>
-    `<button class="mw-toggle${current ? " is-current" : ""}" type="button" ${attribute}="${value}" aria-pressed="${current}"${extra}>${uiText(label)}</button>`;
+  const toggle = (attribute: string, value: string, current: boolean, extra = "") =>
+    `<button class="mw-toggle${current ? " is-current" : ""}" type="button" ${attribute}="${value}" aria-pressed="${current}"${extra}>${uiText(VIEWS[value]!)}</button>`;
   return renderPluginStageShell({
-    surface: "todo",
+    surface: TODO_PLUGIN_ID,
     label: uiText.text("todo.directory.view-todo"),
     dataset: "todo",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree todo-list" data-todo="directory">
       <header class="todo-chrome">
         <nav class="mw-toggle-group todo-views" data-slot="toggle-group" data-overflow-fade aria-label="${uiText("todo.chrome.views-label")}">
-          ${VIEWS.map((view, index) => toggle("data-todo-view", view, index === 0, ` data-todo-view-label="${uiText(view[1])}"`)).join("")}
+          ${Object.keys(VIEWS).map((view, index) => toggle("data-todo-view", view, index === 0, ` data-todo-view-label="${uiText(VIEWS[view]!)}"`)).join("")}
           <button class="mw-toggle todo-review-toggle" type="button" data-todo-view="review" data-todo-view-label="${p.escape(uiText.text("todo.view.review"))}" aria-pressed="false" hidden>${uiText("todo.view.review")}</button>
         </nav>
         <div class="todo-chrome-tools" data-help-slot>
@@ -198,8 +211,8 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
       </div>
       <div class="todo-pop-scrim" data-todo-pop-scrim hidden></div>
       <div class="mw-menu todo-pop" data-todo-pop="status" role="menu" aria-label="${uiText("todo.field.status")}" hidden>
-        <div class="mw-menu__group">${STATUSES.slice(0, 3).map(statusItem).join("")}</div>
-        <div class="mw-menu__group">${STATUSES.slice(3).map(statusItem).join("")}</div>
+        <div class="mw-menu__group">${Object.keys(STATUSES).slice(0, 3).map(statusItem).join("")}</div>
+        <div class="mw-menu__group">${Object.keys(STATUSES).slice(3).map(statusItem).join("")}</div>
       </div>
       <div class="mw-popover todo-pop todo-date" data-todo-pop="date" role="group" hidden>
         <div data-todo-date-quick></div>
@@ -221,7 +234,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
         <div class="todo-pop-foot"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-todo-date-clear>${uiText("todo.date.clear")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-todo-pop-close>${uiText("todo.date.ok")}</button></div>
       </div>
       <div class="mw-popover todo-pop todo-link-pop" data-todo-pop="link" role="group" aria-label="${uiText("todo.link.add")}" hidden>
-        <div class="mw-toggle-group" data-slot="toggle-group" role="radiogroup" aria-label="${uiText("todo.link.relation")}">${RELATIONS.map(([value, label], index) => `<button class="mw-toggle${index ? "" : " is-current"}" type="button" role="radio" aria-checked="${!index}" data-todo-link-relation="${value}">${uiText(label)}</button>`).join("")}</div>
+        <div class="mw-toggle-group" data-slot="toggle-group" role="radiogroup" aria-label="${uiText("todo.link.relation")}">${Object.keys(RELATIONS).map((value, index) => `<button class="mw-toggle${index ? "" : " is-current"}" type="button" role="radio" aria-checked="${!index}" data-todo-link-relation="${value}">${uiText(RELATIONS[value]!)}</button>`).join("")}</div>
         <label class="mw-input-group">${icon("search")}<input class="mw-input" type="search" data-todo-link-search placeholder="${uiText("todo.link.search")}" aria-label="${uiText("todo.link.search")}"></label>
         <div class="todo-link-list" data-todo-link-list role="listbox" aria-label="${uiText("todo.link.add")}"></div>
       </div>

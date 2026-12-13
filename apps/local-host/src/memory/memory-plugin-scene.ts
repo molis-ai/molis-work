@@ -5,7 +5,7 @@ import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/s
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { effectivePluginManifests, installedPluginDeclarations } from "../effective-plugin-manifests.js";
-import { onPluginChanged } from "../plugin-manifest-changes.js";
+import { pluginManifestRevision } from "../plugin-manifest-changes.js";
 import { onHeldHomeSqliteReleased, resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
@@ -28,11 +28,10 @@ function sceneDirectory(home?: string) {
     if (isPluginSceneName(manifest.memory_scene) && !names.has(manifest.memory_scene)) names.set(manifest.memory_scene, manifest.name);
   }
   // R8, directory data: plugin-declared scenes plus the platform's own two memory consumers.
-  return { names, taxonomy: Object.freeze([...names.keys()].sort().concat("assistant", "common")) };
+  return { revision: pluginManifestRevision, names, taxonomy: Object.freeze([...names.keys()].sort().concat("assistant", "common")) };
 }
 
 const directories = new Map<string | undefined, ReturnType<typeof sceneDirectory>>();
-onPluginChanged(home => { directories.delete(home); directories.delete(undefined); });
 onHeldHomeSqliteReleased(covers => {
   for (const key of directories.keys()) if (key && covers(key)) directories.delete(key);
 });
@@ -40,7 +39,7 @@ onHeldHomeSqliteReleased(covers => {
 function scenesFor(home = scopedMolisWorkHome()) {
   const key = home && resolveHomeDirectory(home);
   let directory = directories.get(key);
-  if (!directory) directories.set(key, directory = sceneDirectory(key));
+  if (directory?.revision !== pluginManifestRevision) directories.set(key, directory = sceneDirectory(key));
   return directory;
 }
 

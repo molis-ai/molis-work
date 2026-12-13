@@ -6,6 +6,7 @@ import { bindPresentationOverviewHandler, actionErrorKind } from "@molis-ai/moli
 import type { InboxActionPorts } from "./actions.js";
 import { briefsOf, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
 import { inboxOrigin } from "./projection.js";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { inboxPresentation } from "./ui.js";
 
 const values = definePresentationValuesAction("inbox.presentation.values", ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
@@ -13,6 +14,14 @@ const overview = definePresentationOverviewAction(inboxPresentation.overview.cap
 export const inboxPresentationActions = [values, overview];
 
 type ContentEntry = ReturnType<InboxContentPorts["entry"]>;
+const REASON_KEYS = {
+  artifact_out_failed: "inbox.presentation.artifact_out_failed",
+  goal_decision: "inbox.presentation.goal_decision",
+  manual: "inbox.presentation.manual",
+  source_fault: "inbox.presentation.source_fault",
+  source_rule: "inbox.presentation.source_rule",
+} as const;
+
 const isOpen = (entry: ContentEntry) => entry.status === "open" || entry.status === "in_progress";
 const originUnavailable = (error: unknown) => {
   const kind = actionErrorKind(error);
@@ -41,15 +50,16 @@ async function visibleEntries(ports: InboxContentPorts, caller: ActionCallContex
   ]);
   const results = await Promise.all(entries.map(async entry => {
     const origin = inboxOrigin(entry);
-    const item = origin.kind === "feed_item" ? briefs.items.get(origin.id) : undefined;
-    const source = origin.kind === "source" ? briefs.sources.get(origin.id) : undefined;
-    const goal = origin.kind === "goal" ? await ports.readSubject?.(origin, caller).catch(error => {
+    const feed = entry.owner_plugin_uuid === FEED_PLUGIN_ID;
+    const item = feed && origin.kind === "feed_item" ? briefs.items.get(origin.id) : undefined;
+    const source = feed && origin.kind === "source" ? briefs.sources.get(origin.id) : undefined;
+    const related = !feed ? await ports.readSubject?.(origin, caller, entry.owner_plugin_uuid).catch(error => {
       if (originUnavailable(error)) return undefined;
       throw error;
     }) : undefined;
-    if (!item && !source && !goal || item?.disposition === "archived") return undefined;
+    if (!item && !source && !related || item?.disposition === "archived") return undefined;
     const judgment = suggested?.judgments.some(record => record.subject.id === attentionEntryKey(entry) && record.outcome === "ok" && (record.recommended_actions?.length || record.suggested_behavior_ids.length) > 0);
-    return { entry, title: item?.title ?? source?.name ?? goal?.title, origin: item?.source_label ?? source?.name, judgment };
+    return { entry, title: item?.title ?? source?.name ?? related?.title, origin: item?.source_label ?? source?.name, judgment };
   }));
   await caller.validate_permissions?.(["inbox:read"]);
   caller.assert_authority_current?.();
@@ -86,7 +96,8 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
         if (!found) return noItem(subject, entries.some(entry => attentionEntryKey(entry) === subject.id) ? "forbidden" : "deleted");
         const { entry, title, origin, judgment } = found;
         return { subject, revision: String(entry.revision), state: "ok", values: { title, status: entry.status, updated_at: entry.updated_at,
-          ...(origin ? { origin } : {}), summary: { key: `inbox.presentation.${entry.reason}` },
+          ...(origin ? { origin } : {}),
+          ...(Object.hasOwn(REASON_KEYS, entry.reason) ? { summary: { key: REASON_KEYS[entry.reason as keyof typeof REASON_KEYS] } } : {}),
           ...(judgment ? { judgment: { label: { key: "inbox.presentation.judgment" } } } : {}) } };
       }) };
     }),

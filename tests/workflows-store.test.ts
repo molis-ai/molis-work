@@ -9,7 +9,7 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
 
-// W5-01-WORKFLOWS-STORE-01: the unique declaration is the library in each partition (U2), and the SQL port keeps the revision guard.
+// W5-01-WORKFLOWS-STORE-01: the unique declaration is the library in each partition (U2), and local edits compose by field.
 test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under the partition's library", async t => {
   assert.equal(workflowsManifest.databases?.partition, WORKFLOWS_DATABASE);
   const home = await mkdtemp(join(tmpdir(), "workflows-store-"));
@@ -19,10 +19,13 @@ test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under
   const created = await stores.write(caller, current => current.create({ title: "Flow", chain: { stations: [], links: [] } }));
   assert.equal(stores.read(current => current.get(created.workflow_id)).title, "Flow");
   assert.deepEqual(stores.read(current => current.list()).map(item => item.workflow_id), [created.workflow_id]);
-  assert.throws(() => store.update(created.workflow_id, { title: "Stale", revision: 99 }), { code: "workflows.conflict" });
-  assert.equal(store.get(created.workflow_id).title, "Flow");
+  const other = store.get(created.workflow_id);
   assert.equal(store.update(created.workflow_id, { title: "Flow 2" }).revision, 2);
+  const merged = store.update(other.workflow_id, { revision: other.revision, chain: { stations: Array.from({ length: 13 }, (_, i) => ({ station_id: "s" + i, plugin: "feed" })), links: [] } });
+  assert.equal(merged.revision, 3);
+  assert.equal(store.get(created.workflow_id).stations.length, 13);
   assert.equal(store.get(created.workflow_id).title, "Flow 2");
+  assert.equal(store.get(created.workflow_id).stations[0]!.plugin, "feed");
 });
 
 // W5-01-WORKFLOWS-STORE-02: the authority wait comes before the callback, so a refusal never enters the write.

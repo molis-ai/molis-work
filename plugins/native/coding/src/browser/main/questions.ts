@@ -1,3 +1,4 @@
+import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -149,7 +150,7 @@ function syncCard(_page: Page, form: HTMLElement, run: QuestionRun, question: Pe
     node.disabled = !canAnswer;
   });
   const note = form.querySelector("[data-ix-note]");
-  if (!canAnswer && note) note.textContent = question.unavailable_code ? uiText.text("common.agent.question." + question.unavailable_code) : question.unavailable_reason || uiText.text("coding.question.closed");
+  if (!canAnswer && note) note.textContent = question.unavailable_code ? uiText.text(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || uiText.text("coding.question.closed");
 }
 
 /**

@@ -49,7 +49,7 @@ const plugins = [
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions',
   'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/risks',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/briefs',
-  // The fixed versions the platform keeps for each plugin that publishes results from its own partition library (batch 111-1).
+  // The fixed versions the platform keeps for each plugin that publishes results from its own partition library (batches 111-1, 111-2).
   '94020ba8-1177-4976-a21a-f2ee58b702e2/@fixed_versions',
   '04e96c4f-993a-405f-8b01-d65d1b47ef51/@fixed_versions',
   '320281a5-951e-4d88-8059-982a0578e75e/@fixed_versions',
@@ -57,6 +57,14 @@ const plugins = [
   'a1be8c16-c50b-45ea-9235-3bc9a4df9e89/@fixed_versions',
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/@fixed_versions',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/@fixed_versions',
+  '1057ecf4-58a6-4c70-9d49-8f55c16483f6/@fixed_versions',
+  '1664eed4-14e6-4a1d-816d-0583cff24bab/@fixed_versions',
+  '180d8725-84a4-4575-b313-1b2bc156db5b/@fixed_versions',
+  '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/@fixed_versions',
+  '738c293f-f4f6-4752-9526-2580d65c2ae4/@fixed_versions',
+  '9be7b865-e8f0-45b5-9a69-56d79237ad94/@fixed_versions',
+  'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/@fixed_versions',
+  'e09bb1cc-e709-492a-a1f8-b27ed89514c8/@fixed_versions',
 ];
 
 test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {
@@ -67,15 +75,23 @@ test('A1 / X-03 all personal Host collections support two cursors, CAS, branch r
   const discover = async side => {
     await side.sync.refreshCatalog();
     assert.deepEqual(side.sync.policy().selections, []);
-    return side.sync.status().collections.map(({selection, group}) => {
-      const identity = selection.plugin_uuid + '/' + selection.collection_id;
-      assert.equal(group, platform.has(identity) ? 'platform' : 'plugin', identity);
-      return selection;
-    });
+    return side.sync.status().collections;
   };
-  const selections = await discover(source);
-  assert.deepEqual(selections.map(s => s.plugin_uuid + '/' + s.collection_id).sort(), [...platform, ...plugins].sort());
-  assert.deepEqual((await discover(target)).map(syncNamespace).sort(), selections.map(syncNamespace).sort());
+  const sourceRows = await discover(source), targetRows = await discover(target);
+  const selections = sourceRows.map(row => row.selection);
+  await t.test('both Hosts register the expected owners and collection groups', () => {
+    const expected = [...platform, ...plugins].sort();
+    for (const rows of [sourceRows,targetRows]) {
+      const ids = rows.map(({selection}) => selection.plugin_uuid + '/' + selection.collection_id);
+      assert.deepEqual(ids.sort(), expected);
+      for (const {selection,group} of rows) {
+        const identity = selection.plugin_uuid + '/' + selection.collection_id;
+        assert.equal(group, platform.has(identity) ? 'platform' : 'plugin', identity);
+      }
+    }
+    assert.deepEqual(targetRows.map(row=>syncNamespace(row.selection)).sort(), selections.map(syncNamespace).sort());
+  });
+  // An inventory failure must not suppress the independent transport reports below.
   for (const user of ['alice', 'bob']) {
     const policy = {spaceId: cloud.space(user), revision: 0, selections};
     assert.equal((await cloud.call('/v1/policy', user, policy, 'PUT')).status, 200);

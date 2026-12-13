@@ -52,8 +52,8 @@ function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
   const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
   const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
   icons.set("characters", "user");
-  const surfaces = Object.entries(SURFACE_NAMES).map(([id, key]) => ({ id, name: say(key) }));
-  return [...surfaces, ...directory].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
+  const surfaces = (Object.keys(SURFACE_NAMES) as (keyof typeof SURFACE_NAMES)[]).map(id => ({ id, name: say(SURFACE_NAMES[id]) }));
+  return [...surfaces, ...directory.map(({ plugin_id: id, name }) => ({ id, name }))].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
 }
 
 /**
@@ -209,7 +209,7 @@ function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", se
  * plugin-row sections are written through it and their frames start in it (the sections keep the same sample structure). `environment` is the
  * 语言与文字 section (`renderEnvironmentSection`), drawn by the Host, which has the language scopes its two renders need; without it the board has none. This entry also supplies the text environment for the presentation forms.
  */
-export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all"): string {
+export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment: string | (() => string) = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all", markUri?: (id: string) => string | undefined): string {
   const boardSay: CatalogSay = say === t ? catalogBoardSay(lang) : say;
   const languages = renderToggleGroup({
     label: say("workbench.primitive-catalog.language"),
@@ -223,7 +223,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
       { value: "system", label: t.text("workbench.client-render.system"), current: true, attrs: { "data-theme-option": "system" } },
     ],
   });
-  const word = (key: string) => escapeHtml(boardSay(`workbench.catalog-board.studio.${key}`));
+  const word = (key: string) => escapeHtml(boardSay(key));
   const colors = renderToggleGroup({
     label: boardSay("workbench.catalog-board.studio.skin"),
     items: [
@@ -234,18 +234,26 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   const directory = builtinPluginDirectory();
   // The workbench's own surfaces, each in the chapter whose question it answers; the board reads its directory and counts from them.
   const hostSections: CatalogHostSections[] = [
-    { chapter: "language", html: [renderConditionsSection(say, lang), environment].filter(Boolean).join("\n") },
-    { chapter: "feedback", html: renderOnDemandHelpSection(say) },
-    { chapter: "lists", html: [renderSettingsRowsSection(), renderPluginRowsSection(say, lang)].join("\n") },
-    { chapter: "motion", html: renderFoundationSection(boardSay) },
-    { chapter: "platform", html: [
-      renderAssistantBoardSection(say, lang), renderSubtaskConversationSection(), renderServiceConnectionSection(say), renderConnectionNeedSection(boardSay),
-      renderPackageInstallSection(say), renderReturnTripSection(say), renderCollabSection(boardSay), renderSessionSourceSection(),
-    ].join("\n") },
-    { chapter: "shell", html: [renderBarSection(boardSay, lang), renderNavigationSection(say, lang), renderWorkLineSection(lang)].join("\n") },
+    { chapter: "language", id: "conditions", title: boardSay("workbench.primitive-catalog.conditions-states"), render: () => renderConditionsSection(say, lang) },
+    ...(environment ? [{ chapter: "language" as const, id: "environment", title: boardSay("workbench.env.title"), render: () => typeof environment === "function" ? environment() : environment }] : []),
+    { chapter: "feedback", id: "on-demand-help", title: boardSay("workbench.on-demand-help-specimens.title"), render: () => renderOnDemandHelpSection(say) },
+    { chapter: "lists", id: "settings-rows", title: boardSay("workbench.settings-row-specimens.title"), render: () => renderSettingsRowsSection() },
+    { chapter: "lists", id: "plugin-rows", title: boardSay("workbench.board-plugin-rows.plugin-rows"), render: () => renderPluginRowsSection(say, lang) },
+    { chapter: "motion", id: "foundation", title: boardSay("workbench.primitive-catalog.foundation"), render: () => renderFoundationSection(boardSay) },
+    { chapter: "platform", id: "assistant", title: boardSay("workbench.primitive-catalog.assistant-information-works"), render: () => renderAssistantBoardSection(say, lang) },
+    { chapter: "platform", id: "subtask-conversation", title: boardSay("workbench.subtask-conversation.title"), render: () => renderSubtaskConversationSection() },
+    { chapter: "platform", id: "service-connections", title: boardSay("workbench.service-connection-specimens.service-connections"), render: () => renderServiceConnectionSection(say, markUri) },
+    { chapter: "platform", id: "connection-need", title: boardSay("workbench.connection-need-specimens.connection-card-place-platform-area"), render: () => renderConnectionNeedSection(boardSay) },
+    { chapter: "platform", id: "install-sheet", title: boardSay("workbench.package-install-specimens.install-sheet-in-place-platform-area"), render: () => renderPackageInstallSection(say) },
+    { chapter: "platform", id: "return-trips", title: boardSay("workbench.return-trip-specimens.back-where-were"), render: () => renderReturnTripSection(say) },
+    { chapter: "platform", id: "collab", title: boardSay("workbench.collab-specimens.collaboration-parts"), render: () => renderCollabSection(boardSay) },
+    { chapter: "platform", id: "session-sources", title: boardSay("workbench.session-source-specimens.title"), render: () => renderSessionSourceSection() },
+    { chapter: "shell", id: "bar", title: boardSay("workbench.primitive-catalog.bar-and-overlays"), render: () => renderBarSection(boardSay, lang) },
+    { chapter: "shell", id: "navigation", title: boardSay("workbench.navigation-specimens.workbench-navigation"), render: () => renderNavigationSection(say, lang) },
+    { chapter: "shell", id: "work-line", title: boardSay("workbench.work-line-specimens.work-line"), render: () => renderWorkLineSection(lang) },
   ];
   const options: CatalogOptions = {
-    plugins: iconInventoryPlugins(boardSay),
+    get plugins() { return iconInventoryPlugins(boardSay); },
     say: boardSay,
     delivery,
     ...(environment ? {
@@ -275,15 +283,15 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   <script>try { if (sessionStorage.getItem("mw-board-skin") === "workbench") delete document.body.dataset.uiSkin; } catch {}</script>
   ${renderIconSprite()}
   <header class="mw-catalog-top">
-    <button type="button" data-catalog-browse aria-label="${word("open")}">${icon("sidebar")}</button>
+    <button type="button" data-catalog-browse aria-label="${word("workbench.catalog-board.studio.open")}">${icon("sidebar")}</button>
     <h1><a href="${catalogPageHref(lang)}">Molis <span>Work</span> <b>${t("workbench.primitive-catalog.component-board")}</b></a></h1>
     <div class="mw-catalog-top__tools">
-      ${page !== "overview" ? `<button type="button" data-board-notes aria-pressed="false" aria-label="${word("annotate")}">${icon("tune")}<span>${word("annotate")}</span></button>` : ""}
-      <button type="button" data-catalog-search aria-label="${word("search")}" aria-keyshortcuts="Meta+K Control+K /">${icon("search")}<span>${word("search")}</span><kbd>⌘ K</kbd></button>
+      ${page !== "overview" ? `<button type="button" data-board-notes aria-pressed="false" aria-label="${word("workbench.catalog-board.studio.annotate")}">${icon("tune")}<span>${word("workbench.catalog-board.studio.annotate")}</span></button>` : ""}
+      <button type="button" data-catalog-search aria-label="${word("workbench.catalog-board.studio.search")}" aria-keyshortcuts="Meta+K Control+K /">${icon("search")}<span>${word("workbench.catalog-board.studio.search")}</span><kbd>⌘ K</kbd></button>
       <button type="button" popovertarget="board-language" aria-label="${escapeHtml(say("workbench.primitive-catalog.language"))}">${icon("globe")}</button>
       <div id="board-language" class="mw-board-options" popover>${languages}</div>
       <button type="button" popovertarget="board-colors" aria-label="${escapeHtml(say("workbench.primitive-catalog.theme"))}">${icon("moon")}${icon("sun")}</button>
-      <div id="board-colors" class="mw-board-options" popover>${themes}<span>${word("skin")}</span>${colors}</div>
+      <div id="board-colors" class="mw-board-options" popover>${themes}<span>${word("workbench.catalog-board.studio.skin")}</span>${colors}</div>
     </div>
   </header>
   ${catalog}

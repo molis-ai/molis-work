@@ -140,21 +140,27 @@ test("PMAT-12 a read whose call is no longer current leaves no receipt and retur
   assert.equal(f.manage.receipts(person("a"), {}).total, 0);
 });
 
-test("PMAT-12 receipts are kept 30 days and go with a deleted project", async t => {
+test("PMAT-12 receipts survive time, later reads and reopening, and go with a deleted project", async t => {
   const f = await fixture(t);
   f.setNow("2026-09-01T00:00:00.000Z");
   await f.knowledge.read(f.access(round("old")), { subject: { kind: "page", id: "p1" } });
+  const old = f.manage.receipts(person("a"), {}).receipts[0]!;
+  f.cards.addReceipt({ ...old, project_id: "b" });
   f.setNow("2026-10-19T00:00:00.000Z");
+  f.cards.addReceipt({ ...old, project_id: "b", call_id: "other", at: "2026-10-19T00:00:00.000Z" });
+  assert.equal(f.cards.receipts("b", { limit: 1, offset: 0 }).total, 2);
   await f.knowledge.read(f.access(round("new")), { subject: { kind: "page", id: "p1" } });
-  assert.deepEqual(f.manage.receipts(person("a"), {}).receipts.map(item => item.call_id), ["new"]);
-  // SLIM-20-L1h: later reads in the retention period keep the earliest receipt.
+  assert.deepEqual(f.manage.receipts(person("a"), {}).receipts.map(item => item.call_id), ["new", "old"]);
+  // SLIM-20-L1h: later reads keep the earliest receipt.
   const saved = f.manage.receipts(person("a"), {}).receipts[0]!;
   for (let i = 0; i < 5_000; i++) f.cards.addReceipt({ ...saved, call_id: "lookup-" + i });
   const history = f.manage.receipts(person("a"), { limit: 5_001 });
-  assert.equal(history.total, 5_001);
+  assert.equal(history.total, 5_002);
   assert.deepEqual([history.receipts[0]!.call_id, history.receipts.at(-1)!.call_id], ["lookup-4999", "new"]);
   assert.deepEqual(f.cards.list("a"), [], "no cards, but the receipts are cleared with the project");
+  assert.equal(openKnowledgeCards({ homeDirectory: f.home }).receipts("a", { limit: 1, offset: 5_001 }).receipts[0]?.call_id, "old");
   forgetHomeProject(f.home, KNOWLEDGE_HOME_TABLES, "a");
+  assert.equal(f.cards.receipts("b", { limit: 1, offset: 0 }).total, 2);
   assert.equal(f.cards.receipts("a", { limit: 10, offset: 0 }).total, 0);
 });
 
@@ -231,4 +237,19 @@ test("D0036 knowledge consumes Unicode context pages with the same cursor unit a
   assert.deepEqual(outline.sections.map(section => section.title), ["First", "End"]);
   const ending = await f.knowledge.read(access, { subject: { kind: "page", id: "unicode" }, anchor: "h2" });
   assert.match(ending.text, /完整尾页😀/u);
+});
+
+test("read pages preserve whole characters and a short example fence stays in its longer code block", async t => {
+  const f = await fixture(t);
+  const subject = { kind: "page", id: "p1" };
+  const access = f.access(round(undefined));
+  f.pages.set("p1", { id: "p1", title: "P", body: "甲🙂乙", version: 2 });
+  const read = (offset: number) => f.knowledge.read(access, { subject, offset, max_chars: 2 });
+  const first = await read(0), second = await read(first.end), last = await read(second.end);
+  assert.deepEqual([first.text, second.text, last.text], ["甲", "🙂", "乙"]);
+  assert.deepEqual([first.remaining, second.remaining, last.remaining], [3, 1, 0]);
+  f.pages.set("p1", { id: "p1", title: "P", version: 3,
+    body: ["# Start", "~~~~md", "~~~", "# Example", "~~~~", "# End"].join("\n") });
+  const outline = await f.knowledge.outline(access, { subject });
+  assert.deepEqual(outline.sections.map(section => section.title), ["Start", "End"]);
 });

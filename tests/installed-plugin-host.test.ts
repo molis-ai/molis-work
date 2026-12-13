@@ -29,7 +29,7 @@ import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP } from '@molis-ai/moli
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
 import { pluginBindingScope } from '@molis-ai/molis-work-app-local-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from './fixtures/code-package.js';
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withStage } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';
 import { refreshedOverview } from './fixtures/overview-read.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -94,6 +94,8 @@ function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, 
   const actions = { ...fixtureActions(options.lookup === true, options.prefix), ...overview?.action };
   const bundle = codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = options.code ?? servicesCode(Object.fromEntries(Object.entries(actions).map(([id, action]) => [id, action.body])));
+    // These startup failure probes need a page so the entrypoint runs when the project opens.
+    if (options.code !== undefined) withStage(files, manifest);
     // A plugin is its UUID and its content: revision N is the same plugin with other content.
     return { ...manifest, summary: 'Revision ' + version,
       permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Schedule its own save' },
@@ -988,7 +990,7 @@ async function packageInstallFixture() {
 
 test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for retry and offers no actions after restart', sandboxTimeout, async () => {
   const h = await packageInstallFixture(), publisher = packageAuthor();
-  const bundle = codeBundle(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
+  const bundle = codeBundle(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
   const confirm = () => h.confirm(bundle);
   try {
     await assert.rejects(confirm(), /安装没有完成/);

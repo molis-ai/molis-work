@@ -48,7 +48,7 @@ const fields = {
   title: (content: CharacterRoleContent) => [content.title],
   work_style: (content: CharacterRoleContent) => [content.instructions],
   capabilities: (content: CharacterRoleContent) => [
-    content.host_tools === null ? say("workbench.characters.inherit-caller") : content.host_tools.join(", ") || say("workbench.characters.no-builtins"),
+    content.host_tools === null ? say("workbench.characters.inherit-caller") : globalThis.format.list.text(content.host_tools) || say("workbench.characters.no-builtins"),
     content.action_tools == null ? say("workbench.characters.actions-inherit-task") : content.action_tools
       .map(ref => ref.capability_id + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
   ],
@@ -61,8 +61,8 @@ export function renderRoleDiff(left: CharacterRoleContent, right: CharacterRoleC
   const changed = { title: left.title !== right.title, work_style: left.instructions !== right.instructions, capabilities: !sameRoleCapabilities(left, right) };
   const contentKeys = sections ?? (["title", ...SECTIONS] as const).filter(section => changed[section]);
   const render = (value: CharacterRoleContent, heading: string) => `<section><h4>${esc(heading)}</h4>${contentKeys.map(section => {
-    const label = section === "work_style" ? "workbench.roles.way" : section === "capabilities" ? "workbench.roles.tools" : "workbench.characters.name";
-    return `<p><strong>${esc(say(label))}</strong><br><span translate="no">${fields[section](value).map(esc).join("<br>")}</span></p>`;
+    const label = say(section === "work_style" ? "workbench.roles.way" : section === "capabilities" ? "workbench.roles.tools" : "workbench.characters.name");
+    return `<p><strong>${esc(label)}</strong><br><span translate="no">${fields[section](value).map(esc).join("<br>")}</span></p>`;
   }).join("")}</section>`;
   return `<div class="roles-diff">${render(left, labels[0])}${render(right, labels[1])}</div>`;
 }

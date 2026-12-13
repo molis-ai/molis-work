@@ -1,3 +1,4 @@
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
@@ -8,14 +9,14 @@ import test from "node:test";
 
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { inspectActionCrossReferences, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
-import { openLingguangStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -48,7 +49,12 @@ test("链的编辑：加站、拿掉、调顺序时，每段衔接跟着它连�
   assert.deepEqual(plugins(moved), ["feed", "inbox", "pages", "lingguang"]);
   assert.equal(moved.links.length, 3);
   assert.equal(moveStation(chain, 1, 1), chain);
-  assert.throws(() => parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }), /最多 12 站/);
+  assert.equal(parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }).stations.length, 13);
+  const mapping = Object.fromEntries(Array.from({ length: 41 }, (_, i) => ["input_" + i, { value: "value_" + i }]));
+  const action = { ref: { provider_id: "test-provider", capability_id: "example.save" }, mapping };
+  const saved = parseChain({ stations: [{ plugin: "feed" }, { plugin: "action", action }] }).stations[1]!.action!;
+  assert.deepEqual({ ...saved.mapping }, mapping);
+  assert.throws(() => parseChain({ stations: [{ plugin: "action", action: { ...action, mapping: { ...mapping, last: { from: "unknown" } } } }] }), { code: "workflows.invalid" });
   assert.throws(() => parseChain({ stations: [{ plugin: "../feed" }] }), /站点插件无效/);
   assert.deepEqual(kinds(parseChain({ stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [{ kind: "bogus" }] })), ["manual"]);
 });
@@ -98,7 +104,7 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   }
   // Edits to a workflow also change what search indexes for it.
   for (const id of ["workflows.create", "workflows.update", "workflows.delete"]) assert.ok(action(id).invalidates?.includes("search"), id);
-  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === "workflows"));
+  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === WORKFLOWS_PLUGIN_ID));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
   assert.doesNotThrow(() => new Function("return " + WORKFLOWS_CLIENT_FACTORY_SCRIPT));
@@ -251,13 +257,29 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     assert.match(String(blocked.body.error), /这一段还没接上：还没写交接规则/);
 
     // Configuring the link lets the waiting run go on; handoffs it already crossed keep their record.
-    const saved = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.workflow as { revision: number; stations: unknown[]; links: WorkflowLink[] };
-    const updated = await call("POST", `/workflows/${workflow.workflow_id}`, {
-      revision: saved.revision,
+    const path = `/workflows/${workflow.workflow_id}`;
+    const save = async (patch: Record<string, unknown>) => {
+      const response = await call("POST", path, patch);
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body as { workflow: Workflow; previous?: Workflow };
+    };
+    const saved = (await call("GET", path)).body.workflow as Workflow;
+    const updated = await save({
       chain: { stations: saved.stations, links: [fn("{body}"), saved.links[1], fn("{body}", "{title} · 灵光")] },
     });
-    assert.equal(updated.status, 200);
-    assert.equal((await call("POST", `/workflows/${workflow.workflow_id}`, { revision: saved.revision, title: "stale" })).status, 409);
+    assert.equal(updated.previous, undefined);
+    const again = await save({ title: "saved again" });
+    assert.equal(again.workflow.title, "saved again", "the last save stands (D6)");
+    assert.equal(again.previous, undefined, "a save without a baseline needs no undo receipt");
+    const merged = await save({ revision: saved.revision, title: "Concurrent" });
+    assert.deepEqual(merged.workflow.links, updated.workflow.links);
+    const conflict = await save({ revision: saved.revision, title: "Later" });
+    assert.ok(conflict.previous);
+    assert.deepEqual([conflict.previous.title, conflict.workflow.title], ["Concurrent", "Later"]);
+    const restored = await save({ revision: conflict.workflow.revision, title: conflict.previous.title });
+    assert.equal(restored.workflow.title, "Concurrent");
+    assert.equal(restored.previous, undefined, "a current revision does not trigger another undo");
+    assert.equal(((await call("GET", path)).body.workflow as Workflow).title, "Concurrent");
     const done = (await continueFrom(afterAi, {})).body.instance as WorkflowInstance;
     assert.equal(done.status, "done");
     assert.equal(done.chain.links[0]!.kind, "manual", "a crossed handoff is history");
@@ -301,6 +323,9 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
 
     const stopped = (await call("POST", `/workflows/instances/${second.instance_id}/stop`)).body.instance as WorkflowInstance;
     assert.equal(stopped.status, "stopped");
+    const stations = Array.from({ length: 13 }, (_, index) => ({ plugin: index === 0 ? "feed" : "pages" }));
+    await save({ chain: { stations } });
+    assert.deepEqual(plugins((await call("GET", path)).body.workflow as Workflow), stations.map(station => station.plugin));
     assert.equal((await call("POST", `/workflows/${workflow.workflow_id}/delete`)).status, 200);
     assert.deepEqual((await call("GET", "/workflows")).body.items, []);
     assert.equal((await call("GET", `/workflows/instances/${first.instance_id}`)).body.workflow_title, "已删除的流程");
@@ -389,4 +414,25 @@ test("内容站选择完整列出当前项目的文稿，不截断前 60 条或�
     assert.ok(items.some(item => item.item_id === first));
     assert.ok(items.every(item => item.title !== "另一个项目的私有文稿"));
   });
+});
+
+test("publishing an editable workflow definition creates no run and never overwrites a project edit", async t => {
+  const { personal, project, publish, home } = await publishingProject(t, workflowsManifest);
+  // An existing workflow whose stations are no longer installed is still a definition the person can publish.
+  const store = openWorkflowsStore(home, PERSONAL_SPACE_PROJECT_ID);
+  t.after(() => store.close());
+  const workflow = store.create({ title: "Review a draft",
+    chain: { stations: [newStation("pages"), newStation("lingguang")], links: [manualLink()] } });
+  const { file, save } = await publish("workflow", workflow.workflow_id);
+  assert.equal(file.data, "Review a draft\npages\nlingguang");
+  const id = await save();
+  const { workflow: copy } = await project.invoke(workflowsActions.get, { id });
+  assert.equal(copy.title, workflow.title);
+  assert.deepEqual(plugins(copy), ["pages", "lingguang"]);
+  assert.deepEqual(copy.links, workflow.links);
+  assert.notEqual(copy.stations[0]!.station_id, workflow.stations[0]!.station_id);
+  assert.partialDeepStrictEqual(copy.stations[0], { availability: { available: false } });
+  assert.equal((await project.invoke(workflowsActions.instances, { id })).total, 0);
+  await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
+  assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);
 });

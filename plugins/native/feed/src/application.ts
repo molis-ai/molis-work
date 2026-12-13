@@ -137,7 +137,7 @@ export class FeedApplication {
 
   addToInbox(projectId: string, itemId: string): FeedItemRecord {
     const item = this.getFeedItem(projectId, itemId);
-    admitToInbox(this, projectId, itemId, "web_user");
+    admitToInbox(this, projectId, itemId, "user");
     return item;
   }
 
@@ -174,7 +174,9 @@ export class FeedApplication {
     priority?: string;
     tags?: string[];
     author?: string | null;
-    occurredAt: string;
+    occurredAt: string | null;
+    sourceCreatedAt?: string | null;
+    sourceUpdatedAt?: string | null;
     attention?: false | {
       reason: FeedAttentionReason;
       detail?: Record<string, unknown>;
@@ -199,6 +201,8 @@ export class FeedApplication {
       tags: input.tags,
       author: input.author,
       occurred_at: input.occurredAt,
+      source_created_at: input.sourceCreatedAt,
+      source_updated_at: input.sourceUpdatedAt,
       attention: input.attention,
       material: input.material ? {
         ...input.material,
@@ -236,7 +240,6 @@ export class FeedApplication {
   // Not an `async` method, for the reason `JudgmentQueue.judgeOwn` is not: what the step throws reaches the caller as a throw, so a Runtime that
   // commits the step as one write rolls it back.
   evaluateItems(projectId: string, itemIds: readonly string[], caller?: ActionCallContext): Promise<{ evaluated: number }> {
-    if (!itemIds.length || itemIds.length > 20) throw feedErrors.invalid_transition("请选择 1–20 条消息试跑规则");
     const items = [...new Set(itemIds)].map((id) => this.getFeedItem(projectId, id));
     // Concurrent evaluations own their input batch; they must not drain another call's queue.
     return this.judgments.judgeOwn(() => { for (const item of items) this.capture.afterIngest(item); }, caller, items).then(() => ({ evaluated: items.length }));

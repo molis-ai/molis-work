@@ -9,7 +9,8 @@ export interface SignalDraft {
   source_id: string;
   provider_dedupe_id: string;
   kind: string;
-  occurred_at: string;
+  /** Provider event time. A poll without source time still has an observation timestamp. */
+  occurred_at: string | null;
   observed_at: string;
   payload: Record<string, unknown>;
   content_refs?: string[];

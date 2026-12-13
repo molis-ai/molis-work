@@ -46,7 +46,7 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       }
       if (!leading && followerGap) { gap = true; followerGap = false; }
       if (previousCursor && previousCursor.split(":")[0] !== epoch || frame.kind === "reset") { history.length = 0; gap = true; }
-      if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && (frame.kind === "invalidate" || frame.kind === "home_recent" || frame.kind === "directory")) {
+      if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && (frame.kind === "invalidate" || frame.kind === "home_recent" || frame.kind === "directory" || (frame.kind === "platform" && frame.topic === "appearance"))) {
         if (frame.kind !== "invalidate") history.push(frame);
         else { const { subjects: _subjects, ...hint } = frame; history.push(hint); }
         if (history.length > 256) { history.shift(); gap = true; }
@@ -174,5 +174,5 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
     streams.set(key, bus);
   }
   bus.readers.add(reader); if (fromRenderedPage) { bus.rendered.add(reader); bus.catchUp(reader); } bus.start();
-  return { reconnect: bus.reconnect, close() { bus.readers.delete(reader); bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
+  return { reconnect: bus.reconnect, close() { if (!bus.readers.delete(reader)) return; bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
 }

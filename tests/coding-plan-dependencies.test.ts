@@ -75,18 +75,16 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
       return response("", { name: "read-round-text", input: { id: material.material_id, offset, length: finalCriterion.length } });
     }
     turn++;
-    const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1];
-    assert.ok(board && prefix, system);
-    const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
+    const snapshot = (await adapter.read(ref!)).step_board!;
+    const { taskboard_id: board, version } = snapshot, prefix = `plan-${snapshot.plan}`;
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
     const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     const last = () => JSON.stringify([...body.messages].reverse().find((message: { content: unknown }) => Array.isArray(message.content)) ?? "");
     // The round is bound to its conversation board and holds one step at a time: it takes each up (board-open) before it reports on it.
     if (turn === 1) {
       assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail");
-      const rules = CONFIRMED_PLAN.body.split("{{progress}}")[0]!.replace("{{board}}", board).replace("{{prefix}}", prefix);
+      const rules = CONFIRMED_PLAN.body.replace("{{board}}", board).replace("{{prefix}}", prefix).replace("{{progress}}", "step-progress");
       assert.ok(system.includes(rules), "the registered dependency rules are bound to this board");
-      assert.match(system, /ready only when prerequisites succeed/);
       return response("", { name: "board-read", input: { board } });
     }
     if (turn === 2) return open("step-3");

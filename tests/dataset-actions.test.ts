@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, renderDatasetWorkbench, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
@@ -321,8 +321,15 @@ test("B5 (Q7): the AI column name comes only from the structured answer; prose i
   assert.equal((asked as { name?: string } | undefined)?.name, "column_name", "the model is asked for the structure, not for formatted text");
   // A model that writes a name and then explains it: no first line is cut out as the name, and what it wrote reaches the person.
   reply = "截止日期\n这个列名概括了请求里的计划截止时间。";
-  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: Error & { code?: string }) =>
-    error.code === "dataset.invalid" && error.message.includes(reply));
+  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "dataset.invalid");
+    assert.equal(error.kind, "invalid");
+    assert.equal(error.text_key, "dataset.ai.invalid-reply");
+    assert.deepEqual(error.details, { json_invalid: true, text: reply });
+    assert.ok(!error.message.includes(reply));
+    return true;
+  });
   const kept = (await f.bound.invoke(actions.get, { id: dataset.id })).dataset;
   assert.deepEqual(kept.columns.map(column => column.name), [...dataset.columns.map(column => column.name), "截止日期"]);
   // The person moves to a Japanese table: the structured name is added as the model gave it.

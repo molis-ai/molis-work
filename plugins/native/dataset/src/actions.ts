@@ -124,7 +124,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
-      if (reply.json_invalid) throw datasetErrors.invalid(`模型没有按约定交回列名，未加列。模型的原话：${reply.text}`);
+      if (reply.json_invalid) throw datasetErrors.invalid("The model returned an invalid column name.",
+        { json_invalid: true, text: reply.text }, { key: "dataset.ai.invalid-reply" });
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
       await caller.beforeEffect();

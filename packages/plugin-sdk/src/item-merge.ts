@@ -8,6 +8,11 @@
  * These functions are pure: no store, no clock, no ids of their own unless `newId` is given.
  */
 
+/** Local edits to an item's content do not change the order of the list. */
+export function sameItemOrder(a: readonly { readonly id?: string }[], b: readonly { readonly id?: string }[]): boolean {
+  return a.length === b.length && a.every((item, i) => item.id === b[i]!.id);
+}
+
 /**
  * A page already knows which items changed since its read. Omit an untouched list. For an edit, move or
  * deletion, send the new order but only the contents of edited items. Pair with read_version and edited.
@@ -15,7 +20,7 @@
 export function itemsForSave<T extends { readonly id?: string }>(
   before: readonly { readonly id: string }[], after: readonly T[], edited: ReadonlySet<string>,
 ) {
-  if (before.length === after.length && after.every((item, i) => item.id === before[i]!.id && !edited.has(item.id))) return undefined;
+  if (sameItemOrder(before, after) && !after.some(item => item.id && edited.has(item.id))) return undefined;
   return after.map(item => !item.id || edited.has(item.id) ? item : { id: item.id });
 }
 

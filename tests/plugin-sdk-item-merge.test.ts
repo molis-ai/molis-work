@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { liveMarks, mergeLine, mergeLines, mergeUnseenItems, stampItems, type BothChanged, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
 
 // A whole-page save of a list lands on the latest record and keeps what the page had not seen (decision 70): one case per
@@ -22,6 +22,16 @@ test("a page can move an unchanged item, delete another and edit a third without
   const server = [before[0]!, before[1]!, before[2]!, item("d", "Theirs", 1, 2)];
   const saved = merge(server, sent.map(entry => "text" in entry ? entry : { id: entry.id, text: "" }), [...edited]);
   assert.deepEqual(saved.items, [item("d", "Theirs", 1, 2), before[0], item("c", "Mine")]);
+});
+
+test("an editor keeps typing on the right item while a save returns a new order", () => {
+  const sent = [item("a", "First"), item("b", "Second")];
+  const mine = item("a", "Still typing");
+  const receipt = { server: sent.toReversed(), readVersion: 1, edited: new Set(["a"]), same, bothChanged: "mine" as const };
+  assert.deepEqual(itemsAfterSave(sent, { ...receipt, body: [mine, sent[1]!] }), [sent[1], mine]);
+  assert.deepEqual(itemsAfterSave(sent, { ...receipt, body: [mine] }), [mine]);
+  const moved = [sent[1]!, mine];
+  assert.deepEqual(itemsAfterSave(sent, { ...receipt, server: sent, body: moved }), moved);
 });
 
 test("an item added elsewhere after the read stays, after the nearest earlier stored item that stays", () => {

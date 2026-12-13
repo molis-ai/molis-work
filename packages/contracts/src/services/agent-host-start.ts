@@ -112,7 +112,8 @@ export type AgentTextMaterial = {
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
-   * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
+   * (the material keeps its own `title`), and records a use only on dispatch with that instruction. A reference
+   * alone does not count. Prompt and text are never cut:
    * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
    * `<title> (<n>/<count>)`, split only between whole characters.
    */

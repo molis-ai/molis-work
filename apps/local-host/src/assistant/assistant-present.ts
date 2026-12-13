@@ -240,10 +240,10 @@ function answerOf(output: string | undefined): string {
   try { parsed = JSON.parse(output ?? ""); } catch { return ""; }
   if (parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return String(parsed.value);
   if (parsed.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return "";
-  return format.list.text(parsed.picked.map(pick => {
+  return parsed.picked.map(pick => {
     const one = pick as { labels?: unknown; other?: unknown };
     return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
-  }).filter(Boolean));
+  }).filter(Boolean).join("\n");
 }
 
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {

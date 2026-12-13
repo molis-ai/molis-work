@@ -70,6 +70,49 @@ test("only a computed table index reads every possible word", () => {
   assert.deepEqual(shorthand.dynamicCalls, []);
 });
 
+test("a string table parameter cannot vouch for a translation or a TextRef", () => {
+  const result = read({ ...core(), [UI]: [
+    'import { t } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'function show(labels: Record<string, string>, s: string) { return t.text(labels[s]); }',
+    'type Labels = Readonly<{ [K in "open" | "close"]: string }>;',
+    'function mapped(labels: Labels) { return t(labels.open); }',
+    'function pair(labels: readonly [string, string]) { return t(labels[0]); }',
+    'const mk = (keys: Record<string, string>) => ({ key: keys.x });',
+    'mk({ x: `alpha.page.${s}` });',
+    'const mixed = { open: "alpha.page.open", close: `alpha.page.${s}` } as const;',
+    'type Mixed = (typeof mixed)[keyof typeof mixed];',
+    'function fromMixed(keys: Record<string, Mixed>) { return t(keys.close); }',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => [call.line, call.callee]), [[2, "t.text"], [4, "t"], [5, "t"], [6, "key"], [10, "t"]]);
+});
+
+test("a table parameter exposes its literal keys at the read, including a misspelling", () => {
+  const result = read({ ...core(), [UI]: [
+    'const labels = { open: "alpha.page.opne", close: "alpha.page.close" } as const;',
+    'type Label = (typeof labels)[keyof typeof labels];',
+    'type Labels = Readonly<Record<string, Label>>;',
+    'function show(words: Labels, s: string) { return readText(words[s]); }',
+    'const topics = { page: { open: "alpha.page.open", close: "alpha.page.close" } } as const;',
+    'type Topic = (typeof topics)[keyof typeof topics]["open" | "close"];',
+    'type Words = { titles: { [K in "page"]: Topic }; pair: readonly [first: Topic, second: Topic] };',
+    'function help({ titles, pair }: Words) { return readText(titles.page) + readText(pair[0]); }',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls, []);
+  assert.deepEqual(result.problems, [UI + ":4: no registered default word for alpha.page.opne"]);
+  assert.deepEqual(new Set(result.calls.map(call => call.key)), new Set(["alpha.page.opne", "alpha.page.close", "alpha.page.open"]));
+});
+
+test("an SDK helper reads the owner's actual const table when constructing a TextRef", () => {
+  const sdk = "packages/plugin-sdk/src/words.ts";
+  const check = (value: string) => read({ ...core(),
+    [sdk]: 'export function word<const Keys extends Record<string, string>>(keys: Keys) { return { key: keys.open }; }',
+    [UI]: 'import { word as ref } from "@molis-ai/molis-work-plugin-sdk"; ref({ open: ' + value + ' });',
+  });
+  assert.deepEqual(check('"alpha.page.open"').dynamicCalls, []);
+  assert.deepEqual(check('"alpha.page.opne"').problems, [sdk + ":1: no registered default word for alpha.page.opne"]);
+  assert.deepEqual(check('`alpha.page.${s}`').dynamicCalls.map(call => call.callee), ["key"]);
+});
+
 test("TextRefs are checked where made and only text references pass their keys on", () => {
   const result = read({ ...core(), [UI]: [
     'const labels = { ready: "alpha.page.open", done: "alpha.page.close" } as const;',

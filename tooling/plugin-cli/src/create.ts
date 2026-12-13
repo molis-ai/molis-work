@@ -72,8 +72,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   const safeLocaleName = name ? localeCopyOfName(name) : undefined;
   // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
   const owner = input.plugin_id;
-  const keys = Object.fromEntries(Object.keys(SAMPLE_WORDS.en!).map(id => [id, `${owner}.${id}`]));
-  const words = sampleManifestWords(keys);
+  const words = sampleManifestWords();
   const directory = resolve(input.directory);
   // A new or empty directory only: a developer's existing project is never written over.
   await mkdir(directory, { recursive: true });
@@ -82,7 +81,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   await mkdir(join(directory, "prompts"), { recursive: true });
   await mkdir(join(directory, "skills/guide"), { recursive: true });
   const resultType = sampleArtifactType(input.plugin_id);
-  const manifest = parsePluginManifest({
+  const manifestJson = JSON.stringify({
     plugin_uuid: input.plugin_id,
     name: name || "Local Plugin Sample", name_text: words.name,
     publisher: { publisher_id: input.publisher_id },
@@ -120,13 +119,14 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
     ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
-  });
+  }, (field, value) => field === "key" && typeof value === "string" ? value.replace(/^notes\./u, `${owner}.`) : value, 2);
+  const manifest = parsePluginManifest(JSON.parse(manifestJson));
   // The sample's text_prefix (in its Manifest only) is its own plugin_uuid, so two samples made side by side never share a prefix; an author
   // renames it to a short word there, and its keys follow.
   const localeFiles = Object.fromEntries(Object.entries(SAMPLE_WORDS).map(([locale, words]) => [`locales/${locale}.json`, JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale,
-    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [keys[key], key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
+    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [`${owner}.${key}`, key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
-    "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
+    "manifest.json": manifestJson + "\n",
     "index.mjs": samplePluginSource.replaceAll('"notes.', `"${owner}.`),
     "prompts/helper.md": "# Helper Role\n\nAssist the user with status checks and scheduled reminders managed by this plugin.\n",
     "skills/guide/SKILL.md": "---\nname: guide\ndescription: Guide for using this sample plugin.\napplies_to: both\n---\n\nUse the status query to inspect delivered reminders, or schedule a reminder through the plugin action.\n",

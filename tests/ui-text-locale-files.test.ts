@@ -212,6 +212,12 @@ test("pack checks JS calls, forwarded keys, ownership and language arguments bef
     [["ui.locale_missing_key", "index.mjs", 4, "notes.main.absent"]]);
   assert.throws(() => lstatSync(file), { code: "ENOENT" });
 
+  writeFileSync(entry, source("notes.main.maybe", 'translate(labels[state] ?? "notes.main.typo")'));
+  const fallback = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, file], fallback), 1);
+  assert.deepEqual(JSON.parse(fallback.lines[0]!).details.locale_problems.map(({ key, blocking }: LocaleIssue) => [key, blocking]),
+    [["notes.main.typo", true]]);
+
   writeFileSync(entry, source("notes.main.absent"));
   const inferred = outputOf();
   assert.equal(await runPluginCli(["pack", directory, path.join(directory, "inferred.json")], inferred), 0);

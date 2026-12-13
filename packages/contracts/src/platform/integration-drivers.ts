@@ -128,7 +128,7 @@ export interface CliDriver {
    * and reads its version; a person installs it with `Install-Module <module> -Scope CurrentUser`.
    */
   powershell_module?: string;
-  /** A workbench text key shown beside the client. */
+  /** A reference to the workbench words shown beside the client, with their owner and key. */
   note?: CliWord;
   /** Fixed variables the client is run with. */
   environment?: Readonly<Record<string, string>>;

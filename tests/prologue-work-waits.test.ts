@@ -330,6 +330,8 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     wait.state = "satisfied"; prune();
     // Another wait cannot borrow the old run's closed authority.
     wait.state = "waiting"; const denied = await read();
-    assert.equal(authorized, 1); assert.match(denied.note ?? "", /授权已经不在/); checks.close();
+    assert.equal(authorized, 1);
+    assert.deepEqual(denied, { status: "unknown", refused: { code: "agent.collaboration_check_refused" } }, type);
+    checks.close();
   }
 });

@@ -39,7 +39,8 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
     resolveCredential: () => "fixture-model", checks: { owned: [checker] } });
   let adapter = await open();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  const uses: string[] = [];
+  const host = new AgentHost({ prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) }, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Owner checks" }); sessionId = session.session_id;
   const start = async () => {
@@ -47,7 +48,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
       { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root] });
     await untilSetup(async () => (await adapter.read(run.ref)).phase === "completed" ? true : undefined, "waiting round completed");
   };
-  return { model, start, get adapter() { return adapter; },
+  return { model, start, uses, get adapter() { return adapter; },
     view: async () => (await adapter.collaboration!.read("p", sessionId))[0],
     restart: async () => { await adapter.close(); adapter = await open(); } };
 }
@@ -72,8 +73,9 @@ test("S-27 ASC-25: a request the owner cannot authorize is refused before it is 
   await f.start();
   assert.equal((await f.view()).wait, undefined);
   assert.equal(reads, 0);
-  assert.match(JSON.stringify(f.model.requests[2]), /当前读取授权已经失效/);
+  assert.match(JSON.stringify(f.model.requests[2]), /EFFECT_NOT_AUTHORIZED.*current read grant has expired/s);
   assert.doesNotMatch(JSON.stringify(f.model.requests), /fixture-private-authorization-detail/);
+  assert.deepEqual(f.uses.filter(key => key === "system:agent-host/tool.wait.owner"), ["system:agent-host/tool.wait.owner"]);
 });
 
 test("S-27 ASC-25: revocation while an owner read is in flight refuses its late satisfied result", { timeout: 25_000 }, async t => {

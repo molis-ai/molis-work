@@ -15,6 +15,7 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "../host-log.js";
 import type { WebLocale } from "../web-locale.js";
+import { connectorAccountActions } from "../connectors/actions.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantActionDelegation } from "./assistant-action-delegation.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -99,7 +100,8 @@ export function directEligible(view: ActionView, offered: readonly ActionView[],
   return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available);
 }
 
-const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _input, invoke) => invoke();
+const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assign(
+  (_action: ActionReference, _input: unknown, invoke: () => Promise<unknown>) => invoke(), { visibility: async () => undefined });
 
 /**
  * Assistant round action adapter backed directly by `UnifiedPermissionService`: exposes every action this Home offers to agents
@@ -257,7 +259,8 @@ export function assistantRoundActions(
           if (automaticPolicy && (!related || !directEligible(view, [related], confirmAlways?.() ?? new Set()))) throw assistantErrors.action_revoked("原操作现在需要本人确认");
         };
         assertEnabled();
-        const held = localHost.prepareActionReview({ ...caller, permissions: [...view.action.permissions, ...related?.action.permissions ?? []],
+        const account_visible = view.action.account ? await accountChoice.visibility() : undefined;
+        const held = localHost.prepareActionReview({ ...caller, account_visible, permissions: [...view.action.permissions, ...related?.action.permissions ?? []],
           allowed_actions: related ? [action, actionReference(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReference(related));
         const mcp = await localHost.connectorMcp?.holdTool(view);
         const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };
@@ -265,7 +268,7 @@ export function assistantRoundActions(
         assertCurrent();
         const originalCatalog = discovered;
         const installations = localHost.projectActionInstallations?.bind(localHost);
-        return { assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
+        return { ...held, assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
           ...(mcp ? { resolveDelegation: async () => ({ mcp_scope: mcp.scope, confirmationRequired,
             assertProviderCurrent: mcp.assertCurrent, target_owners: {} }) }
           : installations ? { resolveDelegation: async () => {
@@ -335,7 +338,9 @@ export function assistantRoundActions(
         const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
           memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);
         };
-        const call = accountChoice(action, input, () => service().invoke({ ...caller, ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input));
+        const account_visible = view?.action.account || action.capability_id === connectorAccountActions.list.capability_id
+          ? await accountChoice.visibility() : undefined;
+        const call = accountChoice(action, input, () => service().invoke({ ...caller, account_visible, reviewed_account: review?.reviewedAccount, ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input));
         // The round may stop while the owner is still changing things: the call goes on, and how it ends is kept for the work.
         observeUnsettledCommand(view, call, signal, unsettled);
         const output = await call;

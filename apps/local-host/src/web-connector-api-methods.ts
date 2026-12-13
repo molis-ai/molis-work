@@ -42,14 +42,17 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     if (request.method !== "POST") { json(response, 405, { error: "请使用应用内连接操作" }); return true; }
     const body = await readLocalWebBody(request);
     const str = (key: string) => typeof body[key] === "string" ? body[key] as string : "";
+    const additionalScopes = body.additional_scopes;
+    if (additionalScopes !== undefined && (!Array.isArray(additionalScopes) || !additionalScopes.every(scope => typeof scope === "string")))
+      throw new ApiOAuthError("请从原账号选择服务声明的权限");
     if (url.pathname === `${ROOT}/oauth/start`) {
       const settings: Record<string, string> = {};
       if (body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)) for (const [key, value] of Object.entries(body.settings)) if (typeof value === "string" && value.length < 2048) settings[key] = value;
       let returnTo: ReturnType<typeof requestedOAuthReturn>;
       try { returnTo = requestedOAuthReturn(home, body); } catch (refused) { throw new ApiOAuthError(refused instanceof Error ? refused.message : "请从来源清单重新发起连接"); }
-      json(response, 200, await startApiOAuth(home, { serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), clientSecret: str("client_secret"), settings, origin, redirectUri: str("redirect_uri"), connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, returnTo }));
+      json(response, 200, await startApiOAuth(home, { additionalScopes, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), clientSecret: str("client_secret"), settings, origin, redirectUri: str("redirect_uri"), connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, returnTo }));
     } else if (url.pathname === `${ROOT}/oauth/complete`) json(response, 200, await completeApiOAuth(home, { origin, returnedUrl: str("returned_url") }));
-    else if (url.pathname === `${ROOT}/device/start`) json(response, 200, await startDeviceOAuth(home, { serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), origin,
+    else if (url.pathname === `${ROOT}/device/start`) json(response, 200, await startDeviceOAuth(home, { additionalScopes, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), origin,
       connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, signal: control?.signal }));
     else if (url.pathname === `${ROOT}/device/poll`) json(response, 200, await pollDeviceOAuth(home, { origin, state: str("state"), ...(control?.signal ? { signal: control.signal } : {}) }));
     // Reading what this computer has runs nothing; only the person's check runs the client.

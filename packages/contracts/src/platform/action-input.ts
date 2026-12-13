@@ -6,7 +6,7 @@ import type { JsonSchema } from "./json.js";
  * input is taken as its declared type here and no handler writes an `input as X` of its own.
  */
 export function bindActionHandler<I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>,
-  extra?: Pick<ActionHandlerBinding, "execution" | "availability" | "owner_only">): ActionHandlerBinding {
+  extra?: Pick<ActionHandlerBinding, "execution" | "availability">): ActionHandlerBinding {
   // `extra` first: a value that is not a literal can carry more keys than its type says, and none may rename the action.
   return { ...extra, capability_id: definition.capability_id, handle: (caller, input) => run(input as I, caller) };
 }

@@ -1,3 +1,4 @@
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
 import { isRecord } from "./json-value.js";
@@ -7,6 +8,7 @@ import {
   CONNECTOR_DISPLAY_GROUPS,
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
+  type PluginConnectionServiceDeclaration,
   type ConnectorRequestCredential,
   type ConnectorRequestService,
   type ConnectorRequestTenant,
@@ -29,7 +31,7 @@ const METHOD_KINDS = new Set(["oauth", "cli", "token", "mcp"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
-  "outbound_note", "setup_links", "account_reader", "origins", "account_origins", "tenant", "request_credential", "refresh",
+  "outbound_note", "setup_links", "additional_scopes", "scope_upgrade", "account_reader", "origins", "account_origins", "tenant", "request_credential", "refresh",
   "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
@@ -41,6 +43,31 @@ const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
 const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
+
+/** Only a service's own plugin can provide its account actions. Writes identify the reviewed request up front. */
+export function validServiceAction(definition: ActionDefinition, services: readonly PluginConnectionServiceDeclaration[] | undefined) {
+  const { account, input_schema: input, permissions, effect, scheduling, delegation } = definition.action;
+  if (!account || !Array.isArray(services) || !Array.isArray(permissions) || !permissions.includes("connections:use") || scheduling !== "concurrent") return false;
+  const service: PluginConnectionServiceDeclaration | undefined = services.find(entry => entry?.service_id === account.service_id);
+  if (!service || service.auth_kind === "none" || !service.origins?.length && !service.tenant) return false;
+  if (!Array.isArray(account.methods) || !account.methods.length || account.methods.some((method: unknown) =>
+    method !== "oauth" && method !== "token" || service.request_credential && !service.request_credential[method])) return false;
+  if (input?.type !== "object" || !isRecord(input.properties) || !isRecord(input.properties.account) ||
+    input.properties.account.type !== "string" || Array.isArray(input.required) && input.required.includes("account")) return false;
+  if (account.scopes !== undefined) {
+    const declared = new Set<string>(Array.isArray(service.additional_scopes) ? service.additional_scopes : []);
+    for (const method of Array.isArray(service.auth?.methods) ? service.auth.methods : []) {
+      if (method?.kind !== "oauth" || !Array.isArray(method.scopes)) continue;
+      for (const value of method.scopes) if (typeof value === "string") for (const scope of value.split(/[,\s]+/u)) declared.add(scope);
+    }
+    if (!Array.isArray(account.scopes) || account.scopes.some(scope => !declared.has(scope))) return false;
+  }
+  const send = account.send;
+  if (!send) return send === undefined && effect === "read" && definition.operation === "query";
+  return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
+    Boolean(account.scopes?.length) && ["POST", "PUT", "PATCH"].includes(send.method) &&
+    typeof send.path === "string" && /^\/(?!\/)[^?#\\]+$/u.test(send.path);
+}
 
 export function integrationDeclarationProblems(manifest: { permissions?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
   const { connection_services: services, integrations, source_presentations: presentations } = manifest;
@@ -100,6 +127,11 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !SERVICE_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`连接服务 ${id} 不认这些字段：${unknown.join("、")}`);
+  if (value.additional_scopes !== undefined || value.scope_upgrade !== undefined) {
+    if (!Array.isArray(value.additional_scopes) || !value.additional_scopes.length ||
+      value.additional_scopes.some(scope => typeof scope !== "string" || !/^[^,\s]+$/u.test(scope)) ||
+      (value.scope_upgrade !== "incremental" && value.scope_upgrade !== "reconnect")) problems.push(`Invalid scope upgrade for ${id}`);
+  }
   if (value.mark !== undefined) {
     if (!isRecord(value.mark)) problems.push(`连接服务 ${id} 的 mark 必须是包内图标 { svg_path }`);
     else problems.push(...uiIconDeclarationProblems(value.mark, `连接服务 ${id} 的 mark`));

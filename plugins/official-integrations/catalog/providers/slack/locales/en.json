@@ -3,6 +3,8 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "en",
   "messages": {
+    "slack.message.send": "Send a message",
+    "slack.message.description": "Post or reply using the selected Slack account.",
     "slack.connection.auth-help": "Use a Slack Bot User OAuth Token with channels:read or groups:read.",
     "slack.connection.inbound": "Feed reads the channel list",
     "slack.connection.summary": "Channels, messages and canvases.",

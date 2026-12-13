@@ -1,5 +1,17 @@
 import type { PluginContribution, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema, pollingSource, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+
+const note = objectSchema({ title: { type: "string" } });
+export const readNotes = serviceAction("probe.account.read", {
+  title: "Read notes", description: "Read the first two notes in the selected account.",
+  title_text: { key: "probe.read" }, description_text: { key: "probe.service" },
+  account: { service_id: "probe", methods: ["token"] }, effect: "read",
+  input: objectSchema({}), output: objectSchema({ first: note, second: note }),
+}, async (_, { request }) => {
+  const first = await request("/first", { response: note });
+  const second = await request("/second", { response: note });
+  return { first: first.data, second: second.data };
+});
 
 export const service = {
   connection_services: [{

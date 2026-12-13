@@ -172,6 +172,13 @@
 - 已定（决定 9 / 决定 70）并已全部落地：构建随附的插件均按分区接入 Plugin Runtime（含个人空间 `projects/personal/`），其中 Pages、PPT、Form、Dataset、灵光、Workflows 已于第 107 批改用分区独立库（`databases.partition`）；Shelf 已收归平台模块 `modules/shelf`、插件创作台已收归 `horizontal/plugin-studio`（两者经 `HostSurfaceRegistration` 托管于 Home，并非 Home 级插件），成果库归平台模块 `modules/artifacts`，旧 Sessions 已下线（新外部会话只读服务为 `horizontal/sessions`，控制与交接重做见 BL-177）。业务库不搬入 Runtime。
 - 已做（决定 26，CHR-1，2026-10-22）：Characters 不再是插件，没有 Manifest、`registration` 和监督器条目。动作声明、处理器与归属绑定在 `modules/characters`，宿主为每个项目注册它的动作提供方（`apps/local-host/src/characters-host.ts`），页面的地址由宿主的 `apps/local-host/src/characters-http.ts` 接，界面是「设置 › 角色」这一节（`apps/workbench/src/settings-sections.ts` 的 `HOST_SECTIONS`），不再是上表的任何一种。项目库里可能还留着旧的安装记录 `system.characters`：监督器只启动自己的条目，不会碰它；清掉它是维护项，见 `docs/releases/CHECKLIST.md`。
 
+### 在动作中使用服务账号
+
+1. 目录直接读 Manifest 的 `action.owner_only` 和 `action.account`。`connectors.accounts.list` 与 `resolveActionAccount` 共用账号筛选规则。Host 按服务、登录方式、调用人和绑定槽缩小选择，返回标签和引用。多选时等本人选择，指定失效账号时终止。
+2. Agent 发送先经 `prepareActionReview`，把原动作、账号、参数和当前权限检查一起保留。审查单显示账号、目标和正文。每次都要确认。缺少权限只引导本人在原连接授权，OAuth 交换确认授权范围和账号身份后才提交，不连带执行动作。
+3. `registerActionExecution` 校验输入后调用 `project-host.ts` 的 `inputAuthority`。`pluginActionProvider` 去掉用户传入的账号引用。worker 的 `serviceAction` 用相对路径调用 `actionAccountRequest` → `withConnectorRequest` → `withAccount` → `sendOnce`。发送只能使用声明的地址、方法和确认的原文，一次调用只发一次。
+4. 每次请求和交付结果前重新检查原插件、调用权限、槽和连接。撤回后拒绝后续请求和结果。无法确认发送结果时返回 `actions.outcome_unknown`，由本人核对目标。
+
 ### 服务连接的账号检查、预览和命令行登录
 
 1. 保存或替换密钥时，`web-connector-connections.ts` 先调用 `checkCandidateKey`。已存账号的设置检查和 `connectors.account.read` 使用指定连接。OAuth 身份按声明读取，插件身份由 `IntegrationRegistry.accountReader` 找到个人空间中提供该服务的实例，调用 `accounts[id].identity`。

@@ -428,7 +428,20 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
     assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
     validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
-    return this.registrationReviewControl(context, saved);
+    const held = this.registrationReviewControl(context, saved);
+    if (!offered.action.account) return { ...held, accountLabel: undefined, reviewedAccount: undefined };
+    const account = this.effects.inputAuthority?.(context, saved.definition as ActionDefinition, saved.definition.action_provider!, input);
+    if (!account?.selection) throw new ActionError("actions.unavailable", "No account is available", { text_key: "common.service.account-required" });
+    const original = structuredClone(input), selected = account.selection;
+    let used = false;
+    const assertCurrent = () => { held.assertCurrent(); account.assertCurrent(); };
+    return { accountLabel: selected.label, assertCurrent, beforeEffect: async () => { await held.beforeEffect(); assertCurrent(); },
+      reviewedAccount(reference: ExactActionReference, proposed: unknown, actual: string) {
+        assertCurrent();
+        if (used || actual !== selected.account || !isDeepStrictEqual(reference, saved.reference) || !isDeepStrictEqual(original, proposed))
+          throw new ActionError("actions.offer_changed", "The proposed send changed", { text_key: "common.error.conflict" });
+        used = true;
+      } };
   }
 
   /** Pin a related registration without constructing business input for it, e.g. the undo of a reversible action. */

@@ -3,6 +3,8 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "zh",
   "messages": {
+    "github.issue.search": "搜索 Issue",
+    "github.issue.description": "搜索所选 GitHub 账号能看到的 Issue。",
     "github.repository.read": "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库",
     "github.repository.library": "研究库",
     "github.repository.name": "GitHub 仓库",

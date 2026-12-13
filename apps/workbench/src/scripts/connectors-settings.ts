@@ -164,6 +164,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const protocolBody = area => {
         const body = { service_id: area.dataset.protocolService, display_name: nameFor(detailOf(area)), settings: {} };
         if (area.dataset.connectionId || box.dataset.setupConnection) body.connection_id = area.dataset.connectionId || box.dataset.setupConnection;
+        if (area.dataset.addScope && area.dataset.connectionId) body.additional_scopes = [area.dataset.addScope];
         if (box.dataset.setupId) body.setup_id = box.dataset.setupId;
         area.querySelectorAll('[data-protocol-field]').forEach(input => {
           const key = input.dataset.protocolField;
@@ -475,6 +476,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const area = panel.querySelector('[data-protocol="' + method + '"]');
         if (!area) return;
         // MCP names no stable account, so logging in again is a new connection; the old one stays until the person moves its uses (ASC-59).
+        if (button.dataset.addScope) area.dataset.addScope = button.dataset.addScope; else delete area.dataset.addScope;
         expand(area); unname(panel); if (method === 'oauth') { area.dataset.connectionId = button.dataset.connectionReauthorize; delete area.dataset.replaces; } else {
           delete area.dataset.connectionId; area.dataset.replaces = button.dataset.connectionReauthorize;
           // The same server as before: only a login at the old connection's address is offered as its replacement.

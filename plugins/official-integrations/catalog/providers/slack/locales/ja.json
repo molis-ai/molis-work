@@ -3,6 +3,8 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "ja",
   "messages": {
+    "slack.message.send": "メッセージを送信",
+    "slack.message.description": "選択した Slack アカウントでメッセージを送信、または返信します。",
     "slack.connection.auth-help": "channels:read または groups:read 権限を持つ Slack Bot User OAuth Token を入力してください。",
     "slack.connection.inbound": "Feed でチャンネル一覧を取得",
     "slack.connection.summary": "チャンネル、メッセージ、Canvas。",

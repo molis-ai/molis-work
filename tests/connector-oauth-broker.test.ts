@@ -66,6 +66,16 @@ function setup(providerFailure?: Record<string, unknown>) {
   return { env, broker, calls, request, start, ticket, advance: (ms: number) => { now += ms; }, reject: () => { reject = true; } };
 }
 
+test("the broker requests only the selected extra permission for a service", async () => {
+  const f = setup();
+  f.env.OAUTH_APPS = JSON.stringify({ slack: { clientId: "app", clientSecret: "server-only-secret" } });
+  const start = (scope?: string) => f.start({ service_id: "slack", ...(scope && { additional_scopes: [scope] }) });
+  const first = new URL((await start()).authorization_url).searchParams.get("scope")!;
+  assert.ok(!first.split(",").includes("chat:write"));
+  assert.equal(new URL((await start("chat:write")).authorization_url).searchParams.get("scope"), first + ",chat:write");
+  assert.ok((await start("not-approved")).error);
+});
+
 test("broker binds loopback callback and host PKCE, exchanges once, and wraps refresh tokens", async () => {
   const f = setup(); const { started, authorize, code } = await f.ticket();
   assert.equal(authorize.origin, "https://app.asana.com");

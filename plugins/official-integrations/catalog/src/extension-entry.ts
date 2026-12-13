@@ -8,6 +8,7 @@ import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { services } from "./service-actions.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
@@ -118,16 +119,17 @@ const UUID_TO_CATALOG_ID = new Map<string, string>(
 );
 
 export function createOfficialIntegration(pluginUuid: string, manifest: PluginManifest): PluginDefinition {
+  const actions = manifest.connection_services?.flatMap(service => services.get(service.service_id)?.actions.map(action => action.handler) ?? []);
   if (pluginUuid === RSS_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
-      return { sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { actions, sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     } });
   }
 
   if (pluginUuid === GITHUB_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
       return {
-        accounts: { github: githubAccountReader },
+        actions, accounts: { github: githubAccountReader },
         sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest,
           createProvider(binding) {
@@ -146,7 +148,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
   if (pluginUuid === GMAIL_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
       return {
-        accounts: { gmail: gmailAccountReader },
+        actions, accounts: { gmail: gmailAccountReader },
         presentSource: presentGmail,
         sources: { gmail: pollingSource({
           manifest,
@@ -173,7 +175,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     const source = manifest.integrations?.find(entry => entry.kind === "source");
     const web_search = catalogWebSearchDrivers(connectorId);
     return {
-      accounts: catalogAccounts(connectorId, manifest),
+      actions, accounts: catalogAccounts(connectorId, manifest),
       ...(web_search ? { web_search } : {}),
       ...(source ? { sources: { [source.integration_id]: pollingSource({
         manifest,

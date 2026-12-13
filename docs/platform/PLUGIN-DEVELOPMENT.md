@@ -573,6 +573,40 @@ const accounts = {
 
 命令行登录在 `auth.methods` 声明 `kind: "cli"`、`binary`、安装页 `install` 和固定参数数组 `login`、`identity`、`version`，按需写 `setup`、`read`、`follow_up`、`environment`、`login_environment` 和 `note`。安装时展示将在本机执行的程序。插件的 `accounts[id].cli(output, followUp?)` 读取去除凭据后的输出，返回 `{ label, stable }`、`{ refused: true }` 或一次 `{ follow_up: "已声明的名称" }`。用稳定账号和组织标识组成 `stable`。只读 API 桥的 `api` 限定源站 `origin`、整条路径的模式 `paths`、含 `GET` 与 `{path}` 的参数数组 `args` 和查询参数名 `params`。
 
+### 给服务写动作
+
+本人连接账号后，提供这个服务的插件就能在声明的动作里使用它。跨插件调用还需有调用该动作的权限，且只能用本人为调用方选进槽里的账号。只允许本人使用的动作在 Manifest 的 `action.owner_only` 写 `true`，目录在加载插件前就能判断。
+
+下面在已有的笔记服务插件中声明一个读取动作。服务在 `connection_services` 声明 `service_id: "notes"`、密钥登录和 `origins: ["https://notes.example.org"]`，权限中包含 `connections:use`。标题和说明来自插件自己的词典。
+
+```ts
+import { definePlugin, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { manifest } from "./manifest.js";
+
+const field = { type: "string", minLength: 1 } as const;
+const note = objectSchema({ title: field });
+const read = serviceAction("notes.note.read", {
+  title: "Read a note", description: "Read the title of a note by ID.",
+  title_text: { key: "notes.read" }, description_text: { key: "notes.read.help" },
+  account: { service_id: "notes", methods: ["token"] }, effect: "read",
+  input: objectSchema({ id: field }), output: note,
+}, async ({ id }, { request }) => {
+  const { data } = await request("/notes/" + encodeURIComponent(id), { response: note });
+  return { title: data.title };
+});
+
+export default definePlugin({
+  manifest: { ...manifest, actions: [read.definition] },
+  start() { return { actions: [read.handler] }; },
+});
+```
+
+- 调用 `connectors.accounts.list`，传入 `{ service_id: "notes", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts`，Agent 请本人选择。指定的账号不可用时保留原选择，按错误提示修复。
+- Host 在调用前拿走 `account`。处理器只能传以单个斜杠开头的相对路径。分页从响应中取下一页标记，用 `cursor.next(value)` 和 `cursor.read()` 传递，始终自己构造路径。不要跟随服务给的链接或传凭据。见 [GitHub 搜索](../../plugins/official-integrations/catalog/src/services/github/actions.ts)。
+- 发送用 `effect: "external_send"`，在 `account` 声明 `scopes` 和固定的 `send: { method: "POST", path: "/messages" }`。把目标和正文直接声明成输入字段，按原值用 `JSON.stringify(input)` 发送，头为 `{ "content-type": "application/json" }`。Agent 每次都要本人确认账号、目标和内容。其他插件和自动工作流不能发送。
+- 服务将可补的权限列在 `additional_scopes`，`scope_upgrade` 选 `incremental` 或 `reconnect`。缺权时按 `service.scope_required` 提示在原账号补授权或更换密钥。补完让本人重新决定是否发送。遇到 `actions.outcome_unknown` 先去目标处核实，禁止自动重发。见 [Slack 发送](../../plugins/official-integrations/catalog/src/services/slack/actions.ts)。
+- 目录包按 `src/services/<service_id>/actions.ts` 发现动作。文件默认导出 `{ actions: [read] }`，额外权限也在同一对象声明。独立安装的插件直接按上例注册，见[探针插件](../../examples/probe-plugin/src/service.ts)。
+
 ### 服务标识和接入方式
 
 服务标识和接入方式都写在同一个 `connection_services[]` 条目里，由宿主读取。

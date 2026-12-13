@@ -155,17 +155,23 @@ test("a broken release fails at install and upgrade, and reopening the partition
   assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
 });
 
-test("the first call must pass the loaded action's owner and availability checks before its handler runs", sandboxTimeout, async t => {
+test("discovery checks ownership before loading code and the first call checks its live availability", sandboxTimeout, async t => {
   const h = await installedPackageHost({ catalog: true });
   t.after(() => h.close());
-  await h.install(codeBundle(packageAuthor(), files => {
+  await h.install(codeBundle(packageAuthor(), (files, declared) => {
     files[PLUGIN_PACKAGE_FILES.entry] = `let calls = 0;
       export default { start() { return { actions: [
-        { capability_id: "fixture.notes.add", owner_only: true, handle() { calls++; return true; } },
+        { capability_id: "fixture.notes.add", handle() { calls++; return true; } },
         { capability_id: "fixture.notes.list", availability() { return { available: false, code: "notes.busy", reason: String(calls) }; }, handle() { calls++; return []; } },
       ] }; } };`;
+    return { ...declared, actions: declared.actions!.map(d => d.capability_id === "fixture.notes.add" ? { ...d, action: { ...d.action, owner_only: true } } : d) };
   }));
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
   await h.reopen();
+  const other = await h.client.discover({ ...caller, actor_id: "other" });
+  const offered = other.find(item => item.capability_id === "fixture.notes.add");
+  assert.equal(offered?.availability.available, false);
+  assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
   const add = await h.operation("notes.add"), list = await h.operation("notes.list");
   assert.ok(add && list);
   await assert.rejects(h.client.invoke({ ...caller, actor_id: "other" }, add, { text: "blocked" }), { code: "actions.owner_mismatch" });

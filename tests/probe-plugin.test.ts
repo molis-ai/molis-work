@@ -102,10 +102,10 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
   const installation = { state: "running", stored: ["installed"], listed: ["running"], execution: "sandbox", error: null, digest: true };
   const methods = ["probe-notes"];
   const discovered = manifest.actions!.map(({ capability_id, action }) => [capability_id, action.audiences]).sort();
-  const actions = ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.preview", "probe.notes.remove",
+  const actions = ["probe.account.read", "probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.preview", "probe.notes.remove",
     "probe.notes.share", "probe.search.entries", "probe.settings.read", "probe.settings.write"];
   const expected = {
-    enabled: 200, service, serviceAgain: service, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
+    enabled: 200, accountRead: { first: { title: "/first" }, second: { title: "/second" } }, service, serviceAgain: service, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
     side: ["/projects/:project/side/" + id + "/aside", 200], label: "探针笔记",
     style: [assets + id + ".css", 200], script: [assets + id + ".js", 200],
     locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },

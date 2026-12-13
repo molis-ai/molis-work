@@ -1,6 +1,8 @@
 # Integrations, OAuth & MCP
 
-- Use `connection_services` for services you bring to the platform. This grants no access to an account. The Home keeps one registration per service ID, including its translations. Uninstall cancels pending authorizations. Connected accounts keep the service registered until the last one disconnects. Only the original plugin can resume that registration.
+## Services and accounts
+
+- Use `connection_services` for services you bring to the platform. A connection lets the service owner use that account in its declared service actions. The Home keeps one registration per service ID, including its translations. Uninstall cancels pending authorizations. Connected accounts keep the service registered until the last one disconnects. Only the original plugin can resume that registration.
 - Use `connections.slots` with `connections:use` to request an account by `service_id`. The person chooses the account. Reference an existing service by ID without declaring it again. If you bring the service and use it through a slot, declare both.
 - For a feed, reference the service's `service_id` from a `source` entry in `integrations` and declare actions in the same Manifest. Return `{ sources: { [integration_id]: pollingSource({ manifest, createProvider }) }, actions }` from `definePlugin`’s `start`. Capture the start context there if a provider needs it. See [the sample](../../examples/plugin-sample/index.mjs).
 - Supply a matching `web_search[integration_id].search` for each declared web search. Declare `source_presentations` and supply `presentSource` together. Extra source and search keys fail startup.
@@ -37,3 +39,11 @@ Request `sources:pull_public_feed` and call `control.request({ etag, last_modifi
 For a repository use `target: { transport: "git", origin: "https://example.org", repository_field: "repository" }` with `sources:read_repository`. Explain that files in the repository the person enters may include private files accessible to Git on this computer. Call `const { revision, readText } = await control.snapshot()`. Read regular files by relative path at that revision. The Host fixes the remote, branch and executable and keeps credentials. Validate the publication format and hashes in the worker.
 
 A consumer uses `services.sourcePull.connector.catalog()`, `configure` and `pull`. Pulling needs `sources:pull_connector` and the matching transport permission. An account source requires a bound slot and `connections:use`. An anonymous source receives no account handle.
+
+## Service actions
+
+Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation. In the catalog, export the actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.
+
+- Pass the service ID and supported methods to `connectors.accounts.list`. Show the returned labels. Only pass back an opaque `account` chosen by the person. Other plugins also need their own slot and action permission.
+- The Host removes the selector. Use the call's `request` with a relative path and response schema. Return only the requested fields. Use a cursor from the provider to build the next relative path. Never follow a provider URL.
+- Declare optional grants in `additional_scopes` with `scope_upgrade` set to `incremental` or `reconnect`. Require the exact grants on the action. For `external_send`, declare a fixed method and path and send the reviewed fields as JSON. Each Agent send requires approval. Never replay a send after authorization, a timeout or an unknown outcome.

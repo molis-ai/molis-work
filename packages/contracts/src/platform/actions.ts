@@ -233,6 +233,9 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly original_file?: HostOfferedOriginalFile;
   /** Protected HTTP provenance only; never copied from Action/model arguments or carried into background work. */
   readonly original_input?: HostOfferedOriginalInput;
+  /** The Agent's held review, issued only by the Host for this exact delivery. */
+  readonly reviewed_account?: (reference: ExactActionReference, input: unknown, account: string) => void;
+  readonly account_visible?: (id: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
   /** Host-bound plugin report. After dispatch, calls from its handler are read-only except for writes to its own private storage. */
@@ -279,7 +282,20 @@ export interface RetainedActionAuthority {
   readonly dispose?: () => void;
 }
 
+export interface ActionInputAuthority {
+  assertCurrent(): void;
+  readonly selection?: { account: string; label: string };
+  open?(caller: ActionExecutionContext): ActionAccountClient;
+  dispose?(): void;
+}
+
+export interface ActionAccountClient {
+  request(path: string, init?: Pick<import("./plugin-connections.js").PluginConnectionRequest, "method" | "headers" | "body">): Promise<import("./plugin-connections.js").PluginConnectionResponse>;
+  readonly cursor: { read(): string | null; next(value: string): string };
+}
+
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+  readonly account?: ActionAccountClient;
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
@@ -308,7 +324,18 @@ export interface AgentActionScenario {
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
+export interface ActionAccount {
+  readonly service_id: string;
+  readonly methods: readonly ("token" | "oauth")[];
+  readonly scopes?: readonly string[];
+  /** A single JSON delivery of the reviewed input, without the Host's account selector. */
+  readonly send?: { readonly method: "POST" | "PUT" | "PATCH"; readonly path: string };
+}
+
 export interface ActionMetadata {
+  /** The activation owner is known before code is loaded. */
+  readonly owner_only?: true;
+  readonly account?: ActionAccount;
   /**
    * Topics the host invalidates after a command succeeds. Omitted defaults to ["self"].
    * An explicit [] suppresses refresh and replaces view_changed: false. Queries do not invalidate on success.
@@ -566,12 +593,6 @@ export interface ActionHandlerBinding {
    * by the registration; a plugin provider's value is ignored.
    */
   readonly observation_source?: "trial";
-  /**
-   * Declarative owner-only availability: the Host evaluates `caller.actor_id === ownerActorId` synchronously using the
-   * Host-trusted activation owner (never plugin-supplied identity), avoiding cross-process worker roundtrips during discovery.
-   * When `availability` is also supplied, both must allow; `owner_only` runs first.
-   */
-  readonly owner_only?: true;
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
 }
@@ -697,7 +718,15 @@ export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT
  * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
  * another owner's sentences.
  */
+export const SERVICE_REFUSAL_KEYS = {
+  account_required: "common.service.account-required", account_choice: "common.service.account-choice",
+  account_unavailable: "common.service.account-unavailable", reauth_required: "common.service.reauth-required",
+  method_unsupported: "common.service.method-unsupported", scope_required: "common.service.scope-required",
+  forbidden: "common.service.forbidden", not_found: "common.service.not-found", rate_limited: "common.service.rate-limited",
+  upstream: "common.service.upstream", invalid: "common.service.invalid", unknown: "common.service.unknown",
+} as const;
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...Object.values(SERVICE_REFUSAL_KEYS),
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),

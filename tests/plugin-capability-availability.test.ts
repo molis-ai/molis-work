@@ -22,7 +22,7 @@ const shape = { scope: "project" as const, permissions: [], subject_kinds: [], i
 const backend: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.backend", operation: "query",
   action: { title: "Backend", description: "Answer a number", kind: "query", effect: "read", audiences: ["user", "plugin"], ...shape } };
 const save: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.save", operation: "command",
-  action: { title: "Save", description: "Wait for the backend then write", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
+  action: { owner_only: true, title: "Save", description: "Wait for the backend then write", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
 
 function offerBackend(host: LocalHost<unknown>, project: ReturnType<typeof reference>, handle: ActionHandlerBinding["handle"]): () => void {
   return host.actionRegistry(project).registerProvider({ provider: { provider_id: "example", title: "Example", kind: "system" }, definitions: [backend],
@@ -122,7 +122,7 @@ test("a plugin query does not discover every action on each read; a command conf
       ui: { register: () => { throw new Error("No UI expected"); }, unregister: () => {}, invalidate: () => {} } },
     requireGrant: () => { throw new Error("No grant is declared"); } };
   const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", operation: "query", action: { title: "Read", description: "Read a value", kind: "query", effect: "read", audiences: ["user"], ...shape } };
-  const write: ActionDefinition<Record<string, never>, number> = { capability_id: "example.save", operation: "command", action: { title: "Save", description: "Write a value", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
+  const write: ActionDefinition<Record<string, never>, number> = { capability_id: "example.save", operation: "command", action: { owner_only: true, title: "Save", description: "Write a value", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
   host.actionRegistry(project).registerProvider({ provider: { provider_id: context.install_id, plugin_install_id: context.install_id, title: "Fixture", kind: "plugin" }, definitions: [read, write],
     handlers: [bindOwnerPluginAction(context, read, () => 7), bindOwnerPluginAction(context, write, () => 8)] });
   try {
@@ -247,15 +247,15 @@ test("declarative owner_only evaluates in Host RAM before plugin availability an
   const project = reference("owner-only");
   const ownerOnlyRead: ActionDefinition<Record<string, never>, number> = {
     capability_id: "owner.only.read", operation: "query",
-    action: { title: "Owner Read", description: "Owner-only read", kind: "query", effect: "read", audiences: ["user"], ...shape },
+    action: { owner_only: true, title: "Owner Read", description: "Owner-only read", kind: "query", effect: "read", audiences: ["user"], ...shape },
   };
   const ownerAndDep: ActionDefinition<Record<string, never>, number> = {
     capability_id: "owner.only.dep", operation: "query",
-    action: { title: "Owner Dep", description: "Owner + dependency", kind: "query", effect: "read", audiences: ["user"], ...shape },
+    action: { owner_only: true, title: "Owner Dep", description: "Owner + dependency", kind: "query", effect: "read", audiences: ["user"], ...shape },
   };
   const ownerNeedsGrant: ActionDefinition<Record<string, never>, number> = {
     capability_id: "owner.only.grant", operation: "query",
-    action: { title: "Owner Grant", description: "Owner + missing grant", kind: "query", effect: "read", audiences: ["user"], ...shape, permissions: ["artifact:read"] },
+    action: { owner_only: true, title: "Owner Grant", description: "Owner + missing grant", kind: "query", effect: "read", audiences: ["user"], ...shape, permissions: ["artifact:read"] },
   };
   let workerAvailabilityCalls = 0;
   let ownerBindingHasCallback = true;
@@ -269,14 +269,13 @@ test("declarative owner_only evaluates in Host RAM before plugin availability an
         bound,
         {
           capability_id: ownerAndDep.capability_id,
-          owner_only: true,
           availability: () => {
             workerAvailabilityCalls++;
             return { available: false, code: "example.dep_down", reason: "dependency unavailable" };
           },
           handle: () => 99,
         },
-        { capability_id: ownerNeedsGrant.capability_id, owner_only: true, handle: () => 7 },
+        { capability_id: ownerNeedsGrant.capability_id, handle: () => 7 },
       ];
     },
   });

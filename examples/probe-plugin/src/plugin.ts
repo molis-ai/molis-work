@@ -4,7 +4,7 @@ import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, 
 import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
 import { probeMethods, probePromptBodies } from "./methods.js";
-import { serviceCalls } from "./service.js";
+import { readNotes, serviceCalls } from "./service.js";
 import { notebookSettings } from "./settings.js";
 
 export const page: UiContribution = {
@@ -48,6 +48,7 @@ export function createProbePlugin(): PluginDefinition {
           bindPluginActionRoute(context, probeActions.create, request => request.body as { title: string }),
         ],
         actions: [
+          readNotes.handler,
           notebook.read, notebook.write,
           bindActionHandler(probeActions.list, () => ({ notes: read(), delivered, received, due: due.list().items.map(item => item.entry_key) })),
           bindActionHandler(probeActions.create, async ({ title }, caller) => {

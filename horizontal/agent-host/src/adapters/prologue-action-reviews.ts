@@ -64,25 +64,26 @@ export class PrologueActionReviews {
     this.#run = origin.run;
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("原工具调用已有固定提案，不能重新绑定");
     this.#assertRun();
-    if (view.action.agent_scenario?.review && !client.prepareReview) throw agentErrors.review_not_permitted("原安装的审查授权不可用");
+    if ((view.action.account || view.action.agent_scenario?.review) && !client.prepareReview) throw agentErrors.review_not_permitted("原安装的审查授权不可用");
     const original = client.prepareReview
       ? await client.prepareReview(view, input, reversible ? "reversible" : undefined)
       : { assertCurrent() {}, async beforeEffect() {} };
     const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.delegation?.permission.assertCurrent(); };
     const control = { assertCurrent, beforeEffect: async () => { assertCurrent(); await original.beforeEffect(); assertCurrent(); } };
-    const automaticReview = view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
+    const automaticReview = view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
     let usedAutomatic = false;
     const assertAutomatic = () => {
       if (!automaticReview) throw agentErrors.review_not_permitted("原操作需要本人确认");
       automaticReview.assertCurrent();
     };
     const heldControl = {
+      accountLabel: original.accountLabel, reviewedAccount: original.reviewedAccount,
       assertCurrent: () => { control.assertCurrent(); if (usedAutomatic) assertAutomatic(); },
       beforeEffect: async () => { await (usedAutomatic ? automaticReview!.beforeEffect() : control.beforeEffect()); if (usedAutomatic) assertAutomatic(); },
     };
     control.assertCurrent();
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("原工具调用已有固定提案，不能重新绑定");
-    const choice = choiceFor(view, input);
+    const choice = view.action.account ? undefined : choiceFor(view, input);
     this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
       ...(choice ? { choice } : {}), assertChoiceCurrent: original.assertCurrent,
       automatic: policy => automaticReview ? {

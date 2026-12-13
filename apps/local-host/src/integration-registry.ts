@@ -42,6 +42,7 @@ import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 export type { IntegrationDeclarationsView } from "./integration-declarations.js";
 
 export interface OAuthServiceOwner {
+  readonly additionalScopes?: readonly string[];
   readonly plugin_id: string;
   readonly install_id: string;
   readonly method: PluginAuthMethodDeclaration | null;
@@ -173,7 +174,7 @@ export class IntegrationRegistry {
     if (!service) return undefined;
     const { auth, account_origins: declaredAccountOrigins } = service.declaration;
     const method = auth.methods.find(entry => entry.kind === "oauth" && entry.grant === grant) ?? null;
-    return { ...this.authOwner(service), method, word: service.word, requestService: connectorRequestServiceFrom(service.declaration),
+    return { ...this.authOwner(service), method, additionalScopes: service.declaration.additional_scopes, word: service.word, requestService: connectorRequestServiceFrom(service.declaration),
       accountOrigins: declaredAccountOrigins };
   }
 

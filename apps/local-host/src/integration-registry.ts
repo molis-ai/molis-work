@@ -1,4 +1,4 @@
-import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { BoundSource, PluginContribution, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -107,7 +107,7 @@ export interface RegisteredWebSearch {
   readonly title: string;
   readonly max_query_characters?: number;
   readonly account?: SourceAccountScope;
-  resolve(): Promise<WebSearchDriver>;
+  resolve(): Promise<WebSearchReader>;
 }
 
 export class IntegrationRegistry {

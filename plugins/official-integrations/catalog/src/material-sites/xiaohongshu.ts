@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SiteReader, SiteReadPorts } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { SiteReader, SiteReadPorts } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors, type MaterialSourceContent } from "@molis-ai/molis-work-contracts/services/materials";
 import { array, desktopHeaders, publicHttps, domain, firstString, materialSourceEmbeddedJSON, object, pageHtml, safeReferer, siteErrors } from "./shared.js";
 

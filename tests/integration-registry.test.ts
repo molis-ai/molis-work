@@ -24,14 +24,13 @@ import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
-import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import ts from "typescript";
 
 // D5-07 (user decision 100: only the Manifest in code is kept): GitHub, Gmail and RSS came into the catalog's package with the plugin
 // identities they had, and the integrations stand in the order the separate packages were started in.
 test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own services, each with the plugin UUID it had", () => {
-  const started = drivers.integrations!({ provider: () => () => { throw new Error("no source is bound here"); } });
-  const uuids = started.map(definition => definition.manifest.plugin_uuid);
+  const uuids = registration.map(({ manifest }) => manifest.plugin_uuid);
   assert.deepEqual(uuids.slice(0, 3), ["92a2b080-d770-485a-b695-0bac9e9c0c46", "07f1ab23-3499-4e60-b804-8c6150d9c277", "141b6974-4801-4c93-a485-4b4349aa2342"]);
   assert.deepEqual([rssIntegrationManifest, githubIntegrationManifest, gmailIntegrationManifest].map(manifest => manifest.plugin_uuid), uuids.slice(0, 3));
   assert.ok(uuids.length > 3, "the catalog's own services follow");

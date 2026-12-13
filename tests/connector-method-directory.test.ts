@@ -3,9 +3,8 @@ import test, { after } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CATALOG_CONNECTORS, createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
+import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
@@ -18,11 +17,8 @@ after(() => rmSync(HOME, { recursive: true, force: true }));
 const directory = fixtureIntegrations(() => assert.fail("listing never binds"), undefined, await homeIntegrationRegistry(HOME));
 const listConnectorSettingsCards = async () => connectorDirectory(await directory);
 const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards());
-const notNeeded = () => assert.fail("No provider binding is needed to inspect its declared guides");
-const official = [createGithubIntegrationPlugin({ providerFor: notNeeded }), createGmailIntegrationPlugin({ providerFor: notNeeded }),
-  ...CATALOG_CONNECTORS.map(({ id }) => createCatalogIntegrationPlugin({ connectorId: id, providerFor: notNeeded }))];
-const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(official.flatMap(({ manifest, connectionText }) => {
-  const fallback = pluginLocaleReader(manifest, connectionText.readLocale)?.pack("zh");
+const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ manifest, readLocale }) => {
+  const fallback = pluginLocaleReader(manifest, readLocale)?.pack("zh");
   const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
   return (manifest.connection_services ?? []).filter(service => service.guides?.length).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({

@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-integration-catalog",
   "version": "0.0.0",
   "private": true,
-  "description": "Official integrations: RSS, GitHub, Gmail and the catalog's read-only connectors (token or OAuth auth, Feed poll, whoami, documents, web search, official CLIs).",
+  "description": "Service plugins for accounts, actions, feeds, documents and web search.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -18,9 +18,9 @@
       "types": "./dist/cli-drivers.d.ts",
       "import": "./dist/cli-drivers.js"
     },
-    "./drivers": {
-      "types": "./dist/drivers.d.ts",
-      "import": "./dist/drivers.js"
+    "./registration": {
+      "types": "./dist/registration.d.ts",
+      "import": "./dist/registration.js"
     }
   },
   "files": [
@@ -31,7 +31,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && node discover-actions.mjs",
+    "build": "tsc -p tsconfig.json && node build-locales.mjs && node discover-actions.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

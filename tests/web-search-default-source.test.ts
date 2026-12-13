@@ -1,5 +1,5 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { serviceInstance, startFixture } from "./fixtures/integration-plugins.js";
+import { serviceInstance, servicePlugin, startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,7 +11,6 @@ import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQu
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PACKAGE_ACTIONS, packageManifest, payloadOf, withStage } from "./fixtures/code-package.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -506,7 +505,7 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
 
 test("SLIM-09: the catalog search driver uses only the supplied account handle and preserves its provider's result", async () => {
   const registry = new IntegrationRegistry();
-  const definition = createCatalogIntegrationPlugin({ connectorId: "tavily", providerFor() { throw new Error("search does not bind a feed"); } });
+  const definition = servicePlugin("tavily");
   await startFixture(registry, definition);
   try {
     const driver = await registry.webSearchProviders().find(item => item.id === "tavily")!.resolve();

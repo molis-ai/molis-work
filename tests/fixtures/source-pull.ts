@@ -1,14 +1,13 @@
 import { installHostUiText, runWithLocale, createSourcePullPort, IntegrationRegistry, type SourcePullPortOptions } from "@molis-ai/molis-work-app-local-host";
-import { createRssIntegrationPlugin, createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import type { PluginSourcePullClient, SourcePullMaterial, SourcePullOptions, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { startFixture } from "./integration-plugins.js";
+import { servicePlugin, startFixture } from "./integration-plugins.js";
 
 export type TestSourcePullClient = Required<Pick<PluginSourcePullClient, "plan" | "pull" | "connector">>;
 
 export async function sourceRegistry(partition?: string) {
   const registry = new IntegrationRegistry();
-  await startFixture(registry, createRssIntegrationPlugin(), partition);
-  await startFixture(registry, createGithubIntegrationPlugin({ providerFor() { throw new Error("unexpected account"); } }), partition);
+  await startFixture(registry, servicePlugin("rss"), partition);
+  await startFixture(registry, servicePlugin("github"), partition);
   return registry;
 }
 

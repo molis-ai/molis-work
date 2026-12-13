@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { messageText, type GmailPart } from "./message-text.js";
-import type { RecentMailReader, MailFile } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { RecentMailReader, MailFile } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { gmailSays } from "./words.js";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me/";

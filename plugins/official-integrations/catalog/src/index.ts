@@ -1,29 +1,18 @@
-import { catalogDocuments } from "./document-import.js";
 import { services } from "./service-actions.js";
-import { catalogAccounts } from "./extension-entry.js";
-import { catalogWebSearchDrivers } from "./web-search-read.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
-  IntegrationProviderPort,
-  PluginDefinition,
-  PluginManifest,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
-import type {
-  IntegrationBinding,
   PluginConnectionCardDeclaration,
   PluginConnectionCredentialDeclaration,
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { getCatalogSpec, type CatalogConnectorId } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
 import { cliMethods } from "./cli-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
-import { catalogAccountPresentation } from "./provider.js";
 import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
-import { providerLocale } from "./provider-locale.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
 
 /** The version of the two types every catalog connector provides. */
@@ -197,40 +186,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     actions: services.get(connectorId)?.actions.map(action => action.definition),
     ...(integrations.length > 0 ? { integrations } : {}),
   };
-}
-
-export function createCatalogIntegrationPlugin(input: {
-  connectorId: string;
-  /** The provider for one source's binding; the Host decides where the credential comes from. */
-  providerFor(binding: IntegrationBinding): IntegrationProviderPort;
-  now?: () => Date;
-}): PluginDefinition & { connectionText: { readLocale(path: string): string | null } } {
-  const spec = getCatalogSpec(input.connectorId);
-  const manifest = catalogIntegrationManifest(input.connectorId);
-  const definition = definePlugin({
-    manifest,
-    async start(context) {
-      const source = manifest.integrations?.find(entry => entry.kind === "source");
-      const web_search = catalogWebSearchDrivers(input.connectorId);
-      return {
-        actions: services.get(input.connectorId)?.actions.map(action => action.handler),
-        accounts: catalogAccounts(input.connectorId, manifest),
-        documents: catalogDocuments(manifest),
-        ...(web_search ? { web_search } : {}),
-        ...(source ? { sources: { [source.integration_id]: pollingSource({
-          manifest, now: input.now,
-          createProvider(binding) {
-            for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
-            context.requireGrant(`secret:${input.connectorId}`);
-            return input.providerFor(binding);
-          },
-          presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
-        }) } } : {}),
-      };
-    },
-  });
-  const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path) };
-  return { ...definition, connectionText };
 }
 
 export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec, isCatalogConnectorId } from "./catalog.js";

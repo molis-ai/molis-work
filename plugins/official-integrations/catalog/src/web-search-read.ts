@@ -1,9 +1,9 @@
-import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { getCatalogSpec } from "./catalog.js";
 import { CatalogLiveError, createCatalogHttp } from "./http.js";
 
 /** Every connected search runs in the provider's instance. Only the Host sees the selected account's key. */
-export function catalogWebSearchDrivers(connectorId: string): Record<string, WebSearchDriver> | undefined {
+export function catalogWebSearchReaders(connectorId: string): Record<string, WebSearchReader> | undefined {
   const search = getCatalogSpec(connectorId).web_search;
   if (!search) return undefined;
   return {

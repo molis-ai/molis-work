@@ -17,7 +17,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { DocumentReader, RecentMailReader, SiteReader, WebSearchDriver } from '@molis-ai/molis-work-contracts/platform/integration-drivers';
+import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from '@molis-ai/molis-work-contracts/platform/plugin-readers';
 import {
   declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
@@ -280,7 +280,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const id = service.service_id;
       return service.account_reader ? [[id, { identity: handler(instance, c => c?.accounts?.[id]?.identity) }]] : [];
     }));
-    const searches: Record<string, WebSearchDriver> = {};
+    const searches: Record<string, WebSearchReader> = {};
     const documents: Record<string, DocumentReader> = {};
     const recent_mail: Record<string, RecentMailReader> = {};
     const site_readers: Record<string, SiteReader> = {};

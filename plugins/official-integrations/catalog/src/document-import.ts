@@ -1,6 +1,6 @@
 /** One-time document reads. Credentials never leave the selected provider's API origin. */
 import { ActionError, createExecutionLifetime, defineErrorCodes, type ExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import type { DocumentReader } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { DocumentReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { catalogFallback } from "./fallback-text.js";

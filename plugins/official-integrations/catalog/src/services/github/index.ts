@@ -1,8 +1,7 @@
 import { services } from "../../service-actions.js";
-import { githubAccountReader } from "../../extension-entry.js";
+import { githubAccountReader } from "../../accounts.js";
 import { cliMethods } from "../../cli-methods.js";
 import { researchSource } from "./research-source.js";
-import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
@@ -89,12 +88,11 @@ export const githubIntegrationManifest = {
 } as const satisfies PluginManifest;
 
 export function createGithubIntegrationPlugin(input: {
-  /** The provider for one source's binding; the Host decides where the credential comes from. */
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
   const manifest = githubIntegrationManifest;
-  const definition = definePlugin({
+  return definePlugin({
     manifest,
     async start(context) {
       return {
@@ -112,5 +110,4 @@ export function createGithubIntegrationPlugin(input: {
       };
     },
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path) } };
 }

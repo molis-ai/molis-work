@@ -5,10 +5,10 @@
 import { build } from "esbuild";
 import { manifestSvgIconPaths, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const outRoot = join(root, "apps/local-host/dist/builtin-plugins");
@@ -52,40 +52,41 @@ async function pruneStaleEntries(directory, keep) {
   }
 }
 
-const { registeredPackageDirectory, registeredPluginLocaleFiles } = await import(pathToFileURL(join(root, "apps/local-host/dist/registered-plugin-files.js")).href);
+const { registeredPluginLocaleFiles } = await import(pathToFileURL(join(root, "apps/local-host/dist/registered-plugin-files.js")).href);
 
-function runtimeEntryFor(packageName) {
-  const pkgDir = registeredPackageDirectory(`${packageName}/registration`);
-  const pluginFile = join(pkgDir, "dist/plugin.js");
-  if (existsSync(pluginFile)) return { pkgDir, entry: "./dist/plugin.js" };
-  const indexFile = join(pkgDir, "dist/index.js");
-  if (existsSync(indexFile)) return { pkgDir, entry: "./dist/index.js" };
-  throw new Error(`${packageName}: missing dist/plugin.js and dist/index.js; build workspace packages first`);
-}
-
-const { PLATFORM_PLUGIN_REGISTRATIONS } = await import(pathToFileURL(join(root, "apps/local-host/dist/plugin-registry.generated.js")).href);
 await mkdir(outRoot, { recursive: true });
 
 const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
 const catalog = [];
-const keep = new Set(["catalog.json"]);
+const keep = new Set(["catalog.json", "shared"]);
+const chunks = new Set();
+await mkdir(join(outRoot, "shared"), { recursive: true });
 let builtCount = 0;
 let unchangedCount = 0;
 
-for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
-  const { manifest } = registration;
-  const uuid = manifest.plugin_uuid;
-
-  const { pkgDir, entry } = runtimeEntryFor(registration.package_name);
-  const stdinSource = `import { ${registration.factory_export} as __createBuiltinPlugin } from ${JSON.stringify(entry)};\nexport default __createBuiltinPlugin();\n`;
-
+// A package may ship several plugins. Give each a separate entry and share only code from the same package.
+const packages = WORKSPACE_PACKAGES.filter(pkg => pkg.kind === "plugin").sort((a, b) => a.path < b.path ? -1 : 1);
+for (const { path, name } of packages) {
+  const pkgDir = join(root, path);
+  const { registration, workbench } = await import(`${name}/registration`);
+  const entries = Array.isArray(registration) ? registration : [registration];
   const result = await build({
-    stdin: {
-      contents: stdinSource,
-      resolveDir: pkgDir,
-      sourcefile: "builtin-plugin-entry.mjs",
-      loader: "js",
-    },
+    entryPoints: entries.map(({ manifest }, index) => ({ in: `plugin:${index}`, out: `${manifest.plugin_uuid}/index` })),
+    plugins: [{
+      name: "plugin-entry",
+      setup(api) {
+        api.onResolve({ filter: /^plugin:/ }, args => ({ path: args.path.slice("plugin:".length), namespace: "plugin" }));
+        api.onLoad({ filter: /.*/, namespace: "plugin" }, args => {
+          const { factory_export, manifest } = entries[args.path];
+          const input = Array.isArray(registration) ? JSON.stringify(manifest) : "";
+          return { resolveDir: pkgDir, contents: `import { ${factory_export} as create } from "./dist/plugin.js";\nexport default create(${input});\n` };
+        });
+      },
+    }],
+    outdir: outRoot,
+    outExtension: { ".js": ".mjs" },
+    splitting: true,
+    chunkNames: "shared/[hash]",
     absWorkingDir: pkgDir,
     bundle: true,
     write: false,
@@ -98,26 +99,31 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
     banner: { js: SAFE_REQUIRE_BANNER },
   });
 
-  const code = result.outputFiles[0]?.text;
-  if (!code) throw new Error(`${registration.package_name}: esbuild produced empty bundle`);
-
   const forbiddenBundle = [...new Set(Object.values(result.metafile.outputs)
     .flatMap(out => out.imports.filter(item => item.external).map(item => item.path))
     .filter(specifier => FORBIDDEN_BUNDLE_MODULES.has(specifier)))].sort();
   if (forbiddenBundle.length > 0) {
-    throw new Error(`${registration.package_name} (${uuid}): built-in runtime bundle imports forbidden Host module(s): ${forbiddenBundle.join(", ")}`);
+    throw new Error(`${name}: built-in runtime bundle imports forbidden Host module(s): ${forbiddenBundle.join(", ")}`);
   }
   for (const [inputPath, info] of Object.entries(result.metafile.inputs)) {
     if (inputPath.includes("node_modules/")) continue;
     const bad = [...new Set(info.imports.map(item => item.path).filter(specifier => FORBIDDEN_PLUGIN_MODULES.has(specifier)))].sort();
     if (bad.length > 0) {
-      throw new Error(`${registration.package_name} (${uuid}): workspace module ${inputPath} imports forbidden Host module(s): ${bad.join(", ")}`);
+      throw new Error(`${name}: workspace module ${inputPath} imports forbidden Host module(s): ${bad.join(", ")}`);
     }
   }
 
-  const definition = registration.create();
-  const { package_name, workbench } = registration;
-  await writePlugin(package_name, definition, code, registeredPluginLocaleFiles(package_name, manifest), pkgDir, workbench);
+  const outputs = new Map(result.outputFiles.map(file => [file.path, file.text]));
+  for (const [file, code] of outputs) {
+    if (dirname(file) !== join(outRoot, "shared")) continue;
+    chunks.add(basename(file));
+    await writeIfChanged(file, code);
+  }
+  for (const { manifest, create, readLocale } of entries) {
+    const code = outputs.get(join(outRoot, manifest.plugin_uuid, "index.mjs"));
+    if (!code) throw new Error(`${name}: esbuild produced empty bundle`);
+    await writePlugin(name, create(), code, readLocale ?? registeredPluginLocaleFiles(name, manifest), pkgDir, workbench);
+  }
 }
 
 async function writePlugin(package_name, definition, code, readLocale, pkgDir, workbench) {
@@ -167,167 +173,7 @@ async function writePlugin(package_name, definition, code, readLocale, pkgDir, w
   else unchangedCount += 1;
 }
 
-// Also bundle all official integration packages under `plugins/official-integrations/*` into the same ExtensionHost
-// `dist/builtin-plugins/` code root (Wave B2: replaces compile-time `INTEGRATION_DRIVERS` and Host-process `startBuiltinDriver`).
-const integrationsSourceRoot = join(root, "plugins/official-integrations");
-const integrationOutDir = join(outRoot, "integrations");
-await mkdir(integrationOutDir, { recursive: true });
-keep.add("integrations");
-
-function inlineLocaleSourcePlugin(integrationsRoot) {
-  return {
-    name: "inline-integration-locales",
-    setup(buildApi) {
-      buildApi.onLoad({ filter: /fallback-text-source\.js$/ }, async (args) => {
-        // Resolve the owning official integration package dynamically from args.path rather than assuming a single package index.
-        const rel = relative(integrationsRoot, args.path);
-        const topDir = rel.split(/[\\/]/)[0];
-        const pkgDir = topDir && !topDir.startsWith("..") ? join(integrationsRoot, topDir) : null;
-        const localesDir = pkgDir ? join(pkgDir, "locales") : null;
-        const files = {};
-        if (localesDir && existsSync(localesDir)) {
-          for (const entry of await readdir(localesDir, { withFileTypes: true })) {
-            if (entry.isFile() && entry.name.endsWith(".json")) {
-              files[`locales/${entry.name}`] = await readFile(join(localesDir, entry.name), "utf8");
-            }
-          }
-        }
-        return {
-          contents: `const FILES = ${JSON.stringify(files)};\nexport function readCatalogLocale(path) { return Object.hasOwn(FILES, path) ? FILES[path] : null; }\n`,
-          loader: "js",
-        };
-      });
-    },
-  };
-}
-
-/**
- * The bundled runtime reads no files: each service's own words (`providers/<service>/locales/*.json`, and nothing else
- * from `providers/`) are put into `provider-locale.js` as data, in a fixed order, so the same sources build the same bundle.
- */
-function inlineProviderLocalesPlugin(integrationsRoot) {
-  return {
-    name: "inline-provider-locales",
-    setup(buildApi) {
-      buildApi.onLoad({ filter: /provider-locale\.js$/ }, async (args) => {
-        const rel = relative(integrationsRoot, args.path);
-        const topDir = rel.split(/[\\/]/)[0];
-        const providersDir = topDir && !topDir.startsWith("..") ? join(integrationsRoot, topDir, "providers") : null;
-        const files = {};
-        if (providersDir && existsSync(providersDir)) {
-          const services = (await readdir(providersDir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
-          for (const service of services) {
-            const localesDir = join(providersDir, service, "locales");
-            if (!existsSync(localesDir)) continue;
-            const names = (await readdir(localesDir, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".json")).map(entry => entry.name).sort();
-            for (const name of names) files[`${service}/locales/${name}`] = await readFile(join(localesDir, name), "utf8");
-          }
-        }
-        return {
-          contents: `const FILES = ${JSON.stringify(files)};\nexport function providerLocale(service, path) { const key = service + "/" + path; return Object.hasOwn(FILES, key) ? FILES[key] : null; }\n`,
-          loader: "js",
-        };
-      });
-    },
-  };
-}
-
-const integrationPackageEntries = existsSync(integrationsSourceRoot)
-  ? (await readdir(integrationsSourceRoot, { withFileTypes: true }))
-      .filter(entry => entry.isDirectory())
-      .map(entry => entry.name)
-      .sort()
-  : [];
-
-const runtimeImports = [];
-const runtimeCases = [];
-
-for (const dirName of integrationPackageEntries) {
-  const pkgDir = join(integrationsSourceRoot, dirName);
-  const pkgJsonPath = join(pkgDir, "package.json");
-  if (!existsSync(pkgJsonPath)) continue;
-  const pkgJson = JSON.parse(await readFile(pkgJsonPath, "utf8"));
-  const driversImport = pkgJson.exports?.["./drivers"]?.import;
-  const driversEntry = typeof driversImport === "string" ? driversImport : null;
-  const runtimeEntry = existsSync(join(pkgDir, "dist/extension-entry.js")) ? "./dist/extension-entry.js" : null;
-  if (!driversEntry) continue;
-
-  const driversModule = await import(pathToFileURL(join(pkgDir, driversEntry)).href);
-  const drivers = driversModule.drivers;
-  if (!drivers) throw new Error(`${pkgJson.name}: ${driversEntry} does not export drivers`);
-
-  const definitions = drivers.integrations({
-    provider: () => () => { throw new Error("integration provider is not bound while reading declarations"); },
-  });
-
-  let runtimeAlias = null;
-  if (runtimeEntry) {
-    runtimeAlias = `create_${runtimeImports.length}`;
-    runtimeImports.push(`import { createOfficialIntegration as ${runtimeAlias} } from ${JSON.stringify(join(pkgDir, runtimeEntry))};`);
-  }
-
-  for (const definition of definitions) {
-    const manifest = definition.manifest;
-    const uuid = manifest.plugin_uuid;
-    if (!runtimeAlias) throw new Error(`${pkgJson.name}: missing extension entry`);
-    runtimeCases.push(`  [${JSON.stringify(uuid)}, ${runtimeAlias}],`);
-    const entrySource = `import { createOfficialIntegration } from "../integrations/runtime.mjs";\nexport default createOfficialIntegration(${JSON.stringify(uuid)}, ${JSON.stringify(manifest)});\n`;
-    await writePlugin(pkgJson.name, definition, entrySource, definition.connectionText?.readLocale, pkgDir);
-  }
-}
-
-if (runtimeImports.length > 0) {
-  const runtimeSource = [
-    ...runtimeImports,
-    `const FACTORIES = new Map([`,
-    ...runtimeCases,
-    `]);`,
-    `export function createOfficialIntegration(pluginUuid, manifest) {`,
-    `  const factory = FACTORIES.get(pluginUuid);`,
-    `  if (!factory) throw new Error("Unknown official integration UUID: " + pluginUuid);`,
-    `  return factory(pluginUuid, manifest);`,
-    `}`,
-    ``,
-  ].join("\n");
-
-  const runtimeResult = await build({
-    stdin: {
-      contents: runtimeSource,
-      resolveDir: root,
-      sourcefile: "official-integrations-runtime.mjs",
-      loader: "js",
-    },
-    absWorkingDir: root,
-    bundle: true,
-    write: false,
-    metafile: true,
-    format: "esm",
-    platform: "node",
-    packages: "bundle",
-    target: "node24",
-    charset: "utf8",
-    banner: { js: SAFE_REQUIRE_BANNER },
-    plugins: [inlineLocaleSourcePlugin(integrationsSourceRoot), inlineProviderLocalesPlugin(integrationsSourceRoot)],
-  });
-  const runtimeCode = runtimeResult.outputFiles[0]?.text;
-  if (!runtimeCode) throw new Error("official integrations runtime: esbuild produced empty bundle");
-  const forbiddenBundle = [...new Set(Object.values(runtimeResult.metafile.outputs)
-    .flatMap(out => out.imports.filter(item => item.external).map(item => item.path))
-    .filter(specifier => FORBIDDEN_BUNDLE_MODULES.has(specifier)))].sort();
-  if (forbiddenBundle.length > 0) {
-    throw new Error(`official integrations runtime imports forbidden Host module(s): ${forbiddenBundle.join(", ")}`);
-  }
-  for (const [inputPath, info] of Object.entries(runtimeResult.metafile.inputs)) {
-    if (inputPath.includes("node_modules/")) continue;
-    const bad = [...new Set(info.imports.map(item => item.path).filter(specifier => FORBIDDEN_PLUGIN_MODULES.has(specifier)))].sort();
-    if (bad.length > 0) {
-      throw new Error(`official integrations runtime: workspace module ${inputPath} imports forbidden Host module(s): ${bad.join(", ")}`);
-    }
-  }
-  await writeIfChanged(join(integrationOutDir, "runtime.mjs"), runtimeCode);
-}
-
 await writeIfChanged(join(outRoot, "catalog.json"), `${JSON.stringify(catalog)}\n`);
-await pruneStaleEntries(integrationOutDir, new Set(["runtime.mjs"]));
+await pruneStaleEntries(join(outRoot, "shared"), chunks);
 await pruneStaleEntries(outRoot, keep);
 process.stdout.write(`builtin plugins: ${catalog.length} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);

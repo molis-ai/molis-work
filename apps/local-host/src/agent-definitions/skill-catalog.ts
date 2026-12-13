@@ -200,10 +200,24 @@ export class SkillCatalog {
     return undefined;
   }
 
+  /** A paged result is still the original read. Reuse its installation check and the catalog's refusal rules,
+   * looking up live settings without reading content again, spending the round's budget or recording another use. */
+  private holdRead(caller: ActionCallContext, selected: readonly CatalogSkill[]) {
+    if (!selected.length) return;
+    caller.skill_round?.hold_read?.(() => {
+      const settings = this.ports.definitions.skills.effectiveSettings(scopeOf(caller));
+      for (const skill of selected) {
+        const reason = this.refusal(skill, skill.ref, caller, settings.get(skillUseKey(skill.ref)));
+        if (reason) throw skillErrors.read_refused(`The selected skill is unavailable (${reason}).`, { reason });
+      }
+    });
+  }
+
   /** In the order asked, which is the AI's order of relevance: from the first that does not fit, the rest are cut, and `cut` says how many. */
   readBodies(caller: ActionCallContext, refs: readonly SkillSelection[]): Promise<SkillBodyReadAnswer> {
     return this.withSnapshot(caller, (skills, settings) => {
       const byKey = new Map(skills.map(skill => [settingKey(skill.ref.install_id, skill.ref.skill_id), skill]));
+      const selected: CatalogSkill[] = [];
       const results: SkillBodyReadResult[] = refs.map(ref => {
         const key = settingKey(ref.install_id, ref.skill_id), skill = byKey.get(key);
         const refused = this.refusal(skill, ref, caller, settings.get(key));
@@ -211,10 +225,12 @@ export class SkillCatalog {
         const reason = refused ?? this.roundPick(skill!, ref, caller, data!.budgetText);
         const detail = reason === "connection_missing" && skill && !skill.availability.available ? skill.availability.detail : undefined;
         if (reason) return { ref, ok: false as const, reason, ...(detail ? { detail } : {}) };
+        selected.push(skill!);
         useSkillConnections(data!.connections);
         return { ref, ok: true as const, name: skill!.declaration.name, body: skill!.body,
           ...(data!.connections.length ? { connections: data!.connections } : {}) };
       });
+      this.holdRead(caller, selected);
       const cut = results.filter(result => !result.ok && result.reason === "over_limit").length;
       return cut ? { results, cut } : { results };
     });
@@ -252,6 +268,7 @@ export class SkillCatalog {
       const data = methodData(skill!);
       const chosen = this.roundPick(skill!, ref, caller, data.budgetText);
       if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", { reason: chosen });
+      this.holdRead(caller, [skill!]);
       useSkillConnections(data.connections);
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
       return { ...resource, ref, name: skill!.declaration.name, encoding, content: bytes.toString(encoding) };

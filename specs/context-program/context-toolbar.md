@@ -367,7 +367,7 @@ interface ContextToolItem {
 | `skills/molis-plugin-dev/process.md` | 第 3 步说明书加一节「选区动作与创建入口：有哪些、没有的理由」；第 4 步加「创建入口指向哪个动作」；第 6 步加覆盖率门禁；第 7 步验收加两条：在别的插件里选一段话送到你的插件、在你的页面一句话新建 | Q2 |
 | `skills/molis-plugin-dev/placement.md` | 内容站 `receive` 一条里指出它同时就是创建入口，别再写第二份；新建入口旁留 `data-quick-create` 槽（与 `data-placement-target` 并列） | Q1 |
 | `skills/molis-plugin-dev/continuity.md` | `data-assistant-context` 同时驱动浮条与创建入口的推荐，写明声明得不对会怎样 | S2 |
-| `skills/molis-plugin-dev/ui.md` | 插件舞台标题栏的槽：新建按钮、「✦」、位置条，谁填谁留 | Q1 |
+| `skills/molis-plugin-dev/ui.md` | [一句话新建](quick-create.md#quick-create-entry)与新建按钮、位置条的分工，按声明接入，不要求固定布局 | Q1 |
 | `skills/molis-plugin-dev/examples.md` | 「抄哪个」加：创建入口抄 Todo / 灵光；浮条工具抄 Pages；纯计算动作抄 Text stats | Q2 |
 | `skills/molis-plugin-dev/generated-*.md` | 告诉创作台：对象声明和创建入口由平台代写，不要自己写 | Q2 |
 | `docs/platform/PLUGIN-DEVELOPMENT.md` | 一节「选区与创建入口」：合同名、事件名、命令；与 Skill 同一任务更新 | 同上 |

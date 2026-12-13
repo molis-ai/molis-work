@@ -33,7 +33,7 @@ import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/br
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { withPageText } from "./fixtures/page-text.js";
+import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /*
@@ -403,20 +403,49 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 
 // 决定 91: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
-test("the side panel's content search sends the words as typed", async () => {
+function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
   const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
     get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
   });
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
-  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : fake(), addEventListener() {} });
+  const edits: unknown[] = [];
+  let submit!: (event: unknown) => Promise<void>;
+  const card = fake({ addEventListener(type: string, listener: typeof submit) { if (type === "submit") submit = listener; } });
+  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
   const page = vm.createContext({
-    document: { querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    document: { documentElement: {}, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
-    t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { asked.push(path); return { cards: [] }; },
+    molisWorkRequest: async (path: string, options: { body: object }) => {
+      asked.push(path);
+      if (path === "/api/knowledge/edit") {
+        edits.push(structuredClone(options.body));
+        return { ...card.cardRecord as object, ...options.body };
+      }
+      return { cards: [] };
+    },
   });
+  vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
     kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
+  return { asked, filter, typed, timers, card, edits, submit };
+}
+
+test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
+  const { card, edits, submit } = sideFilesPage();
+  const subject = { kind: "document", id: "1" };
+  card.cardRecord = { subject, title: "Plan", brief: "Draft", keywords: ["Q1, 2026"] };
+  const keywords = { defaultValue: "Q1, 2026", value: "Q1, 2026" };
+  const form = { elements: { title: { value: "Plan" }, brief: { value: "Final" }, keywords } };
+  await submit({ target: form, preventDefault() {} });
+  assert.deepEqual(edits, [{ subject, brief: "Final" }]);
+  keywords.value = "Q2，2026；Plan";
+  await submit({ target: form, preventDefault() {} });
+  assert.deepEqual(edits[1], { subject, keywords: ["Q2", "2026", "Plan"] });
+});
+
+test("the side panel's content search sends the words as typed", async () => {
+  const { asked, filter, typed, timers } = sideFilesPage();
   for (const words of ["Q3 Budget for ACME", "Q3 " + "Budget ".repeat(5000) + "ACME"]) {
     asked.length = 0;
     filter.value = "  " + words + " ";

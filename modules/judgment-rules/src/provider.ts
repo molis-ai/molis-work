@@ -13,8 +13,9 @@ import { functionsErrors } from "./errors.js";
 export const TYPESAFE_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone";
 
 interface DeclaredQuestion {
+  /** State prepared by the Host for this declared question. Authored questions keep their native state. */
+  readonly state: string;
   readonly system: string;
-  readonly criteria?: readonly ChoiceCriterion[];
   recordUse(): void;
   assertCurrent?(): void;
 }
@@ -26,16 +27,16 @@ export type TypeSafeExecution = (input: {
 
 /** Only rules created from a scene carry an owner. Authored rules and copies use the person's exact text. */
 export function createTypeSafeProvider(execute: TypeSafeExecution,
-  resolve?: (record: JudgmentRuleRecord, projectId?: string) => DeclaredQuestion | undefined): TypeSafeProvider {
+  resolve?: (record: JudgmentRuleRecord, state: string, projectId?: string) => DeclaredQuestion | undefined): TypeSafeProvider {
   return {
     async evaluate(apiKey, record, state, signal, projectId) {
       signal?.throwIfAborted();
-      let body: unknown;
+      let body: unknown, declared: DeclaredQuestion | undefined;
       try {
-        const declared = record.declared_by ? resolve?.(record, projectId) : undefined;
-        if (record.declared_by && !declared) throw functionsErrors.provider_failed("找不到已登记的场景指令");
+        declared = record.declared_by ? resolve?.(record, state, projectId) : undefined;
+        if (record.declared_by && (!declared || declared.system !== record.instructions)) throw functionsErrors.provider_failed("找不到已登记的场景指令");
         const question = questionBody(record, declared);
-        body = await execute({ model: record.model, state,
+        body = await execute({ model: record.model, state: declared?.state ?? state,
           questions: { [record.function_key]: question }, api_key: apiKey, signal }, declared);
       } catch (error) {
         signal?.throwIfAborted();
@@ -46,7 +47,13 @@ export function createTypeSafeProvider(execute: TypeSafeExecution,
         throw functionsErrors.provider_failed("TypeSafe 请求失败");
       }
       signal?.throwIfAborted();
-      return readAnswer(body, record);
+      const answer = readAnswer(body, record);
+      if (!declared?.assertCurrent) return answer;
+      const check = declared.assertCurrent;
+      return { ...answer, assertCurrent() {
+        try { check(); }
+        catch { throw functionsErrors.provider_failed("场景指令已变化，请重新试跑"); }
+      } };
     },
   };
 }
@@ -130,7 +137,7 @@ function questionBody(record: JudgmentRuleRecord, declared?: DeclaredQuestion): 
   return {
     type: "choice",
     instructions: declared?.system ?? record.instructions,
-    criteria: Object.fromEntries((declared?.criteria ?? record.criteria).map(item => [item.key, item.description])),
+    criteria: Object.fromEntries(record.criteria.map(item => [item.key, item.description])),
   };
 }
 

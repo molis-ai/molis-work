@@ -1,3 +1,4 @@
+import { feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
 import type { SkillReadPages } from "./prologue-skill-reads.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../round-skills.js";
@@ -5,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ActionError, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReasonForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, type ToolRunner } from "@prologue/sdk";
@@ -17,14 +18,23 @@ export interface ActionToolExecution {
   callId?: string;
   signal: AbortSignal;
   dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
-  invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<unknown>;
+  invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
+}
+
+/** Review failures are local diagnostics even when they have no display key. */
+function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
+  return !!error.text_key || error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open";
+}
+
+export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key">): string {
+  return codeOnly(error) || error.code === error.message ? error.code : `${error.code}: ${error.message}`;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
-  run: (execution: ActionToolExecution) => Promise<string>): Promise<string> {
+  run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback): Promise<string> {
   const controller = new AbortController();
-  const stop = () => controller.abort(new ActionError("actions.cancelled", "Agent action cancelled"));
+  const stop = () => controller.abort(new ActionError("actions.cancelled", "actions.cancelled"));
   const unsubscribe = call.abort?.subscribe(stop);
   if (call.abort?.requested()) stop();
   const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
@@ -43,15 +53,18 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
-      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "The action reached its declared time limit.") } })
+      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "actions.timeout") } })
       : undefined;
     const expire = () => controller.abort(deadline!.signal.reason);
     deadline?.signal.addEventListener("abort", expire, { once: true });
     try {
-      const send = () => client.invoke(reference, input, signal, undefined, review?.control);
-      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
+      let assertReadCurrent: (() => void) | undefined;
+      const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
+      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
-      return await lifetime.wait(result);
+      const value = await lifetime.wait(result);
+      return { value, assertReadCurrent };
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);
@@ -66,14 +79,15 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   } catch (error) {
     const code = (error as { code?: unknown })?.code;
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${error.message}`);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", modelActionFailure(error));
     }
     if (write && (signal.aborted || code === "actions.timeout")) {
       if (write.result) write.review?.keepLateResult?.(write.result);
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.name}" was sent but did not finish (it was stopped or reached its declared time limit); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: ${write.name}. ${feedback("unknown")}`);
     }
-    if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.message);
-    if (signal.aborted) throw createPrologueError("CANCELLED", "The action was cancelled.");
+    if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));
+    if (signal.aborted) throw createPrologueError("CANCELLED", feedback("cancelled"));
+    if (error instanceof ActionError && codeOnly(error)) throw new ActionError(error.code, error.code, { kind: error.kind });
     throw error;
   } finally {
     lifetime.dispose();
@@ -82,41 +96,44 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
 }
 
 /** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
-export async function currentAction(client: AgentActionClient, view: ActionView): Promise<ActionView> {
+export async function currentAction(client: AgentActionClient, view: ActionView, feedback: GatewayFeedback): Promise<ActionView> {
   const current = await exactBoundActionView(client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
-  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "The original Agent action is no longer accessible");
-  if (!current.availability.available) throw new ActionError(current.availability.code, current.availability.reason);
-  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", "The action contract changed; start a new run with its current version");
+  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", feedback("gone"));
+  if (!current.availability.available) throw new ActionError(current.availability.code, actionReasonForModel(current.provider, current.availability));
+  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", feedback("changed"));
   return current;
 }
 
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
  * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
 export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
-  savePage?: (id: string, page: SkillReadPages[string]) => Promise<void>) {
+  savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor()) {
   const skill_read_pages: SkillReadPages = Object.create(null);
-  const entries = new Map<string, { text: string; check(): Promise<void> }>();
+  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void }>();
   signal.addEventListener("abort", () => entries.clear(), { once: true });
   return {
     skill_read_pages,
-    async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown, callId?: string): Promise<string> {
-      signal.throwIfAborted();
+    async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown,
+      tool?: { callId?: string; signal: AbortSignal; assertReadCurrent?: () => void }): Promise<string> {
+      const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); tool?.assertReadCurrent?.(); };
+      current();
       const text = JSON.stringify(value) ?? "null";
       if (Buffer.byteLength(text) <= maxBytes) return text;
       const id = `result-${randomUUID()}`;
       const pointer = JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
-      if (Buffer.byteLength(pointer) > maxBytes) throw new Error("The observation budget cannot hold a result reference.");
+      if (Buffer.byteLength(pointer) > maxBytes) throw new Error(feedback("pointerBudget"));
       const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
       if (reads.length) {
-        if (!callId) throw new Error("A catalog result needs its originating tool call.");
-        const page = { call_id: callId, reads };
-        await savePage?.(id, page);
-        signal.throwIfAborted();
+        if (!tool?.callId || !tool.assertReadCurrent) throw new Error(feedback("catalogAuthority"));
+        const page = { call_id: tool.callId, reads };
+        await savePage?.(id, page, current);
+        current();
         skill_read_pages[id] = page;
       }
-      entries.set(id, { text, async check() {
-        await currentAction(client, view);
+      // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
+      entries.set(id, { text, assertReadCurrent: tool?.assertReadCurrent, async check() {
+        await currentAction(client, view, feedback);
         await client.check?.(reference, input);
       } });
       return pointer;
@@ -127,11 +144,12 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       if (!item) return;
       await item.check();
       signal.throwIfAborted();
+      item.assertReadCurrent?.();
       let size = length;
       for (;;) {
         const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
         if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) return page;
-        if (size <= 1) throw new Error("The observation budget cannot hold a single character and its range.");
+        if (size <= 1) throw new Error(feedback("rangeBudget"));
         size = Math.floor(size / 2);
       }
     },

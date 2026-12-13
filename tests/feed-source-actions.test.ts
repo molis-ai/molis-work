@@ -27,7 +27,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const again = await actions.invoke(s.register, { kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" });
     assert.equal(again.registered, false);
     assert.equal(again.source.source_id, first.source.source_id);
-    await assert.rejects(actions.invoke(s.register, { kind: "research_library", repository: "molis-ai/research-library" }), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(s.register, { kind: "research_library", repository: "molis-ai/research-library" } as never), { code: "actions.input_invalid" });
     const id = first.source.source_id;
 
     assert.equal((await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" })).source.name, "改名后的研究库");
@@ -69,7 +69,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.equal((await call("POST", `${FEED_API}/sources`, { kind: "custom_rss", feed_url: "https://example.com/feed.xml" }))?.status, 200);
     assert.equal((await call("POST", `${FEED_API}/sources`, { kind: "custom_rss" }))?.status, 400);
     const badSchedule = await call("PUT", `${FEED_API}/sources/${createdId}/schedule`, { mode: "interval" });
-    assert.deepEqual([badSchedule?.status, (badSchedule?.body as { code: string }).code], [400, "feed.request_invalid"], "a route's own refusal is a coded error like any other");
+    assert.deepEqual([badSchedule?.status, (badSchedule?.body as { code: string }).code], [400, "actions.input_invalid"], "an interval needs its minutes");
     assert.equal((await call("POST", `${FEED_API}/sources/${createdId}/pause`, {}))?.status, 200);
     const unknownAction = await call("POST", `${FEED_API}/sources/${createdId}/explode`, {});
     assert.deepEqual([unknownAction?.status, (unknownAction?.body as { code: string }).code], [400, "feed.request_invalid"], "a source action the route does not declare is refused, not run as a sync");

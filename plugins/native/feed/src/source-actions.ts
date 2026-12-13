@@ -6,16 +6,15 @@ import { ActionError, bindActionHandler, retainActionAuthority, type ActionAudie
 import type { FeedApplication } from "./application.js";
 import type { FeedConnectorSync } from "./connector-sync.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
-import { sourceRegistrationInput } from "./route-input.js";
-import { addAccountInput, registerInput, sourceId as id, updateSourceInput } from "./action-schema.js";
-import type { ConfigureFeedSourceScheduleInput, FeedSourceSyncResult } from "./source-ports.js";
+import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./action-schema.js";
+import type { FeedSourceSyncResult } from "./source-ports.js";
 import { removeFeedSource } from "./source-removal.js";
 import type { FeedSourceService } from "./source-service.js";
 import type { feedWakeAction } from "./runtime-wake.js";
 import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { FeedSourceScheduler, type FeedSourceSchedulerResult } from "./source-scheduler.js";
 
-const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] } }, ["source_id"]);
+const syncInput = closed({ source_id: id, mode: { enum: ["normal", "rebuild_cursor"] } }, ["source_id"]);
 const source = { type: "object", properties: { source_id: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id"] };
 const sourceResult: ActionSchema = { type: "object", properties: { source }, required: ["source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
@@ -48,13 +47,12 @@ export const feedSourceActions = {
     closed({ source_id: id, history_decision: { enum: ["retain_history", "delete_local_history"] } }, ["source_id", "history_decision"]),
     { type: "object", properties: { source, history_decision: { type: "string" } }, required: ["source", "history_decision"] }),
   schedule: define<{ source: FeedSourceRecord }>()("schedule", "设置拉取计划", "设为仅手动拉取，或按固定分钟间隔自动拉取", "local_write",
-    { type: "object", properties: { source_id: id, mode: { enum: ["manual", "interval"] }, enabled: { type: "boolean" }, interval_minutes: { type: "integer", minimum: 1 } },
-      required: ["source_id", "mode"] }, sourceResult),
+    scheduleInput, sourceResult),
   enabled: define<{ source: FeedSourceRecord }>()("enabled", "暂停或恢复来源", "暂停后不再拉取新消息，已收到的消息保留", "local_write",
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
-  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "立即从来源拉取新消息，并按当前捕捉规则处理；同一幂等键重试不会重复拉取", "local_write",
+  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "立即从来源拉取新消息，并按当前捕捉规则处理；已收到的消息不会重复", "local_write",
     syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }),
   tick: define<FeedSourceSchedulerResult>()("tick", "执行到期拉取", "执行已启用来源的到期拉取计划，并更新下次拉取时间", "local_write",
     closed({}, []), closed({ due: { type: "integer" }, completed: { type: "integer" }, failed: { type: "integer" }, skipped: { type: "integer" } }, ["due", "completed", "failed", "skipped"]), LOCAL, ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
@@ -90,9 +88,8 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return await handle(input, retainActionAuthority(caller, definition, caller.beforeEffect));
     });
   const a = feedSourceActions;
-  const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext) => {
+  const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, idempotencyKey: string = crypto.randomUUID()) => {
     const current = ports.feed().sources.get(board, input.source_id);
-    const idempotencyKey = input.idempotency_key ?? "";
     if (current.sync_kind === "public_source") {
       // Feed sets no wall clock of its own: the platform's pull ends a request that never answers. A public feed or web query ends at the
       // search layer's per-pull deadline, and the caller's signal (the person leaving, the plugin turned off) stops its request too. A
@@ -106,14 +103,10 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     throw feedErrors.source_not_syncable("这个来源没有同步能力");
   };
   const tick = (caller: ActionExecutionContext, at: Date = new Date()) => new FeedSourceScheduler(board, () => ports.sources(caller),
-    (source, key, authority) => sync({ source_id: source.source_id, idempotency_key: key }, { ...caller, beforeEffect: authority.beforeEffect }), undefined, scheduledSources)
+    (source, key, authority) => sync({ source_id: source.source_id }, { ...caller, beforeEffect: authority.beforeEffect }, key), undefined, scheduledSources)
     .tick(at, caller);
   return [
-    bindSource(a.register, (input, caller) => {
-      const registration = sourceRegistrationInput(input);
-      if (!registration) throw new ActionError("actions.input_invalid", "来源参数无效");
-      return ports.sources(caller).register(registration);
-    }),
+    bindSource(a.register, (input, caller) => ports.sources(caller).register(input)),
     bindWaiting(a.add_account, async (input, caller) => {
       const sources = (await ports.accountSources?.catalog())?.filter(entry => entry.service_id === input.service);
       const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
@@ -126,13 +119,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return { source: ports.sources(caller).update(source_id, patch) };
     }),
     bindWaiting(a.delete, async (input, caller) => ({ source: await removeFeedSource(ports.sources(caller), input.source_id, input.history_decision, ports.retire), history_decision: input.history_decision })),
-    bindSource(a.schedule, (input, caller) => {
-      const schedule: ConfigureFeedSourceScheduleInput | null = input.mode === "manual" ? { mode: "manual" }
-        : input.enabled !== undefined && input.interval_minutes !== undefined
-          ? { mode: "interval", enabled: input.enabled, interval_minutes: input.interval_minutes } : null;
-      if (!schedule) throw new ActionError("actions.input_invalid", "拉取计划参数无效");
-      return { source: ports.sources(caller).configureSchedule(input.source_id, schedule) };
-    }),
+    bindSource(a.schedule, (input, caller) => ({ source: ports.sources(caller).configureSchedule(input.source_id, input) })),
     bindSource(a.enabled, (input, caller) => ({ source: ports.sources(caller).setEnabled(input.source_id, input.enabled) })),
     bindSource(a.disconnect, (input, caller) => {
       if (!isAccountConnectorSyncKind(ports.feed().sources.get(board, input.source_id).sync_kind)) {

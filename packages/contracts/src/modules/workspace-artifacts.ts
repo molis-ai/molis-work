@@ -35,8 +35,6 @@ export type WorkspaceFileResult =
 export type GitFileMode = "100644" | "100755";
 
 export const workspaceArtifactErrors = /* @__PURE__ */ defineErrorCodes("work.workspace", {
-  invalid_ref: "invalid",
-  handle_not_opaque: "invalid",
   invalid_path: "invalid",
   invalid_payload: "invalid",
 });
@@ -50,55 +48,11 @@ function requiredText(value: unknown, field: string, maxLength: number): string 
 }
 
 /* ------------------------------------------------------------------ *
- * Workspace reference
+ * Workspace identity in snapshots and change sets
  * ------------------------------------------------------------------ */
-
-export const WORKSPACE_REF_TYPE = "workspace.ref.v1";
-export const WORKSPACE_REF_SCHEMA_VERSION = 1;
 
 export const WORKSPACE_NAME_MAX_LENGTH = 256;
 export const WORKSPACE_HANDLE_MAX_LENGTH = 128;
-
-export interface WorkspaceRef {
-  /** Stable across renames. Equal to the Host handle. */
-  workspace_id: string;
-  /** What the user calls this project. Display only. */
-  name: string;
-  /**
-   * Opaque Host token that resolves to a directory. Never a path: Artifacts
-   * travel, and a real path inside one would leak the user's disk layout to
-   * every consumer, including Plugins never granted filesystem access.
-   */
-  handle: string;
-}
-
-/** A handle may only be an opaque token, so a path can never ride in as one. */
-export function isOpaqueHandle(handle: string): boolean {
-  return /^[A-Za-z0-9._-]+$/u.test(handle) && !handle.includes("..");
-}
-
-export function parseWorkspaceRef(content: unknown): WorkspaceRef {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_ref("Workspace 不是对象");
-  const handle = requiredText(content.handle, "handle", WORKSPACE_HANDLE_MAX_LENGTH);
-  if (!isOpaqueHandle(handle)) {
-    throw workspaceArtifactErrors.handle_not_opaque("目录引用不能包含路径");
-  }
-  const workspace_id = requiredText(content.workspace_id, "workspace_id", WORKSPACE_HANDLE_MAX_LENGTH);
-  if (workspace_id !== handle) {
-    // Two identities for one directory would let a consumer key its own state
-    // on the wrong one and then disagree with the Host about what it is bound to.
-    throw workspaceArtifactErrors.invalid_ref("workspace_id 必须等于目录句柄");
-  }
-  return { workspace_id, name: requiredText(content.name, "name", WORKSPACE_NAME_MAX_LENGTH), handle };
-}
-
-/**
- * The scope key the Host compares when deciding whether two inputs belong
- * together. It only ever compares keys; it never reads fields back out.
- */
-export function workspaceScopeKey(ref: WorkspaceRef): string {
-  return `${WORKSPACE_REF_TYPE}:${ref.workspace_id}`;
-}
 
 /* ------------------------------------------------------------------ *
  * Workspace-relative paths

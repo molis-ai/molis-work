@@ -10,7 +10,7 @@ export function characterSnapshotPreview(snapshot: CharacterImportSnapshot) {
 export function characterBrowserPreview<T extends CharacterContent | CharacterRecord>(value: T) {
   return value.import_snapshot ? { ...value, import_snapshot: characterSnapshotPreview(value.import_snapshot) } : value;
 }
-export function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, input: Record<string, unknown>) {
+export function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, input: { skill_id: string; path: string }) {
   const file = snapshot?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
   if (!file) throw characterErrors.invalid("该技能文件不在所选快照中");
   return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };

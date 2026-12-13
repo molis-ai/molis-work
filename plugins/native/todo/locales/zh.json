@@ -110,7 +110,7 @@
     "todo.link.remove": "去掉这项关联",
     "todo.link.title": "关联",
     "todo.link.work": "助理工作",
-    "todo.material.title": "待办 「{title}」",
+    "todo.material.title": "待办「{title}」",
     "todo.material.waiting": "{who}，{what}",
     "todo.meta.follow-up": "{waiting} · {day}跟进",
     "todo.meta.waiting": "等待中",

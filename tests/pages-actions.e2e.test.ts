@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
@@ -189,6 +191,12 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
         return fetchOriginal(input, init);
       };
     })()`);
+    // This fixture writes outside the open directory, so Pages sends no change event to an already current index.
+    // Keep the directory unaware and rebuild through the same project Host before searching from the palette.
+    const host = browser.localHost;
+    assert.ok(host);
+    const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: projectId! });
+    await host.actionClient(reference).invoke(await host.localPersonContext(reference), searchActions.rebuild, { scope: "project" });
     // The palette stops re-asking after roughly ten attempts while a loaded runner is still building the first index. Warm
     // the project's index here until the page created outside the directory is searchable, so the palette's own query below
     // only has to render a ready result; tests/system-search-lifecycle.test.ts holds the index build itself.

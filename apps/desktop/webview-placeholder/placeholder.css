@@ -4,10 +4,44 @@ html {
   color: var(--ink, CanvasText);
   font-family: var(--font, -apple-system, BlinkMacSystemFont, sans-serif);
 }
+body {
+  margin: 0;
+}
 main {
   max-inline-size: 48rem;
   margin: 12vh auto;
   padding: 2rem;
+}
+main:not([data-failed]) {
+  display: grid;
+  min-block-size: 100vh;
+  max-inline-size: none;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+}
+/* Keep the native, localized loading announcement available to screen readers. */
+main:not([data-failed]) [role="status"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+main[data-failed] .startup-mark {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  main:not([data-failed]) .startup-mark .ink {
+    stroke-dasharray: 100 100;
+    animation: write-m 1.8s cubic-bezier(.38, .06, .36, 1) infinite;
+  }
+  @keyframes write-m {
+    0% { stroke-dashoffset: 100; opacity: 0; }
+    7%, 94% { opacity: 1; }
+    54%, 66% { stroke-dashoffset: 0; }
+    100% { stroke-dashoffset: -100; opacity: 0; }
+  }
 }
 h1 {
   font: inherit;

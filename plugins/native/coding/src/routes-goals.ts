@@ -31,13 +31,13 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
     return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: null, current };
   }
   const body = bodyOf(request);
-  const cursor = body.expected_goal_cursor;
+  const cursor = body.based_on_cursor;
   if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 0) throw codingFailure("coding.server.goal-view-first");
   // The original Goal transaction checks replay first, then versions and write.
   // Nothing is derived from a browser-supplied report, Goal id, or source body.
   return a.context.services!.actions!.invoke(GOALS_ACTIONS.progress, {
     goal_id: goalId, idempotency_key: idempotencyKey,
-    based_on_cursor: cursor, expected_goal_cursor: cursor,
+    based_on_cursor: cursor,
     summary: filled(body.summary, "coding.field.progress"),
     ...(body.next_step ? { next_step: filled(body.next_step, "coding.field.next") } : {}),
     source: { ...reference, title: report.title, origin: { plugin_id: CODING_PLUGIN_ID, item_id: `/artifacts/versions/${reference.version_uuid}` } },

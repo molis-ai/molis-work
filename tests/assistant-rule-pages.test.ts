@@ -1,10 +1,11 @@
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ASSISTANT_RULES_PROVIDER } from "@molis-ai/molis-work-app-local-host";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantRule } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantServiceFor } from "../apps/local-host/dist/assistant/assistant-http.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 /**
@@ -17,8 +18,8 @@ interface RulePages { rules: AssistantRule[]; pages: Array<{ page_id: string; la
 const quiet = (surfaces: string[], label = "在这里不提醒") => ({ kind: "quiet" as const, surfaces, except: [], label });
 const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 
-async function setup(t: TestContext) {
-  const home = await openTestHome(t);
+async function setup(t: TestContext, options: Parameters<typeof openTestHome>[1] = {}) {
+  const home = await openTestHome(t, options);
   const project = await home.createProject("规则页面");
   const pluginsPath = `/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`;
   const installed = async () => (await home.web.get<RulePages>("/api/assistant/rules")).pages.map(page => page.page_id);
@@ -92,7 +93,7 @@ test("PG-036: a plugin with no entry in the workbench rail is not a page a rule 
 test("PG-036: a page no installed plugin has is refused, over HTTP and as an action, and the refusal lists the pages there are", async t => {
   const { home, addRule } = await setup(t);
   await assert.rejects(addRule(quiet(["no-such-page"])), (error: Error) => /no-such-page/.test(error.message) && /home/.test(error.message));
-  await assert.rejects(addRule(quiet(["Bad Id"])), /Bad Id/, "an id of the wrong shape is refused over HTTP too, not dropped");
+  await assert.rejects(addRule(quiet(["Bad Id"])), { code: "actions.input_invalid" }, "an id of the wrong shape is refused over HTTP too, not dropped");
   await assert.rejects(addByAction(home, quiet(["no-such-page"])), (error: Error) => /no-such-page/.test(error.message) && /home/.test(error.message));
   assert.deepEqual((await home.web.get<RulePages>("/api/assistant/rules")).rules, [], "nothing was kept");
 });
@@ -135,3 +136,48 @@ test("PG-036: a pause names no page, so it is never checked against the catalog"
   const { rules } = await addRule({ kind: "pause", surfaces: ["no-such-page"], except: [], until, label: "先别提醒" });
   assert.deepEqual(rules.map(rule => [rule.kind, rule.surfaces]), [["pause", []]]);
 });
+
+test("the settings page's rule is checked by the action's own schema: a field of the wrong shape is refused and no rule changes", async t => {
+  const { home, addRule } = await setup(t);
+  const read = async () => (await home.web.get<RulePages>("/api/assistant/rules")).rules;
+  // As the page adds one: no words of its own. As it turns one off: the whole rule it was given, with `enabled`.
+  const { rules: [rule] } = await addRule({ kind: "quiet", surfaces: ["home"], except: ["failed"] });
+  const { rules: kept } = await addRule({ ...rule, enabled: false }, rule!.rule_id);
+  assert.deepEqual(kept, [{ ...rule, enabled: false }]);
+  const refused = { status: 400, code: "actions.input_invalid" };
+  // `surfaces` as text was taken for "none named", which keeps quiet everywhere.
+  for (const body of [{ rule: { kind: "quiet", surfaces: "home", except: [] } }, { rule: { kind: "quiet", surfaces: ["home"], except: "failed" } },
+    { rule: { ...rule, enabled: "no" }, rule_id: rule!.rule_id }, { rule: { kind: "quiet", surfaces: ["home"] }, rule_id: 7 }, { rule: "quiet" }, {}]) {
+    await assert.rejects(home.web.post("/api/assistant/rules", body), refused, JSON.stringify(body));
+  }
+  for (const body of [{}, { rule_id: [rule!.rule_id] }]) await assert.rejects(home.web.post("/api/assistant/rules/remove", body), refused, JSON.stringify(body));
+  assert.deepEqual(await read(), kept, "every refusal left the rules as they were");
+  assert.deepEqual((await home.web.post<RulePages>("/api/assistant/rules/remove", { rule_id: rule!.rule_id })).rules, []);
+});
+
+for (const change of ["the request is closed", "its account signs out"] as const) {
+  test(`C-09 a rule from the settings page is not saved once ${change} while the pages are read`, async t => {
+    let accountCurrent = true;
+    const { home } = await setup(t, { assertAccountCurrent: () => { if (!accountCurrent) throw new ActionError("actions.forbidden", "signed out"); } });
+    await home.web.get("/api/assistant/rules");
+    const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home } as Parameters<typeof assistantServiceFor>[0]);
+    const ports = service.followUps["ports"], pages = ports.pages, reading = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();
+    const added = Promise.withResolvers<unknown>(), addRule = service.followUps.addRule.bind(service.followUps);
+    t.mock.method(ports, "pages", async () => { reading.resolve(); await read.promise; return pages(); });
+    t.mock.method(service.followUps, "addRule", (...args: Parameters<typeof addRule>) => {
+      const adding = addRule(...args);
+      adding.then(added.resolve, added.resolve);
+      return adding;
+    });
+    const closing = new AbortController(), closed = Promise.withResolvers<void>();
+    home.server.once("request", (_request, response) => response.once("close", closed.resolve));
+    const web = new LocalHostHttpClient({ origin: home.origin, controlToken: home.controlToken, fetch: (url, init) => fetch(url, { ...init, signal: closing.signal }) });
+    const posting = assert.rejects(web.post("/api/assistant/rules", { rule: quiet(["home"]) }), change === "the request is closed" ? /got no answer/ : { code: "actions.forbidden" });
+    await reading.promise;
+    if (change === "the request is closed") { closing.abort(); await closed.promise; } else accountCurrent = false;
+    read.resolve();
+    await posting;
+    assert.ok(await added.promise instanceof Error, "the save itself was refused");
+    assert.deepEqual(service.followUps.rules(), []);
+  });
+}

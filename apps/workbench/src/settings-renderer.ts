@@ -110,18 +110,18 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const capabilities = view.capabilities ? createCapabilitiesRenderer(primitives, view.capabilities, view.context_project ?? null, view.projects) : undefined;
   const pluginPage = findPluginSettingsNavItem(view.section);
   const declared = platformSettingsPage(view.section);
-  const title = declared?.title ? settingsPageTitle(declared.id)
+  const title = declared && "title" in declared ? settingsPageTitle(declared.id)
     : pluginPage?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? groupedGlobalSettingsSections().flatMap(group => group.sections).find(section => section.id === view.section)?.label ?? view.section;
   const contextProject = view.context_project ?? null;
   const settingsPath = settingsContextHref(`/settings/${encodeURIComponent(view.section)}`, contextProject);
   const returnHref = contextProject ? `/projects/${encodeURIComponent(contextProject.project_id)}/` : "/";
   const projectManager = view.section === "projects";
   // The row lit in the directory: a page's own, or the row a page without one opens under (全部能力 under 能力包, 服务连接 by its id).
-  const navRow = declared ? (declared.row ? declared.id : declared.under ?? declared.id) : view.section;
+  const navRow = declared && "under" in declared ? declared.under : declared?.id ?? view.section;
   const drawn = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath }) : view.plugin_settings_html ?? "";
   // A page without a row of its own says where it sits: 能力包 › 提示词, 诊断 › 调用记录.
-  const parent = declared?.under ? platformSettingsPage(declared.under) : undefined;
-  const content = parent?.row ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
+  const parent = declared && "under" in declared ? platformSettingsPage(declared.under) : undefined;
+  const content = parent && "row" in parent ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
   const hasPluginFrame = Boolean(pluginPage || drawn.includes('data-plugin-slot="workbench.settings"'));
   return `<!doctype html>

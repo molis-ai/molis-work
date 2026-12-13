@@ -1,4 +1,4 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement
@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 
@@ -50,11 +50,13 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
   let requests = 0;
-  const modelEndpoint = await loopbackModel(t, async () => {
+  const wires: string[] = [];
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    wires.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (++requests === 1) { asked.resolve(); await held.promise; }
     return reply("好的。");
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -104,7 +106,27 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   assert.deepEqual(sent.slice(3).map(input => [input.text, input.mode]), [["打断它", "interrupt"], ["排到下一轮", "after-run"]], "UIC-03 the mode reaches the runtime as chosen");
   const waiting = (await service.read(workId)).queued_inputs?.map(input => input.text) ?? [];
   assert.ok(["做完再加一页总结", "打断它", "排到下一轮"].every(text => waiting.includes(text)), `UIV-17 all three wait for the next round: ${JSON.stringify(waiting)}`);
+  // Redelivery after a lost response crosses the actual SDK boundary, bypassing the page request cache.
+  const run = await adapter.read({ session_id: store.get("web-user", workId).session_id!, run_id: started.run_id! });
+  const key = id("fixed"), inputs = new AssistantInputs();
+  const replay = (text: string) => inputs.deliver(run, "use this reference", [
+    { material_id: "page", kind: "object", title: "Original source", explicit: true, object: { kind: "note", id: "n1" }, text },
+  ], null, { answer: async () => assert.fail("no question"), send: input => send(run.ref, input) }, { id: key, delivery: "after-run" });
+  const original = "evidence 🟢 END_MATERIALS_" + key;
+  assert.equal(await replay(original), "queued");
+  assert.equal(await replay(original), "queued");
+  await assert.rejects(replay("replaced"), { code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+  const queueBefore = (await service.read(workId)).queued_inputs!.filter(item => item.key === "send." + key);
+  assert.equal(queueBefore.length, 1);
+  assert.ok(queueBefore[0]!.text.includes(original));
+  const noticeUses = () => homePrompts(home).uses("system:agent-host/untrusted-materials").length;
+  const before = noticeUses();
+  const wireCount = wires.length;
   assert.equal((await service.send({ work_id: workId, text: "开始下一轮", request_id: id("next"), delivery: "next-boundary" }, {})).outcome, "started", "补充 with nothing under way starts the next round, as with no delivery");
+  await until(() => wires.length > wireCount, "the queued supplement reached the next request");
+  assert.equal(wires[wireCount]!.split(original).length - 1, 1);
+  assert.equal(noticeUses(), before + 1);
+
 
   // UIV-17: a work that never had a round has nothing to interrupt or wait behind; refused before anything is written —
   // no session, no input hold, no link to the material it carried.

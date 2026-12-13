@@ -13,7 +13,7 @@
   - 插件与模块单测默认复用功能主人已有的测试文件与 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件挂载，意外跨插件调用抛 `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），不按批次随手新建碎片测试文件，不无故拉起完整 `local-host` + 20 个内置插件。
   - 核查 `F-TEST-03`：拒绝测试严禁写单参 `assert.throws`/`assert.rejects` 或双参裸字符串/`undefined` 匹配器，且**绝不允许削弱、跳过或删除任何 `C-01..C-12` 安全拒绝断言与公开合同断言**。
 - **真交错、零死等待与「换场景」行为覆盖**：
-  - 并发、取消、撤权（含撤权后立即重授权）与崩溃恢复用例必须真的产生异步交错并核对最终持久状态和副作用次数，**不得含 `>= 500ms` 墙钟 `sleep`、会过期的写死日历日期或与慢 CI runner 赛跑的时间窗口**。
+  - 并发、取消、撤权（含撤权后立即重授权）与崩溃恢复用例必须真的产生异步交错并核对最终持久状态和副作用次数，**不得含 `>= 500ms` 墙钟 `sleep`、会过期的写死日历日期或与慢 CI runner 赛跑的时间窗口**；改动静态或打包检查器时，核对它能抓到声称拦住的写法且不误拒第三方合法写法。
   - 重点核查是否补齐**「换场景」行为测试**：① 外装/创作台插件与自带插件同权生效且免重启；② `ja` 语言 + 负时区（如 `TZ=America/Los_Angeles`）跨午夜本地日期与周首日；③ 超长用户输入一字不丢转 `on-demand` 材料；④ 超过一页且含并列排序值的游标续读与中途撤权；⑤ 模型回复前后夹杂多余说明文字仍经工具/Schema 准确交答案，以及「写得像宿主状态前缀但实为模型自述」的反例（决定 90）。
 - **CI 集合映射、安全测试零重跑与用例增删改退役准则**：
   - 从运行器与 `.github/workflows/`（`ci.yml`、`full-suite.yml`、`scripts/ci-test-selection.mjs`）核对测试会进入哪个集合（`T0`/`T1`、`test:security`、`test:security:macos`、`test:contracts`、`product-subset`、14 分片 `full-suite`），用 `node scripts/test-inventory.mjs` 列集合、用 `node scripts/check-spec-coverage.mjs` 找验收编号与测试文字的对应。**执行与否、断言强不强，必须分别取证。**
@@ -45,7 +45,7 @@
 - **冲突定性与唯一权威链**：发现代码与文档、或两份活文档互相打架时，严禁和稀泥或任由两套说法并存。严格按 `AGENTS.md` / `PRODUCT.md`（产品承诺）-> `docs/SSOT-MATRIX.md` §1「文档各管什么」（全仓唯一分工总表）-> `CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对相关决定，区分本人拍板与排期备注）-> 对应 owner 手册 / `docs/design/DESIGN.md` 裁决，明确标出是**代码实现偏离**、**某份文档过期**，还是**合同尚待用户拍板**。**严禁任何子任务 `spec.md` 私自重定义模块所有权（Module/Service Owner）或架空上位安全/防腐铁律。**
 - **六类高频跨文档内容冲突必查项**：
   1. **事实清单、归属与数字分叉**：核查工作区包清单与分层包数（唯一信源 `scripts/workspace-packages.mjs`，文档不手写维护易过期的第二份汇总数）、`packages/contracts` 子路径数、平台产品服务名单、SQLite 表主人与落库路径（`SSOT-MATRIX.md` vs `HOME-DATA.md` vs `ARCHITECTURE.md` vs `docs/modules|horizontal/README.md` vs `table-owners.mjs`）是否完全一致。
-  2. **新旧口径并存与成熟度虚标**：核查已下线/已删机制（如旧 Sessions 插件、Casebook、Claim/Run/Evidence、运行期签名与插件版本号、`refreshShell`、`SKILL_LIMITS`、三档验收证据、单人 409 CAS、旧 `personal-space/` 路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
+  2. **新旧口径并存与成熟度虚标**：核查已下线/已删机制（如旧 Sessions 插件、Casebook、Claim/Run/Evidence、运行期签名与插件版本号、Manifest `kind`、`home` 分区别名、明文 `mcp-client-credentials`、`refreshShell`、`SKILL_LIMITS`、三档验收证据、单人 409 CAS、旧 `personal-space/` 路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
   3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `delivery-status.json`、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
   4. **概念与术语发散**：对照 `docs/system/GLOSSARY.md`「一个概念一个名字、一个定义」，严查旧称回潮或同一业务概念在界面、合同、手册与包 `README` 里各起一套名字。
   5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。

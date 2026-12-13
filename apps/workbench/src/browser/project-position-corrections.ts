@@ -1,7 +1,7 @@
 import { escapeHtml as e, renderButton, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { surfaceCorrectionWord } from "./project-home-render.js";
-import { restoreObject, restorePosition, type CorrectionControls, type CorrectionRender } from "./project-correction-render.js";
+import { hasCorrectionScope, restoreObject, restorePosition, type CorrectionControls, type CorrectionRender } from "./project-correction-render.js";
 
 export function createPositionCorrections(root: HTMLElement, ports: {
   send(input: SurfaceDisplayCorrection, signal: AbortSignal): Promise<unknown>;
@@ -63,6 +63,7 @@ export function createPositionCorrections(root: HTMLElement, ports: {
     }
   }
   function confirm(input: SurfaceDisplayCorrection, anchor: HTMLElement) {
+    if (!hasCorrectionScope(position)) return;
     dismiss();
     const dialog = doc.createElement("dialog");
     const current = prompt = { dialog, revision: input.expected_revision ?? "", anchor };
@@ -70,7 +71,7 @@ export function createPositionCorrections(root: HTMLElement, ports: {
     dialog.dataset.positionDialog = "";
     const label = surfaceCorrectionWord("confirm-reset");
     dialog.setAttribute("aria-label", label);
-    dialog.innerHTML = '<div class="mw-dialog__shell"><h2>' + e(label) + '</h2><p>' + e(surfaceCorrectionWord(`scope.${position?.kind}`)) + '</p>'
+    dialog.innerHTML = '<div class="mw-dialog__shell"><h2>' + e(label) + '</h2><p>' + e(surfaceCorrectionWord(position.kind)) + '</p>'
       + renderButton({ label: uiText.text("common.control.cancel"), variant: "secondary", attrs: { "data-position-reset": "cancel" } })
       + renderButton({ label: uiText.text("workbench.position.confirm"), variant: "primary", attrs: { "data-position-reset": "confirm" } }) + "</div>";
     (root.parentElement ?? doc.body).append(dialog);

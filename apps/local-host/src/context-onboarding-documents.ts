@@ -186,6 +186,7 @@ async function stageContextReference(
   home: string,
   journeyId: string,
   draft: ContextReferenceDraft,
+  assertCurrent?: () => void,
 ): Promise<{ reference: ContextReference }> {
   return {
     reference: {
@@ -194,7 +195,7 @@ async function stageContextReference(
       label: "",
       title: draft.title,
       path: draft.path,
-      text: await stageContextText(home, journeyId, draft.finalBody),
+      text: await stageContextText(home, journeyId, draft.finalBody, assertCurrent),
       original: { filename: draft.filename, mime: materialFormatOf(draft.filename)?.mime ?? "text/plain", sha256: draft.sha256, size_bytes: draft.size_bytes },
       ...(draft.recognizedByContent ? { recognized_by_content: true } : {}),
       ...(draft.secretMode ? { secret_mode: draft.secretMode } : {}),
@@ -256,7 +257,8 @@ export async function stagePreparedHeldSecretReference(
   home: string,
   journeyId: string,
   prepared: PreparedHeldSecretInMemory,
+  assertCurrent: () => void,
 ): Promise<{ reference: ContextReference } | { issue: { path: string; reason: string } }> {
   if ("issue" in prepared) return prepared;
-  return await stageContextReference(home, journeyId, prepared.draft);
+  return await stageContextReference(home, journeyId, prepared.draft, assertCurrent);
 }

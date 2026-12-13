@@ -203,7 +203,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
       roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
-      readRole: () => { throw new Error("not read"); }, recordRoleUse: () => {}, recordSkillUse: () => {},
+      readRole: () => { throw new Error("not read"); }, recordSkillUse: () => {},
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
@@ -273,7 +273,6 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [...skills, manualSkill],
       readSkills: async () => [],
@@ -559,7 +558,6 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [autoSkill],
       readSkills: async () => [],
@@ -625,7 +623,6 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
       readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: methodBody(ref) })),

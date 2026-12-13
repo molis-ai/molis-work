@@ -1,4 +1,4 @@
-import { CONTINUATION_RESUME, PARKED_ANSWER, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -39,6 +39,8 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
 }
 
 export interface SendIntent { schedule_label?: string; resume_wait?: true; reask?: true;
+  /** Host-only, from the same scoped read as the supplied role bodies. */
+  roles?: readonly PromptMaterial[];
   event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
   id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
@@ -188,7 +190,7 @@ export class AssistantInputs {
     const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
       ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
       ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
-      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories));
+      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use)));
     // A round that ended as the words arrived does not take them; they wait in its session for the next round.
     return receipt?.delivered === "queued" ? "queued" : "steered";
   }

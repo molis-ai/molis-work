@@ -379,7 +379,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
-    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"));
+    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"), [], dispatch?.replay);
     unsubSubagent = observed.run.subscribe(event => {
       observeSupplement(event);
       for (const changed of state.subagentListeners) changed(observed.parentRun.id);
@@ -754,7 +754,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   };
   const observeSupplement = appliedSupplements(deps.index, input.session_id, input.selectPrompt,
     () => stopForHost("这条补充的指令或方法不可用，请重新选择并发送"),
-    [input.action_gateway?.client, input.actions?.client]);
+    [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
     // The SDK can skip a candidate that would not save space. Only an applied summary
     // travels on the next parent request. Selection alone still records no use.

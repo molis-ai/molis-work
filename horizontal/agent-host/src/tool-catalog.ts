@@ -1,6 +1,6 @@
 import { BUSINESS_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./adapters/prologue-action-gateway.js";
+import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
 import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
 

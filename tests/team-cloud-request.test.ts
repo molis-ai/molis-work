@@ -1,3 +1,6 @@
+import { allowedEditor } from './fixtures/agent-prompts.js';
+import { PrologueInferenceError, ROLE_POINTER } from '@molis-ai/molis-work-service-agent-host';
+import { fencedMaterialText, MATERIALS_NOTICE } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -18,7 +21,7 @@ import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-hos
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
-import { runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
+import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
 import { castTeamApproval } from '../apps/local-host/dist/team-approval-vote.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
 import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
@@ -48,6 +51,17 @@ function authorityFixture() {
   };
   const authority = {lease, teamId:'team', assertCurrent() { page.signal.throwIfAborted(); }};
   return {authority, account, page, rejected};
+}
+
+// A cloud answer is checked synchronously after decoding. End the page immediately after that check,
+// before the awaiting endpoint can release the result. The lease is read by reference on every check.
+function afterAccessCheck({lease}: ReturnType<typeof authorityFixture>['authority'], close: () => void) {
+  const current = lease.assertCurrent;
+  lease.assertCurrent = () => {
+    lease.assertCurrent = current;
+    current();
+    queueMicrotask(close);
+  };
 }
 
 test('T5 BYOK uses only the initiating account’s configured key and records only a current successful result', { timeout: 20_000 }, async t => {
@@ -104,7 +118,9 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   closeObservation = () => observation.close();
 
   let access: 'ok' | 'denied' | 'wrong-user' = 'denied';
-  let accessChecks = 0;
+  let accessChecks = 0, releaseAt = -1;
+  let afterReplyCheck: (() => void) | undefined;
+  const pagesDeltas: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(url.href, 'https://sync.invalid/v1/team/ai/access');
     const headers = new Headers(init.headers);
@@ -112,9 +128,12 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
     assert.equal(headers.get(TEAM_ID_HEADER), 'team');
     assert.deepEqual(JSON.parse(String(init.body)), {});
     accessChecks++;
+    if (accessChecks === releaseAt) afterAccessCheck(authority, afterReplyCheck!);
     if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
     return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice' });
   });
+  let overflow: { key: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; loseSeat: boolean } | undefined;
+  const original = "Keep these instructions on every retry. ".repeat(100).trim();
   let calls = 0;
   const waiting = Promise.withResolvers<AbortSignal>();
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
@@ -129,16 +148,28 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
       assert.equal(input.credential_ref, actorRef);
       assert.equal(await input.resolveCredential(input.credential_ref), 'alice-test-key');
       assert.equal(await input.resolveCredential(peerRef), null);
-      assert.match(input.prompt, /fixture question/);
+      if (overflow) {
+        const { key, attempts } = overflow;
+        attempts.push({ uses: homePrompts(teamHome).uses(key).length, inline: Boolean(input.system?.includes(original)),
+          data: input.prompt.includes('fixture question'), pointer: input.instruction_pages?.get(key) === original });
+        if (attempts.length === 1) throw new PrologueInferenceError('MODEL_CONTEXT_OVERFLOW', 'the provider has a smaller window', 400);
+        if (overflow.loseSeat) access = 'denied';
+      } else assert.match(input.prompt, /fixture question/);
       if (calls === 2) {
         assert.ok(input.signal);
         waiting.resolve(input.signal);
         await model.promise;
       }
+      if (calls === 3) {
+        input.onProgress?.({ type: "text-delta", text: "fixture " });
+        input.onProgress?.({ type: "text-delta", text: "answer" });
+      }
       if (calls === 4) {
+        input.onProgress?.({ type: "text-delta", text: "unconfirmed" });
         assert.ok(input.signal);
         pagesWaiting.resolve(input.signal);
         await pagesModel.promise;
+        input.onProgress?.({ type: "text-delta", text: "after-seat-loss" });
       }
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
         run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [{
@@ -157,7 +188,9 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   await assert.rejects(ask('wrong-actor'), { code: 'actions.forbidden' });
   assert.equal(calls, 0);
   access = 'ok';
+  const entryChecks = accessChecks;
   const result = await ask('completed');
+  const grantedChecks = accessChecks - entryChecks;
   assert.deepEqual(result, { requestId: 'completed', text: 'fixture answer', actorUserId: 'alice', teamId: 'team', label: 'AI（Alice发起）' });
   assert.ok(accessChecks >= 5, 'permission checked at entry, dispatch and after the result');
 
@@ -185,25 +218,119 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
     async prompt => (await port.complete(pages.manifest.plugin_uuid, prompt, {
       origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
-      signal, beforeDispatch: async () => signal.throwIfAborted(),
+      signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
     })).text);
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
   assert.equal(port.availability().runtime_label, 'alice · alice-model');
   assert.deepEqual(await pagesRequest(), { text: 'fixture answer', command: 'summarize', style: undefined });
 
+  assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");
+  pagesDeltas.length = 0;
   const running = pagesRequest();
   const accessRevoked = assert.rejects(running, { code: 'actions.forbidden' });
   await Promise.race([pagesWaiting.promise, running.then(() => assert.fail('the Pages model never started'))]);
   access = 'denied';
   pagesModel.resolve();
   await accessRevoked;
+  assert.deepEqual(pagesDeltas, [], "a member who no longer has a seat receives neither buffered nor late text");
   assert.equal(calls, 4);
   await assert.rejects(pagesRequest(), { code: 'actions.forbidden' });
   assert.equal(calls, 4, 'a lost seat cannot start another Pages request');
   observation.layer.flush();
   const usage = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))?.value;
   assert.deepEqual(usage?.map(row => [row.actor.actor_id, row.work.run_id]), [['alice', 'fake-provider-run-3']]);
-  assert.equal(homePrompts(teamHome).uses(`${pages.manifest.plugin_uuid}/pages.writing-assistant`).length, 1);
+  const register = homePrompts(teamHome), pagesKey = `${pages.manifest.plugin_uuid}/pages.writing-assistant`;
+  assert.equal(register.uses(pagesKey).length, 1);
+  const pointer = `${ROLE_POINTER.owner_id}/${ROLE_POINTER.prompt_id}`;
+  const notice = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
+  const material = fencedMaterialText({ source: 'page', content: 'fixture question'.repeat(400) });
+  for (const key of [pagesKey, 'system:team-ai/team-ai.reply']) {
+    register.save(key, original, allowedEditor('alice'));
+    for (const loseSeat of [true, false]) await t.test(`${key} overflow, lost seat=${loseSeat}`, async () => {
+      access = 'ok';
+      const keys = key === pagesKey ? [key, pointer, notice] : [key, pointer];
+      const before = keys.map(name => register.uses(name).length);
+      overflow = { key, attempts: [], loseSeat };
+      const call = key === pagesKey
+        ? port.complete(pages.manifest.plugin_uuid, { prompt_id: 'pages.writing-assistant', data: material.text }, {
+          origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+          signal: new AbortController().signal, beforeDispatch: async () => {}, material_notice_offsets: material.material_notice_offsets,
+        }) : ask(loseSeat ? 'retry-denied' : 'retry-success');
+      if (loseSeat) await assert.rejects(call, { code: 'actions.forbidden' });
+      else assert.equal((await call).text, 'fixture answer');
+      assert.deepEqual(overflow.attempts, [
+        { uses: before[0], inline: true, data: true, pointer: false },
+        { uses: before[0], inline: false, data: key !== pagesKey, pointer: true },
+      ], 'no use before the answer has a recipient, including the first inline send');
+      assert.deepEqual(keys.map(name => register.uses(name).length), before.map(n => n + Number(!loseSeat)));
+      if (!loseSeat) assert.equal(new Set(keys.map(name => register.uses(name)[0]!.call_id)).size, 1);
+    });
+  }
+  overflow = undefined;
+  register.reset('system:team-ai/team-ai.reply', allowedEditor('alice'));
+  for (const source of ['page', 'connection'] as const) await t.test(`BYOK closes ${source} at final receipt`, async () => {
+    const closing = new AbortController();
+    const current = authority.assertCurrent;
+    const requestId = `receipt-${source}`;
+    const before = register.uses('system:team-ai/team-ai.reply').length;
+    releaseAt = accessChecks + grantedChecks;
+    afterReplyCheck = () => closing.abort();
+    if (source === 'page') authority.assertCurrent = () => { current(); closing.signal.throwIfAborted(); };
+    try {
+      await assert.rejects(ask(requestId, source === 'connection' ? closing.signal : undefined), { name: 'AbortError' });
+      assert.ok(closing.signal.aborted);
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, before);
+      observation.layer.flush();
+      const results = observed(observation.layer, db => readRecords(db, { fact: 'agent.inference' }))?.value;
+      assert.ok(!results?.some(row => row.work.run_id === requestId));
+    } finally { authority.assertCurrent = current; releaseAt = -1; }
+  });
+});
+
+test('managed team AI cannot deliver a reply when the recipient leaves as the cloud request returns', async t => {
+  useCloud(t);
+  const { authority, page } = authorityFixture();
+  const root = await mkdtemp(join(tmpdir(), 'team-managed-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const requestId = 'closed-after-response';
+  t.mock.method(globalThis, 'fetch', async () => {
+    afterAccessCheck(authority, () => page.abort());
+    return Response.json({ requestId, actorUserId: 'alice', teamId: 'team', text: 'secret', label: 'AI' });
+  });
+  await assert.rejects(runTeamAi({ track: 'managed', requestId, prompt: 'question' }, authority, root, root, page.signal),
+    { name: 'AbortError' });
+  assert.equal(page.signal.aborted, true);
+});
+
+test('team HTTP rechecks the page before releasing an accepted reply', async t => {
+  useCloud(t);
+  const { authority, page } = authorityFixture();
+  const root = await mkdtemp(join(tmpdir(), 'team-ai-web-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const requestId = 'close-before-http';
+  const server = createServer((req, res) => {
+    void handleTeamAiHttp(req, res, authority, root, root, page.signal).catch(error => {
+      res.writeHead(error === page.signal.reason ? 409 : 500);
+      res.end();
+    });
+  }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const send = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    assert.equal(url.href, 'https://sync.invalid/v1/team/ai/invoke');
+    afterAccessCheck(authority, () => afterAccessCheck(authority, () => page.abort()));
+    return Response.json({ requestId, actorUserId: 'alice', teamId: 'team', text: 'private reply', label: 'AI' });
+  });
+  const response = await send('http://127.0.0.1:' + address.port + '/api/team-ai', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ track: 'managed', requestId, prompt: 'question' }),
+  });
+  assert.equal(page.signal.aborted, true);
+  assert.equal(response.status, 409);
+  assert.equal(await response.text(), '');
 });
 
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {

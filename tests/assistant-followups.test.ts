@@ -108,9 +108,23 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     hold = new Promise(resolve => { release = resolve; });
     const releaseRound = () => { hold = null; release(); };
     t.signal.addEventListener("abort", releaseRound, { once: true });
+    const checked = Promise.withResolvers<void>(), next = Promise.withResolvers<void>();
+    const send = service.send.bind(service);
+    const pause = t.mock.method(service, "send", async (...args: Parameters<typeof send>) => {
+      if (args[1].schedule_label) { checked.resolve(); await next.promise; }
+      return send(...args);
+    });
     try {
+      // The clock saw an idle work. A human message wins the race before the due request reaches dispatch.
+      const racing = await service.followUps.save({ work_id: sent.work.work_id, text: "SCHEDULED_ONLY_17", at: new Date(Date.now() + 450).toISOString(), label: "待执行" });
+      await checked.promise;
       await service.send({ work_id: sent.work.work_id, text: "再补一句", request_id: "req-followups-2" }, {});
       await until(async () => (await service.read(sent.work.work_id)).work.state === "running", "the person's round");
+      next.resolve();
+      const late = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === racing.followup_id && item.last), "skipped after the work became busy");
+      assert.deepEqual([late.last!.outcome, late.last!.detail], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }]);
+      const active = await service.read(sent.work.work_id);
+      assert.ok(!active.rounds.at(-1)!.turns.some(turn => turn.kind === "user" && turn.text.includes("SCHEDULED_ONLY_17")));
       const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(Date.now() + 400).toISOString(), label: "一会儿看一眼" });
       const skipped = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === soon.followup_id && item.last), "skipped");
       const last = skipped.last!;
@@ -118,11 +132,14 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
       assert.equal(savedText(last.detail, "zh"), "上一轮还没结束，这一轮未启动");
       assert.equal(savedText(last.detail, "en"), "The previous turn was still running, so this turn did not start.");
     } finally {
+      next.resolve(); pause.mock.restore();
       t.signal.removeEventListener("abort", releaseRound);
       releaseRound();
     }
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "the person's round ends");
     assert.equal(done.rounds.length, 3, "only the person's own round ran");
+    assert.ok(!JSON.stringify(requests).includes("SCHEDULED_ONLY_17"));
+    assert.equal(done.queued_inputs?.length ?? 0, 0);
 
     // A time that came while no runner was attached (the Host still starting) is decided when it attaches: on time
     // enough it runs, otherwise it is reported as missed — never left silently undone.

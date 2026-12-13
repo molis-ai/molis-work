@@ -3,7 +3,7 @@ import { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type PreparedKno
 import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, bindActionHandler, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, isSubjectReader, isSearchEntriesSource, searchRevisionOf, type ActionSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionCallContext, ActionExecutionContext, ActionHandlerBinding, ActionProviderRegistration, ActionReference, ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import {
   KNOWLEDGE_PROVIDER_ID,
   KNOWLEDGE_READ_PERMISSION,
@@ -74,7 +74,7 @@ export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGe
   return async (input, signal, beforeDispatch, reader) => {
     // Plain-text section titles may be an entire paragraph. The preview already shows its opening; the offset addresses the rest.
     const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
-    const prompt = preparePrompt(homeDirectory, { accompanying: [MATERIALS_NOTICE], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
+    const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
     // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
@@ -104,7 +104,7 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
   const generate = hostTextGeneration({ homeDirectory });
   if (!generate) return null;
   return async input => {
-    const prompt = preparePrompt(homeDirectory, { accompanying: [MATERIALS_NOTICE], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
+    const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
     const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
       maxOutputTokens: "model-window" }));
     // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.

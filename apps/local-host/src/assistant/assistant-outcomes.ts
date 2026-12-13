@@ -1,11 +1,11 @@
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReviewDecision } from "./assistant-action-schema.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
-import { isTerminalAgentPhase, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -16,7 +16,7 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { afterParkedAnswer, answerablePhase, PARKED_ANSWER_TASK, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
+import { afterParkedAnswer, answerablePhase, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
 import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -37,7 +37,7 @@ export interface AssistantAnswerExecution {
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "setSetting" | "setting" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
@@ -95,8 +95,25 @@ export class AssistantOutcomes {
       ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
-    if (execution) { execution.accepted(); return this.link.read(workId); }
-    return afterParkedAnswer(question.parked ? await roundAfterParkedAnswer(() => this.link.dispatch(this.store.get(this.actorId, workId), PARKED_ANSWER_TASK, [], null, undefined, "host", undefined, beforeEffect, assertCurrent, { byHost: true, event: { source: "parked-answer" }, ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }), async () => adapter.recovery?.inspect(sessionRef(work))) : undefined, await this.link.read(workId));
+    execution?.accepted();
+    if (execution || !question.parked) return this.link.read(workId);
+    // The answer is already durable. A competing Send can take it before either the automatic start or its one retry.
+    const runId = run.ref.run_id, pendingId = question.pending_id;
+    let receipt: string | undefined;
+    const refused = await roundAfterParkedAnswer(async () => {
+      assertCurrent();
+      const session = await adapter.readSession(sessionRef(work));
+      assertCurrent();
+      const queued = queuedAnswerFor(session.queued_inputs, runId, pendingId);
+      if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
+      receipt = queued.input_id;
+      await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
+        byHost: true, event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
+        ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
+      });
+    }, async () => adapter.recovery?.inspect(sessionRef(work)));
+    const view = await this.link.read(workId);
+    return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
   async decide(workId: string, input: ReviewDecision, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
@@ -125,14 +142,6 @@ export class AssistantOutcomes {
     });
     if (receipt.delivery_error) {
       throw assistantErrors.state(`决定已保存，但送达执行方失败，结果待核对：${receipt.delivery_error}`);
-    }
-    // The runtime tells the round only that policy blocked the change; the round must know the person declined it.
-    if (!subtaskRun && input.decision === "reject" && work.executor.kind !== "plugin" && review.run) {
-      const latest = await this.link.latestRun(host, work).catch(() => null);
-      if (latest && latest.ref.run_id === review.run.run_id && !isTerminalAgentPhase(latest.phase)) {
-        const event = { source: "review-rejected", review_id: review.review_id, reason: input.note };
-        await host.adapter(RUNTIME).inputs?.send(latest.ref, { source: "host", text: fencedMaterials(event, "EVENT_" + randomUUID()) }).catch(() => undefined);
-      }
     }
     return this.link.read(workId);
   }
@@ -182,17 +191,7 @@ export class AssistantOutcomes {
     this.store.relations.link(identity(work), "result", { kind: result.subject.kind, id: result.subject.id, revision: result.revision },
       `${view.provider.title} · ${view.action.title}`);
     const title = titleIn(output, result.subject.id);
-    if (title) this.rememberTitle(result.subject, title);
-  }
-
-  /** The name an object last had, kept so it can still be named once it is gone (undone, deleted) or unreadable. */
-  rememberTitle(object: { kind: string; id: string }, title: string): void {
-    const key = `object-title:${object.kind}:${object.id}`, value = cutHead(title, 200);
-    if (value && this.store.setting(this.actorId, key) !== value) this.store.setSetting(this.actorId, key, value);
-  }
-
-  rememberedTitle(object: { kind: string; id: string }): string | null {
-    return this.store.setting(this.actorId, `object-title:${object.kind}:${object.id}`);
+    if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
   }
 
   /**

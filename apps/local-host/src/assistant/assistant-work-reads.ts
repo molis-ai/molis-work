@@ -1,3 +1,5 @@
+import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -11,7 +13,7 @@ import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, findSubjectReader, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectAssistantReview } from "./assistant-review-words.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { roundModel, workView } from "./assistant-work-view.js";
@@ -27,7 +29,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -38,7 +40,7 @@ import { stepReview } from "./assistant-step-gate.js";
 const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
   plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 
-export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles" | "rememberTitle" | "rememberedTitle"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -49,7 +51,7 @@ const WORK_VIEW_PAGE = 30;
  * collaborators come through `link`.
  */
 export class AssistantWorkReads {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitleById" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
   /** A failing state read is logged once per failing spell of each work. */
   private readonly stateReads = repeatingFailure("assistant", "state_unreadable");
 
@@ -107,10 +109,7 @@ export class AssistantWorkReads {
       const own = stored.get(run.ref.run_id);
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
-      // The handover note travels in the executor's task; the person's own message is what they read as theirs.
-      const initialUser = own?.handover ? view.turns.find(turn => turn.kind === "user" && !turn.steer)?.turn_id : undefined;
-      const turns = initialUser ? view.turns.map(turn => turn.turn_id === initialUser ? { ...turn, text: own!.text } : turn) : view.turns;
-      return { ...view, turns, executor: "plugin" as const };
+      return { ...view, executor: "plugin" as const };
     });
     const host = await this.ports.host();
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
@@ -123,12 +122,12 @@ export class AssistantWorkReads {
    * The objects a work relates to, read again from their owners. Nothing is copied: the owner says what it is now,
    * and the work compares that with the revision it recorded — which is how an edit the person made by hand shows up.
    */
-  async workObjects(work: StoredWork): Promise<AssistantWorkObject[]> {
-    const page = await this.workObjectPage(work);
+  async workObjects(work: StoredWork, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<AssistantWorkObject[]> {
+    const page = await this.workObjectPage(work, undefined, capture);
     return [...page.items];
   }
 
-  async workObjectPage(work: StoredWork, request?: PageRequest): Promise<Page<AssistantWorkObject>> {
+  async workObjectPage(work: StoredWork, request?: PageRequest, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<Page<AssistantWorkObject>> {
     const all = this.store.relations.forWork(identity(work));
     // The session that carries the work is shown once, as the session, even when the work also started from it.
     const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
@@ -145,9 +144,9 @@ export class AssistantWorkReads {
     const named = new Map<string, string>();
     for (const round of this.store.rounds(work.work_id)) {
       const object = round.context?.object;
-      if (object?.title) named.set(`${object.kind}:${object.id}`, object.title);
+      if (object?.title) named.set(JSON.stringify([object.kind, object.id]), object.title);
     }
-    const nameOf = (object: { kind: string; id: string }) => named.get(`${object.kind}:${object.id}`) || this.link.rememberedTitle(object) || object.id;
+    const nameOf = (object: { kind: string; id: string }) => named.get(JSON.stringify([object.kind, object.id])) || this.store.objectTitle(this.actorId, workPartition(work), object) || object.id;
     let actions: PersonActions | null = null;
     let views: readonly ActionView[] = [];
     try {
@@ -158,36 +157,20 @@ export class AssistantWorkReads {
     }
     const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
-      const lookup = findSubjectReader(views, relation.object.kind);
-      if (!actions || (lookup.found !== "one" && lookup.found !== "ambiguous")) return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
-      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
-      const matched: ActionSubjectContext[] = [];
-      let allMissing = true;
-      for (const reader of candidates) {
-        try {
-          const item = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
-          if (item.subject.kind === relation.object.kind && item.subject.id === relation.object.id) matched.push(item);
-        } catch (error) {
-          const code = (error as { code?: string }).code ?? "";
-          if (!/not_found|missing|deleted/.test(code)) allMissing = false;
-        }
-      }
-      if (matched.length === 1) {
-        const context = matched[0]!;
-        if (belongsElsewhere(workPartition(work), context)) {
-          const moved = await whereNow(work, actions, relation.object);
-          return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
-        }
+      const context = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
+      if (context && typeof context !== "string") {
         const changed = relation.object.revision !== null && context.revision !== relation.object.revision;
-        if (context.title) this.link.rememberTitle(relation.object, context.title);
-        return { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
+        if (context.title) this.store.rememberObjectTitle(this.actorId, workPartition(work), relation.object, context.title);
+        const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
           ...(context.open ? { open: context.open } : {}) };
+        capture?.set(item, context);
+        return item;
       }
-      if (matched.length === 0 && allMissing) {
+      if (context === "missing" || context === "moved") {
         // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
         const moved = await whereNow(work, actions, relation.object);
         if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
+        return { ...base, title: nameOf(relation.object), current_revision: null, state: context };
       }
       return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));
@@ -351,14 +334,28 @@ export class AssistantWorkReads {
     const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
     if (!pending.length) return [];
     // A field that is just the identifier of an object this work knows reads as that object's name (seen: “对象 = 6d3502b1-…”).
-    const titles = new Map<string, string>();
-    for (const row of this.store.relations.forWork(identity(work))) {
-      const title = this.link.rememberedTitle(row.object);
-      if (title) titles.set(row.object.id, title);
+    const titles = new Map<string, { kind: string; title?: string } | null>();
+    const remember = (object: { id: string; kind: string }, title?: string | null) => {
+      const previous = titles.get(object.id);
+      if (previous === null || previous && previous.kind !== object.kind) titles.set(object.id, null);
+      else titles.set(object.id, { kind: object.kind, title: title || previous?.title });
+    };
+    const partition = workPartition(work);
+    for (const { object } of this.store.relations.forWork(identity(work))) {
+      remember(object, this.store.objectTitle(this.actorId, partition, object));
     }
-    for (const round of this.store.rounds(work.work_id)) if (round.context?.object?.title) titles.set(round.context.object.id, round.context.object.title);
-    // Also an object another work made or a page named (titles are kept per person): a delete of one is the usual case.
-    const titleOf = (value: string) => titles.get(value) ?? (/^[\w.:-]{8,200}$/.test(value) && /\d/.test(value) ? this.store.objectTitleById(this.actorId, value) : null);
+    for (const round of this.store.rounds(work.work_id)) {
+      const object = round.context?.object;
+      if (object) remember(object, object.title);
+    }
+    // A review can also refer to an object from another work in this same partition.
+    const titleOf = (value: string) => {
+      const local = titles.get(value);
+      if (local === null) return null;
+      // Unknown fields may only look up identifier-shaped values. Ambiguous fields always retain the exact raw value.
+      if (!local && !(/^[\w.:-]{8,200}$/.test(value) && /\d/.test(value))) return null;
+      return this.store.approvalTitle(this.actorId, partition, value, local);
+    };
     const rows = await host.reviews.readMany(pending.map(review => review.review_id));
     return rows.flatMap(row => {
       if (row.receipt?.status !== "pending") return [];
@@ -390,13 +387,18 @@ export class AssistantWorkReads {
   private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined,
     labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
     const character = storedCharacter(round.character);
-    return { run_id: round.run_id, text: round.text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+    const text = openingText(round);
+    const turns = spokenTurns(view?.turns ?? []);
+    // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
+    const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
+    if (first >= 0 && (round.handover || round.opening || round.written_by === "host")) turns[first] = { ...turns[first]!, text };
+    return { run_id: round.run_id, text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => {
         if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
         const name = rest.method && labels?.get(methodKey(rest.method));
         return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
       }),
-      phase: view?.phase ?? "unknown", turns: spokenTurns(view?.turns ?? []), activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
+      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, view.stop_category, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
@@ -418,4 +420,18 @@ export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pic
   const named = new Map(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
     ? [[skillSelectionKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
   return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillSelectionKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
+}
+
+/** Render a historical opening in the viewer's locale without changing the stored task or re-reading a caption. */
+function openingText(round: StoredRound): string {
+  const event = round.opening;
+  const show = (message: ReturnType<typeof assistantWords>) => readWorkbenchText(message.key, undefined, message.args);
+  switch (event?.kind) {
+    case "scheduled": return show(scheduledMessage({ label: event.label, text: round.text }));
+    case "report": return event.tasks.map(task => show(reportedTask(task))).join("\n");
+    case "handback": return event.results.map(from => show(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
+    case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
+    case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
+    default: return round.text;
+  }
 }

@@ -37,7 +37,7 @@ export interface PluginModelRequest {
   readonly selection?: PluginModelSelection;
   /** Joined with the running action's own signal: either one ends the call. */
   readonly signal?: AbortSignal;
-  /** Text as it is generated, in provider order. Refused after cancellation, loss of authority, or completion of this request. */
+  /** Text in provider order. Team delivery waits for the final member check. No delivery after cancellation, loss of authority or completion. */
   readonly onText?: (delta: string) => void;
   /** One ID or an ordered, nonempty list of distinct instruction IDs from this same Manifest.
    * The Host resolves each in force before the main instruction. Only the main instruction controls reply language. */

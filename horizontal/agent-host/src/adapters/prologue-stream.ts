@@ -20,7 +20,7 @@ import type {
   AgentTurnChanges,
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { skillReadCapability, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 

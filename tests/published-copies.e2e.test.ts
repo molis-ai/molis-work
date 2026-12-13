@@ -34,7 +34,12 @@ async function editor(t: TestContext, plugin: string) {
     })()`);
     await frame.waitFor(`document.querySelector('[data-${plugin}-editor-status]')?.dataset.mwState === "saved"`, 20_000);
   };
-  return { home: browser.homeDirectory, project: browser.projectId, open, edit, frame };
+  // The first receipt brings in another writer’s order. A second save must not put the old order back.
+  const renameTwice = async () => {
+    await edit(`[data-${plugin}-title]`, "C");
+    await edit(`[data-${plugin}-title]`, "D");
+  };
+  return { home: browser.homeDirectory, project: browser.projectId, open, edit, renameTwice, frame };
 }
 
 // Each source fits its editor's HTTP limit with short child ids. The independent ids make resending the entire copy too large.
@@ -49,7 +54,13 @@ test("an independent long questionnaire keeps the other questions on rename and 
   assert.equal(store.get(copy.id).title, "B");
   const changed = "Q".repeat(4910);
   await page.edit("[data-question-title]", changed);
-  assert.deepEqual(store.get(copy.id).questions.map(q => q.title), [changed, ...questions.slice(1).map(q => q.title)]);
+  const saved = store.get(copy.id).questions;
+  assert.deepEqual(saved.map(q => q.title), [changed, ...questions.slice(1).map(q => q.title)]);
+  store.update(copy.id, { questions: saved.toReversed() });
+  await page.renameTwice();
+  const renamed = store.get(copy.id);
+  assert.equal(renamed.title, "D");
+  assert.deepEqual(renamed.questions.map(q => q.id), saved.toReversed().map(q => q.id));
 });
 
 test("an independent large presentation keeps the other slides when editing notes", async t => {
@@ -63,22 +74,35 @@ test("an independent large presentation keeps the other slides when editing note
   assert.equal(store.get(copy.id).title, "B");
   const changed = "N".repeat(4870);
   await page.edit("[data-ppt-slide-notes]", changed);
-  assert.deepEqual(store.get(copy.id).slides.map(s => s.notes), [changed, ...slides.slice(1).map(s => s.notes)]);
+  const saved = store.get(copy.id).slides;
+  assert.deepEqual(saved.map(s => s.notes), [changed, ...slides.slice(1).map(s => s.notes)]);
+  store.update(copy.id, { slides: saved.toReversed() });
+  await page.renameTwice();
+  const renamed = store.get(copy.id);
+  assert.equal(renamed.title, "D");
+  assert.deepEqual(renamed.slides.map(s => s.id), saved.toReversed().map(s => s.id));
 });
 
 test("a large independent table can be renamed and edited without losing other cells", async t => {
   const page = await editor(t, "dataset"); if (!page) return;
   const store = openDatasetStore(page.home, page.project);
   t.after(() => store.close());
-  const rows = Array.from({ length: 100 }, (_, i) => [String(i).padEnd(79956, "x")]);
-  const copy = store.saveFixed({ title: "A", description: "", columns: [{ name: "C", type: "text" }], rows }, randomUUID());
+  const rows = Array.from({ length: 100 }, (_, i) => [String(i).padEnd(79956, "x"), String(i)]);
+  const copy = store.saveFixed({ title: "A", description: "", columns: [{ name: "C", type: "text" }, { name: "Index", type: "text" }], rows }, randomUUID());
   await page.open(copy.id);
   await page.edit("[data-dataset-title]", "B");
   assert.equal(store.get(copy.id).title, "B");
   const changed = "R".repeat(79956);
   await page.edit("[data-cell]", changed);
   const column = copy.columns[0]!.id;
-  assert.deepEqual(store.get(copy.id).rows.map(row => row.cells[column]), [changed, ...rows.slice(1).map(row => row[0])]);
+  const saved = store.get(copy.id);
+  assert.deepEqual(saved.rows.map(row => row.cells[column]), [changed, ...rows.slice(1).map(row => row[0])]);
+  store.update(copy.id, { rows: saved.rows.toReversed(), columns: saved.columns.toReversed() });
+  await page.renameTwice();
+  const renamed = store.get(copy.id);
+  assert.equal(renamed.title, "D");
+  assert.deepEqual(renamed.rows.map(row => row.id), saved.rows.toReversed().map(row => row.id));
+  assert.deepEqual(renamed.columns.map(col => col.name), ["Index", "C"]);
 });
 
 test("an independent attachment edits its project metadata without a text body or a new upload", async t => {

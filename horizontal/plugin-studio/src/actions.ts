@@ -8,11 +8,11 @@ import { realpathSync } from "node:fs";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { PLUGIN_STUDIO_ROLE_ID, studioRoundPrompts, type StudioAgentPort } from "./agent.js";
+import { PLUGIN_STUDIO_ROLE_ID, type StudioAgentPort } from "./agent.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 import { studioErrors } from "./errors.js";
 import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxReport } from "./sandbox.js";
-import { effectiveStudioSettings, renderStudioStandardsPrompt, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
+import { effectiveStudioSettings, studioStandardsText, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
 // the CLI all call these, and nothing else reaches the drafts. Each is Home-wide: drafts are the person's, not a project's.
@@ -191,8 +191,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     return port;
   };
   const settings = new StudioSettingsStore(home);
-  const view = (saved: { settings: PluginStudioAdvancedSettings; updated_at: string | null }, roleId?: string): StudioSettingsView =>
-    ({ ...saved, effective: effectiveStudioSettings(saved.settings, roleId), prompt: renderStudioStandardsPrompt(saved.settings, roleId) });
+  const view = (saved: { settings: PluginStudioAdvancedSettings; updated_at: string | null }, roleId?: string): StudioSettingsView => {
+    const effective = effectiveStudioSettings(saved.settings, roleId);
+    return { ...saved, effective, prompt: studioStandardsText(effective) };
+  };
   const bound = [
     defineAction(pluginStudioActions.create, async (caller, input) => {
       caller.signal?.throwIfAborted();
@@ -222,7 +224,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sessionSend, async (caller, input) => {
       caller.signal?.throwIfAborted();
       const draft = drafts.get(input.build_uuid), port = agent();
-      const saved = settings.read().settings, effective = effectiveStudioSettings(saved, PLUGIN_STUDIO_ROLE_ID);
+      const effective = effectiveStudioSettings(settings.read().settings, PLUGIN_STUDIO_ROLE_ID);
       // Cancelled or revoked before the round is handed over: no round starts and nothing is recorded. The Agent Host checks again
       // right before it hands the round to the runtime (`beforeEffect` below).
       await caller.beforeEffect();
@@ -230,7 +232,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         build_uuid: draft.build_uuid, title: draft.title, session_id: drafts.session(draft.build_uuid),
         // The draft's real folder: the only place the round may write (C-03; storage checked the owner folder, `folders` the rest).
         directory: realpathSync(drafts.folders(draft.build_uuid).draft), task: input.text, actor_id: caller.actor_id, locale: caller.locale ?? null,
-        ...(caller.call_id ? { call_id: caller.call_id } : {}), prompts: studioRoundPrompts(saved, PLUGIN_STUDIO_ROLE_ID), agent: effective.agent,
+        ...(caller.call_id ? { call_id: caller.call_id } : {}), settings: effective,
         action_tools: STUDIO_ROUND_TOOLS, materials: [draftMaterial(draft)], beforeEffect: caller.beforeEffect, ...(caller.signal ? { signal: caller.signal } : {}),
       });
       try { await caller.beforeEffect(); }

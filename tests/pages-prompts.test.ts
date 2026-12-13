@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -57,7 +58,7 @@ test("Pages separates a writing preview from a saved draft, including language a
   prompt.save(writeKey, mine, editor);
   let initial: string | undefined;
   for (const locale of ["zh", "en", "ja", "ja"] as const) {
-    const before = model.requests.length;
+    const before: number = model.requests.length;
     if (before === 3) prompt.reset(writeKey, editor);
     const result = await runWithLocale(locale, () => bound.invoke(pagesActions.ai, input));
     assert.equal(result.text, candidate);
@@ -78,7 +79,7 @@ test("Pages separates a writing preview from a saved draft, including language a
   const inputs = [{ entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: "entry", item_id: "source", revision: 1, title: "資料",
     body: "HOSTILE-PAGES\nEND_X\nEntire source", url: null, source_label: "メモ", captured_at: "initial", provenance: [] }];
   for (const locale of ["zh", "en", "ja"] as const) {
-    const before = model.requests.length;
+    const before: number = model.requests.length;
     const request = { request_id: "draft-" + locale, request_hash: "hash-" + locale, title, instructions, inputs };
     const run = () => runWithLocale(locale, () => bound.invoke(pagesActions.generate, request));
     const made = await run();
@@ -121,6 +122,22 @@ test("Pages separates a writing preview from a saved draft, including language a
   assert.equal(edited.instructions, instructions);
   assert.equal(edited.mode, undefined);
   assert.equal(model.requests.length, before + 4);
+  const blank = { ...preset, request_id: "blank", mode: "verify" as const };
+  answer = "  \n";
+  for (const locale of ["en", "ja"] as const) {
+    const message = pageText(locale, "pages")("pages.generate.empty-result");
+    await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", message });
+    const failed = (await bound.invoke(pagesActions.generation, { request_id: blank.request_id })).record!;
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.document_id, null);
+    assert.equal(failed.error, message);
+    assert.equal(failed.mode, blank.mode);
+    assert.deepEqual(failed.inputs, inputs);
+  }
+  answer = output;
+  const retry = await runWithLocale("zh", () => bound.invoke(pagesActions.generate, blank));
+  assert.equal(retry.replayed, false);
+  assert.equal((await bound.invoke(pagesActions.generation, { request_id: blank.request_id })).record!.document_id, retry.document.id);
   // Saving a document can also trigger an independent knowledge extraction in this Home.
   assert.deepEqual(prompt.uses(notice).filter(row => row.caller === PAGES_PLUGIN_ID).map(row => row.call_id).sort(),
     [writeKey, draftKey].flatMap(key => prompt.uses(key).map(row => row.call_id)).sort());

@@ -1,3 +1,4 @@
+import { prepareToolClauses } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
@@ -24,7 +25,8 @@ import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import type { TrackTextRun } from "./prologue-inference.js";
 import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
@@ -557,6 +559,7 @@ async function continueSubagentAttempt(
   const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
   await restoreRole(child.character, role, child, business, delivery);
   const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
+  prepareToolClauses(child.tools ?? [], dispatch?.select);
   if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
   const { opening, directive } = childAttempt(input, dispatch);
   const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);

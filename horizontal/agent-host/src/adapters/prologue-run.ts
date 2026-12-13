@@ -1,3 +1,4 @@
+import { prepareToolClauses } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
@@ -302,6 +303,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
     ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
+  prepareToolClauses(tools, input.selectPrompt);
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
@@ -1153,6 +1155,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const originals = childMaterials.get(request.character.id)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {
+        prepareToolClauses(request.tools, dispatch.select);
         if (originals) dispatch.select(ROLE_POINTER);
         childDispatches.prepared.set(request.childSessionId, dispatch);
       }

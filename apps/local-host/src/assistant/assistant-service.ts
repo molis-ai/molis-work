@@ -352,10 +352,10 @@ export class AssistantService {
       inputHold?.release();
       // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
       // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
-      // Node may still be staging Host-owned text. Its marked refusal proves that this specific start never reached the SDK.
-      const materialsRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full"].includes(error.code);
-      const uncertain = handed && !materialsRefused;
+      // A marked Host refusal while staging materials or checking a tool declaration precedes SDK acceptance of this start.
+      const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
+        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found"].includes(error.code);
+      const uncertain = handed && !stagingRefused;
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
       if (stillCurrent && !stillCurrent()) throw error;
       // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).

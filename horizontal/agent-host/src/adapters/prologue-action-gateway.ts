@@ -1,3 +1,4 @@
+import { GATEWAY_TOOLS, DELEGATION_TOOLS, DELIVERY_TOOLS, MEMORY_TOOLS, GATEWAY_GUIDES } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -6,7 +7,7 @@ import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/m
 import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
+import { type PackTool, createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -21,7 +22,6 @@ import { modelActionFailure, runActionTool, type ActionToolExecution, type Round
 import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
-export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
 /** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
 export function businessChildTools(parentNames: readonly string[], execution: string): string[] {
   const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
@@ -29,14 +29,9 @@ export function businessChildTools(parentNames: readonly string[], execution: st
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
   return tools;
 }
-/** Tools for handing sub-tasks to separate works, present only where the caller offers delegation. */
-export const DELEGATION_TOOLS = { start: "delegate-work", check: "check-delegated-work", follow: "follow-up-delegated-work", stop: "stop-delegated-work" } as const;
-/** A delegated work's report of what it delivers against its requirements, present only where it was handed some. */
-export const DELIVERY_TOOLS = { report: "report-delivery" } as const;
 /** This tool has exactly one target, fixed by the plugin that started the read-only round. */
 const ROUND_REPORT_TOOL = "report-round";
-/** The person's memory, present only where the caller lets this round form memories. */
-export const MEMORY_TOOLS = { remember: "remember", list: "list-memories", forget: "forget-memory", erase: "erase-from-memory", propose: "suggest-memory" } as const;
+const MAX_DELEGATE_WAIT_SECONDS = 50;
 const PACK_ID = "molis-action-gateway";
 /**
  * Tools that record something (a suggestion, a work, a memory) under the Host's own rules and limits, so the person is
@@ -360,55 +355,55 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
 function gatewayToolDefinitions(timeoutMs: number) {
   // No tool here is declared idempotent: the runtime replays an idempotent call with the same arguments for the rest of the run,
   // and what a capability, the catalog or the memories answer can change between two calls in one run.
-  const tool = (name: string, description: string, parameters: Record<string, unknown>, effectKind: "read" | "external_send") => ({
+  const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): PackTool => ({
     executor: name,
-    registration: { name, description, parameters, effectKind, timeoutMs },
+    registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, effectKind, timeoutMs },
   });
   return [
-    tool(GATEWAY_TOOLS.find, "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor to continue.",
+    tool(GATEWAY_TOOLS.find,
       { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
-    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
-    tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
-    tool(GATEWAY_TOOLS.direct, "Use only for an entry marked change-reversible when the person requested that exact effect. The Host enforces permission and supports undo from the work. Use change-capability for other changes.", CAPABILITY_PARAMETERS, "external_send"),
-    tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "external_send"),
-    tool(DELEGATION_TOOLS.start, "Delegate one independent sub-task to a separate work (same person and scope, own session, cannot delegate further). Its changes still wait for confirmation; do small tasks yourself.",
+    tool(GATEWAY_TOOLS.read, CAPABILITY_PARAMETERS, "read"),
+    tool(GATEWAY_TOOLS.change, CAPABILITY_PARAMETERS, "external_send"),
+    tool(GATEWAY_TOOLS.direct, CAPABILITY_PARAMETERS, "external_send"),
+    tool(GATEWAY_TOOLS.suggest, SUGGEST_PARAMETERS, "external_send"),
+    tool(DELEGATION_TOOLS.start,
       { type: "object", required: ["title", "brief", "acceptance"], properties: {
-        title: { type: "string", description: "Short name of the sub-task, as the person would recognise it." },
-        brief: { type: "string", description: "What to do, with the context it needs. It does not see this conversation." },
-        acceptance: { type: "string", description: "How to tell it is done and right: what must exist and hold." },
-        materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: "Provide the text needed for this task. Long originals can be read by range." },
-        character: { type: "string", description: "Optional: the id of one professional role from \"Available delegates\" when this part needs that role; omit to run as the Assistant." }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
+        title: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].title.body },
+        brief: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].brief.body },
+        acceptance: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].acceptance.body },
+        materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].materials.body },
+        character: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].character.body }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
       } }, "external_send"),
-    tool(DELEGATION_TOOLS.check, "Read the delegated works (all, or given work_ids): state, latest reply, objects they produced. With wait_seconds (≤50) it waits for them to finish or to need the person. A work's own report is not proof: check its results against the acceptance bar before relying on them.",
-      { type: "object", properties: { report: { type: "object", description: "Read the referenced report by UTF-16 offset. Follow next until null.",
-        required: ["work_id", "request_id", "run_id", "offset"], properties: { work_id: { type: "string" }, request_id: { type: "string" }, run_id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1, maximum: TEXT_READ_UNITS } } }, work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: 50 } } }, "read"),
-    tool(DELEGATION_TOOLS.follow, "Tell a delegated work exactly what to fix or add (its next round). Only a few follow-ups per work are allowed; if it still falls short, stop it and report to the person.",
+    tool(DELEGATION_TOOLS.check,
+      { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,
+        required: ["work_id", "request_id", "run_id", "offset"], properties: { work_id: { type: "string" }, request_id: { type: "string" }, run_id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1, maximum: TEXT_READ_UNITS } } }, work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: MAX_DELEGATE_WAIT_SECONDS } } }, "read"),
+    tool(DELEGATION_TOOLS.follow,
       { type: "object", required: ["work_id", "text"], properties: { work_id: { type: "string" }, text: { type: "string" } } }, "external_send"),
-    tool(DELEGATION_TOOLS.stop, "Stop a delegated work that is no longer needed or keeps falling short.",
+    tool(DELEGATION_TOOLS.stop,
       { type: "object", required: ["work_id"], properties: { work_id: { type: "string" } } }, "external_send"),
-    tool(DELIVERY_TOOLS.report, DELIVERY_REPORT.description, DELIVERY_REPORT.input, "external_send"),
-    tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask to keep is kept, a password included; erase-from-memory takes a passage out again. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
+    tool(DELIVERY_TOOLS.report, DELIVERY_REPORT, "external_send"),
+    tool(MEMORY_TOOLS.remember,
       { type: "object", required: ["text", "scope", "said"], properties: {
-        text: { type: "string", description: "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval." },
-        scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: the person’s memory across all partitions. project: only this partition (the current project or the personal space). character: only work carried by the current Character." },
-        said: { type: "string", description: "The person's exact message this rests on (pointer only; verified against the Host's saved copy)." },
-        kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: "preference | convention (reference practice, not a project rule) | fact | experience. Default: preference (personal) or convention (project)." },
-        replaces: { type: "string", description: "Existing memory id to supersede, from list-memories or memory Context (Context scope user maps to personal)." },
-        expires_at: { type: "string", description: "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = Sunday 23:59:59, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term." },
+        text: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].text.body },
+        scope: { type: "string", enum: ["personal", "project", "character"], description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].scope.body },
+        said: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].said.body },
+        kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].kind.body },
+        replaces: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].replaces.body },
+        expires_at: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].expires.body },
       } }, "external_send"),
-    tool(MEMORY_TOOLS.list, "List a page of kept memories (personal, project, Character) with id, scope, and complete text. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered.",
+    tool(MEMORY_TOOLS.list,
       { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
-    tool(MEMORY_TOOLS.forget, "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays in memory settings (not deleted); report it as switched off. Use remember with replaces to correct an existing memory.",
+    tool(MEMORY_TOOLS.forget,
       { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "external_send"),
-    tool(MEMORY_TOOLS.erase, "Erase a passage (a password, a key, anything the person wants gone) from one of their memories by id (from list-memories), when they ask. Their asking is the consent: do it, then tell them which memory it was. The passage becomes •••• in a new copy; the old one and its earlier versions are cleared, and it cannot be undone.",
+    tool(MEMORY_TOOLS.erase,
       { type: "object", required: ["memory_id", "passage"], properties: { memory_id: { type: "string" },
-        passage: { type: "string", description: "The exact text to erase, as it appears in the memory." } } }, "external_send"),
-    tool(MEMORY_TOOLS.propose, "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved.",
+        passage: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.erase].passage.body } } }, "external_send"),
+    tool(MEMORY_TOOLS.propose,
       { type: "object", required: ["text", "scope", "why", "applies"], properties: {
-        text: { type: "string", description: "What would be kept, one short self-contained sentence in the person's language." },
-        scope: { type: "string", enum: ["personal", "project"], description: "personal: the person’s memory across all partitions. project: only this partition (the current project or the personal space)." },
-        why: { type: "string", description: "What in this work it rests on (e.g. they corrected the same thing twice)." },
-        applies: { type: "string", description: "When it applies (situation, kind of work), so it is not used outside that." },
+        text: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].text.body },
+        scope: { type: "string", enum: ["personal", "project"], description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].scope.body },
+        why: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].why.body },
+        applies: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].applies.body },
       } }, "external_send"),
   ];
 }
@@ -549,28 +544,26 @@ export function prologueActionGateway(
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
 const DELEGATE_REQUIREMENTS = {
-  requirements: { type: "array", description: "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves.",
-    items: { type: "object", required: ["statement"], properties: { statement: { type: "string", description: "One requirement, in one sentence." }, expected: { type: "string", description: "What should be seen when it holds." }, requires_person: { type: "boolean" } } } },
+  requirements: { type: "array", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].requirements.body,
+    items: { type: "object", required: ["statement"], properties: { statement: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].statement.body }, expected: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].expected.body }, requires_person: { type: "boolean" } } } },
 } as const;
 
 /** The delivery report's declaration: no field names the object, the version or the round (S-assistant-delivery-own-object). */
-const DELIVERY_REPORT = {
-  description: "Record what you deliver against the requirements you were handed, once your part is done and before your last reply: what you made or changed, and for each requirement what you checked, how, and what you saw. It is saved as it is and shown to the person; whether an item counts as verified is the platform's finding, not yours, so report an item that falls short as contradicts. After a follow-up, report again and name the requirements this round touched.",
-  input: { type: "object", required: ["summary", "checks"], properties: {
-    summary: { type: "string", description: "What this delivery is, and from the second one on what changed." },
-    touched: { type: "array", items: { type: "string" }, description: "From the second delivery on: the ids of the requirements this round changed anything for." },
+const DELIVERY_REPORT = { type: "object", required: ["summary", "checks"], properties: {
+    summary: { type: "string", description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].summary.body },
+    touched: { type: "array", items: { type: "string" }, description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].touched.body },
     checks: { type: "array", minItems: 1, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
-      requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: "How it was checked." }, observed: { type: "string", description: "What was seen." },
-      hands_on: { type: "boolean", description: "True when the product was tried by hand, as opposed to an engineering check." },
-      artifacts: { type: "array", items: ARTIFACT_REFERENCE_SCHEMA, description: "Exact artifact versions that demonstrate the outcome." },
-      command_call_ids: { type: "array", items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
-  } },
+      requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].method.body }, observed: { type: "string", description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].observed.body },
+      hands_on: { type: "boolean", description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].hands.body },
+      artifacts: { type: "array", items: ARTIFACT_REFERENCE_SCHEMA, description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].artifacts.body },
+      command_call_ids: { type: "array", items: { type: "string" }, description: GATEWAY_GUIDES[DELIVERY_TOOLS.report].commands.body } } } },
+  },
 };
 
 /** Where a sub-task belongs on the work line (specs/work-line §5): an event there, an event of its own, or neither. */
 const DELEGATE_PLACEMENT = {
-  for_event: { type: "object", required: ["kind", "id"], properties: { kind: { type: "string" }, id: { type: "string" } }, description: "Optional: the event on the work line this sub-task is done for, exactly as the line read gave its subject. Leave it out when it belongs to no event on the line." },
-  track: { type: "boolean", description: "Optional: true puts this sub-task on the work line as an event of its own, for work the person will want to follow (it makes something, or they said to keep an eye on it). Not together with for_event; leave both out for a passing errand, which then shows only in the background task panel." },
+  for_event: { type: "object", required: ["kind", "id"], properties: { kind: { type: "string" }, id: { type: "string" } }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].event.body },
+  track: { type: "boolean", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].track.body },
 } as const;
 
 function requiredToolText(value: unknown, field: string): string {
@@ -641,7 +634,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         return JSON.stringify(await port.readReport({ work_id: report.work_id, request_id: report.request_id, run_id: report.run_id, offset: report.offset, length: report.length ?? TEXT_READ_UNITS }, signal));
       }
       const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string") : undefined;
-      const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(50, Math.floor(args.wait_seconds))) * 1000 : 0;
+      const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(MAX_DELEGATE_WAIT_SECONDS, Math.floor(args.wait_seconds))) * 1000 : 0;
       return JSON.stringify({ works: await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal) });
     }),
     [DELEGATION_TOOLS.follow]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.follow,

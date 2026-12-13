@@ -29,7 +29,7 @@ type Fence = () => void;
 /** The SDK reports the tool surface separately, after its response. Never spend a pending page on that later receipt. */
 export type Sent = (sidePrompt?: string, tools?: readonly OwnedPrompt[]) => void;
 type Check = () => void | Fence | Promise<void | Fence>;
-export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string) => PromptUse | undefined;
+export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string, stage?: "tool") => PromptUse | undefined;
 
 /** Resolve fixed clauses at composition and account only for the calls that cross the dispatch fence.
  * Each logical send owns a set, including clauses selected after a tool result. A retry reuses the set. */
@@ -46,7 +46,9 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
   function add(use: PromptUse, side?: string) {
     scope(side).used.add(use);
   }
-  function select(prompt: OwnedPrompt | SupplementClause, side?: string, selection = scope(side).used) {
+  function select(prompt: OwnedPrompt | SupplementClause, side?: string, stage?: "tool") {
+    const call = scope(side);
+    const selection = stage === "tool" ? (call.tools ??= new PromptSelection()) : call.used;
     if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("缺少已登记的内部提示词");
     const { owner_id, prompt_id } = prompt;
     if ("body" in prompt && selection.has(promptKey(owner_id, prompt_id))) return;
@@ -54,14 +56,17 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
     if (!("body" in prompt) && (use.hash !== prompt.hash || use.user_revision !== null)) {
       throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");
     }
-    selection.add(use);
+    // Validate the offer while a missing declaration can still stop the request. Only a wire
+    // receipt releases a tool. In particular its parameter hints may be deferred indefinitely.
+    if (selection.add(use) && stage === "tool") selection.defer(use.key);
     return use;
   }
   function sent(side?: string, tools?: readonly OwnedPrompt[]) {
     if (!resolver) return;
     const call = scope(side);
-    const selection = tools ? (call.tools ??= new PromptSelection()) : call.used;
-    for (const part of tools ?? []) select(part, side, selection);
+    const selection = tools ? call.tools : call.used;
+    if (!selection) return;
+    for (const part of tools ?? []) selection.include(promptKey(part.owner_id, part.prompt_id));
     selection.sent(use => resolver.recordUse(use, `agent:${pluginId}`, call.id));
   }
   function deferInstructions(ids: Iterable<string>) {

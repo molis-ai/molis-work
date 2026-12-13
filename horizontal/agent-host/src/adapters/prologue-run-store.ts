@@ -386,6 +386,7 @@ export class PrologueRunStore {
       const record = this.#runs.get(run.run_id);
       if (record) {
         const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
+        // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
         const detail = rawDetail.slice(0, 16_384);
         record.state.activity.push({
           call_id: `approval-mirror-${event.pendingRef.id}`,
@@ -396,7 +397,7 @@ export class PrologueRunStore {
           error_code: "agent.approval_mirror_failed",
           summary: "approval · agent.approval_mirror_failed",
           output: detail,
-          ...(rawDetail.length > 16_384 ? { output_truncated: true } : {}),
+          ...(rawDetail.length > detail.length ? { output_truncated: true } : {}),
           at: this.now().toISOString(),
         });
         this.publish(run.run_id);

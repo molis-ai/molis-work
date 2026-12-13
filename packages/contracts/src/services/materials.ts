@@ -34,7 +34,7 @@ export interface MaterialLimits {
 export interface MaterialExtractionOptions {
   signal?: AbortSignal;
   limits?: Partial<MaterialLimits>;
-  /** 1-based first PDF page to extract in this window (default 1). */
+  /** 1-based first page of this PDF text-layer window (default 1). Does not apply to native OCR. */
   startPage?: number;
   timeoutMs?: number;
   textFormat?: "text" | "markdown";

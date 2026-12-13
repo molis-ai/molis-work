@@ -3,6 +3,7 @@ import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptio
 import { extractNativeMaterial, type NativeMaterialOptions } from "./material-native.js";
 import { boundedMaterialText, extractMaterialText, materialErrors } from "./material-text.js";
 
+// R8 L5-16: one worker reply holds both text and page objects. startPage continues the PDF text window.
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
 const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
 function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {

@@ -45,7 +45,7 @@
 
 | M21 | `apps/workbench/src/home-plugin-navigation.ts:13-16,38-40` | 首页、项目列表、引导页侧栏只列自带插件；外装插件声明的侧栏视图和快捷键不出现（12-12 复核） | 遍历宿主下发的插件目录 |
 | M22 | `apps/workbench/src/scene-onboarding-renderer.ts:12-21` | 场景设置页只下发自带插件的词包，外装插件的设置标题显示占位 | 按生效 Manifest 下发词包 |
-| M23 | `apps/local-host/src/material-extraction.ts:6-7` | PDF 超过 200 页就截掉，调用方无法续读，未在 §4 登记 | 本分支已修。PDF 文本层按 `startPage` 与 `maxPages` 续读，200 页是默认窗口。返回原页码、处理页数、总页数和未读完标志。 |
+| M23 | `apps/local-host/src/material-extraction.ts:6-7` | PDF 超过 200 页就截掉，调用方无法续读，未在 §4 登记 | 本分支已修。PDF 文本层按 `startPage` 与 `maxPages` 续读，单次默认且最多 200 页，分段缓冲已登记到 L5-16。返回原页码、处理页数、总页数和未读完标志。 |
 | M24 | `modules/shelf/src/admissions.ts:55`、`surface/ai.ts:100,107`、`job-steps.ts:176` | Shelf 提取自带 12 秒 / 60 秒墙钟，大文件被强杀 | 本分支已修。置物架预览、本地提取和两类 AI 来源读取都改随调用方取消，保留材料容量约束。 |
 | M25 | `horizontal/memory/src/management-pages.ts:31-33` | 按工作筛记忆变更时先取最近 80 条再筛，旧工作的列表为空 | 本分支已修。沿用 #3130 的可见结果游标。本分支将获准范围与工作条件下推至 SQL，核对会话身份后才计入条数，保留遗忘脱敏。 |
 | M26 | `plugins/native/coding/src/session-title.ts:3` 等 6 处 | 「新编码会话」写进数据并当「未命名」判断；ja/en 看到中文 | 存 `untitled` 字段，显示时 `t()` |

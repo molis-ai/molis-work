@@ -1,5 +1,21 @@
+import type { PrologueEvent } from "./prologue-stream.js";
 import type { ExactRef, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { ChildOpeningFact, SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+
+/** The Host has already rendered the full submitted task. Its SDK slot may instead contain the registered
+ * range-reader instruction. Suppress that one caller slot in the opening prefix, keeping injections, steering,
+ * carried inputs, peer notices and subsequent messages even when they have exactly the same text. */
+export function submittedOpening(opening: string) {
+  let pending = Boolean(opening);
+  return (event: PrologueEvent) => {
+    if (!pending) return false;
+    if (event.type !== "prompt") { pending = false; return false; }
+    if (event.role !== "user" || event.text !== opening || event.source !== undefined || event.steerId !== undefined
+      || event.carried !== undefined || event.injection !== undefined) return false;
+    pending = false;
+    return true;
+  };
+}
 
 /** Only the caller-only creator contract makes this raw prefix an attestation; callers must first prove that generation. */
 export function canonicalCallerOpening(events: readonly ModelEvent[]): string | undefined {
@@ -35,7 +51,8 @@ export function childCallerTask(facts: readonly ChildOpeningFact[], parentRun: s
 }
 
 /** Freeze this Session's accepted caller intents. Raw reading remains independent from model-history attribution. */
-export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore): SessionOpeningReader {
+export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore,
+  bindTask: (id: string, title: string, task: string) => boolean): SessionOpeningReader {
   const saved = structuredClone(index);
   return async ({ sessionRef, runRef }) => {
     if (!sameRef(sessionRef, saved.ref) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
@@ -51,6 +68,14 @@ export function sessionOpeningReader(index: SessionIndex, store: SessionIndexSto
         || ["project_id", "plugin_id", "install_id", "actor_id"].some(key => parent.owner[key as keyof typeof parent.owner] !== saved.owner[key as keyof typeof saved.owner])
         || !childGeneration(parents[0]!.child_openings ?? [], saved.parent_run.run_id, sessionRef, runRef)) return { status: "unavailable" };
     }
-    return { status: "original", user: [attempt.task] };
+    const page = attempt.paged_task;
+    if (page) {
+      // The SDK checks each supplied line against its own immutable ledger. Never substitute the large original
+      // for its opening or regenerate the pointer from a newer template. Bind only this attributed task.
+      const material = attempt.frozen.text_materials.find(item => item.material_id === page.id);
+      if (!material?.title || material.delivery !== "on-demand" || !page.opening || !bindTask(page.id, material.title, attempt.task))
+        return { status: "unavailable" };
+    }
+    return { status: "original", user: [page?.opening ?? attempt.task] };
   };
 }

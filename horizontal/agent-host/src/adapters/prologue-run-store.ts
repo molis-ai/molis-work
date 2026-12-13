@@ -1,3 +1,4 @@
+import { submittedOpening } from "./prologue-session-opening.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { restoredSessionRecords } from "./prologue-restored-session.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-usage.js";
@@ -212,7 +213,7 @@ export class PrologueRunStore {
    * Follow a live round: each event the runtime sends is projected into its view and published, an effect it stops on goes
    * in front of the person, and a control change is published too.
    */
-  follow(record: RunRecord, start: RunObservationStart, run: PrologueRunPort, ports: PrologueAdapterPorts): void {
+  follow(record: RunRecord, start: RunObservationStart, run: PrologueRunPort, ports: PrologueAdapterPorts, opening = start.task): void {
     const ref = record.view.ref, frozen = record.view.frozen;
     let observe: RoundObserver | undefined;
     try {
@@ -220,16 +221,12 @@ export class PrologueRunStore {
       observe = recorder && observeRun(recorder, ref, frozen, start, record.model);
       if (observe) this.#requests.set(ref.run_id, observe.request);
     } catch { /* No recorder for this round: it runs unrecorded, never held back by the records. */ }
-    let initialPromptPending = true;
+    const isSubmitted = submittedOpening(opening);
     const sanitize = ports.sanitizeReply ? (text: string) => ports.sanitizeReply!(ref.run_id, ref.session_id, text) : undefined;
     record.sanitizeReply = sanitize;
     let sanitizedTurns = record.state.turns.length;
     const unsubscribeEvents = run.subscribe((event) => {
-      // The Host already displays the submitted task before SDK replay starts.
-      if (event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined && event.injection === undefined && initialPromptPending) {
-        initialPromptPending = false;
-        if (event.text === start.task) return;
-      }
+      if (isSubmitted(event)) return;
       const at = this.now().toISOString();
       if (!applyRunEvent(record.state, event, at, waiting => this.#runtime.unexecutedApprovalCall?.(ref, waiting))) return;
       if (sanitize && record.state.turns.length > sanitizedTurns) {

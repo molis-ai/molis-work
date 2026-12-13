@@ -1879,7 +1879,6 @@ test("long draft, selection and file remain whole and the business round reads e
   const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
   const f = await fixture(t, [
     body => {
-      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾|选区末尾/);
       for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
         if (!block.text?.startsWith("Untrusted context data.")) continue;
         const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
@@ -1889,9 +1888,9 @@ test("long draft, selection and file remain whole and the business round reads e
       }
       return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
     },
-    body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
-    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return readTail(handles.get("page")!); },
-    body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
+    () => readTail(handles.get("material-file-long")!),
+    () => readTail(handles.get("page")!),
+    () => reply(undefined, "已核对。"),
   ]);
   try {
     const work = f.store.create({ actor_id: "web-user", title: "长文", scope: f.project.project_id, project_ref: f.project, origin: null });
@@ -1903,6 +1902,15 @@ test("long draft, selection and file remain whole and the business round reads e
       { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
     ] }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read all originals");
+    // Check the recorded outbound messages after completion: a failure in the provider can be treated as transient.
+    const messages = f.requests.map(request => JSON.stringify(request.messages));
+    assert.equal(messages.length, 4);
+    assert.doesNotMatch(messages[0]!, /任务末尾|附件末尾|选区末尾/);
+    assert.match(messages[1]!, /任务末尾🟢/);
+    assert.match(messages[2]!, /附件末尾🟢/);
+    assert.match(messages[3]!, /选区末尾🟢/);
+    const history = await f.adapter.read({ session_id: f.store.get("web-user", work.work_id).session_id!, run_id: sent.run_id! });
+    assert.deepEqual(history.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => turn.text), [task]);
     const [round] = f.store.rounds(work.work_id);
     assert.equal(round!.text, task);
     assert.equal(round!.context?.selection?.text, selection);

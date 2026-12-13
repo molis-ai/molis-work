@@ -103,6 +103,19 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {
       await assert.rejects(client.invoke({ ...user, audience: "agent" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, scene_binding: { scene_id: "s1", binding_id: "b1" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, plugin_install_id: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      // Even when the delegating/calling plugin is system.shelf itself (which owns the home grants), isDirectHuman rejects delegation and plugin principals.
+      await assert.rejects(client.invoke({ ...user, delegated_by: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, principal: { kind: "plugin", plugin_uuid: "system.shelf" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(
+        client.invoke({ ...user, delegated_by: "00000000-0000-4000-8000-000000000001" }, action, { keys: ["shelf.hotkeys"] }),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission"),
+      );
+      await assert.rejects(
+        client.invoke({ ...user, principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }, action, { keys: ["shelf.hotkeys"] }),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission"),
+      );
     }
 
     // The panel's writes and an Agent's writes land in the same store the HTTP panel reads.

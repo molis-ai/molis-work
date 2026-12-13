@@ -380,3 +380,50 @@ test("confirmations at the same time suggest the project chosen last", async t =
     assert.deepEqual(next.suggested_projects.map(item => item.project_id), [b.project_id]);
   });
 });
+
+test("P1-22 stale workspace_default is ignored once the workspace directory is removed from that project", async () => {
+  await withCatalog(async (catalog, directory) => {
+    const alpha = await catalog.createProject({ display_name: "Alpha", actor_id: "owner" });
+    const beta = await catalog.createProject({ display_name: "Beta", actor_id: "owner" });
+    const repo = join(directory, "repo-stale-default");
+    mkdirSync(repo, { recursive: true });
+    const inRepo = (id: string): RuntimeWorkContext => ({
+      runtime_id: "codex", stable_work_context_id: id, host_declares_stable: true, workspace: { canonical_path: repo, realpath_verified: false },
+    });
+
+    const bound = catalog.bindRuntimeContext({
+      context: inRepo("s-initial"),
+      project_id: alpha.project_id,
+      actor_id: "runtime-codex",
+      binding_scope: "workspace_default",
+    });
+    assert.equal(bound.status, "bound");
+    assert.equal(bound.project?.project_id, alpha.project_id);
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-before-remove")).project?.project_id, alpha.project_id);
+
+    // Remove the workspace directory from Alpha directly via project directory management (leaving the row in runtime_workspace_defaults).
+    const workspaceId = rowAt(catalog, realpathSync.native(repo));
+    catalog.changeDirectories({
+      project_id: alpha.project_id,
+      actor_id: "owner",
+      change: { kind: "remove", workspace_id: workspaceId },
+      expected_revision: catalog.projectDirectories(alpha.project_id).revision,
+    });
+
+    // A fresh MCP session in this directory MUST NOT silently bind to Alpha!
+    const afterRemove = catalog.resolveRuntimeContext(inRepo("s-after-remove"));
+    assert.notEqual(afterRemove.status, "bound", "stale workspace_default must never silently bind after folder removal");
+    assert.equal(afterRemove.connection, null);
+
+    // If the folder is later linked to Beta, a fresh session binds cleanly to Beta rather than stale Alpha.
+    catalog.changeDirectories({
+      project_id: beta.project_id,
+      actor_id: "owner",
+      change: { kind: "add", workspace_path: repo },
+      expected_revision: catalog.projectDirectories(beta.project_id).revision,
+    });
+    const reLinked = catalog.resolveRuntimeContext(inRepo("s-relinked"));
+    assert.equal(reLinked.status, "bound");
+    assert.equal(reLinked.project?.project_id, beta.project_id);
+  });
+});

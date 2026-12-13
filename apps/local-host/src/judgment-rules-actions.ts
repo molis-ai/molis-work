@@ -1,3 +1,4 @@
+import { pluginManifestRevision } from "./plugin-manifest-changes.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, ruleFunctionKey, ruleFunctionProvider, ruleFunctionAction, ruleFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
 import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -25,6 +26,7 @@ export function hostJudgmentRuleEditPermission(service: UnifiedPermissionService
 export class SystemFunctionsActions {
   private readonly registrations = new Map<string, { projectId?: string; hash: string; dispose(): void }>();
   private readonly projects = new Map<string, ActionRegistryPort>();
+  private revision = pluginManifestRevision;
   private readonly directories = new Map<string, ReturnType<typeof projectRules>>();
   private offers: readonly SubjectOfferSource[] = [];
   private readonly ports: FunctionsActionPorts;
@@ -177,8 +179,10 @@ export class SystemFunctionsActions {
   }
 
   refresh(offers?: readonly SubjectOfferSource[]): void {
-    if (offers) {
-      this.offers = offers;
+    // A grouped installation can already have changed while its single change notification is pending.
+    if (offers || this.revision !== pluginManifestRevision) {
+      this.revision = pluginManifestRevision;
+      if (offers) this.offers = offers;
       this.directories.clear();
     }
     const rules = this.ports.read(service => service.list());

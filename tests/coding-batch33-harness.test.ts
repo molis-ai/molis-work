@@ -244,6 +244,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
         { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
         { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
         { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" },
+        { call_id: "c3", name: "start-command", target: "pnpm watch", state: "completed" },
       ],
       turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
     }, 0, true, false);
@@ -252,6 +253,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.ok(staleHtml.includes("data-coding-round-digest"), "renders round digest attribute");
     assert.ok(staleHtml.includes("e8b410c"), "renders code revision badge on verified check");
     assert.ok(staleHtml.includes("data-coding-rerun-checks=\"r-stale\""), "offers rerun-checks button on stale verification");
+    assert.ok(staleHtml.includes('data-coding-check-call="c1"'), "a later background call without a receipt is not the passed check");
     assert.match(staleHtml, /结果已过期/);
     assert.match(staleHtml, /改代码前跑过，改后未重跑/);
     assert.match(staleHtml, /开始前已红/);
@@ -270,6 +272,26 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.ok(unknownHtml.includes("data-mw-state=\"verify\""), "unknown command end marks verify ring instead of done (BL-222)");
     assert.ok(!unknownHtml.includes("data-tone=\"done\""), "round with unknown command receipt never claims done");
     assert.match(unknownHtml, /结果未知/);
+    assert.ok(!unknownHtml.includes("data-coding-rerun-checks"));
+
+    const succeeded = { call_id: "passed", name: "run-command", target: "pnpm check", state: "completed", command_end: 0 };
+    const newer = { ...succeeded, call_id: "newer", name: "start-command", target: "pnpm test" };
+    const failed = { ...newer, call_id: "failed", command_end: 1 };
+    const changed = { call_id: "edited", name: "edit", target: "app.ts", state: "completed" };
+    for (const [activity, expected] of [
+      [[failed, changed], undefined],
+      [[succeeded, changed, failed], "passed"],
+      [[succeeded, newer, changed, failed], "newer"],
+      [[succeeded, changed, newer], undefined],
+      [[succeeded, { ...newer, target: "" }, changed], undefined],
+      [[succeeded, { ...newer, call_id: "passed" }, changed], undefined],
+    ] as const) {
+      const caseBlock = makeFakeBlock();
+      timeline.renderFooter(caseBlock, { ref: { run_id: "mixed" }, phase: "completed", activity: [...activity] }, 2, true, false);
+      const html = caseBlock.lastElementChild!.innerHTML;
+      if (expected) assert.ok(html.includes(`data-coding-check-call="${expected}"`));
+      else assert.ok(!html.includes("data-coding-rerun-checks"));
+    }
   });
 });
 

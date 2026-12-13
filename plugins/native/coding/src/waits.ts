@@ -59,6 +59,8 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
     if (!queued) throw codingFailure("coding.server.queued-round-missing");
     return { ...queued.body, queued_wait_id: view.wait.wait_id };
   }
+  if (!view.wait.run_id || view.wait.run_id !== last.origin_run_id || view.wait.session_id !== view.session_id)
+    throw codingFailure("coding.server.start-unknown");
   const { reason, mode, until, state, conditions } = view.wait;
   return continuedBody(last, { event: "wait", reason, mode, until, state, continued_by_person: person,
     conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, note: last.note })) });
@@ -69,6 +71,8 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
  */
 export const continuedBody = (last: Record<string, unknown>, event: { event: "wait" | "parked_question_answered"; [key: string]: unknown }) => {
   const { actor_id: _actor, origin_task, ...how } = last;
-  const task = { text: typeof origin_task === "string" ? origin_task : "", ...noticeFields(last.origin_material_notice_offsets) };
-  return { ...how, resumes: event.event, ...(typeof origin_task === "string" ? { origin_task } : {}), ...taskFields(joinMaterialText(task, "\n\n", codingData("resume_event", event))) };
+  const facts = codingData("resume_event", event);
+  if (typeof origin_task !== "string") return { ...how, resumes: event.event, ...taskFields(facts) };
+  const task = { text: origin_task, ...noticeFields(last.origin_material_notice_offsets) };
+  return { ...how, resumes: event.event, origin_task, ...taskFields(joinMaterialText(task, "\n\n", facts)) };
 };

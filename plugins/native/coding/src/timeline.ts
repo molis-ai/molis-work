@@ -7,6 +7,7 @@ import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoun
  *
  * Everything it shows comes from the run projection. It never infers success the projection does not state.
  */
+import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /** Runs in the browser only; the plugin build has no DOM library, so elements are typed structurally. */
@@ -74,7 +75,7 @@ const waitingUntil = (at: string) => uiText.text("coding.timeline.until", { time
  * Null when the item is not a finished command.
  */
 function commandEnd(item: TimelineActivity): CommandEnd | null {
-  if ((item.name !== "run-command" && item.name !== "start-command") || item.state !== "completed") return null;
+  if (!completedCommand(item)) return null;
   return item.command_end ?? "unknown";
 }
 const endLabel = (end: CommandEnd): string => typeof end === "number"
@@ -95,14 +96,14 @@ function endedRoundExtras(
 ) {
   const unknownCmds = run.activity.filter(item => (item.name === "run-command" || item.name === "start-command")
     && (item.state === "unknown" || item.state === "started" || (item.state === "completed" && (commandEnd(item) === "unknown" || commandEnd(item) === "signal")))).length;
-  let firstEditAt = -1, lastEditAt = -1, lastPassAt = -1, failBeforeEdit = false;
+  const passed = lastSuccessfulCheck(run.activity);
+  let firstEditAt = -1, lastEditAt = -1, failBeforeEdit = false;
   run.activity.forEach((item, idx) => {
     if (["edit", "write"].includes(item.name) && item.state === "completed") { if (firstEditAt < 0) firstEditAt = idx; lastEditAt = idx; }
     const end = commandEnd(item);
-    if (end === 0) lastPassAt = idx;
-    else if ((typeof end === "number" && end !== 0 || end === "timed-out" || item.state === "failed" && (item.name === "run-command" || item.name === "start-command")) && firstEditAt < 0) failBeforeEdit = true;
+    if ((typeof end === "number" && end !== 0 || end === "timed-out" || item.state === "failed" && (item.name === "run-command" || item.name === "start-command")) && firstEditAt < 0) failBeforeEdit = true;
   });
-  const staleCheck = lastEditAt >= 0 && lastPassAt >= 0 && lastEditAt > lastPassAt;
+  const staleCheck = passed !== undefined && lastEditAt > passed.index;
   const tone = run.phase === "completed" ? left || stalled || unknownCmds > 0 ? "partial" : "done" : run.phase === "failed" || run.phase === "reconcile-required" ? "failed" : "stopped";
   const title = {
     done: uiText.text("coding.round.done"),
@@ -148,7 +149,8 @@ function endedRoundExtras(
         text: verifiedText,
         ...(codeRevision ? { codeRevision } : {}),
         status: { label: uiText.text("coding.round.card.result-stale"), tone: "attention" },
-        ...(lastCommand ? { action: { label: uiText.text("coding.round.card.rerun-check"), variant: "secondary", attrs: { "data-coding-rerun-checks": run.ref.run_id } } } : {}),
+        ...(passed?.receipt ? { action: { label: uiText.text("coding.round.card.rerun-check"), variant: "secondary",
+          attrs: { "data-coding-rerun-checks": run.ref.run_id, "data-coding-check-call": passed.receipt.call_id } } } : {}),
       }]
     : unknownCmds > 0
       ? [{ state: "verify", text: verifiedText, ...(codeRevision ? { codeRevision } : {}) }]
@@ -416,7 +418,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
       return;
     }
     const edited = new Set(editedPaths(run));
-    const commands = run.activity.filter(item => (item.name === "run-command" || item.name === "start-command") && item.state === "completed"), dispatched = run.activity.filter(item => item.name === "dispatch-subagent" && item.state === "completed").length;
+    const commands = run.activity.filter(completedCommand), dispatched = run.activity.filter(item => item.name === "dispatch-subagent" && item.state === "completed").length;
     const lastCommand = commands.at(-1), lastEnd = lastCommand ? commandEnd(lastCommand) : null;
     const boardNodes = run.step_board?.nodes ?? [], parentIds = new Set(boardNodes.flatMap(n => n.parent_id ? [n.parent_id] : [])), activeNodes = boardNodes.filter(node => (!node.id || !parentIds.has(node.id)) && !node.skipped && !node.scope_removed);
     const left = run.step_board && !run.step_board.terminal ? activeNodes.filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length : 0;

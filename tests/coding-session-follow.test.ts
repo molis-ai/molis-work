@@ -64,6 +64,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     }
     if (definition.capability_id === agent.readRun.capability_id && interruptedReceipt) return {
       ...view("completed"), turns: [{ kind: "user", text: acceptedTasks[0], turn_id: "r1", at: null }],
+      ...(mode === "revoke-receipt" ? { original_input: { written_by: "person", text: "An earlier development task" },
+        frozen: { ...view("completed").frozen, continued_from: { session_id: "sdk", run_id: "prior" } } } : {}),
     } as Output;
     if (definition.capability_id === agent.startRun.capability_id) {
       acceptedTasks.push((args as unknown as [string, { task: string }])[1].task);
@@ -246,7 +248,10 @@ for (const refused of [false, true]) test(`a caller ${refused ? "refused after i
     assert.equal(requestData(jobs.calls.tasks[1]!, "resume_event").event, "wait");
     const receipt = () => readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root).find(row => row.item_key === "round:sdk:r2");
     await jobs.until("the wake receipt is saved", () => !!receipt());
-    assert.deepEqual(JSON.parse(receipt()!.item_value), { request: "改一个文件", origin_task: "改一个文件", resumes: "wait" });
+    const { replay, ...visible } = JSON.parse(receipt()!.item_value);
+    assert.deepEqual(visible, { request: "改一个文件", origin_task: "改一个文件", resumes: "wait" });
+    assert.equal(replay.opening.text, jobs.calls.tasks[1]);
+    assert.deepEqual(replay.opening.material_notice_offsets, ["改一个文件\n\n".length]);
     assert.ok(jobs.calls.reads > 0);
   } finally { await jobs.close(); }
 });

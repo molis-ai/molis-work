@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,13 +10,19 @@ import { projectDirectories } from "./fixtures/plugin-actions.js";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { codingFixtureRoutes as codingRoutes } from "./fixtures/coding-surface.js";
 import { codingGoalTitles } from "../plugins/native/coding/dist/goal-titles.js";
+import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { codingInputPatch } from "../plugins/native/coding/dist/inputs.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 let restoreText: (() => void) | undefined;
-test.before(() => { restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }); });
+function useText(locale: "zh" | "en" | "ja") {
+  restoreText?.();
+  const packs = locale === "zh" ? chinesePagePacks("coding") : ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale));
+  restoreText = installTextForTest({ locale, packs });
+}
+test.before(() => useText("zh"));
 test.after(() => { restoreText?.(); });
 
 test("one unreadable runtime history does not hide other sessions or lose its draft", async () => {
@@ -117,17 +124,26 @@ test("answer route preserves the original run and questionnaire, rejects foreign
   }finally{db.close();}
 });
 
+type AnswerState = "queued" | "applied" | "missing" | "duplicate";
+const parkedSession = (state: AnswerState = "queued") => {
+  const ref = { session_id: "sdk", run_id: "parked" };
+  const input = { input_id: "queued-answer", source: "host", text: "answer", key: "answer.asked", left_by: { run_id: ref.run_id, applied: state === "applied" } };
+  return { session: { runtime_id: "prologue", session_id: "sdk" }, runs: [{ ...ref, run_id: "earlier" }, ref],
+    latest_run: { ref, phase: "completed" },
+    queued_inputs: state === "missing" ? [] : state === "duplicate" ? [input, { ...input, input_id: "other" }] : [input] };
+};
+
 // BL-156 (specs/ai-interaction-experience §15.9): an answer to a round parked at a restart ends that round; Coding opens the
 // next one the way the parked round started, and says when it could not. A busy session is read once and tried once more.
 test("AC-07 an answer to a round parked at a restart opens the next round, or says why not; busy, one look and one more try",async()=>{
   const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const sessions=new CodingSessionStore(db),at='2026-10-17T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
-  const saved=new Map<string,string>(),calls:string[]=[];let busy=0;
+  const saved=new Map<string,string>(),calls:string[]=[];let busy=0, state: AnswerState = "queued";
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string})=>{
       calls.push(definition.capability_id);
-      if(definition.capability_id===agent.readSession.capability_id)return {runs:[{session_id:'sdk',run_id:'parked'}]};
+      if(definition.capability_id===agent.readSession.capability_id)return parkedSession(state);
       if(definition.capability_id===agent.readRun.capability_id)return {phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}]};
       if(definition.capability_id===agent.controlRun.capability_id||definition.capability_id===agent.inspectRecovery.capability_id)return {runs:[],blockers:[]};
       // The first thing a round reads; a session still being recovered refuses it the way the Agent Host does.
@@ -135,12 +151,35 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
   const route=codingRoutes(context,sessions).find(item=>item.route_id==='coding.control-run')!;
-  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {next_round?:{started:boolean;reason?:string};message:string};
+  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {accepted:boolean;next_round?:{started:boolean;reason?:string};message:string};
   try {
     const unknown=await call();
     assert.deepEqual(unknown.next_round,{started:false,reason:'读不到这一轮是怎样开始的'},'without how the parked round started, no round is guessed');
-    assert.equal(unknown.message,'已回答、下一轮没能开始：读不到这一轮是怎样开始的。回答留在排队里，点「从断点继续」再开始。');
-    saved.set('last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'}));
+    assert.ok(unknown.message.includes(unknown.next_round!.reason!));
+    const last = {intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'};
+    for (const [locale, accepted, unverified, view, queue] of [
+      ["zh", "回答已接受", "无法确认", "查看会话", "排队"],
+      ["en", "answer was accepted", "couldn’t confirm", "Check the session", "queue"],
+      ["ja", "回答を受け付けました", "確認できません", "会話をご確認", "待機列"],
+    ] as const) {
+      useText(locale);
+      try {
+        for (const receipt of ["queued", "missing", "duplicate", "applied"] as const) {
+          const origin_run_id = receipt === "queued" ? "earlier" : "parked";
+          saved.set("last-start:app", JSON.stringify({ ...last, origin_run_id }));
+          state = receipt; calls.length = 0;
+          const stale = await call();
+          assert.equal(stale.accepted, true);
+          assert.equal(stale.next_round?.started, false);
+          assert.ok(stale.message.includes(accepted) && stale.message.includes(view), stale.message);
+          assert.ok(!stale.message.includes(queue), "an unverified follow-up cannot promise an answer is still queued");
+          if (receipt !== "queued") assert.ok(stale.message.includes(unverified), stale.message);
+          assert.equal(calls.filter(key => key === agent.controlRun.capability_id).length, 1);
+          assert.ok(!calls.includes(agent.startRun.capability_id) && !calls.includes(projectDirectoryActions.get.capability_id));
+        }
+      } finally { useText("zh"); }
+    }
+    state = "queued";
     busy=2;calls.length=0;
     const refused=await call();
     assert.equal(calls.filter(id=>id===projectDirectoryActions.get.capability_id).length,2,'busy: the round is tried once more, not in a loop');
@@ -159,29 +198,57 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   const sessions=new CodingSessionStore(db),at='2026-10-18T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
   // The parked round was started by someone else; what is saved of it names them.
-  const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会'})]]);
-  const started:Array<{actor_id?:string}>=[];
+  const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
+  type Start = Pick<AgentStartRequest, "queued" | "resume_answer"> & { actor_id?: string };
+  const started: Start[] = [];
   const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string},args:unknown[])=>{
-      if(definition.capability_id===agent.readSession.capability_id)return {runs:[{session_id:'sdk',run_id:'parked'}]};
+      if (definition.capability_id === agent.readSession.capability_id) {
+        const snapshot = parkedSession();
+        return { ...snapshot, queued_inputs: [...snapshot.queued_inputs, { input_id: "extra", source: "person", text: "Also check the schedule." }] };
+      }
+      if (definition.capability_id === agentCollaborationActions.read.capability_id) return { sessions: [] };
       if(definition.capability_id===agent.readRun.capability_id)return view;
       if(definition.capability_id===agent.controlRun.capability_id)return;
       if(definition.capability_id===projectDirectoryActions.get.capability_id)return projectDirectories('board',[{workspace_id:'w',canonical_path:'/tmp/parked-answer'}]);
-      if(definition.capability_id===agent.availableRoles.capability_id)return [{role_id:'reader',available:true}];
+      if(definition.capability_id===agent.availableRoles.capability_id)return [{role_id:'reader',available:true},{role_id:'builder',available:true}];
       if(definition.capability_id===agent.listActions.capability_id)return [];
       // The start itself: what it was asked as is all this needs, so it stops here.
-      if(definition.capability_id===agent.startRun.capability_id){started.push((args as [string,{actor_id?:string}])[1]);throw new Error('不再往下');}
+      if(definition.capability_id===agent.startRun.capability_id){started.push(args[1] as Start);throw new Error('不再往下');}
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
   (context as {actor_id?:string}).actor_id='who-answered';
-  const route=codingRoutes(context,sessions,[{provider_id:'p',model_id:'m',label:'M'}]).find(item=>item.route_id==='coding.control-run')!;
+  const routes = codingRoutes(context,sessions,[{provider_id:'p',model_id:'m',label:'M'}]);
+  const route = routes.find(item => item.route_id === "coding.control-run")!;
   try {
     const answered=await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest);
     assert.equal(started.length,1,`the next round was asked for: ${JSON.stringify(answered.body)}`);
     // Who starts it is the answering call's caller, as the Host knows it (R8 batch 3): the input names no one, least of all who started the parked round.
+    const resume_answer = { run_id: "parked", pending_id: "asked", queued_input_id: "queued-answer" };
+    assert.deepEqual(started[0]!.resume_answer, resume_answer);
+    assert.equal(started[0]!.queued, "carry", "the ordinary session takes the answer and other queued inputs");
     assert.equal(started[0]!.actor_id,undefined,'the start names no actor of its own');
     assert.doesNotMatch(JSON.stringify(started[0]),/who-started/,'nothing of the parked round\'s starter is carried over');
+
+    // A delegated Work has a separate request to take up exactly the answer it accepted.
+    const start = (resume?: typeof resume_answer) => context.services!.actions!.invoke(codingExecutorActions["run.start"],
+      { session_id: "app", task: "Continue this work.", ...(resume ? { resume_answer: resume } : {}) });
+    await assert.rejects(start(resume_answer), { message: "不再往下" });
+    assert.deepEqual(started[1]!.resume_answer, resume_answer);
+    assert.deepEqual(started[1]!.queued, [resume_answer.queued_input_id], "the child receives no unrelated supplements");
+    await assert.rejects(start(), { message: "不再往下" });
+    assert.equal(started[2]!.resume_answer, undefined);
+    assert.equal(started[2]!.queued, "carry");
+
+    const pageStart = routes.find(item => item.route_id === "coding.start-run")!;
+    for (const claim of [{ resume_answer }, { queued: ["extra"] }, { resumes: "parked_question_answered" },
+      { resumes: "parked_question_answered", resume_answer, queued: "carry" }]) {
+      const rejected = await pageStart.handle({ method: "POST", params: { sessionId: "app" },
+        body: { intent: "discuss", provider_id: "p", model_id: "m", workspace_id: "w", task: "Continue.", ...claim } } as unknown as PluginRouteRequest);
+      assert.equal(rejected.status, 400);
+      assert.equal(started.length, 3, "the page cannot manufacture a queue handoff");
+    }
   }finally{db.close();}
 });
 

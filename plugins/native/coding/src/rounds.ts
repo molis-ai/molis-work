@@ -1,6 +1,7 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ReaskRef } from "./reask.js";
+import type { AgentImageMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text: the
@@ -14,6 +15,16 @@ export interface CodingRound {
   readonly origin_task: string;
   /** Exact dispatch text for a later continuation. The task and request above are always for people. */
   readonly model_origin?: MaterialText;
+  /** Repeating this round can require more than the task it serves. Never use display wording as a dispatch. */
+  readonly replay?: {
+    readonly opening?: MaterialText;
+    readonly reask?: ReaskRef;
+    readonly rerun_check?: true;
+    readonly images?: readonly AgentImageMaterial[];
+    /** One-time composer picks that would otherwise disappear when only the session's picks are sent. */
+    readonly required_materials?: readonly string[];
+    readonly unavailable?: true;
+  };
   readonly resumes?: "wait" | "parked_question_answered";
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
@@ -26,6 +37,25 @@ export interface CodingRound {
   readonly mentions?: { readonly files: number; readonly folders: number; readonly paths?: readonly string[] };
   /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
   readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
+}
+
+/** Use the same completed activity for the report card and the subsequent check. */
+export const completedCommand = (item: { readonly name: string; readonly state: string }) =>
+  item.state === "completed" && (item.name === "run-command" || item.name === "start-command");
+
+type CheckActivity = Pick<AgentToolActivity, "name" | "call_id" | "target" | "command_end"> & { readonly state: string };
+
+/** A successful receipt can be stale even if it can no longer be identified for a rerun.
+ * Never substitute a later unknown or failed command, or fall back to an older successful one. */
+export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
+  for (let index = activity.length - 1; index >= 0; index--) {
+    const row = activity[index]!;
+    if (!completedCommand(row) || row.command_end !== 0) continue;
+    const identified = row.call_id?.trim() && row.target?.trim()
+      && !activity.some((other, at) => at !== index && other.call_id === row.call_id);
+    return { index, receipt: identified ? row : undefined };
+  }
+  return undefined;
 }
 
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
@@ -81,6 +111,6 @@ export function visibleRun<T extends CodingRunView>(run: T): T {
     return original === undefined ? turn : { ...turn, kind: "user" as const, text: original };
   });
   if (!run.round) return { ...run, turns };
-  const { model_origin: _private, ...round } = run.round;
+  const { model_origin: _private, replay: _replay, ...round } = run.round;
   return { ...run, turns, round };
 }

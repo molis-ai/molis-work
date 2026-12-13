@@ -45,23 +45,26 @@ test("the delegation view names both ends as this project's sessions and counts 
 const command = { kind: "command" as const, ref: "task-1", label: "后台命令 构建结束", last: { status: "satisfied" as const, at: "2026-09-28T03:00:00.000Z" } };
 const view = (wait: Partial<AgentCollaborationWait>, continuation?: Partial<NonNullable<CodingWaitView["continuation"]>>): CodingWaitView => ({
   session_id: "rt-a",
-  wait: { wait_id: "w1", session_id: "rt-a", taskboard_id: "b1", node_id: "session", by: "agent", reason: "等构建结束", mode: "all", until: "success", on_failure: "block",
+  wait: { wait_id: "w1", session_id: "rt-a", run_id: "registered", taskboard_id: "b1", node_id: "session", by: "agent", reason: "等构建结束", mode: "all", until: "success", on_failure: "block",
     deadline_at: "2026-10-05T02:00:00.000Z", conditions: [command], state: "satisfied", created_at: "2026-09-28T02:00:00.000Z", ...wait },
   ...(continuation ? { continuation: { taskboard_id: "b1", node_id: "session", session_id: "rt-a", request_key: "b1.w1", state: "eligible", auto: true, ...continuation } } : {}),
 });
 
 test("a wait that is over goes on to the next round with how things stand and the original task", () => {
-  const woke = wakeBodyOf(view({}, {}), { actor_id: "web-user", origin_task: "修复登录", model: "m" });
+  const woke = wakeBodyOf(view({}, {}), { actor_id: "web-user", origin_run_id: "registered", origin_task: "修复登录", model: "m" });
   assert.equal((woke as Record<string, unknown>).model, "m");
   assert.equal((woke as Record<string, unknown>).resumes, "wait");
   assert.equal((woke as Record<string, unknown>).actor_id, undefined);
   const task = String((woke as Record<string, unknown>).task);
   assert.ok(task.startsWith("修复登录\n\n"));
   assert.deepEqual(requestData(task, "resume_event").conditions, [{ kind: "command", ref: "task-1", status: "satisfied" }]);
-  const early = String((wakeBodyOf(view({ state: "waiting" }), {}, true) as Record<string, unknown>).task);
+  const early = String((wakeBodyOf(view({ state: "waiting" }), { origin_run_id: "registered" }, true) as Record<string, unknown>).task);
   assert.equal(requestData(early, "resume_event").continued_by_person, true);
-  // A round the person queued behind another goes on as they sent it, taking over its queued wait.
-  const app = wakeBodyOf(view({ by: "app" }, {}), {}, false, { body: { task: "下一件" } });
+  // The wait's registering run is distinct from a continuation's later run.
+  assert.throws(() => wakeBodyOf(view({}, { run_id: "other" }), { origin_run_id: "other" }));
+  assert.throws(() => wakeBodyOf(view({ run_id: undefined }), {}));
+  // An app wait uses its own queued start, irrespective of the last agent round.
+  const app = wakeBodyOf(view({ by: "app", run_id: undefined }, {}), { origin_run_id: "other" }, false, { body: { task: "下一件" } });
   assert.deepEqual(app, { task: "下一件", queued_wait_id: "w1" });
 });
 
@@ -83,7 +86,7 @@ test("a wait that did not succeed, or needs checking after a restart, is held fo
 test("a wait keeps the original's material receipts and adds only the new event, whereas an app queue forwards its request", () => {
   const words = "📮 要求\n\n";
   const original = joinMaterialText(words, fencedMaterialText({ source: "supplement", selection: "资料" }));
-  const last = { origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets };
+  const last = { origin_run_id: "registered", origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets };
   const next = wakeBodyOf(view({}, {}), last) as { task: string; material_notice_offsets: number[] };
   const offset = original.text.length + 2;
   assert.deepEqual(next.material_notice_offsets, [words.length, offset]);

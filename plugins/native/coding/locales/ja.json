@@ -1448,7 +1448,8 @@
     "coding.server.answer-shape": "質問に対する回答の形式が無効です。",
     "coding.server.answered": "回答を元の実行担当に届けました。このターンの作業を続けます。",
     "coding.server.answered-next": "回答を受け付け、次のターンを開始しました。元のタスクを引き続き進めます。",
-    "coding.server.answered-not-next": "回答は受け付けましたが、次のターンを開始できませんでした：{reason}。回答は待機列に保持されているため、「途中から続行」を押して再開してください。",
+    "coding.server.answered-not-next": "回答を受け付けました。{reason}会話をご確認ください。",
+    "coding.server.answer-followup-unknown": "次のターンが始まったかどうかを確認できません。",
     "coding.server.answers-shape": "アンケートの回答形式が無効です。",
     "coding.server.archived-edit": "アーカイブ済みのセッションは変更できません。",
     "coding.server.archived-run": "アーカイブ済みのセッションは実行できません。",
@@ -1860,6 +1861,7 @@
       }
     },
     "coding.server.invalid-material-offsets": "資料の参照位置が送信内容と一致しません。資料を選び直してください。",
+    "coding.turn.redo-unavailable": "このターンの操作または資料を再確認する必要があります。元の操作からやり直してください。",
     "coding.turn.request-unavailable": "このターンの依頼の原文を確認できません。もう一度入力してください。",
     "coding.turn.wait-ended": "待機が終了したため、元のタスクを再開します。",
     "coding.turn.answer-received": "回答を受け取ったため、元のタスクを再開します。",

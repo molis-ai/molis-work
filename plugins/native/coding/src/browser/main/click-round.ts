@@ -1,6 +1,4 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData } from "../../model-data.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
@@ -52,14 +50,14 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
   if (!run || run.light) return;
-  const lastCmd = [...run.activity].reverse().find(item => (item.name === "run-command" || item.name === "start-command") && item.target);
-  if (!lastCmd) return;
+  const call = target.dataset.codingCheckCall;
+  if (!call) { status(page, uiText.text("coding.turn.redo-unavailable"), true); return; }
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent;
   const id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, joinMaterialText("rerun_checks\n\n", codingData("previous_check", { command: lastCmd.target })), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, continuation_line: uiText.text("coding.round.card.rerun-check") });
+    await startRound(page, id, undefined, intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: call, continuation_line: uiText.text("coding.round.card.rerun-check") });
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);
@@ -173,7 +171,7 @@ export function bindSkillRedo(page: Page) {
     const task = roundRequest(run), id = s.current;
     if (!task) { status(page, uiText.text("coding.turn.request-unavailable"), true); return; }
     s.sending = true; controls(page);
-    void startRound(page, id, task, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
+    void startRound(page, id, undefined, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
       { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
       .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
       .catch(error => status(page, errorMessage(error), true))

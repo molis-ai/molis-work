@@ -1461,7 +1461,8 @@
     "coding.server.answer-shape": "An answer isn’t valid for its question",
     "coding.server.answered": "The answer went to the one running the turn, which carries on with it.",
     "coding.server.answered-next": "Answered; the next turn has started and carries on with the task.",
-    "coding.server.answered-not-next": "Answered, but the next turn couldn’t start: {reason}. The answer waits in the queue; press “Continue from where it stopped” to start again.",
+    "coding.server.answered-not-next": "Your answer was accepted. {reason}. Check the session for updates.",
+    "coding.server.answer-followup-unknown": "We couldn’t confirm whether the next turn started",
     "coding.server.answers-shape": "The answers aren’t in a valid form",
     "coding.server.archived-edit": "The session is archived and can’t be changed",
     "coding.server.archived-run": "The session is archived and can’t run",
@@ -1880,6 +1881,7 @@
       }
     },
     "coding.server.invalid-material-offsets": "The material reference does not match the submitted text. Select the material again.",
+    "coding.turn.redo-unavailable": "This turn needs its original action or materials confirmed again. Start it again from the original control.",
     "coding.turn.request-unavailable": "The original task for this turn could not be verified. Enter it again.",
     "coding.turn.wait-ended": "Wait ended. Resuming the task.",
     "coding.turn.answer-received": "Answer received. Resuming the task.",

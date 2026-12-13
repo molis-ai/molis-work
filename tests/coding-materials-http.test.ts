@@ -136,10 +136,29 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     assert.deepEqual(taskboard.body.taskboard_plans, [], "mixed materials do not become fixed execution plans or crash their source filter");
     assert.deepEqual(taskboard.body.runs[0].frozen.text_materials, summary.frozen.text_materials);
 
+    const redo = { repeat_run_id: "run", auto_skills: false, intent: "discuss", workspace_id: "work", provider_id: "p", model_id: "m" };
+    const page = pieces.get("page:p1")!;
+    page.refuse = "不再供 Agent 使用";
+    const refused = await request("/runs", "POST", redo);
+    assert.equal(refused.body.code, "coding.material_unreadable");
+    assert.equal(refused.body.details.failed_materials[0].failure_kind, "forbidden");
+    assert.equal(starts.length, 1, "a stored round cannot bypass a revoked source");
+    assert.equal((await request()).body.draft, "保留草稿");
+    delete page.refuse;
+    assert.notEqual((await request("/runs", "POST", { ...redo, repeat_run_id: "missing" })).status, 200);
+    assert.equal(starts.length, 1, "a different run view does not establish a missing round");
+
     // Words the page sends with a pick are not the material: only what knowledge.read gives is.
     assert.equal((await start([{ ...pick("page", "p1", "伪造名称"), text: "伪造正文" }])).status, 200);
     assert.ok(!starts[1]!.text_materials?.some(item => item.text.includes("伪造正文") || item.title === "伪造名称"));
     assert.equal((await start([])).status, 200);
     assert.deepEqual(starts[2]!.text_materials, []);
+    assert.equal((await request("", "PATCH", { materials: [] })).status, 200);
+    assert.equal((await start([pick("page", "p1")])).status, 200, "a one-time pick is not a session selection");
+    const orphaned = await request("/runs", "POST", redo);
+    assert.equal(orphaned.status, 400);
+    assert.equal(starts.length, 4, "a run id alone cannot re-grant or skip the one-time pick");
+    assert.equal((await request("/runs", "POST", { ...redo, materials: [pick("page", "p1")] })).status, 200);
+    assert.equal(requestData(starts[4]!.text_materials![0]!.text, "knowledge.read").text, page.text);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

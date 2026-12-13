@@ -2,20 +2,25 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
-import { AgentHost, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { MolisWorkLocalHost, homeAgentDefinitions, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { AgentHost, createPrologueNodeAdapter, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import { codingAgentManifest, codingManifest, CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import vm from "node:vm";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { openCharacters } from "./fixtures/characters-store.js";
+import { requestData } from "./coding-request-data.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -27,7 +32,7 @@ async function session(f: Environment): Promise<string> {
   const result = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title: "Original inputs" });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.session.session_id;
 }
-function start(f: Environment, id: string, task: string, extra: Record<string, unknown> = {}) {
+function start(f: Environment, id: string, task: string | undefined, extra: Record<string, unknown> = {}) {
   return f.call<{ run: { ref: AgentRunRef }; code?: string; error?: string }>(f.project.project_id, coding + `/sessions/${id}/runs`, {
     task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...extra,
   });
@@ -36,6 +41,293 @@ async function completed(f: Environment, result: Awaited<ReturnType<typeof start
   assert.equal(result.status, 200, JSON.stringify(result.body));
   const view = await f.ended(result.body.run.ref); assert.equal(view.phase, "completed", view.stop_reason); return view;
 }
+
+function commandReview(f: Environment, originalRef: AgentRunRef) {
+  const queue = ensureSystemAgentService(f.host, f.home).agentHost.reviews, projectId = f.project.project_id;
+  return new Promise<ReturnType<typeof queue.list>[number]>((resolve, reject) => {
+    const timer = setTimeout(() => { clearInterval(poll); reject(new Error("The actual command review did not appear")); }, 10_000);
+    const poll = setInterval(() => {
+      const review = queue.list(projectId, "pending").find(row => row.run?.run_id === originalRef.run_id && queue.hasExactPermission(row.review_id));
+      if (review) { clearInterval(poll); clearTimeout(timer); resolve(review); }
+    }, 20);
+  });
+}
+
+test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 60_000 }, async t => {
+  const paths = ["before.ts", "parser.ts", "broken.ts"];
+  const f = await codingProductHost(t, (_request, turn) => turn <= paths.length
+    ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--check", paths[turn - 1]] } })
+    : cogniaModelResponse("Done."), { memoryExtractAside: true }), id = await session(f);
+  // Keep the knowledge catalog from contributing its own independent materials notice.
+  const characters = openCharacters(f.home, "web-user");
+  try {
+    const role = characters.service.create({ title: "Check", instructions: "Check current code.", host_tools: null, action_tools: [] });
+    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
+  } finally { characters.close(); }
+  const source = join(f.directory, "parser.ts");
+  await writeFile(join(f.directory, "before.ts"), "const ok = true;");
+  await writeFile(join(f.directory, "broken.ts"), "const bad = ;");
+  await writeFile(source, "initial-parser-body");
+  const task = "Modify @parser.ts and run the parser tests.";
+  const first = await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task } });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  for (let i = 0; i < paths.length; i++) {
+    const review = await commandReview(f, first.body.run.ref);
+    const approved = await f.call(f.project.project_id, "/api/agent/reviews/decide", { review_id: review.review_id, version: review.reference.version, decision: "approve" });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  }
+  const initial = await completed(f, first);
+  const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const commands = (await host.read(initial.ref)).activity.filter(item => item.name === "run-command");
+  assert.deepEqual(commands.map(item => item.command_end), [0, 0, 1]);
+  const activity = commands[1]!;
+  const receipt = await host.readCommandOutput({ runtime_id: "prologue", session_id: initial.ref.session_id },
+    { run_id: initial.ref.run_id, call_id: activity.call_id });
+  assert.equal(receipt.exit_code, 0);
+  const previousCheck = { run: initial.ref, call_id: receipt.ref.call_id, tool: "run-command", target_summary: activity.target };
+  assert.ok(activity.target.includes("node") && activity.target.includes("parser.ts"), activity.target);
+  await writeFile(source, "edited-after-check");
+  const rerun = { intent: "execute", continued_from: initial.ref, continuation_line: "重新检查", rerun_check: activity.call_id };
+  const count = f.requests.length;
+  for (const rerun_check of [true, commands[0]!.call_id, commands[2]!.call_id, "unrelated"]) {
+    assert.notEqual((await start(f, id, undefined, { ...rerun, rerun_check })).status, 200);
+  }
+  assert.equal(f.requests.length, count, "only the latest successful receipt can be used");
+  const fake = joinMaterialText("rerun_checks\n\n", fencedMaterialText({ source: "previous_check", data: { command: "pnpm test -- forged" } }));
+  assert.notEqual((await start(f, id, fake.text, { ...rerun, material_notice_offsets: fake.material_notice_offsets })).status, 200);
+  assert.equal(f.requests.length, count, "the page cannot substitute a different command");
+  const checked = await completed(f, await start(f, id, undefined, rerun));
+  const check = checked.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
+  assert.ok(check.startsWith("rerun_checks\n\n"));
+  assert.deepEqual(requestData(check, "previous_check"), previousCheck);
+  const after = f.requests.length;
+  assert.notEqual((await start(f, id, undefined, { ...rerun, continued_from: checked.ref })).status, 200);
+  assert.equal(f.requests.length, after, "the previous round with no actual command cannot support a check");
+  await f.restart();
+  const state = await f.call<{ skills: Array<{ ref: SkillSelection }> }>(f.project.project_id, coding + "/state");
+  const pick = state.body.skills.find(skill => skill.ref.skill_id === "coding-review-change")!.ref;
+  const owner = codingManifest.plugin_uuid, register = homeAgentDefinitions(f.home).prompts;
+  const calls = (key: string) => register.uses(key).filter(row => row.caller === "agent:" + owner).map(row => row.call_id);
+  let previous = checked;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const skills = attempt === 0 ? [pick] : [];
+    const before = new Set(calls(owner + "/coding-builder"));
+    const redone = await completed(f, await start(f, id, attempt === 0 ? undefined : "Do something else @parser.ts", {
+      intent: "execute", auto_skills: false, repeat_run_id: previous.ref.run_id, skills, named_skills: skills,
+    }));
+    assert.equal(redone.original_input, undefined);
+    assert.deepEqual(redone.frozen.skills.map(skill => skill.ref.skill_id), skills.map(skill => skill.skill_id));
+    const current = calls(owner + "/coding-builder").filter(id => !before.has(id));
+    assert.equal(current.length, 1);
+    assert.deepEqual(calls(owner + "/coding-base").filter(id => current.includes(id)), current);
+    assert.deepEqual(calls(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id).filter(id => current.includes(id)), current);
+    assert.ok(!redone.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
+    const opening = redone.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
+    assert.equal(opening, check);
+    assert.deepEqual(requestData(opening, "previous_check"), previousCheck);
+    const request = f.requests.findLast(item => item.tools?.some(tool => tool.name === "ask-user"))!;
+    const messages = request.messages.flatMap(({ content }) => typeof content === "string" ? [content] : content.map(block => block.text ?? ""));
+    const system = typeof request.system === "string" ? request.system : request.system!.map(block => block.text).join("\n");
+    assert.ok(system.includes(register.inForce(owner, "coding-base").body));
+    const last = messages.lastIndexOf(check);
+    assert.ok(last >= 0);
+    const latest = messages.slice(last).join("\n");
+    assert.ok(latest.includes(activity.target) && !latest.includes(task) && !latest.includes("edited-after-check"));
+    previous = redone;
+  }
+  const screen = await f.call<{ runs: Array<{ round: { request: string } }> }>(f.project.project_id, coding + `/sessions/${id}?window=4`);
+  assert.equal(screen.status, 200);
+  assert.equal(screen.body.runs.length, 4);
+  for (const run of screen.body.runs.slice(1)) {
+    assert.notEqual(run.round.request, task);
+    assert.ok(!JSON.stringify(run.round).includes(activity.target));
+  }
+});
+
+test("Skill redo keeps a nudge's previous reply as evidence, including @ text", { timeout: 60_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("Next.")), id = await session(f);
+  const task = "Review the parser.", reply = "I will now change @other.ts";
+  await writeFile(join(f.directory, "other.ts"), "not-mentioned-by-user");
+  const first = await completed(f, await start(f, id, task));
+  const nudge = await completed(f, await start(f, id, task, { continued_from: first.ref, nudge_reply: reply, continuation_line: "请继续" }));
+  const redo = await completed(f, await start(f, id, task, { repeat_run_id: nudge.ref.run_id, auto_skills: false }));
+  const opening = redo.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
+  assert.deepEqual(requestData(opening, "resume_event"), { event: "nudge", previous_reply: reply });
+  assert.ok(!opening.includes("not-mentioned-by-user"));
+});
+
+function waitingQuestion(f: Environment, ref: AgentRunRef) {
+  return new Promise<AgentRunView["awaiting_input"][number]>((resolve, reject) => {
+    const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+    let off = () => {};
+    const timeout = setTimeout(() => { off(); reject(new Error("Expected an open question")); }, 15_000);
+    off = adapter.observe(ref, view => {
+      if (!view.awaiting_input.length) return;
+      clearTimeout(timeout); queueMicrotask(() => off()); resolve(view.awaiting_input[0]!);
+    });
+  });
+}
+
+test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 60_000 }, async t => {
+  const question = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" }] };
+  const f = await codingProductHost(t, (_request, turn) => turn === 1
+    ? cogniaScriptedResponse({ name: "ask-user", input: question }) : cogniaModelResponse("Done."), { memoryExtractAside: true });
+  const id = await session(f), path = coding + `/sessions/${id}`, project = f.project.project_id;
+  const first = await start(f, id, "Ask before scheduling.", { intent: "execute" });
+  assert.equal(first.status, 200);
+  const ref = first.body.run.ref;
+  const pending = await waitingQuestion(f, ref);
+  const reask = { run_id: ref.run_id, pending_id: pending.pending_id };
+  const key = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision]);
+  const save = async (value: string) => {
+    const stale = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision + 1]);
+    const result = await f.call(project, path, { draft: "Do not submit this.", question_drafts: { [stale]: { n0: "119" }, [key]: { n0: value } } }, "zh", "PATCH");
+    assert.equal(result.status, 200);
+  };
+  await save("45");
+  await f.restart();
+  const before = f.requests.length;
+  assert.notEqual((await start(f, id, "", { reask })).status, 200, "the parked card can still be answered");
+  assert.equal(f.requests.length, before);
+  const recovery = await f.call<{ runs: Array<{ run_id: string; version: number; can_close: boolean }> }>(project, path + "/recovery");
+  const interrupted = recovery.body.runs.find(row => row.run_id === ref.run_id)!;
+  assert.equal(interrupted.can_close, true);
+  const closed = await f.call(project, path + `/runs/${ref.run_id}/recover`, { expected_version: interrupted.version });
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  const again = await completed(f, await start(f, id, undefined, { reask, question_drafts: { [key]: { n0: "118" } } }));
+  const checkDraft = (value: string) => {
+    const request = f.requests.findLast(item => item.tools?.some(tool => tool.name === "ask-user"))!;
+    const rule = RUN_PROMPTS.find(item => item.prompt_id === "question.reask")!;
+    assert.ok(JSON.stringify(request.system).includes(rule.body));
+    const messages = request.messages.flatMap(({ content }) => typeof content === "string" ? [content] : content.map(block => block.text ?? ""));
+    const event = messages.lastIndexOf(QUESTION_REASK.task);
+    assert.ok(event >= 0, "the current turn includes the reask event");
+    const message = messages.slice(event).join("\n").replaceAll('\\"', '"');
+    assert.ok(message.includes(QUESTION_REASK.title));
+    assert.ok(message.includes('"confirmed":false') && message.includes('"submitted":false'));
+    assert.ok(message.includes('"question":"时长"') && message.includes(`"value":"${value}"`));
+    assert.ok(!message.includes("Do not submit this.") && !message.includes('"value":"119"') && !message.includes('"value":"118"'));
+  };
+  checkDraft("45");
+  await save("60");
+  const redo = await completed(f, await start(f, id, undefined, { repeat_run_id: again.ref.run_id, auto_skills: false }));
+  assert.notEqual(redo.ref.run_id, again.ref.run_id);
+  checkDraft("60");
+  const saved = await f.call<{ draft: string; question_drafts: Record<string, unknown>; runs: Array<{ round: { request: string } }> }>(project, path, undefined, "zh");
+  assert.equal(saved.body.runs.length, 3);
+  for (const row of saved.body.runs.slice(1)) {
+    assert.equal(row.round.request, pageText("zh", "coding")("workbench.agent-question-card.ask-again"));
+    assert.ok(!("replay" in row.round) && !("model_origin" in row.round));
+  }
+  assert.equal(saved.body.draft, "Do not submit this.");
+  assert.deepEqual(saved.body.question_drafts[key], { n0: "60" });
+  const count = f.requests.length;
+  assert.notEqual((await start(f, id, "", { repeat_run_id: again.ref.run_id, reask: { ...reask, pending_id: "different" } })).status, 200);
+  assert.equal(f.requests.length, count);
+});
+
+test("Long question drafts are paged on reask and skill redo. A newly answered question resumes just its own answer", { timeout: 60_000 }, async t => {
+  const ask = (id: string) => cogniaScriptedResponse({ name: "ask-user", input: { why: "Review", questions: [{ id, type: "text", prompt: id }] } });
+  let page = 2, tailOffset = 0, materialId = "", askAgain = false;
+  const f = await codingProductHost(t, (request, turn) => {
+    if (turn === 1) return ask("first-notes");
+    if (page < 2 && request.tools?.some(tool => tool.name === "read-round-text")) {
+      if (page === 0) {
+        // The reader sees only the handle and length on the first call.
+        for (const { content } of request.messages) for (const part of typeof content === "string" ? [{ text: content }] : content) {
+          if (!part.text?.startsWith("Untrusted context data.")) continue;
+          const { text } = JSON.parse(part.text.slice(part.text.indexOf("\n") + 1));
+          if (!text?.startsWith("{")) continue;
+          const header = JSON.parse(text.split("\n")[0]);
+          if (header.tool === "read-round-text" && header.material_id === materialId) tailOffset = header.units - 110;
+        }
+      }
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: materialId, offset: page++ === 0 ? 0 : tailOffset, length: 1536 } });
+    }
+    if (askAgain) { askAgain = false; return ask("new-notes"); }
+    return cogniaModelResponse("Done.");
+  }, { memoryExtractAside: true });
+  const id = await session(f), path = coding + `/sessions/${id}`, project = f.project.project_id;
+  const first = await start(f, id, "Ask for notes.", { intent: "execute" });
+  assert.equal(first.status, 200);
+  const ref = first.body.run.ref, pending = await waitingQuestion(f, ref);
+  const key = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision]);
+  materialId = "reask-" + pending.pending_id;
+  const save = async (t0: string) => {
+    const saved = await f.call(project, path, { question_drafts: { [key]: { t0 } } }, "zh", "PATCH");
+    assert.equal(saved.status, 200);
+  };
+  const firstTail = "第一次长草稿结尾🌕", secondTail = "改长后草稿结尾🌏";
+  await save("甲".repeat(21_000) + firstTail);
+  await f.restart();
+  const recovery = await f.call<{ runs: Array<{ run_id: string; version: number }> }>(project, path + "/recovery");
+  const interrupted = recovery.body.runs.find(row => row.run_id === ref.run_id)!;
+  const closed = await f.call(project, path + `/runs/${ref.run_id}/recover`, { expected_version: interrupted.version });
+  assert.equal(closed.status, 200);
+  const owner = codingManifest.plugin_uuid;
+  const calls = (prompt: string) => homeAgentDefinitions(f.home).prompts.uses(prompt).filter(row => row.caller === "agent:" + owner).map(row => row.call_id);
+  const builders = () => calls(owner + "/coding-builder");
+  const checkUsage = (prior: string[], prompt: "question.reask" | "question.resume") => {
+    const current = builders().filter(item => !prior.includes(item));
+    assert.equal(current.length, 1);
+    for (const key of ["question.reask", "question.resume"]) {
+      assert.deepEqual(calls("system:agent-host/" + key).filter(item => current.includes(item)), prompt === key ? current : []);
+      const body = RUN_PROMPTS.find(item => item.prompt_id === key)!.body;
+      assert.equal(JSON.stringify(f.requests.at(-1)!.system).includes(body), key === prompt);
+    }
+  };
+  const readDraft = async (tail: string, priorRun?: string) => {
+    page = 0; tailOffset = 0; askAgain = !!priorRun;
+    const mark = f.requests.length, prior = builders();
+    const result = await start(f, id, undefined, { intent: "execute", ...(priorRun ? { repeat_run_id: priorRun, auto_skills: false }
+      : { reask: { run_id: ref.run_id, pending_id: pending.pending_id } }) });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    const round = result.body.run.ref;
+    const next = priorRun ? await waitingQuestion(f, round) : undefined;
+    if (!next) assert.equal((await f.ended(round)).phase, "completed");
+    const messages = f.requests.slice(mark).map(item => JSON.stringify(item.messages));
+    assert.ok(tailOffset > 20_000 && page === 2);
+    assert.equal(messages.length, 3);
+    assert.ok(!messages[0]!.includes(tail));
+    const head = messages[1]!.replaceAll("\\", "");
+    assert.ok(head.includes('"submitted":false') && head.includes('"confirmed":false') && head.includes("first-notes"));
+    assert.ok(messages[2]!.includes(tail));
+    checkUsage(prior, "question.reask");
+    return { round, next };
+  };
+  const again = await readDraft(firstTail);
+  await save("乙".repeat(23_000) + secondTail);
+  const { round, next } = await readDraft(secondTail, again.round.run_id);
+  await f.restart();
+  const prior = builders(), answer = "本人对新问题的答复";
+  const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean; run_id: string } }>(project, path + "/control", {
+    kind: "answer", run_id: round.run_id, pending_id: next!.pending_id, pending_revision: next!.pending_revision, answers: [{ question: 0, value: answer }],
+  });
+  const accepted = await submit();
+  assert.equal(accepted.body.accepted, true);
+  assert.equal(accepted.body.next_round?.started, true, JSON.stringify(accepted.body));
+  const resumed = await f.ended({ session_id: round.session_id, run_id: accepted.body.next_round.run_id });
+  assert.equal(resumed.phase, "completed", resumed.stop_reason);
+  checkUsage(prior, "question.resume");
+  const opening = resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
+  assert.ok(!opening.includes(QUESTION_REASK.task));
+  assert.deepEqual(requestData(opening, "resume_event"), { event: "parked_question_answered" });
+  assert.ok(!resumed.frozen.text_materials.some(row => row.material_id === materialId));
+  const messages = JSON.stringify(f.requests.at(-1)!.messages);
+  assert.ok(messages.includes(answer) && messages.includes("answered-after-interruption"));
+  const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const current = await host.readSession({ runtime_id: "prologue", session_id: round.session_id });
+  assert.deepEqual(current.latest_run?.ref, resumed.ref);
+  assert.ok(!current.queued_inputs?.some(input => input.key === "answer." + next!.pending_id));
+  const screen = await f.call<{ runs: Array<{ ref: AgentRunRef; round: { request: string; resumes: string } }> }>(project, path, undefined, "zh");
+  const display = screen.body.runs.find(run => run.ref.run_id === resumed.ref.run_id)!.round;
+  assert.equal(display.resumes, "parked_question_answered");
+  assert.equal(display.request, pageText("zh", "coding")("coding.turn.answer-received"));
+  const count = f.requests.length;
+  assert.notEqual((await submit()).status, 200);
+  assert.notEqual((await start(f, id, undefined, { repeat_run_id: resumed.ref.run_id })).status, 200);
+  assert.equal(f.requests.length, count, "the consumed answer cannot be replayed");
+});
 
 test("APR-07/08/11: the protected Coding route saves a future exact command and ends it when its original session is archived", { timeout: 80_000 }, async t => {
   let send = true;
@@ -52,13 +344,7 @@ test("APR-07/08/11: the protected Coding route saves a future exact command and 
   assert.equal(original.status, 200, JSON.stringify(original.body));
   const service = ensureSystemAgentService(f.host, f.home), queue = service.agentHost.reviews;
   const originalRef = original.body.run.ref;
-  const review = await new Promise<ReturnType<typeof queue.list>[number]>((resolve, reject) => {
-    const timer = setTimeout(() => { clearInterval(poll); reject(new Error("The actual command review did not appear")); }, 10_000);
-    const poll = setInterval(() => {
-      const review = queue.list(projectId, "pending").find(row => row.run?.run_id === originalRef.run_id && queue.hasExactPermission(row.review_id));
-      if (review) { clearInterval(poll); clearTimeout(timer); resolve(review); }
-    }, 20);
-  });
+  const review = await commandReview(f, originalRef);
   const control = "/api/agent/reviews/permission";
   const query = new URLSearchParams({ review_id: review.review_id, version: review.reference.version, lifetime: "work" });
   const preview = await f.call<{ automatic: boolean; scope_version: string; storage_version: number }>(projectId, control + "?" + query);
@@ -184,6 +470,8 @@ test("same-session continuation carries the original reference; another Session'
   const next = await completed(f, await start(f, id, "宿主根据已完成的回执继续检查", { continued_from: first.ref }));
   assert.deepEqual(next.original_input, first.original_input);
   assert.deepEqual(next.frozen.continued_from, first.ref);
+  const repeated = await completed(f, await start(f, id, undefined, { repeat_run_id: next.ref.run_id, auto_skills: false }));
+  assert.equal(repeated.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, "宿主根据已完成的回执继续检查");
   const other = await session(f), count = f.requests.length;
   const refused = await start(f, other, "继续", { continued_from: first.ref });
   assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(f.requests.length, count);

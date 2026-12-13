@@ -14,6 +14,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { pageText } from "./fixtures/page-text.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -341,10 +342,19 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   const unrequested = await start(await open(), { task: "Summarize the title.", material }, false);
   assert.ok(!unrequested.messages[0]!.includes("handover-last-line"));
   read = true;
-  const requested = await start(await open(), { task: "Read the handover.", material }, true);
+  const separate = await open();
+  const requested = await start(separate, { task: "Read the handover.", material }, true);
   assert.ok(!requested.messages[0]!.includes("handover-last-line"));
   assert.ok(requested.messages.at(-1)!.includes("handover-last-line"));
   assert.equal(requested.messages.at(-1)!.split(MATERIALS_NOTICE.body).length, 2, "a handover arrives with just its own fence");
+  const beforeRedo = f.requests.length;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const refusal = await f.call<{ error: string }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${separate}/runs`,
+      { repeat_run_id: requested.run_id, auto_skills: false, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
+    assert.equal(refusal.status, 400);
+    assert.equal(refusal.body.error, pageText(locale, "coding")("coding.turn.redo-unavailable"));
+  }
+  assert.equal(f.requests.length, beforeRedo, "a separate handover cannot be skipped or silently reused by run id");
 });
 
 test("Long Goal and earlier words reach the directory reader in full, counting a notice only after its page is read", { timeout: 90_000 }, async t => {

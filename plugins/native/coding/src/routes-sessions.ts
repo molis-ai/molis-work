@@ -280,6 +280,15 @@ const ROUTES: RouteMaker[] = [
         // Only the activation's own wake loop can supply a stored origin or a wait outcome.
         if (body.resumes !== undefined)
           throw codingFailure("coding.server.no-run-record");
+        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from || body.nudge_reply !== undefined
+          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
+          || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
+          || body.executor_material !== undefined || body.resume_answer !== undefined))
+          throw codingFailure("coding.server.no-run-record");
+        // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
+        if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
+          "origin_task", "reask", "nudge_reply", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          throw codingFailure("coding.turn.redo-unavailable");
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
           if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
@@ -431,13 +440,12 @@ const ROUTES: RouteMaker[] = [
         throw error;
       });
       if (control.kind !== "answer") return { accepted: true };
-      // The answer's receipt, in the words the page shows. A round parked at a restart ended with the answer; the next round
-      // takes it from the session's queue, or, refused, it waits there for 「从断点继续」.
+      // The answer was accepted. A missing follow-up receipt cannot establish what is still queued.
       const say = codingText;
       if (!question?.parked || body.continue_after_answer === false) return { accepted: true, message: say("coding.server.answered") };
       const next = busy.has(record.session_id) ? { started: false as const, reason: say("coding.server.submitting") } : await (async () => {
         busy.add(record.session_id);
-        try { return await roundAfterParkedAnswer(a, record, session, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
+        try { return await roundAfterParkedAnswer(a, record, session, run.run_id, control.pending_id, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
       })();
       return { accepted: true, next_round: next,
         message: next.started ? say("coding.server.answered-next") : say("coding.server.answered-not-next", { reason: next.reason }) };

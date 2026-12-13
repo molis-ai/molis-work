@@ -195,20 +195,21 @@ test("D5: Coding re-asks only a closed question of a run of this session, with t
   const api = (answerable: boolean) => ({ invoke: async (capability: { capability_id: string }) => capability.capability_id === "agent.session.read"
     ? { runs: [{ session_id: "rt-1", run_id: "run-1" }] }
     : { awaiting_input: [{ ...question, answerable, ...(answerable ? {} : { unavailable_reason: "这条问题已过期，不能提交原答案" }) }] } }) as never;
-  const storage = new Map([["question-drafts:s1", JSON.stringify({ [JSON.stringify(["run-1", "p1", 1])]: { n0: "45" } })]]);
-  const context = { services: { storage: { get: (key: string) => storage.get(key) } } } as never;
+  const drafts = { [JSON.stringify(["run-1", "p1", 1])]: { n0: "45" } };
   const record = { session_id: "s1", runtime_id: "prologue", runtime_session_id: "rt-1" } as never;
   const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
-  const material = await codingReaskMaterial(context, record, { run_id: "run-1", pending_id: "p1" }, api(false));
+  const { reference, material } = await codingReaskMaterial(drafts, record, { run_id: "run-1", pending_id: "p1" }, api(false));
+  assert.deepEqual(reference, { run_id: "run-1", pending_id: "p1", pending_revision: 1 });
+  await assert.rejects(codingReaskMaterial(drafts, record, { ...reference, pending_revision: 2 }, api(false)), refused("coding.reask_question_gone"));
   assert.equal(material.title, QUESTION_REASK.title, "the same material the Assistant's round carries");
   assert.deepEqual(JSON.parse(material.text), { source: "question-draft", question: "约复盘会", status: "这条问题已过期，不能提交原答案",
     confirmed: false, submitted: false, answers: [{ question: "时长", answer: { value: "45", unit: "分钟" } }] });
-  await assert.rejects(codingReaskMaterial(context, record, { run_id: "run-1", pending_id: "p1" }, api(true)), refused("coding.reask_question_open"), "an open question is answered, not asked again");
-  await assert.rejects(codingReaskMaterial(context, record, { run_id: "run-of-another-session", pending_id: "p1" }, api(false)), refused("coding.reask_not_this_session"), "another session's question is refused");
-  await assert.rejects(codingReaskMaterial(context, { ...(record as object), runtime_session_id: null } as never, { run_id: "run-1", pending_id: "p1" }, api(false)), refused("coding.reask_not_this_session"));
-  await assert.rejects(codingReaskMaterial(context, record, { run_id: "run-1", pending_id: "gone" }, api(false)), refused("coding.reask_question_gone"));
-  await assert.rejects(codingReaskMaterial(context, record, { run_id: 1 }, api(false)), refused("coding.reask_invalid"));
+  await assert.rejects(codingReaskMaterial(drafts, record, { run_id: "run-1", pending_id: "p1" }, api(true)), refused("coding.reask_question_open"), "an open question is answered, not asked again");
+  await assert.rejects(codingReaskMaterial(drafts, record, { run_id: "run-of-another-session", pending_id: "p1" }, api(false)), refused("coding.reask_not_this_session"), "another session's question is refused");
+  await assert.rejects(codingReaskMaterial(drafts, { ...(record as object), runtime_session_id: null } as never, { run_id: "run-1", pending_id: "p1" }, api(false)), refused("coding.reask_not_this_session"));
+  await assert.rejects(codingReaskMaterial(drafts, record, { run_id: "run-1", pending_id: "gone" }, api(false)), refused("coding.reask_question_gone"));
+  await assert.rejects(codingReaskMaterial(drafts, record, { run_id: 1 }, api(false)), refused("coding.reask_invalid"));
 });
 
 test("D5: the draft goes into the material whole, however long (decision 91)", () => {

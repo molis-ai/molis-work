@@ -223,6 +223,11 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start()).body.existing, true);assert.equal(starts.length, 1, "lost-response retry does not start a second Run");
     await server.release(store);store.close();store = new LocalProjectDatabase(dbPath);
     assert.deepEqual((await request("/plan")).body.plan, localFixed);assert.equal((await start()).body.existing, true);
+    const redo = (run: string) => start({ plan_revision: undefined, plan_version_uuid: undefined, repeat_run_id: run, auto_skills: false });
+    const blocked = await redo("execute-1");
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.error, pageText("zh", "coding")("coding.turn.redo-unavailable"));
+    assert.equal(starts.length, 1, "a skill redo cannot detach execution from the confirmed plan or its board");
     const adjusted = { ...content, title: "新计划", change_reason: "增加边界检查", blockers: "尚缺折扣约定" };
     response = await request("/plan", "POST", { expected_revision: 1, content: adjusted });assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(response.body.plan.revision, 2);
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 2 })).status, 400);
@@ -237,6 +242,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.deepEqual(starts[1].material_notice_offsets, ["检查并修复边界\n\n".length, starts[0].task.length + 2]);
     assert.deepEqual(requestData(starts[1].task.slice(0, starts[1].material_notice_offsets![1]! - 2), "planning_notes"), ["追加检查中文标点。"]);
     assert.ok(starts[1].task.startsWith("检查并修复边界"));assert.ok(starts[1].task.includes(parallel.writer_assignments[0].task));
+    assert.equal((await redo("execute-2")).status, 400, "a writer assignment cannot be redone as an ordinary turn");
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
     assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`, "GET", undefined, "other")).status, 400);

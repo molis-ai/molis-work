@@ -4,10 +4,10 @@
 
 ## 开工对账
 
-- 复查点 `dc81bfbf43`（#3064），首轮同步到 `737275347d`。#3131 只合入认领文字，#3135 为在途认领。两者都不作为产品交付或依赖解锁依据。未动主检出、真实 Home、vendor、上游、CI 和交付状态表。
+- 复查点 `dc81bfbf43`（#3064），首轮同步到 `737275347d`，后续复查以 `e613075dfe`（#3179）为准。#3131 只合入认领文字，#3135 为在途认领。两者都不作为产品交付或依赖解锁依据。未动主检出、真实 Home、vendor、上游、CI 和交付状态表。
 - #3064 已有 `horizontal/prompts` 登记、正文指纹、改写与权限、Manifest 声明和语言策略。逐次核对实际消费，继续沿用同一套改写和登记。#2951 已承接第一个 Prompt 保存限制，项目上手长笔记已有 113 A2-b 的保留与重试路径。
 - 平台按决定 86 走 Mode L。2a 管 Skill 文件到轮次、角色正文、工作策略和语言。2c 管余下模型文字、组合、用量与登记校验。#3111 与并行 127-4 的界面改动保留，平台不承担全站界面治理。#3119 的 Pages 和讨论修复照保留。
-- 2b 按单插件分开。111-1 已合入 #3062、#3075、#3092。91-0c 已合入 #3152。按 #3166 复核，Pages、Feed 与 Inbox 文稿入口已解除前置，仍逐个核验。91-4 未见已接手 Coding 剩余提示词的交付，归 2b(Coding)。2a 改到这些插件仅为统一方法合同和点名的正文。旧建插件设计师已退役，现役入口在 plugin-studio 的 builder 与 reviewer。Goals 只走划选步骤建议。
+- 2b 按单插件分开。111-1 已合入 #3062、#3075、#3092。91-0c 已合入 #3152。按上面的前置复核，Pages、Feed 与 Inbox 文稿入口已解除前置，仍逐个核验。91-4 未见已接手 Coding 剩余提示词的交付，归 2b(Coding)。2a 改到这些插件仅为统一方法合同和点名的正文。旧建插件设计师已退役，现役入口在 plugin-studio 的 builder 与 reviewer。Goals 只走划选步骤建议。
 - 交接顺序按各批依赖表。只有 2a、2c 实际合入才解除对本批核心的等待。91-2、62-1A 的其他前置仍有效。没有用登记测试代替请求、行为或本人验收。
 
 ## 2a 交接
@@ -42,11 +42,41 @@
 | 权限和计数 | `horizontal/prompts/src/register.ts` 按所有者、ID 和当前实例取正文。`horizontal/agent-host/src/model-dispatch.ts` 在发送边界记账。用 `PromptRegister.uses(key)` 对应 `prompt_calls` 的 `caller`、`call_id`、`hash`、`user_revision` 和时间，核对同一次逻辑调用的组合与实际读取，无需把原文写入日志 | `prompt-use-dispatch`、`agent-start-authority`、`security-invariants-protected-prompts`、`security-invariants-prompt-commands` |
 
 - 选中文字时，工作台先用稳定键和原文请求 `contextual.next`，显示阶段按候选键取词。`tests/contextual-selection.e2e.test.ts` 在隔离浏览器从编辑器真实选中词语，经本地 SDK 回环到推荐高亮，检查改写三语共用、恢复和预览零写入。
+- Shelf 通过 `modules/shelf/src/surface/ai.ts` 将共享前言、合成规则和所选篇幅分开。两个合成选项保留独立改写，翻译目标仍为英、中、日、韩。`shelf-ai-host` 逐项核对前言、篇幅与生效版本。原文引用、结构化提取、脱敏、格式转换和指定目标的翻译均按具体合同使用 `none`。有用户可读内容的结构化回答仍可使用 `follow`。
+- 组装预算统一使用回复语言模板预留位置，最终请求再按实发文本校验窗口。`prologue-inference-native` 用接近边界的长正文核对三语是否一致选择按需读取。`prologue-subagent-conversation`、`coding-composer-materials` 验证子任务和补充原件。改写超过预算不丢字，若固定指令、最小读页与输出保留合计仍超窗，明确失败。
 - 声明的默认判断保留原生 TypeSafe 的问题和选项。宿主用声明者与规则键给 `state` 标来源，在同次实际派发登记资料提示。个人自建规则按本人原文和原生输入调用。`tests/agent-definitions.test.ts` 和 `tests/typesafe-inference-port.test.ts` 同验两条路径。
 
 ### 核对口径
 
-- 本地集成检出 `6a54e3b05e` 的清单含 45 个打包集成 Manifest、21 个运行定义（含 Shelf）。登记后逐键取回 280 段宿主正文、58 段插件声明正文和 2 段场景规则，共 340 个键。14 个运行定义声明了 Prompt，另有 9 个原生方法。清单含 639 个动作，其中 428 个声明对 Agent 开放。数字只说明这一版实际装载范围，不能代替请求或权限测试。
+- 本地集成检出 `00fbe6573c` 的清单含 45 个打包集成 Manifest、21 个运行定义（含 Shelf）。登记后逐键取回 319 段宿主正文、58 段插件声明正文和 2 段场景规则，共 379 个键，含 291 个内部键、88 个可改写键。14 个运行定义声明了 Prompt，另有 9 个原生方法。清单含 639 个动作，其中 428 个声明对 Agent 开放。数字只说明这一版实际装载范围，不能代替请求或权限测试。
 - `tests/prompt-registration.test.ts` 把待迁调用、退役来源和低层适配点分开核对。2c 作为单独交付仍保留未叠加插件的逐调用记录。各插件移除本插件的记录，合在一起时只保留仍有旧调用的行。`src/prompts.ts`、插件名称或某个目录本身都不能作为豁免理由。
 - 决定 84 R-03 仍覆盖助理与 Coding 的 `ending-review`（62-4A）、Schedule 旧角色和唤醒入口（125-4）、记忆旧匹配（116-2）、角色原生执行（117-10）、`coding.history-summary`（115-2A）、`onboarding.notes` 和 `onboarding.proposal`（118-2）、`shelf.shortcut`（119-3）。消失的资产不保留占位。当前压缩协议留给 62-1A 更换。Shelf 配方和场景方法转 Skill 归 127-3。
 - `work-policies`、`assistant-business-gateway`、`coding-step-claims` 和 `prologue-work-waits` 分别覆盖真实发送、讨论后授权与纠偏、父子交接和等待。脚本预设模型下一步，能检查权限、轮次、反馈和实际副作用。真模型会不会独立作出相同选择、一骏本人体验是否认可，需要分别验收。
+
+## 2b 按插件交接
+
+每个插件单独复查、提交和交付。下表在原有登记和工具权限上验消费端。除 Agent 角色及场景规则外，插件以 Manifest 和包内正文向宿主声明。宿主通过 `plugin-instructions.ts` 校验当前实例，按 UUID 与提示词键取生效改写。插件通过 `PluginModelClient.complete` 或已登记的 Agent 动作发送。模型接收的资料不决定执行权限。
+
+| 插件 | 用户入口与效果 | 调用与复验（测试文件名省略 `.test.ts`） |
+| --- | --- | --- |
+| Coding | 会话角色和四个方法，自动目录标题来自显示词条。续跑、历史、手动纠偏、计划与补充保留原文和来源。提交及会话标题按结构化结果采用 | `roles.ts`、`material-labels.ts`、`drafts.ts`、宿主 `model-draft.ts`。复验 `coding-auto-skills`、`coding-skill-labels.e2e`、`coding-original-inputs`、`coding-commit-draft`、`coding-session-title` |
+| Cognia | 提问与证据分别发送。没有可核验引用时仍保留回答并标识未附出处 | `ai.ts`、`plugin.ts`。复验 `cognia-ai`、`cognia-prologue`、`cognia-review.e2e` |
+| Dataset | 在打开的表里命名一列。只交付命名要求，不附上表的内容。超长要求可读到末句 | `actions.ts`。复验 `dataset-column.e2e`、`dataset-actions` |
+| Feed | 信息计划与收件箱准入各用自己的声明，保留询问结果和项目资料边界 | `information-plan.ts`、`scenes.ts`。复验 `feed-prompts`、`feed-inbox-pages-loop` |
+| Form | 生成题目、回答追问，保存失败后重试同一份答案。公开的 `PluginModelRetry.recheck` 只复核原结果，原调用的 `validateResult` 仍不能跨动作使用。换人、换项目、换插件或换模型绑定均不能沿用旧结果 | `drafting.ts`、`actions.ts`、`content-actions.ts`。复验 `plugin-model-retry`、`form-draft-binding`、`form-draft-retry`、`form-actions.e2e` |
+| Goals | 划选后提议目标步骤，确认前不落盘。没有恢复已退役的工作提示词 | `split-steps.ts`。复验 `goals-prompts` |
+| Inbox | 先核查、整理成文稿和自写要求能区分。未编辑只记按钮选择，手动改过就保留原文，哪怕与某语言的预填相同。失败后打开不重新付费调用 | `src/browser/client.ts` 和 `scenes.ts`。复验 `inbox-prepared-pages`、`inbox-pages-recovery.e2e` |
+| Issues | 草稿命名以原始描述和可用图片为据。编辑时的建议不直接保存，手动抢先保存不多写一条 | `naming.ts`。复验 `issue-naming` |
+| Lingguang | 选中灵感、旧对话和新问题分别交付。取消后不留半轮 | `actions.ts`。复验 `lingguang-actions`、`host-configured-text` |
+| Pages | 写作预览保留编辑语言。合成文档和收件箱材料走同一生成动作。失败后复看，内置原因跟随当前语言，外部诊断维持原文 | `ai-run.ts`、`fragment-offers.ts`、`generate.ts`、`store-generations.ts`。复验 `pages-prompts`、`pages-generation-lease`、`inbox-pages-recovery.e2e` |
+| PPT | 用选择的文字或文档生成大纲并打开幻灯片。提供者重名时保留选中的读取来源 | `actions.ts`。复验 `ppt-outline.e2e`、`ppt-actions` |
+| Todo | 普通整理只读 basic。整理师先读当前 basic，再加当前 organizer。本人选择的角色和日期阅读分别解析，候选由人审阅 | `organize-actions.ts`、`roles.ts`、`date-actions.ts`。复验 `todo-prompts`、`todo-organize`、`todo.e2e` |
+| Workflows | 资料与本人交接要求分开，一次交接落一个结果，恢复复用已经保存的内容 | `model.ts`。复验 `workflows-ai.e2e`、`workflows-handoff-idempotency` |
+
+其余原生插件 Diff、Git、Images、Jelly、Risk、Work Brief 没有独立的模型提示词声明。分别核对动作的英文说明、参数、身份和可见性，Risk 另有原生方法。Schedule 核对仍在使用的工具通道，旧角色与唤醒留给 125-4。打包集成走同一 Manifest 盘点。动作目录上的可用性仍由实际调用者、空间、审批和统一权限服务决定。可用 `action-catalog-wording`、`prologue-tool-declaration`、`kit-tools.e2e` 对照目录、请求和人看到的标题。
+
+### 复查时的判断方法
+
+1. 在隔离 Home 打开对应入口。设置里给一段可改写正文加独有的末句。用同一用户、三种界面语言和相同任务查看模型回环请求与可见结果，换实例再复核。重置后检查新请求、缓存和实际写入。内部规则只检查其声明、派发与拒绝，不能用改写接口试填。
+2. 用 `PromptRegister.uses(key, PROMPT_USES_KEPT)` 取得保留窗口内的调用号和正文指纹。省略第二个参数只看最近一部分。用同一键定位记录，按 `call_id` 对照同次调用的其他指令。只查目录、预览、缓存命中、未发送就取消或拒绝都应没有新记录。真实网络请求已发出后失败仍有一笔。一个逻辑调用可有多个工具续轮，重试不能重记同一段。团队模型要复核成员仍有权接收。不要把原文、账号、路径或凭据写进日志。
+3. 在隔离浏览器中切换深浅色、窄屏与桌面。用同一条资料分别试默认操作和手动编辑后恢复。先检查原文、按钮和未写入，再由明确操作触发后续生成。电脑操控使用模拟驱动复查同名不同角色、明确拒绝和部分成功。真实设备和真实模型效果另行确认。

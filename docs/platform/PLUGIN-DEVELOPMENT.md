@@ -571,7 +571,9 @@ const accounts = {
 
 有多项输入的密钥在 `card.credential` 声明分隔符 `separator` 和每一项的 `role`。站点是 `site`，用户名是 `username`，最后的 `secret` 保留其中的分隔符。额外的客户端键使用 `{ header: "x-api-key", query: "client_id" }`。应用凭据的 `exchange` 用 `url`、`username`、`secret` 和 `result` 指明交换地址、两个参数名和令牌字段名。指定 `as_query` 时，宿主用临时令牌做一次查询。插件只收到核实的应用标识。声明的地址和凭据格式变化后，已有账号需本人重新确认。
 
-命令行登录在 `auth.methods` 声明 `kind: "cli"`、`binary`、安装页 `install` 和固定参数数组 `login`、`identity`、`version`，按需写 `setup`、`read`、`follow_up`、`environment`、`login_environment` 和 `note`。安装时展示将在本机执行的程序。插件的 `accounts[id].cli(output, followUp?)` 读取去除凭据后的输出，返回 `{ label, stable }`、`{ refused: true }` 或一次 `{ follow_up: "已声明的名称" }`。用稳定账号和组织标识组成 `stable`。只读 API 桥的 `api` 限定源站 `origin`、整条路径的模式 `paths`、含 `GET` 与 `{path}` 的参数数组 `args` 和查询参数名 `params`。
+命令行登录只运行应用随版提供的方式。和本机 stdio MCP 一样，宿主读取 Manifest 时逐项比对整份 `kind: "cli"` 声明。程序、全部命令和参数、环境、身份字段、只读 API 桥或 PowerShell 模块有一处不同就拒绝安装。外装插件可使用密钥、OAuth 或远程 MCP。安装确认单列出本机程序和参数、每一对 `environment`、`login_environment` 的变量名、`api.origin` 和 `api.paths`、`powershell_module` 及账号请求的 `account_reader.read_methods`。声明环境不接受 `*_PROXY`、`SSL_CERT_*`、`*_CA_BUNDLE` 或 `NODE_EXTRA_CA_CERTS`。
+
+登录和身份命令的输出只留在宿主。宿主选取 `account` 中首个符合 `when` 的声明，用 JSON 指针或 `line:字段名` 读取 `label` 和 `stable`，按需执行声明的 `follow_up`，只保留显示名和账号指纹。身份字段最长 256 个 UTF-16 码元，拒绝空白、控制字符、换行和疑似密钥的值。插件的 `identity` 返回的账号名和账号编号也受此限制。宿主在只读 API 请求和预览的 `read` 前后核对账号，检查响应没有回显凭据后才交出数据。
 
 ### 给服务写动作
 

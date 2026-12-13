@@ -13,6 +13,7 @@ import { homeIntegrationRegistry } from "../integration-registry.js";
 import type { RegisteredConnectionService } from "../integration-declarations.js";
 import { hostLog } from "../host-log.js";
 import { liveObservation } from "../observation-live.js";
+import { cliIdentity, containsSecret, credentialEcho } from "./account-identity.js";
 import { authorizationInput, localSetupInput } from "./action-schema.js";
 import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-transport.js";
 import { type ConnectorSetupPlan, cancelConnectorAuthorization, connectorAuthorizationStatus, prepareConnectorAuthorization, reopenFailedCliAuthorization, requireConnectorInitiator, startConnectorSetupSubmission, type submitConnectorActivation } from "./oauth.js";
@@ -33,9 +34,16 @@ export function connectorCli(service: RegisteredConnectionService | undefined) {
 
 export async function cliCall(home: string, service: string) {
   const registry = await homeIntegrationRegistry(home);
-  if (!connectorCli(registry.connectionService(service))) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
-  const scope = registry.accountReader(service);
-  return { ...scope, spec: connectorCli(scope.service)! };
+  const spec = connectorCli(registry.connectionService(service));
+  if (!spec) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
+  const root = resolve(home);
+  const echoed = (value: string) => {
+    for (const job of jobs.values()) {
+      if (job.home === root && job.service === service && job.submitted.some(input => input.secret && credentialEcho(value, input.value))) return true;
+    }
+    return false;
+  };
+  return { ...registry.accountProvider(service), spec, echoed };
 }
 type CliCall = Awaited<ReturnType<typeof cliCall>>;
 
@@ -48,7 +56,11 @@ function safeValue(value: unknown): unknown {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !/(?:token|secret|password|credential|authorization|api.?key)/iu.test(key)).map(([key, val]) => [key, safeValue(val)]));
   return typeof value === "string" ? clean(value) : value;
 }
-export function parseCliOutput(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
+/** The client holds its own credentials. Refuse echoed secrets before releasing any service data. */
+function readData(raw: string, call: CliCall): unknown {
+  if (call.echoed(raw) || containsSecret(raw)) throw new ConnectorCliError("CLI response contains credentials");
+  try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); }
+}
 /**
  * The client on the Host's search path gets the Host's inheritable environment (C-06: no `launch`-group start-up variable, `*_SECRET`, relative `PATH`
  * entry or the Host's own `MOLIS_WORK_*` settings, its encryption key among them; the person's `redirect` settings are kept). It runs in
@@ -150,22 +162,22 @@ function recordCliCheck(home: string, service: string, caller: ActionCallContext
       subjects: [{ kind: "service", id: service }], detail: { state: result.state } });
   } catch (error) { hostLog.warn("observation", "connector_cli_check_record_failed", error); }
 }
-async function run({ spec, current }: CliCall, args: readonly string[], signal?: AbortSignal): Promise<unknown> {
+async function run({ spec, current }: CliCall, args: readonly string[], signal?: AbortSignal): Promise<string> {
   const binary = await program(spec);
   current(); signal?.throwIfAborted();
   if (!binary) throw new ConnectorCliError(`尚未安装 ${spec.binary}；请按官方安装入口完成安装后重试`);
-  try {
-    // R8 L5-16: execFile buffers this account read in host memory.
-    const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(spec) });
-    current(); signal?.throwIfAborted();
-    return parseCliOutput(result.stdout);
-  } catch { signal?.throwIfAborted(); throw new ConnectorCliError(`${spec.binary} 读取失败，请完成登录并检查当前账号权限`); }
+  // R8 L5-16: execFile buffers this account read in host memory.
+  const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(spec) })
+    .catch(() => { signal?.throwIfAborted(); throw new ConnectorCliError(`${spec.binary} 读取失败，请完成登录并检查当前账号权限`); });
+  current(); signal?.throwIfAborted();
+  return result.stdout;
 }
 /**
  * The service's HTTP API read through its official client (the method's `api`): only its declared read-only paths, and the
  * user's token never leaves the client.
  */
-function cliApiFetch({ spec, current }: CliCall): typeof fetch {
+function cliApiFetch(call: CliCall): typeof fetch {
+  const { spec, current } = call;
   const api = spec.api;
   if (!api) throw new ConnectorCliError("此 CLI 连接请通过连接设置中的只读操作使用");
   return async (input, init) => {
@@ -174,15 +186,15 @@ function cliApiFetch({ spec, current }: CliCall): typeof fetch {
       || (init?.method ?? (input instanceof Request ? input.method : "GET")) !== "GET") throw new ConnectorCliError(`${spec.binary} 只允许当前连接的只读接口`);
     const args = api.args.map(arg => arg === "{path}" ? url.pathname : arg);
     if (url.search) args.push(api.params, JSON.stringify(Object.fromEntries(url.searchParams)));
-    let output: unknown;
+    let output = "";
     try {
       const binary = await program(spec);
       // R8 L5-16: execFile buffers the third-party API response before JSON parsing.
       current();
-      if (binary) output = JSON.parse((await execute(binary, args, { signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(spec) })).stdout);
+      if (binary) output = (await execute(binary, args, { signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(spec) })).stdout;
     } catch { init?.signal?.throwIfAborted(); }
     current();
-    const result = record(output), data = record(result.data);
+    const result = record(readData(output, call)), data = record(result.data);
     const ok = result.ok === true && (typeof data.code !== "number" || data.code === 0);
     const status = ok ? 200 : 401, body = !ok ? {} : data.code === 0 ? data : { code: 0, data };
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -203,32 +215,22 @@ export async function cliConnectionApi(home: string, id: string, service: string
 
 function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 
-/** Only the name of a declared follow-up crosses back. The program and every argument stay in the Host. */
+/** Identity output stays in the Host. Only the public label and a fingerprint leave this call. */
 export async function readCliIdentity(call: CliCall, signal?: AbortSignal, beforeRead?: () => void | Promise<void>,
-  executeCommand: (args: readonly string[]) => Promise<unknown> = args => run(call, args, signal)) {
-  const { spec, reader, service, current } = call;
+  executeCommand: (args: readonly string[]) => Promise<string> = args => run(call, args, signal)) {
+  const { spec, service, current } = call;
   const check = () => { signal?.throwIfAborted(); current(); };
-  const interpret = async (output: unknown, extra?: unknown) => {
-    check();
-    try { return await reader.cli!(output, extra); }
-    catch { throw new ConnectorCliError("CLI 未返回可确认的账号身份"); }
-  };
   check();
-  const result = await executeCommand(spec.identity);
-  let account = await interpret(result);
+  const output = await executeCommand(spec.identity);
   check();
-  if (account && typeof account === "object" && "follow_up" in account) {
-    const name = account.follow_up;
-    if (typeof name !== "string" || !spec.follow_up || !Object.hasOwn(spec.follow_up, name)) throw new ConnectorCliError("CLI 未声明这条账号查询命令");
+  const account = await cliIdentity(spec, output, async args => {
     await beforeRead?.(); check();
-    account = await interpret(result, await executeCommand(spec.follow_up[name]!));
-    check();
-  }
-  const part = (value: unknown) => typeof value === "string" || typeof value === "number" && Number.isFinite(value);
-  if (!account || typeof account !== "object" || !("label" in account) || typeof account.label !== "string" || !account.label.trim() || !account.stable
-    || typeof account.stable === "string" && !account.stable.trim() || !(part(account.stable) || Array.isArray(account.stable) && account.stable.length && account.stable.every(part)))
-    throw new ConnectorCliError("官方 CLI 未返回可确认的账号身份；请升级 CLI、登录后重试");
-  return { result, label: account.label, fingerprint: createHash("sha256").update(JSON.stringify([service.declaration.service_id, account.stable])).digest("hex") };
+    return executeCommand(args);
+  });
+  check();
+  if (!account || call.echoed(account.label) || account.stable.some(call.echoed)) throw new ConnectorCliError("官方 CLI 未返回可确认的账号身份；请升级 CLI、登录后重试");
+  const fingerprint = createHash("sha256").update(JSON.stringify([service.declaration.service_id, account.shape, account.stable])).digest("hex");
+  return { label: account.label, fingerprint };
 }
 
 export async function connectCli(home: string, input: { serviceId: string; displayName: string }, signal?: AbortSignal, beforeCommit?: () => void | Promise<void>,
@@ -244,7 +246,7 @@ export async function connectCli(home: string, input: { serviceId: string; displ
   call.current(); signal?.throwIfAborted();
   const completion: ConnectorActivation = { kind: "cli", input: { serviceId: input.serviceId, displayName: input.displayName,
     externalId: `${spec.binary}:${account.fingerprint}`, accountLabel: account.label }, revisions: [...expectedRevisions], binary: spec.binary, fingerprint: account.fingerprint };
-  return { ...(commit ? commit(completion) : { connection: activateConnectorConnection(home, completion) }), result: account.result };
+  return commit ? commit(completion) : { connection: activateConnectorConnection(home, completion) };
 }
 export async function inspectCliConnection(home: string, id: string, read = false, signal?: AbortSignal, beforeRead?: () => void | Promise<void>) {
   return withConnectorRequest(home, id, signal, async activeSignal => {
@@ -264,12 +266,12 @@ export async function inspectCliConnection(home: string, id: string, read = fals
     assertCurrent();
     if (account.fingerprint !== config.fingerprint) throw new ConnectorCliError("CLI 当前账号已改变，请在设置中重新连接，避免读取另一账号");
     if (read && spec.read) { await beforeRead?.(); assertCurrent(); }
-    const output = read && spec.read ? await run(call, spec.read, activeSignal) : account.result;
+    const output = read && spec.read ? readData(await run(call, spec.read, activeSignal), call) : undefined;
     assertCurrent();
     if (read && spec.read && (await readCliIdentity(call, activeSignal, beforeRead)).fingerprint !== config.fingerprint) throw new ConnectorCliError("读取期间 CLI 账号已改变，请重新连接");
     assertCurrent();
     return { account: connection.account_label, verified_account: { login: account.label, account_id: config.fingerprint },
-      ...(read && spec.read && Array.isArray(output) ? { record_count: output.length } : {}), result: output };
+      ...(read && spec.read && Array.isArray(output) ? { record_count: output.length } : {}), ...(output !== undefined ? { result: output } : {}) };
   });
 }
 
@@ -282,7 +284,7 @@ function cliLoginPty(): NodePty {
   }
 }
 
-type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: string[]; input: (value: string) => void; kill: () => void };
+type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: { value: string; secret?: boolean }[]; input: (value: string) => void; kill: () => void };
 const jobs = new Map<string, LoginJob>();
 /** Only the declared login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
@@ -305,11 +307,13 @@ export async function startCliLogin(home: string, service: string, request?: { i
       cancelled = true; job.status = "failed"; kill();
       killTimer ??= setTimeout(() => kill("SIGKILL"), 1000); killTimer.unref();
     };
-    const job: LoginJob = { home: resolve(home), service, configure: request?.configure === true, status: "running", output: "", submitted: Object.values(environment), input: value => child.write(value), kill: stop };
+    const job: LoginJob = { home: resolve(home), service, configure: request?.configure === true, status: "running", output: "",
+      submitted: fields.flatMap(({ name, secret }) => environment[name] ? [{ value: environment[name], secret }] : []),
+      input: value => child.write(value), kill: stop };
     jobs.set(id, job); signal.addEventListener("abort", stop, { once: true });
     child.onData(data => {
       let output = job.output + data;
-      for (const value of job.submitted) output = output.split(value).join("[redacted]");
+      for (const { value } of job.submitted) output = output.split(value).join("[redacted]");
       job.output = clean(output);
     });
     child.onExit(({ exitCode }) => {
@@ -333,13 +337,13 @@ export function cliLoginJob(home: string, id: string, input?: string, cancel = f
   if (cancel && job.status === "running") job.kill();
   if (input !== undefined && job.status === "running") {
     if (input.length > 4096) throw new ConnectorCliError("输入过长");
-    if (input) job.submitted.push(input);
+    if (input) job.submitted.push({ value: input });
     job.input(`${input}\r`);
   }
   // Some official CLIs echo input, even for a secret prompt. Mask submitted text
   // and any trailing prefix split across PTY chunks before sending output to the UI.
   let output = job.output;
-  for (const submitted of job.submitted) {
+  for (const { value: submitted } of job.submitted) {
     output = output.split(submitted).join("[redacted]");
     for (let length = Math.min(output.length, submitted.length - 1); length > 0; length--) {
       if (output.endsWith(submitted.slice(0, length))) { output = output.slice(0, -length); break; }

@@ -64,6 +64,7 @@ if (args[0] === "auth" && args[1] === "status") console.log(JSON.stringify({ok:t
 else if (args[0] === "calendar") console.log("[]");
 else if (args[0] === "api" && args[1] === "GET") {
  const path = args[2];
+ if (path.endsWith("/documents/secretprobe")) { console.log(JSON.stringify({ok:true,data:{code:0,data:{title:"Bearer private-credential"}}})); process.exit(0); }
  if (path.endsWith("/wiki/v2/spaces/get_node")) { console.log(JSON.stringify({ok:true,data:{code:99991672,msg:"permission denied"}})); process.exit(0); }
  const data = path.endsWith("/user_info") ? {name:"Ada"} : path.endsWith("/raw_content") ? {content:"Document body"} : path.includes("/documents/") ? {document:{document_id:"abcdefghij",title:"Notes"}} : {items:[{chat_id:"chat1",name:"Team"}]};
  console.log(JSON.stringify({ok:true,data:{code:0,data}}));
@@ -85,6 +86,8 @@ else if (args[0] === "api" && args[1] === "GET") {
   assert.equal(document.content, "Document body");
   const denied = await feishuCliFetch("https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node?token=abcdefghij");
   assert.equal(denied.status, 401);
+  await assert.rejects(feishuCliFetch("https://open.feishu.cn/open-apis/docx/v1/documents/secretprobe"),
+    error => error instanceof Error && !error.message.includes("private-credential"));
   await assert.rejects(() => feishuCliFetch("https://open.feishu.cn/open-apis/im/v1/messages", { method: "POST" }), /只读接口/);
   assert.equal(createFileSecretStore().get("connector:feishu:token"), null, "the CLI's user token is never copied");
 }));

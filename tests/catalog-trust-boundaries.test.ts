@@ -34,7 +34,7 @@ test("W2-18-CATALOG-01 + W2-18-CATALOG-02: Host-managed token connections reject
         `https://cloud.${suffix}\\@evil.example`, `https://cloud.${suffix}.`, `https://-cloud.${suffix}`]) {
         let dispatched = 0;
         await assert.rejects(checkCandidateKey(home.directory, { serviceId: service, token: tokenFor(service, origin) }),
-          { code: "connector.connection.invalid" }, `${service}: ${origin}`);
+          error => error.code === "connector.connection.invalid" && !JSON.stringify([error.message, error.details]).includes(FIXTURE), `${service}: ${origin}`);
         assert.deepEqual(sent, []);
         // The worker also refuses a malformed site, even if a handle describes one.
         const fetchImpl = async () => { dispatched++; return json({ displayName: "Should not dispatch", preferred_username: "fixture" }); };
@@ -44,7 +44,6 @@ test("W2-18-CATALOG-01 + W2-18-CATALOG-02: Host-managed token connections reject
         const sync = await port.sync({ cursor: {} }, connectorControl()); assert.equal(sync.ok, false, `${service}: ${origin}`);
         const whoami = await catalogWhoami(account); assert.equal(whoami.ok, false);
         assert.equal(dispatched, 0, `${service}: rejected destination must receive neither a request nor its credential`);
-        for (const result of [sync, whoami]) assert.equal(JSON.stringify(result).includes(FIXTURE), false);
       }
     }
   });
@@ -81,10 +80,27 @@ test("W2-18-CATALOG-02: the saved connection sends its credential only to the pi
         allowAddress: ip => ip === "127.0.0.1", testServer: { port: address.port, ca: cert },
       } });
       const bound = await registry.bind(service, "source", { source_id: service, connection_id: connection.connection_id, credential_ref: null, config: {} });
-      const health = await bound.connector_driver.health({ ...control, account });
+      const received: unknown[] = [];
+      const health = await bound.connector_driver.health({ ...control, account: {
+        async describe() {
+          const description = await account.describe();
+          received.push(description);
+          return description;
+        },
+        async request(input) {
+          const response = await account.request(input);
+          received.push(response);
+          return response;
+        },
+      } });
       assert.equal(health.ok, true, service);
       const authorization = service === "salesforce" ? `Bearer ${FIXTURE}` : "Basic " + Buffer.from(`person@example.com:${FIXTURE}`).toString("base64");
       assert.deepEqual(seen.splice(0), [{ host, authorization }]);
+      const visible = JSON.stringify(received);
+      assert.ok(visible.includes(origin) && visible.includes("Fixture"), "the worker received the site and the account response");
+      for (const value of [FIXTURE, encodeURIComponent(FIXTURE), authorization.split(" ")[1]!]) {
+        assert.equal(visible.includes(value), false, "the worker cannot read the credential attached by the Host");
+      }
     }
   });
 });

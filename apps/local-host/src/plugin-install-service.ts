@@ -282,14 +282,15 @@ export class PluginInstallService {
     const preview_id = randomUUID();
     const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
     const serviceDestinations = (service: NonNullable<PluginManifest['connection_services']>[number]): readonly string[] => {
-      if (service.account_reader?.origin) return [service.account_reader.origin];
-      if (service.origins?.length) return service.origins;
+      const destinations = new Set([...service.origins ?? [], ...service.account_origins ?? []]);
       if (service.tenant) {
-        const list = [`https://*.${service.tenant.domain}`];
-        if (service.tenant.gateway?.origin) list.push(service.tenant.gateway.origin);
-        return list;
+        destinations.add(`https://*.${service.tenant.domain}`);
+        if (service.tenant.gateway) destinations.add(service.tenant.gateway.origin);
       }
-      return [];
+      const reader = service.account_reader;
+      if (reader?.origin) destinations.add(reader.origin);
+      if (reader?.read_methods) destinations.add("account_reader.read_methods = " + reader.read_methods.join(", "));
+      return [...destinations];
     };
     const declaredOrigins = (services: PluginManifest['connection_services']) =>
       (services ?? []).map(service => ({ service, destinations: serviceDestinations(service) })).filter(entry => entry.destinations.length > 0);

@@ -2730,6 +2730,7 @@
     "workbench.connector-methods.mcp-connected": "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。",
     "workbench.connector-methods.mcp-connected-with-note": "{note} 在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。",
     "workbench.connector-methods.mcp-desktop": "连接本机桌面应用的 MCP 服务",
+    "workbench.connector-methods.cli-unpinned": "命令行登录方式必须与应用随版提供的方式完全一致。请使用密钥、OAuth 或远程 MCP 登录。",
     "workbench.connector-methods.cli-run-program": "在这台电脑上运行命令行程序",
     "workbench.connector-methods.mcp-run-program": "在本机运行 MCP 程序",
     "workbench.connector-methods.mcp-either": "OAuth 或 Bearer",

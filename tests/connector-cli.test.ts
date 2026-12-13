@@ -57,7 +57,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     const setIdentity = (id: number, name: string) => writeFileSync(identityFile, JSON.stringify({ id, login: name, access_token: "must-stay-private" }));
     setIdentity(1, "Alex");
     const a = await connectCli(home, { serviceId: "github", displayName: "First" });
-    assert.equal(JSON.stringify(a.result).includes("must-stay-private"), false);
+    assert.equal(JSON.stringify(a).includes("must-stay-private"), false);
     setIdentity(2, "Alex");
     const b = await connectCli(home, { serviceId: "github", displayName: "Second" });
     assert.notEqual(a.connection.connection_id, b.connection.connection_id);
@@ -73,6 +73,8 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
       assert.match(JSON.stringify(records).slice(0, 65_536), /"record_count":50/, "the count remains in the visible prefix");
       assert.doesNotMatch(JSON.stringify(records), /must-stay-private/);
       assert.equal("record_count" in await inspectCliConnection(home, a.connection.connection_id), false, "identity is not a record list");
+      writeFileSync(recordsFile, JSON.stringify([{ body: "Bearer fixture-credential" }]));
+      await assert.rejects(inspectCliConnection(home, a.connection.connection_id, true), error => error instanceof ConnectorCliError && !error.message.includes("fixture-credential"));
       writeFileSync(recordsFile, "[]");
       assert.equal((await inspectCliConnection(home, a.connection.connection_id, true)).record_count, 0);
       writeFileSync(recordsFile, '{"details":"no list"}');
@@ -173,6 +175,19 @@ test("CLI adapters consume the official identity shapes, reject ambiguous tenant
       assert.equal(connected.connection.state, "connected", serviceId);
       await inspectCliConnection(home, connected.connection.connection_id);
     }
+    const organizations = join(home, "organizations.json");
+    writeFileSync(join(home, "sentry"), `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "auth whoami --json --fresh") console.log(JSON.stringify({type:"org-auth-token",organization:"work",id:"not-the-organization"}));
+else if (args === "org list --json --fresh") process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(organizations)}));
+else process.exit(1);`, { mode: 0o755 });
+    writeFileSync(organizations, JSON.stringify([{ slug: "other", id: "1" }, { slug: "work", id: "2" }]));
+    const org = await connectCli(home, { serviceId: "sentry", displayName: "Organization" });
+    assert.equal(org.connection.account_label, "work");
+    writeFileSync(organizations, JSON.stringify([{ slug: "work", id: "1" }]));
+    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), /账号已改变/u);
+    writeFileSync(organizations, "[]");
+    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), /账号身份/u);
     writeFileSync(response, JSON.stringify({ loggedIn: true, authType: "API Token", accounts: [{ id: "account-1", name: "Account" }] }));
     await assert.rejects(connectCli(home, { serviceId: "cloudflare", displayName: "Ambiguous" }), /账号身份/u);
   } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }

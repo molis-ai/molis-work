@@ -2680,6 +2680,7 @@
     "workbench.connector-methods.mcp-connected": "ここで認証してツールを検出し、明示的に呼び出せます。サービス側の利用条件と権限は引き続き適用されます。",
     "workbench.connector-methods.mcp-connected-with-note": "{note}ここで認証してツールを検出し、明示的に呼び出せます。サービス側の利用条件と権限は引き続き適用されます。",
     "workbench.connector-methods.mcp-desktop": "この端末のデスクトップアプリの MCP に接続",
+    "workbench.connector-methods.cli-unpinned": "コマンドラインでのログイン方法はアプリに付属のものと完全に一致する必要があります。キー、OAuth、またはリモート MCP を使用してください。",
     "workbench.connector-methods.cli-run-program": "このコンピュータでコマンドラインプログラムを実行",
     "workbench.connector-methods.mcp-run-program": "この端末で MCP プログラムを実行",
     "workbench.connector-methods.mcp-either": "OAuthまたはBearer",

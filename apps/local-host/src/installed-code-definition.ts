@@ -277,11 +277,8 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   function declared(instance: Instance): PluginContribution {
     const sources: Record<string, PluginSource> = {};
     const accounts: NonNullable<PluginContribution['accounts']> = Object.fromEntries((manifest.connection_services ?? []).flatMap(service => {
-      const id = service.service_id, cli = service.auth.methods.some(method => method.kind === 'cli');
-      return service.account_reader || cli ? [[id, {
-        ...(service.account_reader ? { identity: handler(instance, c => c?.accounts?.[id]?.identity) } : {}),
-        ...(cli ? { cli: handler(instance, c => c?.accounts?.[id]?.cli) } : {}),
-      }]] : [];
+      const id = service.service_id;
+      return service.account_reader ? [[id, { identity: handler(instance, c => c?.accounts?.[id]?.identity) }]] : [];
     }));
     const searches: Record<string, WebSearchDriver> = {};
     for (const { kind, integration_id: id } of manifest.integrations ?? []) {

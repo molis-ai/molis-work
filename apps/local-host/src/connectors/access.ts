@@ -19,13 +19,14 @@ import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import type { AccountIdentity } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "../host-log.js";
 import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, syncIntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
 import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { type WebSearchDefault, readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
 import type { ManagedConnectorView } from "./actions.js";
+import { accountText, credentialEcho } from "./account-identity.js";
 import { cliConnectionApi, inspectCliConnection } from "./cli.js";
 import type { ConnectorSetupCheckScope } from "./directory.js";
 import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
@@ -144,7 +145,7 @@ export function actionAccountRequest(home: string, service: PluginConnectionServ
 export function accountProviderGuard(registry: IntegrationRegistry, connection: ConnectorConnectionRecord, preview = false) {
   const { service_id: id, auth_method: method } = connection;
   const reader = method === "cli" || method === "token" && registry.connectionService(id)?.declaration.account_reader
-    ? registry.accountReader(id) : undefined;
+    ? registry.accountProvider(id) : undefined;
   const source = preview && method !== "cli" ? registry.accountSource(id) : undefined;
   const scope = source && registry.sourceAccount(source.integration_id);
   return () => {
@@ -245,20 +246,23 @@ export async function readPluginIdentity(home: string, service: string, target: 
   const registry = await homeIntegrationRegistry(home);
   const declaration = registry.connectionService(service)?.declaration;
   if (!declaration?.account_reader) return null;
-  const scope = registry.accountReader(service);
+  const scope = registry.accountProvider(service);
+  const reader = scope.current().accounts?.[service];
+  if (!reader) throw pluginErrors.integration_unavailable("Account reader is unavailable");
   const { origin, read_methods } = declaration.account_reader;
   const requestService = connectorRequestServiceFrom(origin ? { origins: [origin], request_credential: declaration.request_credential } : declaration);
   const result: AccountIdentity = await withAccount(home, declaration, target, { granted: scope.granted, readMethods: read_methods, requestService },
     control, async call => {
-      try { return await scope.reader.identity!(call); }
+      try { return await reader.identity(call); }
       catch { return { ok: false as const, failure: "network", message: "无法读取账号" }; }
     });
   if (result?.ok !== true) return { ok: false, failure: result?.failure ?? "provider", message: "无法读取账号",
     http_status: result?.http_status, retryAfterAt: result?.retryAfterAt };
-  if (typeof result.login !== "string" || !result.login.trim() || result.account_id !== undefined && typeof result.account_id !== "string"
-    || result.scopes !== undefined && (!Array.isArray(result.scopes) || result.scopes.some(value => typeof value !== "string")))
+  const { login, account_id, scopes } = result;
+  if (!accountText(login) || account_id !== undefined && !accountText(account_id) || "label" in result && !accountText(result.label)
+    || scopes !== undefined && (!Array.isArray(scopes) || scopes.some(value => typeof value !== "string")))
     throw connectorReadErrors.unreachable("账号身份无效");
-  return result;
+  return { ok: true, login, account_id, scopes };
 }
 
 async function previewRead(home: string, connection: ConnectorConnectionRecord, control: ConnectorCallControl): Promise<{ record_count?: number; items?: unknown[] }> {
@@ -804,7 +808,7 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
     } });
   const visible: Record<string, string> = {};
   for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes")) visible[name] = value;
-  if (secrets.some(secret => secret && [response.body, ...Object.values(visible)].some(value => value.includes(secret) || value.includes(encodeURIComponent(secret)))))
+  if (secrets.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))
     throw pluginRequestErrors.upstream("服务响应包含凭据");
   return { status: response.status, headers: visible, body: response.body, authenticated: credential !== undefined };
 }

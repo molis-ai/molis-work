@@ -2884,6 +2884,7 @@
     "workbench.connector-methods.mcp-connected": "Authorize the service here, discover its tools and call them explicitly. Provider eligibility and permissions still apply.",
     "workbench.connector-methods.mcp-connected-with-note": "{note} Authorize the service here, discover its tools and call them explicitly. Provider eligibility and permissions still apply.",
     "workbench.connector-methods.mcp-desktop": "Connect to a desktop MCP server on this computer",
+    "workbench.connector-methods.cli-unpinned": "Command-line sign-in must exactly match a method shipped with this app. Use a key, OAuth or remote MCP to sign in.",
     "workbench.connector-methods.cli-run-program": "Run a command-line program on this computer",
     "workbench.connector-methods.mcp-run-program": "Run an MCP program on this computer",
     "workbench.connector-methods.mcp-either": "OAuth or Bearer",

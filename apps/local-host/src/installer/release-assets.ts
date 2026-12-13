@@ -14,6 +14,7 @@ export async function releaseAssetPaths(sourceDirectory: string): Promise<string
 /** Vendored packages already installed as runtime dependencies; their `.tgz` source archives are not runtime assets. */
 const BUNDLED_VENDOR_PACKAGES = new Set([
   "prologue-sdk",
+  "intelligence-client",
   "search-evidence-layer",
 ]);
 

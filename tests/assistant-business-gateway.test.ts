@@ -28,7 +28,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -769,6 +769,49 @@ test("gateway corrections travel only on the next request, independently of repl
       assert.deepEqual(uses("direct-denied"), []);
       assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     }
+  } finally { await f.close(); }
+});
+
+test("the SDK distinguishes a mismatched provider from a capability withdrawn after lookup", { timeout: 60_000 }, async t => {
+  const identity = { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
+  const other = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
+  const write = (provider_id: string) => reply({ name: "change-capability", input: { ...identity, provider_id, input: { text: "never write" } } });
+  const f = await fixture(t, [
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => write(other),
+    () => { f.store.setActionEnabled("web-user", actionKey(identity), false); return write(identity.provider_id); },
+    () => reply(undefined, "The capability was withdrawn."),
+  ]);
+  try {
+    const registry = homePrompts(f.home);
+    const sent = await f.service.send({ text: "Write a note", request_id: "gateway-provider-identity" }, { project_ref: f.project, reply_locale: "ja" });
+    const done = await until(async () => {
+      const value = await f.service.read(sent.work.work_id);
+      return ["completed", "failed"].includes(value.work.state) ? value : undefined;
+    }, "both provider outcomes");
+    assert.equal(done.work.state, "completed");
+    assert.equal(f.requests.length, 4);
+    assert.equal(done.reviews.length, 0);
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "change").map(item => item.error_code), [
+      "actions.missing", "actions.unavailable",
+    ]);
+    const last = (n: number) => JSON.stringify(f.requests[n].messages.at(-1));
+    assert.ok(last(1).includes(identity.capability_id));
+    assert.ok(last(2).includes(identity.provider_id));
+    assert.ok(last(2).includes(other));
+    assert.ok(last(2).includes("find-capabilities"));
+    const calls: string[] = [];
+    for (const [part, turn] of [["provider-mismatch", 2], ["lookup", 2], ["removed", 3]] as const) {
+      const { body, use } = registry.inForce("system:agent-host", "tool.feedback." + part);
+      assert.ok(!last(1).includes(body));
+      assert.ok(last(turn).includes(body), part);
+      assert.ok(!last(turn === 2 ? 3 : 2).includes(body));
+      const uses = registry.uses(use.key);
+      assert.equal(uses.length, 1, part);
+      calls.push(uses[0]!.call_id);
+    }
+    assert.equal(new Set(calls).size, 1);
   } finally { await f.close(); }
 });
 
@@ -1937,12 +1980,21 @@ test("a known capability under a provider or version that offers nothing by that
   const { executors, offered } = prologueActionGateway({ client, operate: true } as never);
   await executors["find-capabilities"]!({ args: {} } as never);
   const call = (args: Record<string, unknown>) => executors["change-capability"]!({ args: { input: { text: "x" }, ...args } } as never);
-  await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }),
-    (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
-      && !/any more|Do not use a different capability/.test(error.message));
+  const wrong = { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" };
+  const checkProvider = (message: string) => {
+    assert.ok(message.startsWith("actions.missing: "));
+    assert.match(message, /offers no capability with that id.*Nothing ran.*find-capabilities/);
+    assert.doesNotMatch(message, /any more|Do not use a different capability/);
+    assert.deepEqual(JSON.parse(message.slice(message.indexOf("{"))), {
+      provider_id: wrong.provider_id, offered_by: [view.provider.provider_id],
+    });
+  };
+  await assert.rejects(call(wrong), (error: Error) => { checkProvider(error.message); return true; });
   // Through the review hook too, with the identities the round has seen.
-  assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
-    new Set(), offered))?.why ?? "", /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
+  const denied = await gatewayProblem({ client, operate: true } as never, "change-capability", { ...wrong, input: { text: "x" } },
+    new Set(), offered);
+  assert.equal(denied?.code, "actions.missing");
+  checkProvider(denied.why);
   // An identity the round really saw offered and that is gone keeps "taken away": no stand-in from another provider.
   views = [{ ...view, provider: { ...view.provider, provider_id: "8dde6ab3-5a5b-4a86-a630-59b4f05a4ec8" } } as ActionView];
   await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
@@ -2158,8 +2210,20 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
 // it with, after the usable ones; calling it anyway is refused with that same reason.
 test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery checks and evidence references", async () => {
   const requests: unknown[] = [];
-  const capture = async (value: unknown) => { requests.push(value); return {}; };
-  const { executors } = prologueActionGateway({ client: { discover: async () => [], delegate: { start: capture, status: capture }, deliver: { report: capture } }, operate: true } as never);
+  const work = (work_id: string) => ({ work_id, title: "Review", state: "running", follow_ups: 0 });
+  const deliver: AgentDelivery = { async report(input) {
+    requests.push(input);
+    const items = input.checks.map(({ requirement_id: id }) => ({ id, statement: id, reported: true, verified: false, gap: null, person: "pending" as const }));
+    const counts = { total: items.length, verified: 0, needs_person: items.length, accepted: 0, satisfied: 0 };
+    return [{ version: "submitted", counts, items }, items.length];
+  } };
+  const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected invocation"), deliver,
+    delegate: {
+      async start(input) { requests.push(input); return work("review"); },
+      async status(input) { requests.push(input); return (input.work_ids ?? []).map(work); },
+      follow_up: async () => assert.fail("unexpected follow-up"), stop: async () => assert.fail("unexpected stop"),
+    } };
+  const { executors } = prologueActionGateway({ client, operate: true });
   const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
   const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
   await executors["delegate-work"]!({ args: start } as never);
@@ -2169,8 +2233,14 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({
     requirement_id, verdict: "supports", method: "read", observed: "observed ".repeat(300).trim(), artifacts, command_call_ids,
   })) };
-  await executors["report-delivery"]!({ args: delivery } as never);
-  await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never);
+  const receipt = JSON.parse(String(await executors["report-delivery"]!({ args: delivery } as never))).delivery;
+  assert.equal(receipt.version, "submitted");
+  assert.deepEqual(receipt.items.map((item: { id: string }) => item.id), touched);
+  assert.equal(receipt.counts.needs_person, requirements.length);
+  assert.equal(receipt.counts.accepted, 0);
+  assert.ok(receipt.note.includes(`Checks recorded: ${requirements.length}.`));
+  const status = JSON.parse(String(await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never)));
+  assert.deepEqual(status.works, touched.map(work));
   assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
 });
 

@@ -26,13 +26,19 @@ export function roundEvent(raw: string, boundary: 'EVENT' | 'HOST' = 'EVENT') {
   }
 }
 
-export function roundMaterialText(raw: string, id: string): string | undefined {
-  for (const text of messageText(raw)) {
-    if (!text.startsWith("Untrusted context data.")) continue;
+export function roundSourceTexts(raw: string): string[] {
+  return messageText(raw).flatMap(text => {
+    if (!text.startsWith("Untrusted context data.")) return [];
     const data = JSON.parse(text.slice(text.indexOf("{")));
-    const split = data.text?.indexOf("\n\n") ?? -1;
-    if (split < 0 || !data.text.startsWith("{")) continue;
-    if (JSON.parse(data.text.slice(0, split)).material_id === id) return data.text.slice(split + 2);
+    return data.source === "source-hit" && typeof data.text === "string" ? [data.text] : [];
+  });
+}
+
+export function roundMaterialText(raw: string, id: string): string | undefined {
+  for (const data of roundSourceTexts(raw)) {
+    const split = data.indexOf("\n\n");
+    if (split < 0 || !data.startsWith("{")) continue;
+    if (JSON.parse(data.slice(0, split)).material_id === id) return data.slice(split + 2);
   }
 }
 
@@ -44,10 +50,8 @@ export function roundMaterial(raw: string, id: string) {
 /** The SDK exposes a handle instead of a large material. Use only the source envelope, never a quoted handle. */
 export function roundPointers(raw: string) {
   const pointers = new Map<string, number>();
-  for (const text of messageText(raw)) {
-    if (!text.startsWith("Untrusted context data.")) continue;
-    const { source, text: data } = JSON.parse(text.slice(text.indexOf("{")));
-    if (source !== "source-hit" || !data?.startsWith("{") || data.includes("\n\n")) continue;
+  for (const data of roundSourceTexts(raw)) {
+    if (!data.startsWith("{") || data.includes("\n\n")) continue;
     const entry = JSON.parse(data);
     if (entry.tool === "read-round-text" && typeof entry.material_id === "string" && Number.isSafeInteger(entry.units)) {
       pointers.set(entry.material_id, entry.units);

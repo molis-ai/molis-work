@@ -1,3 +1,4 @@
+import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +15,8 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../apps/l
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { roundSourceTexts } from "./fixtures/round-parts.js";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -25,7 +28,8 @@ const key = ({ owner_id, prompt_id }: typeof WORK_POLICIES[number]) => `${owner_
 
 const expected = ["work.advice", "work.intent", "work.delivery", "work.design", "work.continuity"];
 
-async function policyRuntime(t: TestContext, answer: () => Response) {
+async function policyRuntime(t: TestContext, answer: () => Response | Promise<Response>,
+  surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"]) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-policies-"));
   const db = new DatabaseSync(":memory:");
   db.exec(PROMPT_TABLES_SQL);
@@ -43,7 +47,7 @@ async function policyRuntime(t: TestContext, answer: () => Response) {
   const host = new AgentHost({ reviews: queue, prompts: register });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "cbfd818e-56e4-4f9d-bfb9-28afc69006ba", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
-    reviewQueue: queue, resolveCredential: () => "fixture-only", modelConfiguration: async () => ({
+    reviewQueue: queue, surfaces, resolveCredential: () => "fixture-only", modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: 180_000,
     }) });
   host.register(adapter);
@@ -145,6 +149,7 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
       read(path), () => cogniaModelResponse(revised),
       read(target), () => cogniaScriptedResponse({ name: "write", input: { path: target, text: "4\n" } }),
       () => cogniaModelResponse("Set the worker count to four."),
+      read(target), () => cogniaModelResponse("The file now contains two."),
     ];
     const { adapter, home, host, queue, register, requests } = await policyRuntime(t, () => {
       const next = choices.shift();
@@ -213,6 +218,117 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     assert.deepEqual(reviews, ["text-edit"]);
     assert.equal(await readFile(join(root, target), "utf8"), "4\n");
     assert.equal(await readFile(join(root, path), "utf8"), second);
-    assert.equal(choices.length, 0);
     for (const id of expected) assert.equal(register.uses(`system:agent-host/${id}`).length, 3);
+    const rewind = register.inForce("system:agent-host", "checkpoint-rewind");
+    assert.equal(register.uses(rewind.use.key).length, 0);
+    assert.ok(requests.every(wire => wire.system.every(block => !block.text.includes(rewind.body))));
+
+    const checkpoints = adapter.checkpoints!;
+    const items = await checkpoints.list(session);
+    assert.equal(items.length, 1);
+    const checkpoint = items[0]!.checkpoint_id;
+    const review = await checkpoints.prepareRewind(session, checkpoint);
+    assert.deepEqual(reviews, ["text-edit", "rewind"]);
+    assert.equal(review.document.kind, "rewind");
+    assert.equal(await readFile(join(root, target), "utf8"), "4\n");
+    await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
+    await t.waitFor(() => assert.equal(checkpoints.busy!(session), false), { timeout: 10_000 });
+    assert.equal(queue.receipt(review.review_id)?.effect_settled, true);
+    assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+    assert.equal(register.uses(rewind.use.key).length, 0, "a manual operation alone sends no model request");
+    edit = false;
+    const resumed = await run("I restored that file. Check the current value without editing.", "en");
+    for (const wire of resumed.wires) {
+      const system = wire.system.map(part => part.text).join("\n");
+      assert.equal(system.split(rewind.body).length, 2);
+      assert.ok(!system.includes(checkpoint));
+      const entries = roundSourceTexts(JSON.stringify(wire.messages)).filter(part => part.includes(checkpoint));
+      assert.equal(entries.length, 1);
+      assert.deepEqual(parseFencedMaterials(entries[0]!), { source: "manual-rewinds", total: 1, recent: [{
+        action: "manual-checkpoint-rewind", operation_id: review.operation!.operation_id, at: review.requested_at,
+        checkpoint, paths: [target], result: "restored",
+      }] });
+    }
+    const uses = register.uses(rewind.use.key);
+    assert.equal(uses.length, 1, "tool continuation stays in the same run");
+    assert.equal(uses[0]!.call_id, register.uses("system:agent-host/work.continuity")[0]!.call_id);
+    assert.ok(register.uses("system:agent-host/untrusted-materials").some(use => use.call_id === uses[0]!.call_id));
+    assert.ok(!JSON.stringify(uses).includes(checkpoint));
+    assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+    assert.equal(choices.length, 0);
   });
+
+test("surface access and notices follow this round's actual attachment on the SDK wire", { timeout: 60_000 }, async t => {
+  // Only the driver is simulated. No page, command or desktop input leaves the test.
+  const driver = (kind: HostSurfaceDriver["kind"]): HostSurfaceDriver => ({
+    kind, project_id: kind === "desktop" ? null : "policy",
+    async identity(context) { context.assertCurrent(); return "fixture"; },
+    async scope(context) { context.assertCurrent(); return kind === "browser" ? "https://fixture.invalid" : "io.fixture.app"; },
+    async observe() { return assert.fail("unexpected observation"); },
+    async perform() { return assert.fail("unexpected action"); },
+    masked: () => false,
+    async close() {},
+  });
+  const browser = driver("browser"), desktop = driver("desktop");
+  let desk = false, unavailable = false;
+  const held = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  let first = true;
+  const { adapter, host, register, requests } = await policyRuntime(t, async () => {
+    if (first) { first = false; held.resolve(); await finish.promise; }
+    return cogniaModelResponse("Complete.");
+  }, {
+    driverFor() { if (unavailable) throw new Error("driver-private-diagnostic"); return browser; },
+    desktop: () => desk ? desktop : null, siteDecisions: () => [],
+  });
+  const all = ["browser", "desktop", "browser.busy", "surface.read-only", "surface.unavailable"];
+  const run = async (locale: "zh" | "en" | "ja", expected: string[], access: "operate" | "read-only" | "off" = "operate") => {
+    // A read-only fixture exercises the public business-role contract. Actual thread replies disable surfaces entirely.
+    const role_id = access === "off" ? "thread-reply" : access === "read-only" ? "observer" : ASSISTANT_ROLE_ID;
+    const manifest = access === "read-only" ? { roles: [{ role_id, name: "Observation fixture", workspace: "business" as const, execution: access,
+      prompts: ["assistant-base"], host_tools: [] }] } : ASSISTANT_AGENT;
+    const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", workspace: "business" as const, role_id };
+    const session = await adapter.createSession({ ...owner, title: "Surface" });
+    const before = requests.length;
+    const handle = await host.start("prologue", { ...owner, session, task: "Describe the available controls.",
+      ...(access === "off" ? { browser: false as const } : {}) }, {
+      manifest, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage(locale),
+      actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
+    });
+    const view = await completed(adapter, handle.ref);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    const wire = requests[before]!, system = wire.system.map(block => block.text).join("\n");
+    assert.ok(!system.includes("driver-private-diagnostic"));
+    assert.ok(!system.includes("Observation fixture"), "a role title is never the model persona");
+    for (const id of all) {
+      const prompt = register.definition("system:computer", id);
+      assert.equal(system.split(prompt.body).length - 1, Number(expected.includes(id)), id);
+    }
+    const attached = expected.includes("browser") || expected.includes("desktop");
+    const tools = wire.tools.map(tool => tool.name);
+    assert.equal(tools.includes("surface-act"), attached && access === "operate");
+    assert.equal(tools.includes("surface-observe"), attached);
+    assert.ok(system.endsWith(replyLanguageLine(replyLanguage(locale).name)));
+    return { prefix: wire.system[0]!.text, tools };
+  };
+  const firstRound = run("zh", ["browser"]);
+  t.signal.addEventListener("abort", () => finish.resolve(), { once: true });
+  try {
+    await Promise.race([held.promise, firstRound.then(() => assert.fail("the browser was not held across requests"))]);
+    await run("en", ["browser.busy"]);
+  } finally { finish.resolve(); await firstRound; }
+  desk = true;
+  const normal = ["browser", "desktop"];
+  const original = await run("zh", normal);
+  assert.deepEqual(await run("en", normal), original);
+  assert.deepEqual(await run("ja", normal), original);
+  await run("ja", [...normal, "surface.read-only"], "read-only");
+  await run("en", [], "off");
+  unavailable = true;
+  await run("zh", ["surface.unavailable"]);
+  assert.equal(requests.length, 8);
+  const receipts = all.map(id => register.uses(`system:computer/${id}`).map(use => use.call_id));
+  assert.deepEqual(receipts.map(rows => rows.length), [5, 4, 1, 1, 1]);
+  assert.ok(receipts[1]!.every(id => receipts[0]!.includes(id)));
+  assert.ok(receipts[1]!.includes(receipts[3]![0]!));
+  for (const id of [...receipts[2]!, ...receipts[4]!]) assert.ok(!receipts[0]!.includes(id));
+});

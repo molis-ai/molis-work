@@ -150,9 +150,10 @@ function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[
   const agents = views.filter(row => row.capability_id === args.capability_id && row.action.audiences.includes("agent"));
   const seen = offered.has(identityKey(args));
   if (seen) return feedback("removed");
-  const providers = [...new Set(agents.map(row => JSON.stringify(row.provider.provider_id)))];
-  if (providers.length) return `Provider ${JSON.stringify(args.provider_id)} ${feedback("providerMismatch")} ${providers.join(", ")}. ${feedback("lookup")}`;
-  return feedback("missing");
+  const providers = [...new Set(agents.map(row => row.provider.provider_id))];
+  if (!providers.length) return `${feedback("missing")} ${feedback("lookup")}`;
+  const identity = { provider_id: args.provider_id, offered_by: providers };
+  return `${feedback("providerMismatch")} ${feedback("lookup")} ${JSON.stringify(identity)}`;
 }
 
 function parseCapability(feedback: GatewayFeedback, args: Record<string, unknown>): CapabilityArgs {

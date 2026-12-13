@@ -1,3 +1,7 @@
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
+import { systemTextOf } from "./fixtures/prompt-body.js";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -8,7 +12,7 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { DatabaseSync } from "node:sqlite";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { PROMPT_TABLES_SQL, PromptRegister } from "@molis-ai/molis-work-service-prompts";
+import { PROMPT_TABLES_SQL, PromptRegister, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -134,8 +138,10 @@ test("summary uses the frozen model without tools, retains data provenance and c
   assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
   const { messages, params } = f.input();
   assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
-  const supplied = JSON.parse(messages.at(-1).text);
-  assert.equal(supplied.older[0].source, "tool-result"); assert.equal(supplied.older[0].parts[0].text, "未执行\r\n");
+  const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
+  assert.deepEqual(supplied.retained, [{ role: "user", text: "保留决定" }]);
+  assert.equal(messages.at(-1).role, "user");
+  assert.equal(supplied.older[0]!.source, "tool-result"); assert.equal(supplied.older[0]!.parts[0]!.text, "未执行\r\n");
   assert.deepEqual(supplied.instructions, ["不要重跑副作用"]);
   assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
 });
@@ -203,9 +209,9 @@ test("replayed JSON tool output has exact selectable parts instead of a single o
   const original = `[historical tool-result run:old]\n` + JSON.stringify({ text: "关键决定：不要修改\n" + "例子🌲".repeat(2000) + "\n尾部证据：仍未执行" });
   const f = fixture([{ type: "text-delta", text: '{"selections":[]}' }, { type: "completed" }]);
   await f.compact({ older: [{ role: "user", source: "tool-result", text: original }] });
-  const row = JSON.parse(f.input().messages.at(-1).text).older[0];
-  assert.ok(row.partCount > 4); assert.equal(row.parts.map((p: any) => p.text).join(""), original);
-  assert.ok(row.parts.every((p: any) => [...p.text].length <= 1024));
+  const row = parseFencedMaterials<{ older: { partCount: number; parts: { text: string }[] }[] }>(f.input().messages.at(-1).text).older[0]!;
+  assert.ok(row.partCount > 4); assert.equal(row.parts.map(p => p.text).join(""), original);
+  assert.ok(row.parts.every(p => [...p.text].length <= 1024));
   const last = compactionSelection({ selections: [{ record: 0, startPart: row.partCount, endPart: row.partCount }] }, [{ role: "user", text: original }]);
   assert.match(last.excerpts[0].text, /尾部证据/); assert.ok(original.includes(last.excerpts[0].text));
 });
@@ -309,8 +315,13 @@ test("Node file observations include the tail of ordinary source files beyond 20
   } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
 });
 
-for (const response of ["invalid", "prose", "oversize", "cut"] as const)
-test(`early compaction continues in the available window and records only the text actually sent (${response})`, { timeout: 60_000 }, async t => {
+for (const scenario of ["invalid", "prose", "oversize", "cut", "studio"] as const)
+test(`early compaction continues in the available window and records only the text actually sent (${scenario})`, { timeout: 60_000 }, async t => {
+  const studio = scenario === "studio", response = studio ? "prose" : scenario;
+  const plugin_id = studio ? PLUGIN_STUDIO_AGENT_OWNER : codingManifest.plugin_uuid;
+  const manifest = studio ? PLUGIN_STUDIO_AGENT : codingAgentManifest, role_id = studio ? PLUGIN_STUDIO_ROLE_ID : "builder";
+  const roleBase = manifest.roles.find(role => role.role_id === role_id)!.prompts![0]!;
+  const language = replyLanguage("ja"), languageLine = replyLanguageLine(language.name);
   const sseResponse = (text: string, tool?: { name: string; input: unknown }) => {
     const events: string[] = [];
     const emit = (type: string, value: Record<string, unknown>) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -348,27 +359,36 @@ test(`early compaction continues in the available window and records only the te
   register.register({ owner_id: codingManifest.plugin_uuid, source: { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
   const atSend: number[] = [], parentSummary: boolean[] = [], parentCut: boolean[] = [];
-  const side = `${codingManifest.plugin_uuid}/${codingAgentManifest.compaction!.prompt_id}`;
+  const declaration = register.definition(plugin_id, manifest.compaction!.prompt_id);
+  const side = `${plugin_id}/${declaration.prompt_id}`;
+  assert.equal(declaration.reply_language, "none", "a compaction selects original passages independently of the interface language");
   const base = "system:agent-host/compaction", prose = base + ".prose", cut = base + ".cut";
   let compactions = 0;
   let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init);
     atSend.push(register.uses(side).length);
+    const system = systemTextOf(body);
     if (!body.tools?.length) {
+      assert.equal(system.split(declaration.body.trim()).length, 2, "one registered role-specific instruction");
+      assert.ok(!system.includes(languageLine));
+      assert.ok(!system.includes(UNTRUSTED_MATERIALS_NOTICE));
+      assert.ok(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older.length > 0);
       compactions++;
       if (response === "prose") return sseResponse("Retain the corrected scope.");
       if (response === "oversize" || response === "cut") return sseResponse("示例".repeat(25_000));
       // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
       return sseResponse('{"selections":[{"record":999,"startPart":1,"endPart":1}]}');
     }
+    assert.ok(!system.includes(declaration.body.trim()));
+    assert.ok(system.endsWith(languageLine));
     const seen = JSON.stringify(body.messages);
     parentSummary.push(seen.includes(register.inForce("system:agent-host", "compaction.prose").body));
     parentCut.push(seen.includes(register.inForce("system:agent-host", "compaction.cut").body));
     calls++;
     return calls <= files.length ? sseResponse("", { name: "read", input: { path: files[calls - 1] } }) : sseResponse("读完了，每个文件 200 行。");
   });
-  const owner = { project_id: "b", plugin_id: codingManifest.plugin_uuid, install_id: "i", actor_id: "user" };
+  const owner = { project_id: "b", plugin_id, install_id: studio ? PLUGIN_STUDIO_INSTALL_ID : "i", actor_id: "user" };
   const directory = { canonical_path: root, realpath_verified: true };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
@@ -384,8 +404,8 @@ test(`early compaction continues in the available window and records only the te
   host.register(adapter);
   try {
     const session = await adapter.createSession({ ...owner, directory, title: "整理失败" });
-    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: `逐个读 part-0.md 到 ${files.at(-1)}，说各有多少行`, session_title: "整理失败" } as never,
-      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    const started = await host.start("prologue", { ...owner, session, directory, role_id, task: `逐个读 part-0.md 到 ${files.at(-1)}，说各有多少行`, session_title: "整理失败" },
+      { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
     let view = await adapter.read(started.ref);
     for (const deadline = Date.now() + 30_000; !["completed", "failed", "cancelled"].includes(view.phase); view = await adapter.read(started.ref)) {
       if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
@@ -396,7 +416,12 @@ test(`early compaction continues in the available window and records only the te
     assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
     assert.equal(atSend.at(-1), 1, "compaction and any repair share one logical call");
     assert.equal(register.uses(base).length, 1);
+    const notices = register.uses("system:agent-host/untrusted-materials");
+    assert.deepEqual(notices.map(use => use.call_id), [register.uses(side)[0]!.call_id]);
     assert.equal(register.uses(base)[0]!.call_id, register.uses(side)[0]!.call_id);
+    const languageUses = register.uses("system:agent-host/reply-language");
+    assert.equal(languageUses.length, 1);
+    assert.notEqual(languageUses[0]!.call_id, register.uses(side)[0]!.call_id);
     assert.equal(parentSummary[0], false);
     assert.equal(parentSummary.some(Boolean), response === "prose" || response === "cut", "an oversized candidate that saves no space is skipped");
     assert.equal(register.uses(prose).length, Number(parentSummary.some(Boolean)));
@@ -405,7 +430,7 @@ test(`early compaction continues in the available window and records only the te
     if (response === "cut") assert.equal(register.uses(cut)[0]!.call_id, register.uses(prose)[0]!.call_id);
     if (parentSummary.some(Boolean)) {
       assert.notEqual(register.uses(prose)[0]!.call_id, register.uses(side)[0]!.call_id);
-      assert.equal(register.uses(prose)[0]!.call_id, register.uses(`${owner.plugin_id}/coding-base`)[0]!.call_id);
+      assert.equal(register.uses(prose)[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);
     }
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");

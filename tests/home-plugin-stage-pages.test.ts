@@ -90,15 +90,12 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
         assert.ok(!text.includes('"mode":"code"') && !text.includes("page_id"), `${key}${query}: no installed page and no page token is given out`);
       }
     }
+    // A built-in plugin's key frames no package, even in a project that turned the plugin on: its stage is drawn by the plugin-stage
+    // route, so this address gives out no installed page and no page token.
     const plugin = builtinPluginUuid("work-brief");
     const project = await served.createProject("Brief", [plugin]);
-    const response = await fetch(`${served.origin}/projects/${project.project_id}/plugins/${plugin}?frame=workbench`);
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get("content-type") || "", /^text\/html/i);
-    const builtin = await response.text();
-    assert.ok(builtin.includes(plugin));
-    assert.ok(builtin.includes("data-work-brief-body"));
-    assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
+    const builtin = await (await fetch(`${served.origin}/projects/${project.project_id}/plugins/${plugin}?frame=workbench`)).text();
+    assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("page_id") && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
   } finally { await served.close(); await host.close(); }
 });
 

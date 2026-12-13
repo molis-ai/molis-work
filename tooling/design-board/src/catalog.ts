@@ -4,7 +4,7 @@ import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
 import { STUDIO_STYLES } from "./catalog-studio-styles.js";
 import { renderCatalogExamples } from "./catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
+import { ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderStateRingCatalog } from "./status-ring-catalog.js";
 import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 import { CATALOG_CLIENT_SCRIPT } from "./board-clients.js";
@@ -126,6 +126,32 @@ const ICON_GROUP_KEY = {
 /** The board's chapters, in the order a designer reads it: the language, what it is made of, how it moves and shows, then what is built from it. */
 export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "shell"] as const;
 export type CatalogChapterId = typeof CATALOG_CHAPTER_IDS[number];
+const CHAPTER_TITLES = {
+  language: "workbench.catalog-board.ds.chapter-language",
+  composition: "workbench.catalog-board.ds.chapter-composition",
+  icons: "workbench.catalog-board.ds.chapter-icons",
+  controls: "workbench.catalog-board.ds.chapter-controls",
+  feedback: "workbench.catalog-board.ds.chapter-feedback",
+  lists: "workbench.catalog-board.ds.chapter-lists",
+  motion: "workbench.catalog-board.ds.chapter-motion",
+  display: "workbench.catalog-board.ds.chapter-display",
+  patterns: "workbench.catalog-board.ds.chapter-patterns",
+  platform: "workbench.catalog-board.ds.chapter-platform",
+  shell: "workbench.catalog-board.ds.chapter-shell",
+} as const;
+const CHAPTER_SUMMARIES = {
+  language: "workbench.catalog-board.ds.chapter-language-summary",
+  composition: "workbench.catalog-board.ds.chapter-composition-summary",
+  icons: "workbench.catalog-board.ds.chapter-icons-summary",
+  controls: "workbench.catalog-board.ds.chapter-controls-summary",
+  feedback: "workbench.catalog-board.ds.chapter-feedback-summary",
+  lists: "workbench.catalog-board.ds.chapter-lists-summary",
+  motion: "workbench.catalog-board.ds.chapter-motion-summary",
+  display: "workbench.catalog-board.ds.chapter-display-summary",
+  patterns: "workbench.catalog-board.ds.chapter-patterns-summary",
+  platform: "workbench.catalog-board.ds.chapter-platform-summary",
+  shell: "workbench.catalog-board.ds.chapter-shell-summary",
+} as const;
 /** Which page of the board is drawn: the overview, one chapter, or every chapter on one page. */
 export type CatalogPage = CatalogChapterId | "overview" | "all";
 export const isCatalogChapterId = (value: unknown): value is CatalogChapterId => CATALOG_CHAPTER_IDS.some(id => id === value);
@@ -180,8 +206,8 @@ function drawEntry(entry: CatalogEntry, say: CatalogSay): string {
   const guide = CATALOG_USAGE[entry.id];
   const names = (guide?.names ?? sectionNames(entry).map(name => `.${name}`)).map(name => `<button type="button" class="mw-catalog__name" data-catalog-name="${escapeHtml(name)}" title="${escapeHtml(say("workbench.catalog-board.ds.use-copy"))}"><code>${escapeHtml(name)}</code></button>`).join("");
   const lines = [
-    guide ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-when"))}</span>${escapeHtml(say(`workbench.catalog-board.use.${entry.id}-when`))}</p>` : "",
-    guide?.avoid ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-avoid"))}</span>${escapeHtml(say(`workbench.catalog-board.use.${entry.id}-avoid`))}</p>` : "",
+    guide ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-when"))}</span>${escapeHtml(guide.when(say))}</p>` : "",
+    guide?.avoid ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-avoid"))}</span>${escapeHtml(guide.avoid(say))}</p>` : "",
     names ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-names"))}</span><span class="mw-catalog__names">${names}</span></p>` : "",
   ].join("");
   if (!lines) return entry.html;
@@ -226,7 +252,7 @@ function catalogIndex(chapters: readonly CatalogChapter[], page: CatalogPage, sa
 
 /** A chapter's own heading on its page: its name, what belongs in it, and how many specimens it holds. */
 function chapterHead(chapter: CatalogChapter, say: CatalogSay, gallery: boolean): string {
-  return `<header class="mw-catalog__chapter" id="chapter-${chapter.id}" data-catalog-chapter-head="${chapter.id}"><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.summary)}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.chapter-count", { count: chapter.entries.length }))}</small>${gallery ? topicNav(chapter.id, chapter.entries, say) : ""}</header>`;
+  return `<header class="mw-catalog__chapter" id="chapter-${chapter.id}" data-catalog-chapter-head="${chapter.id}"><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.summary)}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.chapter-count", { count: chapter.entries.length }))}</small>${gallery ? topicNav(chapter.id, chapter.title, chapter.entries, say) : ""}</header>`;
 }
 
 function galleryEntry(entry: CatalogEntry, say: CatalogSay): string {
@@ -592,7 +618,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say, page !== "all")}\n${chapter.entries.map(entry => page === "all" ? drawEntry(entry, say) : galleryEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
+    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${RESTING_STATE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -628,8 +654,8 @@ function catalogChapters(options: CatalogOptions): CatalogChapter[] {
   };
   const chapters = CATALOG_CHAPTER_IDS.map((id): CatalogChapter => ({
     id,
-    title: say(`workbench.catalog-board.ds.chapter-${id}`),
-    summary: say(`workbench.catalog-board.ds.chapter-${id}-summary`),
+    title: say(CHAPTER_TITLES[id]),
+    summary: say(CHAPTER_SUMMARIES[id]),
     entries: catalogEntries([...core[id], ...hostSections.filter(part => part.chapter === id).map(part => part.html)].join("\n")),
   })).filter(chapter => chapter.entries.length > 0);
   const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));

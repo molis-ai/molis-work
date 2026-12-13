@@ -16,7 +16,7 @@ import { CapabilityRegistry } from "./capability-registry.js";
 import { actionCandidate, ambiguityError, providerReplaced, referenceError, requireResolvedAction, resolutionAvailability, resolveAction, sortedCandidates, type ActionCandidate, type ActionResolution } from "./action-resolution.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
-import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
+import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, snapshotActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { sceneMismatchUnavailable, subjectOfferMismatch } from "./subject-offer-choices.js";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -248,8 +248,10 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         this.deletionOwners.add(owner);
         disposers.push(() => { this.deletionOwners.delete(owner); });
       }
+      const frozenProvider = freezeActionDeclaration(provider);
       for (const original of registration.definitions) {
-        const definition = structuredClone(original);
+        const { action, ...identity } = original;
+        const definition = { ...identity, action: snapshotActionDeclaration(action) };
         const handler = handlers.get(actionKey(definition))!;
         if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `能力 ${actionKey(definition)} 缺少执行处理器`);
         const validateInput = compile(original.action.input_schema, definition.action.input_schema);
@@ -312,7 +314,6 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           synchronous: handler.execution === "sync",
         }));
       }
-      const frozenProvider = freezeActionDeclaration(provider);
       for (const original of registration.scenes ?? []) {
         const definition = freezeActionDeclaration(structuredClone(original));
         const key = scopedSceneKey(definition, provider.project_id), identity = sceneKey(definition), system = provider.kind === "system";

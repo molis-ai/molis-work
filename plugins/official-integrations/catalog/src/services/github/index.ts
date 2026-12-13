@@ -31,6 +31,7 @@ export const githubIntegrationManifest = {
   connection_services: [{
     guides: connectionGuide,
     service_id: "github",
+    mark: { svg_path: "assets/marks/github.svg" },
     title: "GitHub",
     group_id: "code",
     summary: { key: "github.connection.summary" },

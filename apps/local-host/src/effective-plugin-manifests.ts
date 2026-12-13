@@ -1,5 +1,5 @@
 import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readInstalledManifest, readPluginRuntimeRecords, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
@@ -12,6 +12,7 @@ import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { BUILTIN_PLUGIN_REGISTRY, projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
+import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 
 export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
 
@@ -20,6 +21,8 @@ export interface PluginManifestView {
   effectiveManifests(): readonly PluginManifest[];
   knownPluginIds(): readonly string[];
   providerId?(pluginId: string): string | undefined;
+  /** The language files of the running release that declared this very Manifest. */
+  text?(manifest: PluginManifest): PluginTextReader | null;
   alive(): boolean;
   readonly project_id?: string | null;
 }
@@ -185,7 +188,7 @@ export function homeProjectPlugins(home: string): ProjectPluginRegistry {
   };
 }
 
-export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime: PluginRuntime, alive: () => boolean): PluginManifestView {
+export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime: PluginRuntime, records: PluginRuntimeRepository, alive: () => boolean): PluginManifestView {
   return {
     alive,
     providerId: pluginId => {
@@ -193,13 +196,10 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
       return install ? resolveActionProviderId(runtime.get(install.install_id)) : undefined;
     },
     effectiveManifests: () => {
-      const enabled = supervisor.enabledPluginIds();
-      if (!enabled.length) return [];
       // S-81: another partition can uninstall the shared record while this instance still holds a contribution.
-      const installed = new Map(runtime.list().filter(record => record.state === "running").map(record => [record.plugin_id, record]));
-      return enabled.flatMap(pluginId => {
-        const record = installed.get(pluginId);
-        if (!record || supervisor.state(pluginId)?.install_id !== record.install_id) return [];
+      return supervisor.enabledPluginIds().flatMap(pluginId => {
+        const record = records.get(pluginId);
+        if (record?.state !== "running" || record.plugin_id !== pluginId || supervisor.state(pluginId)?.install_id !== record.install_id) return [];
         let current: PluginManifest | undefined;
         runtime.contribution(record.install_id, source => {
           if (runningInstallationMatches(record, source)) current = source.manifest;
@@ -208,5 +208,22 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
       });
     },
     knownPluginIds: () => supervisor.states().map(state => state.plugin_id),
+    text: manifest => {
+      const record = records.get(manifest.plugin_uuid);
+      let reader: PluginTextReader | null = null;
+      if (record?.state === "running") runtime.contribution(record.install_id, source => {
+        if (source.manifest === manifest && runningInstallationMatches(record, source)) reader = pluginTextReader(source.activation);
+      });
+      return reader;
+    },
   };
+}
+
+/** An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`); null when none runs it. */
+export function effectiveManifestText(manifest: PluginManifest): PluginTextReader | null {
+  for (const view of views.keys()) {
+    const reader = view.alive() ? view.text?.(manifest) : null;
+    if (reader) return reader;
+  }
+  return null;
 }

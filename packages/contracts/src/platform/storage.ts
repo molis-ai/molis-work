@@ -19,6 +19,7 @@ export type TeamRevocationCode = "TEAM_MEMBERSHIP_REVOKED" | "TEAM_SEAT_REVOKED"
 
 /** Effective tenant grants for project catalog writes. Entitlement is reported separately. */
 export interface TeamCatalogAbilities {
+  readonly createProject: boolean;
   readonly deleteProject: boolean;
   readonly restoreProject: boolean;
   readonly purgeProject: boolean;

@@ -1,5 +1,5 @@
 import { renderInteractionOptions } from "@molis-ai/molis-work-design-system";
-import { t as uiText, icon as uiIcon, renderAlert, renderButton, renderSettingRow, renderSettingsSection, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText, icon as uiIcon, renderAlert, renderButton, renderSettingRow, renderSettingsSection, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Standalone hub / embed fold stack. */
@@ -57,7 +57,7 @@ function renderDeleteOutputQuestion(project: ProjectSettingsFoldProject, { escap
 /** The delete dialog of a project's settings: its question, the busy refusal's way out, and where kept files stay. */
 function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitives: ProjectSettingsFoldsPrimitives): string {
   const { escapeHtml } = primitives;
-  const labels = primitives.projectDeletionLabels?.(project.project_id).join(uiText.text("workbench.project-deletion.separator")) ?? "";
+  const labels = format.list.text(primitives.projectDeletionLabels?.(project.project_id) ?? []);
   return `<dialog class="runtime-plan-dialog project-delete-dialog" data-project-delete-dialog aria-labelledby="project-delete-dialog-title-${escapeHtml(project.project_id)}" aria-describedby="project-delete-description-${escapeHtml(project.project_id)}">
     <form class="runtime-plan-shell" data-project-delete="${escapeHtml(project.project_id)}" data-project-directory-href="/">
       <header><div><h2 id="project-delete-dialog-title-${escapeHtml(project.project_id)}">${uiText("workbench.project-settings-folds.delete-project")}</h2><p translate="no">${escapeHtml(project.display_name)}</p></div></header>

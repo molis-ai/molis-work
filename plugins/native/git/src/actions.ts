@@ -17,8 +17,11 @@ import type { GitOperation, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitSu
 import { removedWriters, listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults } from "./writers.js";
 
 /** How a file changed, as Git's status letter names it, in Git's own words (a letter Git adds later reads as an update). */
-const STATUS_KEYS: Readonly<Record<string, string>> = { A: "added", M: "modified", D: "deleted", R: "renamed", C: "copied", T: "type-changed" };
-const statusWord = (status: string) => gitSays(`git.commit.draft.status.${STATUS_KEYS[status] ?? "other"}`);
+const STATUS_KEYS: Readonly<Record<string, string>> = {
+  A: "git.commit.draft.status.added", M: "git.commit.draft.status.modified", D: "git.commit.draft.status.deleted",
+  R: "git.commit.draft.status.renamed", C: "git.commit.draft.status.copied", T: "git.commit.draft.status.type-changed",
+};
+const statusWord = (status: string) => gitSays(STATUS_KEYS[status] ?? "git.commit.draft.status.other");
 /** A starting point the person edits, in their language: a title from what is staged and one line per file. Never sent on its own. */
 function commitDraft(summary: WorkspaceGitSummary): string {
   const files = summary.staged;
@@ -140,7 +143,6 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, reading),
     // A file a merge or pull left conflicted, markers included, so the person can pick and edit before resolving.
     bindOwnerPluginAction(context, gitActions.conflict, async (input) => {
-      if (!input.path) throw gitRefusal("git.error.select-conflict-file");
       const current = await workspace(input.workspace_id);
       return (await read({ workspace_id: current.workspace_id, kind: "conflict", path: input.path })).result;
     }, reading),

@@ -2,7 +2,6 @@
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 
 export const JELLY_PLUGIN_ID = "180d8725-84a4-4575-b313-1b2bc156db5b";
-export const JELLY_PROJECT_PLUGIN_ID = "jelly";
 /**
  * `other_name`: the name another writer gave it after the person read it, when the person's save renamed it differently
  * (roadmap item 75). The person's name stays in `name`; this one is shown beside it until the person next saves a name.

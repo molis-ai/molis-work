@@ -8,7 +8,6 @@
     "issues.capture.abandoned": "Capture discarded",
     "issues.capture.failed": "Couldn’t organize it automatically. Open it to add a title and type.",
     "issues.capture.model-down": "The model isn’t available right now. Open it to save manually, or check model settings.",
-    "issues.capture.need-more": "More detail needed:",
     "issues.capture.pick-type": "Title is ready. Open it to pick a type and save.",
     "issues.capture.recorded": "Recorded: {title}",
     "issues.capture.timed-out": "Organizing timed out. Open it to add a title and type.",
@@ -30,6 +29,7 @@
     "issues.detail.missing": "This issue doesn’t exist or was deleted",
     "issues.detail.recorded-on": "Recorded on {page}",
     "issues.detail.still-organizing": "Still organizing — just a few more seconds",
+    "issues.directory.name": "Issue",
     "issues.directory.summary": "Record, review, and organize your issues.",
     "issues.editor.cancel": "Cancel",
     "issues.editor.delete-text": "This can’t be undone.",
@@ -40,7 +40,6 @@
     "issues.editor.leave-ok": "Discard changes",
     "issues.editor.leave-text": "Your changes aren’t saved yet.",
     "issues.editor.leave-title": "Discard these changes?",
-    "issues.editor.merged": "This issue was just updated elsewhere. Your changes are merged on top — review them and save again.",
     "issues.editor.need-title-type": "Add a title and choose a type to save.",
     "issues.editor.redo": "Organize again",
     "issues.editor.save": "Save",
@@ -139,8 +138,6 @@
     "issues.agent-prompt.issues-name.used-by-1": "Entering an Issue on the page",
     "issues.agent-prompt.issues-name.used-by-2": "Reorganizing an Issue",
     "issues.agent-prompt.issues-name.purpose": "Create a title and classify the Issue from the user’s description and screenshots; ask one question if the evidence is insufficient",
-    "issues.capability-library.issues-create.title": "Record an issue",
-    "issues.capability-library.issues-delete.title": "Delete issue",
     "issues.help.title": "Issues",
     "issues.help.what": "Quickly capture bugs, rough edges, or follow-up items with optional screenshots so nothing slips through the cracks.",
     "issues.help.example-1": "Open a quick note, describe what happened, and attach a screenshot",
@@ -173,8 +170,8 @@
     "issues.actions.create.title": "Create issue",
     "issues.actions.create.description": "Creates a personal issue keeping your original wording, typed as a bug, experience issue, or feature request.",
     "issues.actions.update.title": "Update issue",
-    "issues.actions.update.description": "Updates an issue’s title, description, type, or screenshots against its current version without overwriting newer edits.",
+    "issues.actions.update.description": "Updates an issue’s title, description, type, or screenshots, changing only the fields you give.",
     "issues.actions.delete.title": "Delete issue",
-    "issues.actions.delete.description": "Permanently deletes a personal issue against its current version."
+    "issues.actions.delete.description": "Permanently deletes a personal issue."
   }
 }

@@ -27,8 +27,8 @@ test("RAC-420: the link kinds are the ones Goals' Manifest declares, each with G
   const goals = goalsManifest.plugin_uuid;
   // Batch 44 C6: an edge is matched on the plugin that declared its kind (its object end is that plugin's), not on a module name.
   assert.deepEqual([...kinds.values()].map(value => [value.kind, value.role, value.proposal, value.surface, value.plugin_id, value.plugin_title]).sort(), [
-    ["goal.input", "input", false, "goals", goals, "Goals"], ["goal.input.proposal", "input", true, "goals", goals, "Goals"],
-    ["goal.output", "output", false, "goals", goals, "Goals"], ["goal.output.proposal", "output", true, "goals", goals, "Goals"],
+    ["goal.input", "input", false, goals, goals, "Goals"], ["goal.input.proposal", "input", true, goals, goals, "Goals"],
+    ["goal.output", "output", false, goals, goals, "Goals"], ["goal.output.proposal", "output", true, goals, goals, "Goals"],
   ]);
   assert.deepEqual(goalsManifest.artifacts.links?.map(link => link.kind).sort(), [...kinds.values()].map(value => value.kind).sort());
   assert.equal(artifactLinkKinds(sources().filter(source => source.plugin_id !== goalsManifest.plugin_uuid)).size, 0, "Goals absent: no kinds");
@@ -37,7 +37,7 @@ test("RAC-420: the link kinds are the ones Goals' Manifest declares, each with G
 test("RAC-421: link kinds are scoped by (plugin_uuid, kind) with strict per-plugin attribution; the same Plugin repeating itself is refused by the Manifest check", () => {
   const goals = sources().find(source => source.plugin_id === goalsManifest.plugin_uuid)!;
   const otherId = "dff94cb6-ab95-4cf9-8225-8ec0cef6563a";
-  const other = { plugin_id: otherId, name: "Other", surface: "other", actions: [], artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
+  const other = { plugin_id: otherId, name: "Other", surface: otherId, actions: [], artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
   const both = artifactLinkKinds([goals, other]);
   assert.equal(both.get(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input"))?.plugin_id, goalsManifest.plugin_uuid);
   assert.equal(both.get(artifactLinkKindKey(otherId, "goal.input"))?.plugin_id, otherId);

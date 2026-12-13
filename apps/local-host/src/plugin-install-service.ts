@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "./ui-error-words.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
@@ -11,6 +12,7 @@ import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManif
 import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
+import type { PluginInstallConfirmInput, PluginInstallPreviewInput } from './plugin-install-action-schema.js';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
@@ -100,9 +102,6 @@ export interface BundledPluginList {
   refused: Array<{ file: string; code: string; message: string }>;
 }
 
-/** What a preview checks: a package handed in whole, or one this release ships, named by the UUID and digest the person saw. */
-export type PluginInstallPreviewInput = { bundle: unknown } | { bundled: { plugin_id: string; package_digest: string } };
-
 export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
@@ -166,12 +165,6 @@ interface Held extends PreviewOwner {
 
 /** What confirming answers: the installed plugin. */
 export interface PluginInstallConfirmResult { plugin_id: string }
-export interface PluginInstallConfirmInput {
-  preview_id: string;
-  consent: boolean;
-  /** Opt-in: copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11). */
-  inherit_predecessor_grants?: boolean;
-}
 
 export function assertInstallAuthority(caller?: InstallAuthority): void {
   const signal = caller?.signal;
@@ -228,7 +221,7 @@ export class PluginInstallService {
 
   /** Checks a package and says what installing it means. Writes nothing durable: the preview is held in memory for the confirmation. */
   async preview(input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority): Promise<PluginInstallPreviewResult> {
-    const bundle = parsePluginPackage('bundled' in input ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
+    const bundle = parsePluginPackage(input.bundled ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
     const { manifest } = pkg, runtime_scope = scopeOf(manifest);
@@ -310,7 +303,9 @@ export class PluginInstallService {
     const auth_pins = installedAuthPins(manifest).map(({ service_id, method, addresses }) => {
       const prior = previousPins?.find(pin => pin.service_id === service_id && pin.method === method);
       const added = previousPins && addresses.filter(address => !prior?.addresses.includes(address));
-      return { title: serviceTitles.get(service_id) ?? service_id, method, addresses, ...(added?.length ? { added } : {}) };
+      const label = method === "stdio" ? readWorkbenchText("workbench.connector-methods.mcp-run-program")
+        : method === "loopback" ? readWorkbenchText("workbench.connector-methods.mcp-desktop") : method;
+      return { title: serviceTitles.get(service_id) ?? service_id, method: label, addresses, ...(added?.length ? { added } : {}) };
     });
     const local = manifest.local_access, local_access = local && (local.files || local.network)
       ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;

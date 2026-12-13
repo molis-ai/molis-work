@@ -1,4 +1,4 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes,
   type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
@@ -375,8 +375,8 @@ const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { k
   required: ["kind", "owner", "create", "next"] } } as const;
 const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } as const;
 const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"] } as const;
-const arranged = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...properties },
-  required: ["item_id", ...required] }) as const;
+const arranged = <const P extends Record<string, unknown>, const R extends readonly (keyof P & string)[]>(properties: P, required: R) =>
+  ({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...properties }, required: ["item_id", ...required] } as const);
 
 const reads = { ...metadata, kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "agent" as const, "workflow" as const, "mcp" as const], permissions: [MAINLINE_READ_PERMISSION] };
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
@@ -403,24 +403,24 @@ export const mainlineItemActions = {
     output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
   convert: { capability_id: "mainline.items.convert", operation: "command", action: { ...writes,
     title: "把事项变成对象", description: "在来源插件里新建指定类型（kind）的对象并绑定到这件轻量事项，写动作；原装入内容保持不变，事项名改由来源读取。重试可传 request_id 幂等；事项已绑定来源、事项不存在或来源不可用时拒绝。",
-    input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"]) as never), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
+    input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
   rename: { capability_id: "mainline.items.rename", operation: "command", action: { ...writes,
     title: "给事项改名", description: "修改轻量事项的名称，写动作，仅改主线记录。事项不存在，或该事项已绑定来源对象（名称归来源插件管理）时拒绝。",
-    input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
   move: { capability_id: "mainline.items.move", operation: "command", action: { ...writes,
     title: "移动事项", description: "把一件未完成事项移到指定分组（group_id）的指定序号（index），并可设置是否置顶（pinned）；写动作，不改来源对象。事项或分组不存在时拒绝。",
-    input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"]) as never),
+    input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"])),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
   complete: { capability_id: "mainline.items.complete", operation: "command", action: { ...writes,
     title: "收进已完成", description: "将一件事项标记为已完成并移入已完成区，或撤销完成放回原分组；写动作，仅调整主线编排，不改变来源对象或装入对象的状态。事项不存在时拒绝。",
-    input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
   remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes, effect: "destructive",
     title: "从主线移出事项", description: "从本人主线移除这件事项及其「装进事项」关联；写动作，只删主线条目与关联，不会删除来源对象或装入其中的任何对象。事项不存在时拒绝。",
-    input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, []) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
   groups: { capability_id: "mainline.groups.edit", operation: "command", action: { ...writes,
     title: "编辑分组", description: "新增、重命名、删除或移动主线分组（op）；写动作，删组时原组内事项会自动并入相邻分组且不丢失任何对象。分组不存在、超出分组上限或删除最后一个分组时拒绝。",
-    input_schema: inputSchemaFor<MainlineGroupEditRequest>()({ type: "object", properties: { op: { enum: ["add", "rename", "delete", "move"] },
-      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["op"] } as never),
+    input_schema: inputSchemaFor<FlatUnion<MainlineGroupEditRequest>>()({ type: "object", properties: { op: { enum: ["add", "rename", "delete", "move"] },
+      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["op"] } as const),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
   switch: { capability_id: "mainline.switch", operation: "command", action: { ...writes,
     title: "切换当前事项", description: "切换本人在当前项目里的当前工作事项（传 item_id 选中，传 null 清空），并记入最近切换记录；写动作，不改动对象内容。事项不存在或已收进已完成时拒绝。",
@@ -478,9 +478,9 @@ export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
   const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
   const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
-    done: (a, b) => compareCodeUnits(b.occurred_at, a.occurred_at),
-    now: (a, b) => Number(b.waiting) - Number(a.waiting) || compareCodeUnits(b.occurred_at, a.occurred_at),
-    next: (a, b) => compareCodeUnits(ahead(a), ahead(b)),
+    done: (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+    now: (a, b) => Number(b.waiting) - Number(a.waiting) || Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+    next: (a, b) => Date.parse(ahead(a)) - Date.parse(ahead(b)),
   };
   for (const wing of ["done", "now", "next"] as const) {
     events.filter(event => event.wing === wing).sort((a, b) => Number(!!b.suggestion) - Number(!!a.suggestion) || order[wing](a, b) || compareCodeUnits(a.id, b.id)).forEach((event, rank) => { event.rank = rank; });

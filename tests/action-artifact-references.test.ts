@@ -1,3 +1,9 @@
+import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
+import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
+import { registration as diff } from "@molis-ai/molis-work-plugin-diff/registration";
+import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
+import { registration as issues } from "@molis-ai/molis-work-plugin-issues/registration";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 // W3-05-2: a 成果 type is declared with a display name and the plugin's own actions (AGENTS.md「成果库」, specs/artifact-positioning
@@ -62,11 +68,23 @@ test("a type with every action it can name, produced and consumed, parses", () =
   assert.equal(manifestProblems(declarationManifest({ actions: [resumeFrom([{ artifact_type_id: "other.file", schema_version: 1 }])], artifacts: { produces: [], consumes: [{ artifact_type_id: "other.file", schema_version: 1 }] } })), "", "a plugin can continue from a type it only reads");
 });
 
+test("a plugin can offer separate continue actions for the kinds it owns", () => {
+  const types = [TYPE_ID, "notes.calendar"].map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
+  const calendar = defineArtifactContinueAction("11111111-1111-4111-8111-111111111112.calendar.continue", "Calendar", [], { item_kind: "event", artifact_types: [types[1]!] });
+  assert.equal(manifestProblems(declarationManifest({ actions: [resume, calendar], artifacts: { produces: [], consumes: types } })), "");
+});
+
 const publishNote = { kind: "note", pin_action: ref(pin), preview_action: ref(preview), continue_action: ref(resume) };
+test("execution and routing plugins do not offer objects for publication", () => {
+  for (const { manifest } of [coding, git, diff, inbox, schedule, issues]) {
+    assert.equal(parsePluginManifest(manifest).push, undefined, manifest.plugin_uuid);
+  }
+});
+
 const publishing = (...kinds: unknown[]) => ({ ...producing(noteType()), push: { kinds } });
 
 test("push accepts a producer's three artifact roles with or without local references", () => {
-  const local_refs = [{ path: "/folder_id", on_push: "strip" }, { path: "/source/goal_id", on_push: "strip" }];
+  const local_refs = [{ path: "/folder_id", on_push: "strip" }, { path: "/source/goal_id", on_push: "strip" }, { path: "/links", on_push: "remap" }];
   for (const entry of [publishNote, { ...publishNote, local_refs }]) {
     assert.deepEqual(parsePluginManifest(publishing(entry)).push?.kinds, [entry]);
   }
@@ -104,7 +122,7 @@ test("push requires each role to name the plugin's own action of the right shape
 
 test("push rejects malformed local references", () => {
   const valid = { path: "/folder_id", on_push: "strip" };
-  for (const local_refs of [valid, [null], [{ ...valid, path: "folder_id" }], [{ ...valid, on_push: "keep" }], [{ ...valid, on_push: "remap" }], [{ ...valid, extra: true }]]) {
+  for (const local_refs of [valid, [null], [{ ...valid, path: "folder_id" }], [{ ...valid, on_push: "keep" }], [{ ...valid, on_push: ["remap"] }], [{ ...valid, extra: true }]]) {
     assert.match(manifestProblems(publishing({ ...publishNote, local_refs })), /local_refs/u);
   }
 });

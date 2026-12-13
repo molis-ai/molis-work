@@ -4,6 +4,7 @@
   "locale": "zh",
   "messages": {
     "diff.board.files": "一轮的文件行 · 增删行数与长路径",
+    "diff.directory.name": "Diff",
     "diff.directory.summary": "比较固定版本，逐项阅读差异。",
     "diff.error.unreadable": "暂时读不到这个项目目录",
     "diff.fold.reveal": "展开 {count} 行未改变",

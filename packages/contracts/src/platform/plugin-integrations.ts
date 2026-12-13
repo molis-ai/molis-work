@@ -1,3 +1,4 @@
+import type { UiIconDeclaration } from "./ui-views.js";
 import type { TextRef } from "./ui-text.js";
 
 export type ConnectorAuthKind = "oauth" | "token" | "none";
@@ -59,7 +60,7 @@ export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
 /**
  * One way to connect to a service. `token` carries its card text; `oauth` carries its whole flow as data (W5-11 §2.1), read by the
- * platform's one interpreter; a remote `mcp` carries its server configuration. Local `mcp` and `cli` remain slots.
+ * platform's one interpreter; an `mcp` can describe a remote server, a desktop app or a program the Host starts.
  */
 export type PluginAuthMethodDeclaration =
   | { readonly kind: "token"; readonly label: PluginConnectionWord; readonly placeholder?: PluginConnectionWord }
@@ -67,8 +68,26 @@ export type PluginAuthMethodDeclaration =
   | PluginMcpMethodDeclaration
   | { readonly kind: "cli" | "mcp" };
 
-/** A remote MCP server. An installed package confirms its endpoint and OAuth origins on the install sheet. */
-export interface PluginMcpMethodDeclaration {
+export function declaredMcpMethod(method: PluginAuthMethodDeclaration): method is PluginMcpMethodDeclaration {
+  return method.kind === "mcp" && ("endpoint" in method || "loopback" in method);
+}
+
+export interface PluginMcpStdioDeclaration {
+  readonly package: string;
+  readonly entry: string;
+  readonly args: readonly string[];
+  /** Values interpolate {client_id}, {client_secret}, {origin} and {access_token}. An absent token omits its variable. */
+  readonly environment: Readonly<Record<string, string | { readonly with_token: string; readonly without_token: string }>>;
+}
+
+export type PluginMcpMethodDeclaration =
+  | { readonly kind: "mcp"; readonly endpoint: string; readonly stdio: PluginMcpStdioDeclaration }
+  | { readonly kind: "mcp"; readonly loopback: string }
+  | PluginRemoteMcpMethodDeclaration;
+
+/** A remote server may also offer a desktop app. Its fixed loopback address is the default unless HTTPS is requested. */
+export interface PluginRemoteMcpMethodDeclaration {
+  readonly loopback?: string;
   readonly kind: "mcp";
   readonly endpoint: string;
   readonly auth: "oauth" | "bearer" | "either" | "none";
@@ -178,6 +197,8 @@ export interface OAuthSettingDeclaration {
 export interface PluginOAuthMethodDeclaration {
   readonly kind: "oauth";
   readonly grant: OAuthGrant;
+  /** Registered return address for the code flow. Only a declared project path accepts a leading /projects/<segment>. */
+  readonly callback?: { readonly path: string; readonly host?: "localhost"; readonly project?: true };
   readonly authorize_url?: string;
   readonly token_url: string;
   readonly refresh_url?: string;
@@ -259,6 +280,7 @@ export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies Connecti
 
 /** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
 export interface PluginConnectionServiceDeclaration {
+  readonly mark?: Exclude<UiIconDeclaration, string>;
   readonly service_id: string;
   readonly title: PluginConnectionWord;
   readonly group_id: ConnectorDirectoryGroupId;
@@ -371,6 +393,8 @@ export interface PluginIntegrationDeclaration {
   readonly connection_methods?: readonly ConnectorMethodKind[];
   /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
+  /** Only `web_search`: maximum query length in Unicode code points. */
+  readonly max_query_characters?: number;
 }
 
 /**

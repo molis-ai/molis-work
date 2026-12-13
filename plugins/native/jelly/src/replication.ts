@@ -1,7 +1,8 @@
+import { JELLY_PLUGIN_ID } from "./contract.js";
 import { syncError } from "./sync-errors.js";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { updateJellyOverview, decodeJellyRow, encodeJellyRow, JELLY_TABLES, jellyRowColumns, validateJellyRow, type JellyRowKind, type JellyRows } from "./store.js";
+import { otherEntryKind, updateJellyOverview, decodeJellyRow, encodeJellyRow, JELLY_TABLES, jellyRowColumns, validateJellyRow, type JellyRowKind, type JellyRows } from "./store.js";
 
 const KINDS = Object.keys(JELLY_TABLES) as JellyRowKind[];
 const LIMIT = 1_000_000;
@@ -51,6 +52,8 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
         const columns = jellyRowColumns(kind);
         if (!record || typeof record !== "object" || Object.keys(record).sort().join(",") !== [...columns].sort().join(",") || record.id !== id) invalid();
         try { validateJellyRow(kind, record); } catch { invalid("jelly.error.sync_record_invalid"); }
+        const other = otherEntryKind(kind);
+        if (other && local(other, id)) invalid("jelly.error.sync_record_invalid");
         const previous = local(kind, id);
         const revision = Math.max(Number(previous?.revision ?? 0), record.revision) + 1;
         const values = encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]);
@@ -66,6 +69,6 @@ export const jellySync: PluginSyncDeclaration = {
   protocol_version: 1,
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "entries",
-      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "jelly", project: false } },
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: JELLY_PLUGIN_ID, project: false } },
       title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking }],
 };

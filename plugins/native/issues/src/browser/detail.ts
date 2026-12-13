@@ -1,7 +1,7 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
-import { KIND_KEYS } from "./list.js";
+import { kindLabel } from "./list.js";
 import { isPending } from "./page.js";
 import { issueNoteModels, issueNoteText } from "./note.js";
 import type { Issue, IssuesPage } from "./types.js";
@@ -47,7 +47,7 @@ export function installDetail(page: IssuesPage): void {
     if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
   };
   const draw = (issue: Issue) => {
-    $("type").textContent = KIND_KEYS[issue.type] ? t.text(KIND_KEYS[issue.type]!) : issue.type;
+    $("type").textContent = kindLabel(issue.type);
     $("when").textContent = t.text("issues.detail.date", { time: dateArg(issue.created_at, "datetime") });
     $("title").textContent = issue.title;
     $("text").textContent = issue.description;
@@ -150,19 +150,10 @@ export function installDetail(page: IssuesPage): void {
     state.saving = el.editor.inert = saveButton.disabled = true;
     try {
       if (isPending(target)) { await page.keep(target, data); return; }
-      try {
-        const issue = await page.api<Issue>("update", { id: target.id, expected_version: target.version, ...patch });
-        state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));
-        page.show(issue);
-        page.toast(t.text("issues.editor.saved"));
-      } catch (error) {
-        if (statusOf(error) !== 409) throw error;
-        // Someone else saved first: their fields stay, this person's edits go on top, and nothing is written until they save again.
-        const latest = await page.read(target.id);
-        state.current = latest;
-        page.fill({ ...latest, ...patch });
-        page.flag(t.text("issues.editor.merged"));
-      }
+      const issue = await page.api<Issue>("update", { id: target.id, ...patch });
+      state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));
+      page.show(issue);
+      page.toast(t.text("issues.editor.saved"));
     } finally {
       state.saving = el.editor.inert = saveButton.disabled = false;
       if (state.editing) focus?.focus();

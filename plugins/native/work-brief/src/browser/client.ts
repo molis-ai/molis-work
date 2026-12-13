@@ -1,7 +1,7 @@
+import { WORK_BRIEF_PLUGIN_ID } from "../identity.js";
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
 import { renderBrief } from "./brief.js";
 import { briefPage, failureOf } from "./page.js";
-import { text } from "./parts.js";
 import { loadHead, loadVersions, refreshView } from "./reads.js";
 import type { BriefPage, BriefView, NextMark, WorkBriefHost } from "./types.js";
 
@@ -42,7 +42,7 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
   try { return await page.call<O>(capability, input); }
   catch (error) {
     if (failureOf(error).code !== "work_brief.conflict") throw error;
-    page.toast(text("conflict.reread"), true);
+    page.toast(globalThis.t.text("work-brief.conflict.reread"), true);
     await loadHead(page, { quiet: true, finishWrite: true });
     return null;
   }
@@ -77,7 +77,7 @@ async function openVersion(page: BriefPage, version: number): Promise<void> {
 async function saveClaim(page: BriefPage, claimId: string, value: string | null): Promise<void> {
   const brief = briefOf(page);
   if (!brief) return;
-  if (value !== null && !value.trim()) { page.toast(text("claim.empty"), true); return; }
+  if (value !== null && !value.trim()) { page.toast(globalThis.t.text("work-brief.claim.empty"), true); return; }
   const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, ...(claimId === "+" ? {} : { claim_id: claimId }), text: value === null ? null : value.trim() });
   if (!answer) return;
   page.state.editing = "";
@@ -89,11 +89,11 @@ async function resolve(page: BriefPage, discard: boolean): Promise<void> {
   const brief = briefOf(page), proposal = page.state.head?.proposal;
   if (!brief || !proposal) return;
   const choices = proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: page.state.picks[conflict.claim_id] }));
-  if (!discard && choices.some(choice => !choice.take)) { page.toast(text("proposal.pick-all"), true); return; }
+  if (!discard && choices.some(choice => !choice.take)) { page.toast(globalThis.t.text("work-brief.proposal.pick-all"), true); return; }
   const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, ...(discard ? { discard: true } : { choices }) });
   if (!answer) return;
   page.state.picks = {};
-  page.toast(text(discard ? "proposal.dropped" : "proposal.done"));
+  page.toast(globalThis.t.text(discard ? "work-brief.proposal.dropped" : "work-brief.proposal.done"));
   await loadHead(page, { quiet: true, finishWrite: true });
 }
 
@@ -103,7 +103,7 @@ async function fix(page: BriefPage, version: number): Promise<void> {
   page.state.pop = "";
   const answer = await write(page, "work-brief.versions.fix", { brief_id: brief.brief_id, version });
   if (!answer) return;
-  page.toast(text("fixed.toast"));
+  page.toast(globalThis.t.text("work-brief.fixed.toast"));
   await loadHead(page, { quiet: true, finishWrite: true });
   if (page.state.old) await openVersion(page, version);
 }
@@ -119,7 +119,7 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
     page.render();
     try {
       const { mark } = await page.call<{ mark: NextMark }>("work-brief.next.run", input);
-      page.toast(text(mark.state === "done" ? "next.done-toast" : mark.state === "unknown" ? "next.unknown-toast" : "next.failed-toast"), mark.state !== "done");
+      page.toast(globalThis.t.text(mark.state === "done" ? "work-brief.next.done-toast" : mark.state === "unknown" ? "work-brief.next.unknown-toast" : "work-brief.next.failed-toast"), mark.state !== "done");
     } finally { await loadHead(page, { quiet: true, finishWrite: true }); }
     return;
   }
@@ -128,12 +128,12 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
     // A conflict means the brief moved under this page and the mark was not written; the shell must not delegate the old step.
     if (!answer) return;
     // The platform's delegation message: the Assistant takes the step with the brief as what it is about; only the person's press sent it.
-    window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: `work-brief-${optionId}`, purpose: "delegate", source: { surface: "work-brief", title: text("page.title") },
-      object: { kind: "brief", id: brief.brief_id, title: brief.title || text("page.title"), version: head.version?.version ?? null }, text: `${option.text}\n${option.why}` } }));
-    page.toast(text("next.handed-toast"));
+    window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: `work-brief-${optionId}`, purpose: "delegate", source: { surface: WORK_BRIEF_PLUGIN_ID, title: globalThis.t.text("work-brief.page.title") },
+      object: { kind: "brief", id: brief.brief_id, title: brief.title || globalThis.t.text("work-brief.page.title"), version: head.version?.version ?? null }, text: `${option.text}\n${option.why}` } }));
+    page.toast(globalThis.t.text("work-brief.next.handed-toast"));
   } else {
     if (!await write(page, "work-brief.next.set", { ...input, state: action === "skip-next" ? "later" : null })) return;
-    if (action === "skip-next") page.toast(text("next.skipped-toast"));
+    if (action === "skip-next") page.toast(globalThis.t.text("work-brief.next.skipped-toast"));
   }
   await loadHead(page, { quiet: true, finishWrite: true });
 }
@@ -141,8 +141,8 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
 /** Opens the Assistant with the brief in hand; nothing is written for the person and nothing is sent. */
 function ask(page: BriefPage): void {
   const brief = briefOf(page);
-  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: "work-brief", title: text("page.title") },
-    ...(brief ? { object: { kind: "brief", id: brief.brief_id, title: brief.title || text("page.title") } } : {}) } }));
+  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: WORK_BRIEF_PLUGIN_ID, title: globalThis.t.text("work-brief.page.title") },
+    ...(brief ? { object: { kind: "brief", id: brief.brief_id, title: brief.title || globalThis.t.text("work-brief.page.title") } } : {}) } }));
 }
 
 async function onAct(page: BriefPage, action: string, value: string): Promise<void> {

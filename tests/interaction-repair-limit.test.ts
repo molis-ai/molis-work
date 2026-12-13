@@ -62,10 +62,11 @@ const CORRECTED = { why: "需要定位页面", questions: [{ prompt: "在哪个�
 
 test("ISSUE-34 a question refused once is told why, its original shape kept, and the corrected one waits for the person", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "interaction-repair-once-"));
+  const questions = [UNLABELLED, CORRECTED, MALFORMED, { why: "选一个 YAML 解析库", questions: [{ prompt: "用哪个库", options: ["yaml", "js-yaml"] }] }];
   const bodies: Array<{ messages?: unknown }> = [];
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
-    return bodies.length <= 2 ? cogniaScriptedResponse({ name: "ask-user", input: bodies.length === 1 ? UNLABELLED : CORRECTED }) : cogniaModelResponse("不该有第三次调用。");
+    return cogniaScriptedResponse({ name: "ask-user", input: questions[bodies.length - 1] });
   });
   const adapter = await adapterIn(home, modelEndpoint);
   // Closed before its storage goes: closing withdraws the waiting question, which writes.
@@ -73,18 +74,26 @@ test("ISSUE-34 a question refused once is told why, its original shape kept, and
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Repair once" });
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "记录 Issue：111" });
   const deadline = Date.now() + 40_000;
-  let run = await adapter.read(handle.ref);
-  while (!run.awaiting_input.some(item => item.answerable)) {
-    assert.ok(Date.now() < deadline && !["completed", "failed", "stopped", "cancelled"].includes(run.phase), `the corrected question is not waiting: ${run.phase}`);
-    await new Promise(resolve => setTimeout(resolve, 10));
-    run = await adapter.read(handle.ref);
+  async function waitForQuestion(previous?: string) {
+    for (;;) {
+      const run = await adapter.read(handle.ref);
+      const pending = run.awaiting_input.find(item => item.answerable && item.pending_id !== previous);
+      if (pending) return { pending, run };
+      assert.ok(Date.now() < deadline && !["completed", "failed", "stopped", "cancelled"].includes(run.phase), `the corrected question is not waiting: ${run.phase}`);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
   }
-  assert.deepEqual(run.awaiting_input[0]!.questions?.[0]?.options?.map(option => option.label), ["首页", "项目页"]);
+  const { pending, run } = await waitForQuestion();
+  assert.deepEqual(pending.questions?.[0]?.options?.map(option => option.label), ["首页", "项目页"]);
   const told = JSON.stringify(bodies[1]!.messages);
   assert.match(told, /options each need a .{0,6}label/, "an option without a label is refused with the reason");
   assert.match(told, /description.*补充具体问题后再生成/, "the refusal keeps the malformed object as it was sent, without converting it");
   assert.equal(run.activity.filter(item => item.name === "ask-user" && item.state === "failed").length, 1);
   assert.equal(bodies.length, 2, "no third model call while the question waits");
+  await adapter.control(handle.ref, { kind: "answer", pending_id: pending.pending_id, pending_revision: pending.pending_revision, answers: [{ question: 0, indexes: [0] }] });
+  const second = await waitForQuestion(pending.pending_id);
+  assert.deepEqual(second.pending.questions?.[0]?.options?.map(option => option.label), ["yaml", "js-yaml"]);
+  assert.equal(bodies.length, 4, "after a successful answer, a new question has its own correction");
 });
 
 test("101-2: round terminal cleanup runs exactly once whether zero or multiple observers subscribe", { timeout: 60_000 }, async t => {

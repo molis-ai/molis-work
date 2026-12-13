@@ -29,8 +29,6 @@ const elementsOf = (bench: HTMLElement): Elements => {
     versionsEl: required(bench, "[data-dataset-versions]"),
     versionNote: required(bench, "[data-dataset-version-note]"),
     confirmBox: optional("[data-dataset-confirm]"),
-    pendingNote: required(bench, "[data-dataset-publication-note]"),
-    artifactBar: optional("[data-dataset-artifact-bar]"),
     generateAi: required(bench, "[data-dataset-generate-ai]"),
     aiReason: required(bench, "[data-dataset-ai-reason]"),
     importInput: optional("[data-dataset-import-input]"),

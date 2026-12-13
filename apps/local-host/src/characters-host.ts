@@ -1,4 +1,5 @@
 import { charactersStore } from "./characters-store.js";
+import { charactersManageLink } from "./agent-definitions/kit-report.js";
 import { bindCharactersActions, CHARACTERS_ACTIONS, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
 import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -44,7 +45,7 @@ export function charactersProvider(project: CharactersProject, actionPorts: Char
     handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => createCharactersActionHandlers({ ...actionPorts,
       mayEdit: id => permissions?.check({ scope: caller.project_id ? { kind: "partition", partitionId: caller.project_id } : { kind: "home" },
         subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("character", id), effect }).verdict === "allow" },
-      { projectId: project.project_id, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current)),
+      { projectId: project.project_id, kitManage: charactersManageLink, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current)),
   };
 }
 
@@ -59,8 +60,8 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
     : options.workspaceFor ? [await options.workspaceFor(projectId)].filter((value): value is ProjectWorkspaceRef => !!value) : [];
   return { actorId,
     imports: {
-      previewFile: (candidateId, input) => {
-        const file = discovery.get(candidateId)?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
+      previewFile: input => {
+        const file = discovery.get(input.candidate_id)?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
         if (!file) throw characterErrors.invalid("文件不在已预览的导入快照中，请重新扫描");
         return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
       },

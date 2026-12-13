@@ -284,9 +284,9 @@ export class MolisWorkLocalHost {
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
       pluginPermits: actionPermission(() => this.permissions?.service),
       inputAuthority: artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId)),
-      actionProvidersChanged: (provider, scenes) => {
+      actionProvidersChanged: (provider, scenes, offersChanged) => {
         this.search?.providerChanged(provider);
-        if (!options.homeDirectory) return;
+        if (!options.homeDirectory || (!scenes?.length && !offersChanged)) return;
         // A scene's own rule is written when the scene is registered, so an installed plugin's rule is there the same way a shipped one is.
         // A rule whose targets are other plugins' offers takes them from what is registered now, and gains the ones registered later (BL-531).
         const offers = registeredSubjectOffers(this.host.capabilities.descriptors(), options.homeDirectory);
@@ -392,8 +392,7 @@ export class MolisWorkLocalHost {
       accountActionProvider(() => accountSessionForHost(this)), ...(this.observation ? [this.observation.provider] : []), ...(this.sessions ? [this.sessions.provider] : []),
       actionUsagesProvider(callerClient, options.homeDirectory ? () => this.permissions?.service : undefined), contextOnboardingProvider(), ...(options.homeDirectory && this.recommendations ? [adoptionProvider(this, options.homeDirectory, callerClient)] : []), agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), // the pages' writes, behind their doors (B9)
       mainlineProvider(callerClient, options.homeDirectory ? mainlineHost(options.homeDirectory, this.plugins) : undefined, taskReviews), ...kitProviders({ clientFor: callerClient, library: async () => this.agents?.service.mcpLibrary(), plugins: this.plugins, home: options.homeDirectory, permissions: () => this.permissions?.service }),
-      overviewReadProvider({ source: () => hostOverviewSource(this), partitions: () => this.partitions(),
-        delivered: (caller, rows) => this.assistantStore?.().preferences.noteOverview(caller.actor_id, caller.audit_actor_id!.slice("assistant:".length), rows) }),
+      overviewReadProvider({ source: () => hostOverviewSource(this), partitions: () => this.partitions() }),
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),

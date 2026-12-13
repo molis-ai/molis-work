@@ -209,7 +209,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     if(document.activeElement!==address&&picker.hidden)address.value=state.url||'';
     $('[data-browser-lock]').hidden=!state.secure;$('[data-browser-identity]').hidden=state.secure;
     $('[data-browser-address-field]').title=state.origin?(state.secure?globalThis.t.text("workbench.side-panel-browser.secure-connection")+' · ':globalThis.t.text("workbench.side-panel-browser.connection-not-encrypted")+' · ')+state.origin:'';
-    view.setAttribute('aria-label',state.title||state.origin?globalThis.t.text("workbench.side-panel-browser.web-page")+globalThis.t.text("common.punctuation.label-separator")+(state.title||state.origin):globalThis.t.text("workbench.side-panel-browser.web-page"));
+    view.setAttribute('aria-label',state.title||state.origin?globalThis.t.text("workbench.side-panel-browser.named-page",{title:state.title||state.origin}):globalThis.t.text("workbench.side-panel-browser.web-page"));
     // What covers the page: a problem that leaves nothing to show, or the start page.
     const fault=state.problem;
     const blank=!state.url&&!state.loading;
@@ -271,14 +271,26 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   };
   const isSiteField=(field)=>Boolean(field&&field.key==='site');
   const isWarningField=(field)=>Boolean(field&&field.key==='warning');
-  const readReviews=async()=>{
+  // The waiter can disappear without settling the review or changing browser control. Recheck only
+  // while offering a choice. Schedule from the last answer so a slow read is never overtaken by a tick.
+  let reviewTimer,readingReviews=false;
+  const watchReview=()=>{
+    clearTimeout(reviewTimer);
+    if(!readingReviews&&visible()&&reviewRow&&(reviewRow.decisions.approve.available||reviewRow.decisions.reject.available))
+      reviewTimer=setTimeout(()=>readReviews(true),2000);
+  };
+  const readReviews=async(visibleOnly=false)=>{
     const read=++reviewRead;
+    clearTimeout(reviewTimer);readingReviews=true;
     let rows;
     try{
       const result=await molisWorkRequest(routePrefix+'/api/agent/reviews?status=pending');
       rows=(result.reviews||[]).filter(row=>row.request?.document?.tool==='surface-act'&&(row.request.document.fields||[]).some(isSiteField)&&(!row.receipt||row.receipt.status==='pending'));
     }catch{/* Keep the visible card when a read fails. */}
-    if(read===reviewRead&&rows)renderApproval(rows[0]||null);
+    if(read!==reviewRead)return;
+    readingReviews=false;
+    if(rows&&(!visibleOnly||visible()))renderApproval(rows[0]||null);
+    watchReview();
   };
   const focusBrowserTab=()=>{
     const tab=document.querySelector('[data-side-tab=browser][aria-selected=true]');
@@ -469,7 +481,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   // Size and visibility follow the panel.
   let resizeTimer=null;
   new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(ready&&view.clientWidth)sendRaw({type:'resize',viewport:viewport()});if(state)renderControl();},120);}).observe(view);
-  const syncVisible=()=>sendRaw({type:'visible',visible:visible()});
+  const syncVisible=()=>{sendRaw({type:'visible',visible:visible()});watchReview();};
   document.addEventListener('visibilitychange',syncVisible);
   connect();
   document.addEventListener('molis:side-shown',event=>{

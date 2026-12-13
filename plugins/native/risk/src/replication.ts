@@ -1,3 +1,4 @@
+import { RISK_PLUGIN_ID } from "./identity.js";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { riskErrors } from "./error.js";
@@ -15,7 +16,7 @@ const tracking: PluginSyncCollectionDefinition["tracking"] = [{ table: "risk_ite
 export const riskSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   { id: collection,
-    adapter: { projection: "owner", conflict: "keep-both", availability: "passive", location: { surface: "risk", project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", availability: "passive", location: { surface: RISK_PLUGIN_ID, project: true, record: 2 } },
     title: "项目风险", schema_version: 1, requires: [], tracking },
 ] };
 
@@ -118,7 +119,7 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
         if (!row) return null;
         const item = Object.fromEntries(itemColumns.map(column => [column, row[column]]));
         const links = db.prepare(`SELECT ${linkColumns.join(", ")} FROM risk_links WHERE risk_id = ? ORDER BY subject_kind, subject_id`).all(id);
-        const events = db.prepare(`SELECT ${eventColumns.join(", ")} FROM risk_events WHERE risk_id = ? ORDER BY at, event_id`).all(id);
+        const events = db.prepare(`SELECT ${eventColumns.join(", ")} FROM risk_events WHERE risk_id = ? ORDER BY at, rowid`).all(id);
         const value = { spaceId: context.spaceId, item, links, events };
         portable(value, id, context.spaceId);
         return value;

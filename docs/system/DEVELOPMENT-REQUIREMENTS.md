@@ -17,6 +17,8 @@
 
 ## 写法与边界约束
 
+新增或调整平台能力、插件或后台任务时，若工作结果、证据或用途发生变化，按[工作记录接入说明](../horizontal/observation.md#integration)判断已有事实是否够用。公共过程由平台一次记录，专有结果由业务主人确认。变更记录含义时同步受影响的消费者，按[实际使用场景](../../specs/observation-collection/spec.md#platform-requirements)验证。无需新增包 README 必填行。
+
 - 写事实和长期规矩，不重抄其他手册，不记录单次修复流水账。
 - `horizontal/permissions` 归属平台产品服务（可持策略与审批记录，不拥有业务事实）；`tooling/*` 不进生产载荷（`tooling/design-board` 仅作开发期 `devDependency`）。
 - 跨模块 DOM `CustomEvent` 在 `packages/contracts/src/platform/dom-events.ts` 同步登记。

@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { listProviderModels, modelListErrors, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
 import { withConnectorConnections } from "./connectors/store.js";
 import { assertModelKeyMayFollow } from "./model-provider-setup.js";
@@ -18,12 +18,13 @@ export interface ModelListAsk { base_url: string; api_format: ModelApiFormat; ap
 
 /** Read the form's fields; throws the words the page shows. */
 export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string; keyless: boolean } {
-  if (typeof body.base_url !== "string" || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
-    || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
+  const format = TEXT_MODEL_API_FORMATS.find(value => value === body.api_format);
+  if (typeof body.base_url !== "string" || !format
+    || (body.auth_mode !== undefined && body.auth_mode !== "key" && body.auth_mode !== "none")
     || (body.api_key !== undefined && typeof body.api_key !== "string")
     || (body.connection_id !== undefined && typeof body.connection_id !== "string")) throw new Error(uiText.text("workbench.model-provider-list.provider-settings-not-valid-format"));
   return {
-    base_url: body.base_url.trim(), api_format: body.api_format as ModelApiFormat,
+    base_url: body.base_url.trim(), api_format: format,
     api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
     connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
     keyless: body.auth_mode === "none",

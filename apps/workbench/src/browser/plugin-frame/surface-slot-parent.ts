@@ -16,7 +16,7 @@ const slotNotes = { unavailable: "common.presentation.unreadable", completed: "c
 type SlotNote = { kind: keyof typeof slotNotes; title?: string };
 type Entry = { id: number; slot_id: string; subjects: unknown; box: FrameBox | null; slot?: string; area?: FramedArea;
   read?: AbortController; operation?: AbortController; pending?: { id: string; shown: boolean }; render?: Rendered; ready?: boolean; press?: string; preparation?: string;
-  corrections: Map<string, SurfaceDisplayCorrection>; correcting?: SurfaceDisplayCorrection; correctionNote?: string; recovery?: SurfaceDisplayCorrection["subject"];
+  corrections: Map<string, SurfaceDisplayCorrection>; correcting?: SurfaceDisplayCorrection; correctionNote?: "saved" | "failed"; recovery?: SurfaceDisplayCorrection["subject"];
   peek?: SurfaceHomeRowDisplay; choices?: FramedSurfaceControl[]; description?: string; note?: SlotNote; commandSource?: string; focusAfter?: { original: HTMLElement; selector: string; fallback?: string } };
 
 const renderers = () => {
@@ -51,7 +51,7 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
   const template = surface.ownerDocument.createElement("template");
   template.innerHTML = '<div class="surface-slot-body"><div data-framed-area-head class="surface-slot-edge"></div><div data-framed-scroll>' +
     (entry.description ? '<p>' + escapeHtml(entry.description) + '</p>' : '') + (content || "") + '</div><div data-framed-area-foot class="surface-slot-edge">' +
-    (entry.correcting ? '<span>' + escapeHtml(sdk.surfaceCorrectionWord("confirm-reset")) + ' · ' + escapeHtml(sdk.surfaceCorrectionWord("scope.plugin-slot")) + '</span>'
+    (entry.correcting ? '<span>' + escapeHtml(sdk.surfaceCorrectionWord("confirm-reset")) + ' · ' + escapeHtml(sdk.surfaceCorrectionWord("plugin-slot")) + '</span>'
       + button("correction-cancel", "common.control.cancel") + button("correction-confirm", "workbench.position.confirm", true)
       : confirmation ? '<span>' + escapeHtml(confirmation.label) + '</span>' +
       confirmation.consequence.map(word => '<small>' + escapeHtml(sdk.presentationWord(word)) + '</small>').join("") + button("cancel", "common.control.cancel") + button("confirm", "workbench.position.confirm", true)

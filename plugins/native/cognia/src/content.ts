@@ -1,18 +1,14 @@
-import { linkedFileType } from "./import-file-type.js";
-export { ignoredPath } from "./import-file-type.js";
+import { fileType } from "./import-file-type.js";
+export { fileType, ignoredPath } from "./import-file-type.js";
 import { materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { COGNIA_LIMITS, importSkipped, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
+import { importSkipped, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
 import { SKIP_REASON } from "./import-reasons.js";
 export const contentHash = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
 export function safeRelativePath(value: unknown): string {
   requireCognia(typeof value === "string" && value.length > 0 && [...value].length <= 1000 && !/[\x00-\x1f\\]/u.test(value), "资料路径无效");
   requireCognia(!posix.isAbsolute(value) && !/^[a-z]:/iu.test(value) && value.split("/").every(p => p && p !== "." && p !== ".."), "资料路径不能越过来源目录"); return value;
-}
-export function fileType(path: string) {
-  const type = linkedFileType(path);
-  return type && { ...type, limit: type.text ? COGNIA_LIMITS.text_bytes : COGNIA_LIMITS.attachment_bytes };
 }
 export function decodeFile(file: ImportFile): { bytes: Buffer; body: string; mime: string; text: boolean } {
   const type = fileType(file.path);

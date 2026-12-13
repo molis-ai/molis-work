@@ -1,3 +1,4 @@
+import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
@@ -37,7 +38,7 @@ export const lingguangSync: PluginSyncDeclaration = {
   collections: [{
     id: "ideas", title: "灵光与对话", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
-    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "lingguang", project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: LINGGUANG_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(lingguangAggregates),
   }],
 };

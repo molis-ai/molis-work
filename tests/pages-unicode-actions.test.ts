@@ -1,6 +1,8 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
+import { pageText } from "./fixtures/page-text.js";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 
 // What the person wrote is kept whole: titles, quotes and selections far past any old limit, emoji (two UTF-16 units each) included.
@@ -90,7 +92,8 @@ test("RAC-1689: the synthesis offered for several documents hands over every doc
     assert.ok(synthesize, "several documents offer a synthesis");
     const input = synthesize.input as { title: string; inputs: { body: string }[] };
     assert.deepEqual(input.inputs.map((item) => item.body), texts, "all ten documents, each whole");
-    assert.equal(input.title, `综合：${titles.slice(0, 3).join(" · ")}`, "the title keeps each title it names whole");
+    const listed = listArg(titles.slice(0, 3));
+    assert.equal(input.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles: listed }), "the title keeps each title it names whole");
     for (const title of titles) assert.ok(synthesize.summary!.includes(`「${title}」`), "the card names every document whole");
   });
 });

@@ -1,3 +1,4 @@
+import type { RecoverScheduledOperationInput } from './action-schema.js';
 import type { ScheduleJobRecord } from '@molis-ai/molis-work-contracts/services/scheduler';
 import { scheduleErrors } from './error.js';
 import type { ScheduleTaskDatabase } from './tasks.js';
@@ -10,13 +11,6 @@ export interface ScheduledOperationView extends ScheduledOperation {
   job: ScheduleJobRecord | null; installation: OperationRecoveryInstallation | null;
   occurrences: ScheduledOperationOccurrence[];
 }
-export interface RecoverScheduledOperationInput {
-  operation_id: string; decision: 'retry' | 'skip';
-  /** For retry and skip: the due time of the unknown run the person reviewed, when the caller saw one. It names what the decision is about, not a
-   * version; left out, the decision is about the run waiting for review now. */
-  occurrence_due_at?: string;
-}
-
 /** Resolve the original operation's current installation inside the transaction that records the decision. */
 export function createScheduledOperationManagement(options: {
   db: ScheduleTaskDatabase; schedule: ScheduledOperationScheduler;

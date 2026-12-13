@@ -32,7 +32,7 @@ export class KnowledgeWorkspace {
     if (!pattern) throw knowledgeErrors.invalid("路径模式要相对于工作目录，不能以 / 开头或含 ..");
     const limit = input.limit ?? Infinity;
     const { invoke, folders } = await this.reader(access, origin, input.workspace_id);
-    const result: KnowledgeGlobResponse = { files: [], more: false, unread: [] };
+    const result: KnowledgeGlobResponse = { files: [], more: pattern.more, unread: [] };
     for (const folder of folders) {
       const queue: string[][] = pattern.starts.map(start => [...start]);
       while (queue.length) {

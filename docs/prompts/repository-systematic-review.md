@@ -98,7 +98,7 @@ Trace install or enable → validation → registration → host load → catalo
 - each piece of plugin and capability metadata has one authoritative source; no duplicate static lists;
 - installing or enabling while running refreshes correctly; disabled or uninstalled capabilities disappear; caches are invalidated when descriptions, schemas or permissions change;
 - catalogs are isolated per project, account and permission;
-- plugins are identified by `plugin_uuid`; same-named plugins or capabilities are all returned to the assistant as candidates (ID, display name, official label, summary, capabilities) for the model to choose, never a hard failure or a silent first pick;
+- plugins are identified by `plugin_uuid`; same-named plugins or capabilities are all returned to the assistant as candidates (ID, display name, summary, capabilities) for the model to choose, never a hard failure or a silent first pick;
 - one plugin failing to load does not block others, and a discovery failure can be located.
 
 Discoverable, callable and sensibly chosen are separate acceptance points. Automatic discovery never bypasses authorization. Keep necessary assembly and grants; remove needless duplicate wiring.

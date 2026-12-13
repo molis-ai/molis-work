@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -426,7 +427,7 @@ test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <
     extractHeadStyleLinks(content: string, origin: string): { headLinks: string; bodyContent: string };
   };
   const origin = "http://127.0.0.1:4173";
-  const input = '<link rel="stylesheet" href="/assets/molis-work-plugins/coding.css">'
+  const input = `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link title="a>b" rel="stylesheet" href="/assets/molis-work-plugins/quoted.css">'
     + '<link title=\'rel="stylesheet" href="/assets/spoof.css"\' rel="icon" href="/favicon.ico">'
     + '<link rel="stylesheet" href="https://evil.invalid/assets/x.css">'
@@ -436,7 +437,7 @@ test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <
     + '<main><textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea></main>';
   const result = extractHeadStyleLinks(input, origin);
   assert.equal(result.headLinks,
-    '<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/coding.css">'
+    `<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/quoted.css">');
   assert.ok(!result.bodyContent.includes("coding.css"), "hoisted same-origin /assets/ link removed from body");
   assert.ok(!result.bodyContent.includes("quoted.css"), "quote-aware > inside title attribute still hoists leading link");
@@ -818,7 +819,7 @@ function announcerPage(options: { framed?: boolean } = {}) {
   const frames: (() => void)[] = [];
   const win: Record<string, unknown> = {
     document: dom.document,
-    t: { text: (k: string) => (k === "common.punctuation.semicolon" ? "；" : k) },
+    t: { text: (k: string) => k },
     requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length; },
   };
   win.window = win;
@@ -828,7 +829,8 @@ function announcerPage(options: { framed?: boolean } = {}) {
   const api = win.__announcer as { announce(text: string, options?: { urgent?: boolean }): void; installAnnouncer(): void };
   const runFrame = () => { for (const fn of frames.splice(0)) fn(); };
   const said = (kind: "polite" | "assertive") => dom.document.querySelector(`[data-mw-announce="${kind}"]`);
-  return { ...dom, win, api, runFrame, said, pending: () => frames.length };
+  const messages = () => said("polite")!.querySelectorAll("div").map(line => line.textContent);
+  return { ...dom, win, api, runFrame, said, messages, pending: () => frames.length };
 }
 
 test("U-S the announcer reads lines said before one frame together, the same line twice, urgent ones in the alert region, and only the latest few", () => {
@@ -841,7 +843,7 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   page.api.announce("已保存");
   assert.equal(page.pending(), 1, "lines said before the next frame wait for one frame");
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, "已复制；已保存", "the later line does not cut off the one before it");
+  assert.deepEqual(page.messages(), ["已复制", "已保存"]);
 
   page.api.announce("已保存");
   assert.equal(page.said("polite")?.textContent, "", "the region is emptied first, so the same words said again are a change");
@@ -858,9 +860,7 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   for (const line of lines) page.api.announce(line);
   assert.equal(page.pending(), 1);
   page.runFrame();
-  const back = page.said("polite")?.textContent ?? "";
-  assert.ok(back.endsWith(lines.at(-1)!), "the latest line is read");
-  assert.ok(!back.split("；").includes(lines[0]!), "the earliest lines are dropped");
+  assert.deepEqual(page.messages(), lines.slice(-3));
 });
 
 test("U-S a page that replaced its body gets both regions again, and words waiting for a frame reach the new one", () => {
@@ -873,7 +873,7 @@ test("U-S a page that replaced its body gets both regions again, and words waiti
   Object.assign(page.document, { body: fresh, querySelector: (s: string) => fresh.querySelector(s), querySelectorAll: (s: string) => fresh.querySelectorAll(s) });
   page.api.announce("已恢复");
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, "已删除；已恢复", "the waiting words join what the region the page has now says, and neither is lost");
+  assert.deepEqual(page.messages(), ["已删除", "已恢复"], "the waiting words join what the region the page has now says, and neither is lost");
   assert.notEqual(page.said("polite"), old);
   page.api.announce("出错了", { urgent: true });
   page.runFrame();
@@ -1197,7 +1197,7 @@ test("X1-03 each session shares one channel without publishing its name and stop
   followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:1", frame: { kind: "attention", partition_id: null, seq: 1 } } });
   assert.deepEqual(kinds, ["reset", "attention"]);
   followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:2",
-    frame: { kind: "invalidate", plugin_uuid: "feed", partition_id: "p", topics: ["self"], seq: 2 } } });
+    frame: { kind: "invalidate", plugin_uuid: builtinPluginUuid("feed"), partition_id: "p", topics: ["self"], seq: 2 } } });
   const queued: string[] = [];
   const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
   assert.deepEqual(queued, ["invalidate"]);
@@ -1220,14 +1220,16 @@ test("X1-12 a change between server rendering and page subscription reaches the 
       resume = options.headers["last-event-id"]; return Promise.resolve(new Response(body.readable));
     } });
   const delivered = Promise.withResolvers<void>();
-  const shell = subscribe({ frame() { delivered.resolve(); } });
+  const appearance = { seq: 6, kind: "platform", partition_id: null, topic: "appearance" };
+  const shell = subscribe({ frame(event: ShellEventFrame) { if (event.seq === appearance.seq) delivered.resolve(); } });
   await writer.write(new TextEncoder().encode(`id: ${boot}:5\nevent: invalidate\ndata: ${JSON.stringify(data)}\n\n`));
+  await writer.write(new TextEncoder().encode(`id: ${boot}:6\nevent: platform\ndata: ${JSON.stringify(appearance)}\n\n`));
   await delivered.promise;
   assert.equal(resume, boot + ":4");
   const hints: ShellEventFrame[] = [];
   const page = subscribe({ frame(frame: ShellEventFrame) { hints.push(frame); } }, true);
   const { subjects: _subjects, ...expected } = data;
-  assert.deepEqual(JSON.parse(JSON.stringify(hints)), [expected]);
+  assert.deepEqual(JSON.parse(JSON.stringify(hints)), [expected, appearance]);
   page.close(); shell.close(); await writer.close();
 });
 
@@ -1727,9 +1729,9 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   start({ projectId: "p", route: (path: string) => "/projects/p" + path });
   assert.deepEqual(paths, ["/projects/p/api/attention?surface="]);
-  surface = "feed";
+  surface = builtinPluginUuid("feed");
   pending.shift()!.resolve({ line: { events: ["old"] } }); await settle(); resume?.();
-  assert.deepEqual(paths.slice(1), ["/projects/p/api/attention?surface=feed"]);
+  assert.deepEqual(paths.slice(1), [`/projects/p/api/attention?surface=${builtinPluginUuid("feed")}`]);
   pending.shift()!.resolve({ line: { events: ["feed:done"] } }); await settle(); resume?.();
   const tell = (id: number, partition: string) => channel!.onmessage!({ data: { id: "boot:" + id, frame: { kind: "attention", partition_id: partition, seq: id } } });
   tell(1, "other"); assert.equal(paths.length, 2);

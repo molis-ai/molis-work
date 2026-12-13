@@ -35,9 +35,12 @@ export function isConnectionLoginUrl(value: string): boolean {
  * An image target's name is not a service's but the words 图像模型 (the Host's), said in the person's language: in English a common
  * noun, "image model" inside a sentence ("Connect image model") and "Image model" opening one ("Image model API key").
  */
-export const sayNamed = (t: Say, image = false): Say => (text, values) => {
-  const common = image && values?.name && t("common.connection-need.image-model"), said = t(text, common ? { ...values, name: common } : values).replace(/(?<=[㐀-鿿]) (?=[㐀-鿿])/gu, "");
-  return common && said.startsWith(common) ? common[0]!.toUpperCase() + said.slice(1) : said;
+export const sayNamed = (t: Say, image = false): Say => {
+  const named: Say = (text, values) => {
+    const common = image && values?.name && t("common.connection-need.image-model"), said = t(text, common ? { ...values, name: common } : values).replace(/(?<=[㐀-鿿]) (?=[㐀-鿿])/gu, "");
+    return common && said.startsWith(common) ? common[0]!.toUpperCase() + said.slice(1) : said;
+  };
+  return named;
 };
 
 /** The card's heights by width alone (§13.5 三第 2 条, the same steps as the platform area), and the one line it folds into. */
@@ -87,7 +90,7 @@ export function connectionNeedHtml(say: Say, owner: string, entry: ConnectionNee
   // One form for every key the card asks for (where it goes is in the header): an image's says where to find one and how it is kept
   // (the model settings' words, #1881); a service's that it is checked first.
   const field = keyed ? `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.danger ? ' aria-invalid="true"' : ""}></label>${more ? buttons(more) : ""}</div>`
-    + note + (image ? some("hint", t("workbench.connection-need-card.find-api-key-services-console") + t("workbench.connection-need-card.encrypted-computer-never-shown-again-after-saving")) : "") : "";
+    + note + (image ? some("hint", t("workbench.connection-need-card.find-api-key-services-console")) : "") : "";
   const list = entry.stage === "choose" ? `<div class="mw-choice-group ${PART}accounts" role="group" aria-label="${escape(t("workbench.connection-need-card.accounts"))}">${entry.accounts.map(row =>
     `<button type="button" class="mw-choice" data-slot="choice" data-framed-control="${escape("use:" + row.connection_id)}"><span class="mw-choice__label">${escape(row.account_label || row.display_name)}</span></button>`).join("")}</div>` : "";
   return `<header class="mw-platform-area__head" data-framed-area-head><span class="mw-platform-area__kicker"><svg aria-hidden="true"><use href="#icon-link"></use></svg>${escape(t("workbench.connection-need-card.molis-work-connection"))}</span><span class="mw-platform-area__owner" title="${escape(owner)}">${escape(owner)}</span>`

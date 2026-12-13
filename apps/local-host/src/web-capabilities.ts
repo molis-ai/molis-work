@@ -32,7 +32,20 @@ export async function projectActionLocaleReaders(
   return readers;
 }
 
-/** Resolve localized action titles, descriptions, and provider names from `*_text` declarations (falling back to capability-library keys and raw fields). */
+const SYSTEM_LIBRARY_TITLES: Readonly<Record<string, string>> = {
+  "system.account/account.tenant.leave": "workbench.capability-library.system-account--account-tenant-leave.title",
+  "system.account/account.tenant.update": "workbench.capability-library.system-account--account-tenant-update.title",
+  "system.home/home.events.read": "workbench.capability-library.system-home--home-events-read.title",
+  "system.placement/placement.link": "workbench.capability-library.system-placement--placement-link.title",
+  "system.placement/placement.unlink": "workbench.capability-library.system-placement--placement-unlink.title",
+  "system.project-workspaces/projects.directories.get": "workbench.capability-library.system-project-workspaces--projects-directories-get.title",
+  "system.connectors/connectors.project_mcp.usages": "workbench.capability-library.system-connectors--connectors-project_mcp-usages.title",
+} as const;
+
+/**
+ * Resolve localized action titles, descriptions, provider names and destination buttons (`intake` / `attach` `verb_text`) from `*_text`
+ * declarations; a system action that declares no title falls back to its capability-library word (`SYSTEM_LIBRARY_TITLES`), the rest to raw fields.
+ */
 export function resolveActionLibraryWords(
   actions: readonly ActionView[],
   options: {
@@ -45,10 +58,12 @@ export function resolveActionLibraryWords(
   readonly titles: ReadonlyMap<ActionView, string>;
   readonly descriptions: ReadonlyMap<ActionView, string>;
   readonly providers: ReadonlyMap<ActionView, string>;
+  readonly verbs: ReadonlyMap<ActionView, { readonly intake?: string; readonly attach?: string }>;
 } {
   const titles = new Map<ActionView, string>();
   const descriptions = new Map<ActionView, string>();
   const providers = new Map<ActionView, string>();
+  const verbs = new Map<ActionView, { intake?: string; attach?: string }>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
@@ -77,12 +92,12 @@ export function resolveActionLibraryWords(
     const resolve = manifestWordResolver(reader, locale);
     if (view.action.title_text !== undefined) {
       titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
-    } else if (useLibraryKeyTitles && reader) {
-      const scope = kind === "system" ? provider_id.replaceAll(".", "-") + "--" : "";
-      const baseKey = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}`;
+    } else if (useLibraryKeyTitles && reader && kind === "system") {
+      // A plugin titles its actions with `title_text`; only these system actions name a word of the platform's own.
+      const key = SYSTEM_LIBRARY_TITLES[`${provider_id}/${view.capability_id}`];
       const selected = locale ? reader.pack(locale) : null;
       const fallback = reader.pack(reader.default);
-      const message = selected?.messages[`${baseKey}.title`] ?? fallback?.messages[`${baseKey}.title`];
+      const message = key && (selected?.messages[key] ?? fallback?.messages[key]);
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);
     }
     if (view.action.description_text !== undefined) {
@@ -91,8 +106,12 @@ export function resolveActionLibraryWords(
     if (view.provider.title_text !== undefined) {
       providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));
     }
+    const { intake, attach } = view.action;
+    const intakeVerb = intake && "verb_text" in intake && intake.verb_text ? resolveManifestText(owner, intake.verb, intake.verb_text, resolve) : undefined;
+    const attachVerb = attach?.verb_text ? resolveManifestText(owner, attach.verb, attach.verb_text, resolve) : undefined;
+    if (intakeVerb !== undefined || attachVerb !== undefined) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }) });
   }
-  return { titles, descriptions, providers };
+  return { titles, descriptions, providers, verbs };
 }
 
 /** Home event actions that name this capability as one of their declared offers. */

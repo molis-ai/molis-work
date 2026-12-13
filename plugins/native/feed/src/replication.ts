@@ -1,3 +1,4 @@
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { sourceSectionsDeclaration, sourceSectionsTracking, messageSectionsDeclaration, messageSectionsTracking } from "./sync-sections.js";
 import { syncError } from './sync-errors.js';
 import { ATTENTION_SYNC_COLLECTION, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -33,7 +34,7 @@ function validateRule(value: unknown, ruleId: string): Row {
     (match.contains !== undefined && (typeof match.contains !== "string" || !match.contains.trim())) ||
     (match.source_id !== undefined && (typeof match.source_id !== "string" || !match.source_id.trim())) ||
     (match.source_kind !== undefined && (typeof match.source_kind !== "string" || !match.source_kind.trim())) ||
-    !Object.keys(match).length) invalid();
+    (row.enabled === 1 && !Object.keys(match).length)) invalid();
   if (row.judgment_json !== null) {
     let judgment: Row;
     try { judgment = object(JSON.parse(String(row.judgment_json))); } catch { return invalid(); }
@@ -101,7 +102,7 @@ export const feedSync: PluginSyncDeclaration = {
   collections: [
     // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
     { id: "capture_rules",
-      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "feed", project: true, record: 2 } },
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: FEED_PLUGIN_ID, project: true, record: 2 } },
       tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
     { id: "source_descriptions",
       adapter: { projection: "owner", conflict: "keep-both" },

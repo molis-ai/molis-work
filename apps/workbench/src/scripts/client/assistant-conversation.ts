@@ -1,3 +1,4 @@
+import { ASSISTANT_MATERIAL_TITLE } from "./assistant-attachments.js";
 import { ASSISTANT_SUBTASK_ENTRY_PART } from "./assistant-subtask-entry.js";
 import { ASSISTANT_REVIEW_PART } from "./assistant-review.js";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -100,7 +101,7 @@ ${ASSISTANT_REVIEW_PART}
         for (const [index, field] of card.fields.entries()) {
           const choices = approved[field.key];
           const options = (field.options || []).filter(option => choices.includes(option.value));
-          rows[index].textContent = options.map(option => option.description && field.key === "adopt" ? option.label + " · " + option.description : option.label).join(globalThis.t.text("common.list.separator"))
+          rows[index].textContent = globalThis.format.list.text(options.map(option => option.description && field.key === "adopt" ? option.label + " · " + option.description : option.label))
             || globalThis.t.text("workbench.automation-adoption.review-none");
         }
         node.firstElementChild.hidden = true; confirmation.hidden = false;
@@ -173,17 +174,20 @@ ${ASSISTANT_REVIEW_PART}
   };
   const EXPIRED_IMAGE = "workbench.assistant-conversation.image-no-longer-kept-add-again";
   /** One thing a message carried: its kind at a glance, its name; an object opens where it lives. */
+  const materialTitle = ${ASSISTANT_MATERIAL_TITLE};
   const attachmentChip = (material) => {
-    const title = String(material.title || "");
+    const title = materialTitle(material);
     const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
-      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(title)) || [null, "file"])[1];
+      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(material.title)) || [null, "file"])[1];
     const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
     const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface:surf, id: material.object.id } } : null;
     const open = named ? () => showObject(named) : readBack(material, title);
     const chip = el(open ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (open) { chip.type = "button"; chip.addEventListener("click", open); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
-    chip.append(glyph(icon), el("span", "assistant-attachment-name", title + (material.draft ? globalThis.t.text("workbench.assistant-conversation.draft") : "") + (material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid") : "")));
-    if (MATERIAL_KIND[material.kind]) chip.title = globalThis.t.text(MATERIAL_KIND[material.kind]);
+    const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
+    chip.append(glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
+    const kindLabel = sideContext.materialKindLabel(material.kind);
+    if (kindLabel) chip.title = kindLabel;
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;
   };

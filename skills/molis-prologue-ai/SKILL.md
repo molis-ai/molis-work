@@ -1,6 +1,6 @@
 ---
 name: molis-prologue-ai
-description: Irreducible AI-craft boundaries in Molis Work — Context over Control, KV-Cache prompt layout, single-source English prompts, non-kill recovery, and Agent/model ownership on top of horizontal/agent-host.
+description: Build or change AI, Agent, prompt, compaction, memory, or model-backed features on top of horizontal/agent-host and horizontal/prompts. Use for Context over Control, KV-Cache prompt layout, structured tool output, single-source English prompts, and non-kill recovery. Skip pure UI styling and non-AI plugin CRUD.
 ---
 
 # AI Capabilities in Molis Work
@@ -15,21 +15,24 @@ All model calls and Agent turns flow through Local Host → `horizontal/agent-ho
 | Model choice, credentials, identity, authority, call records | Local Host |
 | Inference, Agent runs, role freezing, review queues, budgets, MCP, task board | `horizontal/agent-host` |
 
+When changing execution or feedback, [reuse platform work records](../../docs/horizontal/observation.md#integration). The Host records inference usage and the Agent adapter records run events. Keep the actual prompt, Skill and material evidence tied to the run when available. A tool attempt, a committed business change and a later correction answer different questions. Use the owner's receipt for the change. Leave attribution unknown when concurrent attempts cannot be distinguished. Keep trials and replays out of real outcomes.
+
 ## Context over Control & Prompt Hygiene
 
-- **Context over Control**: When AI behavior falls short, improve goal clarity, truthful tool receipts, and structured state rather than adding keyword routers, broad regex blocks, or stacking "NEVER do X" prohibitions in the system prompt.
+- **Context over Control.** Check the goal, materials, structured state and tool receipts the model actually received. Fix gaps there. Avoid keyword routers, broad regex blocks and stacks of prohibitions.
+- **Open-ended work.** Let people judge creative results. If suggestions are optional, an empty list can be valid. Keep failed calls and invalid output distinct from that result. Avoid retry loops, model switches or canned answers to compensate for weak ideas. For persistent issues, [diagnose the cause](../../docs/platform/PROLOGUE-AI.md#163-before-and-after-comparisons-how-to-run-and-record-them).
 - **No keyword routing, no cut words (decisions 90, 91)**: Let the model judge intent and act on its structured answer; keep a word list only as a `C-01..C-12` guard or a one-way veto. Record the parts of a composed prompt instead of splitting the stored text on a heading. Never `.slice` the person's words and still call them theirs: pass them whole, as an on-demand material when they do not fit.
 - **Single-source English prompts**: Register every model-facing prompt (enforced by `tests/prompt-registration.test.ts`) in single-source English; every prompt goes through `PromptRegister` (`horizontal/prompts`), which sends the prompt as the system prompt and the call's data as the user message. Each declares `reply_language`; the platform adds the one reply-language line, last.
-- **KV-Cache prefix stability**: Keep `Static system` and stable tool declarations byte-identical across turns; never embed volatile UUIDs, timestamps, or per-turn state in the static prefix. Deliver mid-run reminders as tail incremental fact messages.
+- **KV-Cache prefix stability (decision 92 ⑤)**: Keep `Static system` and stable tool declarations byte-identical across turns; never embed volatile UUIDs, timestamps, or per-turn state in the static prefix. Send per-round volatile context in the uncached `Dynamic system` tail (keeping it out of the cached prefix and opening task retrieval), and deliver mid-run reminders as tail incremental fact messages.
 - **Results come back through tools**: Never ask a model to answer in a text format (JSON, headings, first line, marker words, tags) and parse it. A single call passes a schema (`output: { schema }` / `structured`) and the Host uses native structured output or one required answer tool; an Agent run gets real tools from the owning plugin or module (submit plan, mark step done, report blocker), and state is read only from tool calls.
-- **Keep paid AI output**: Never discard generated AI drafts because of loose schema mismatch or local revision drift — retain with explicit structured flags (`json_invalid: true` / `kept: "structure_invalid" | "truncated"`) so the person can inspect or salvage it.
+- **Keep paid AI output & propagate status flags**: Default output budgets to the model output window (respecting provider protocol ceilings) rather than arbitrary small caps; allow users to configure model window and compaction ratio. Never discard generated AI drafts because of loose schema mismatch, truncation, or local revision drift — retain and propagate explicit structured flags (`json_invalid: true` / `kept: "structure_invalid" | "truncated"`) to callers and UI.
 - **Schema output for plugins**. Pass `output: { schema, name? }` to `services.model.complete` inside a model action, or to `agent.draft-text` through `services.actions.invoke` from a background job. Read the decoded `value`. A schema mismatch or prose around the JSON comes back as `text` with `json_invalid: true`.
 - **Team plugin models**. Use the same `services.model` port. The Host selects the signed-in member's configured personal model and checks the team's live AI access. Pass the user's cancellation signal through the plugin request and release any activity indicator when it aborts.
 - **Real-task verification**: Test model/prompt changes with loopback or live runs rather than mocking `globalThis.fetch` or writing prompt-text regex assertions.
 
 ## Security Boundaries & Recovery
 
-- **Hard secret floor only (`C-02`)**: Memory/output checks enforce only `HARD_SECRET_PATTERNS` (concrete vendor key prefixes); offer `memory.erase` for user-directed redaction instead of brittle keyword blocking.
+- **Hard secret floor only (`C-02`)**: Memory/output checks enforce only `HARD_SECRET_PATTERNS` (concrete vendor key prefixes); retained safety guard lists (`C-05`/`C-07`) cover supported UI languages; offer `memory.erase` for user-directed redaction instead of brittle keyword blocking.
 - **Billing & privacy boundaries**: Non-human plugins cannot create new paid image-generation endpoints; external private-account Feed items require an explicit Feed read permission declaration (never `scope_default`).
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint`; check `assertCurrent` before committing effects.
 - **Never mechanically kill healthy runs**: Do not impose business wall-clock kills or auto-abort runs on repeated tool calls/failures (surface objective repeat counts in context and provide one-click Stop; mid-stream disconnect retries default to `<= 2`; persisted artifacts stay outside the 512 MiB memory pool).
@@ -38,4 +41,4 @@ All model calls and Agent turns flow through Local Host → `horizontal/agent-ho
 
 ### Team inference tests
 
-Exercise BYOK through the initiating member’s personal model configuration and verify attribution to that member. Check managed inference separately. In environments without a managed inference binding, verify the unavailable response and the Billing hold count.
+Exercise BYOK through the initiating member’s personal model configuration and verify attribution to that member. Check managed inference separately. See [managed inference](../../server/README.md#managed-inference) for result storage, revocation and Billing recovery. In environments without a managed inference binding, verify the unavailable response and the Billing hold count.

@@ -20,7 +20,7 @@
  * the shell read from its frame is 「让助理回复」 instead: this press starts the reply, as the person (PG-057); nothing else does.
  */
 export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
-  const { row, thread, readText, el, setReviewWord } = input;
+  const { row, thread, el, setReviewWord } = input;
   let offer, offerNode, unfolded = false, shownWork;
   let stepWords = [];
   const press = (node, control) => { input.jumpTo(node); if (control && !control.disabled) control.click(); };
@@ -71,7 +71,8 @@ export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
   };
   const currentWord = (word, field) => {
     const ref = word.refs?.[field];
-    return ref ? globalThis.t.text(ref.key, ref.args) : word[field];
+    // The Host has already chosen the full key. Re-read that reference when the language changes.
+    return ref ? input.readText(ref.key, ref.args) : word[field];
   };
   const retitle = () => {
     if (!stepWords.length) return;

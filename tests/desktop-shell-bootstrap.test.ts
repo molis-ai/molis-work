@@ -1,3 +1,4 @@
+import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
@@ -147,7 +148,7 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
     },
     document: {
       documentElement: { dataset: {}, style: { setProperty: () => {} } },
-      querySelector: (selector: string) => selector === '[data-side-body^="plugin:shelf/"] > iframe[data-side-frame]' ? shelfFrame : null,
+      querySelector: (selector: string) => selector === `[data-side-body^="plugin:${PLATFORM_RECEIVE_STATION}/"] > iframe[data-side-frame]` ? shelfFrame : null,
     },
     location: {
       href: "http://127.0.0.1:4173/projects/test",

@@ -5,7 +5,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
+import { publishingProject } from "./fixtures/published-object.js";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { lingguangManifest, lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -54,9 +56,9 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
-    const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;
-    // D6 LWW: a stale expected_updated_at baseline still saves cleanly and returns `previous` for undo.
-    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again", expected_updated_at: spark.updated_at });
+    const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited" })).spark;
+    // D6: the last save stands and returns `previous` for undo.
+    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again" });
     assert.deepEqual(latestUpdate.previous, edited);
     assert.equal(latestUpdate.spark.body, "Edited again");
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
@@ -91,7 +93,7 @@ test("BCDR-02 Lingguang pages past a discarded anchor without repeating a newer 
 test("lingguang.discard with the updated_at of the copy that was read keeps a spark another caller has since written to", async () => {
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, {});
-    await bound.invoke(actions.update, { id: spark.id, body: "The Assistant noted this meanwhile", expected_updated_at: spark.updated_at });
+    await bound.invoke(actions.update, { id: spark.id, body: "The Assistant noted this meanwhile" });
     await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: spark.updated_at } }), { code: "lingguang.conflict" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "refused: the spark and its words stay");
     const current = (await bound.invoke(actions.get, { id: spark.id })).spark;
@@ -234,7 +236,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     // The page's own discard: the copy it read is named, and a spark written to since is refused (409) and stays.
     const blank = (await http(path, {})).spark;
-    await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere", expected_updated_at: blank.updated_at });
+    await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere" });
     const refused = await http(`${path}/discard`, { ids: [blank.id], expected_updated_at: { [blank.id]: blank.updated_at } }, 409);
     assert.equal(refused.code, "lingguang.conflict");
     assert.equal((await bound.invoke(actions.get, { id: blank.id })).spark.status, "inbox");
@@ -266,7 +268,7 @@ test("a spark reads back by the shared subject protocol: what it says now, its r
   await fixture(async ({ bound }) => {
     const { spark } = await bound.invoke(actions.create, { title: "周会改到周三", body: "下午两点，线上" });
     const context = await bound.invoke(actions.subject, { subject_id: spark.id });
-    assert.deepEqual([context.subject, context.title, context.content, context.revision, context.open], [{ kind: "lingguang_spark", id: spark.id }, "周会改到周三", "下午两点，线上", `${spark.updated_at}:inbox`, { surface: "lingguang", id: spark.id }]);
+    assert.deepEqual([context.subject, context.title, context.content, context.revision, context.open], [{ kind: "lingguang_spark", id: spark.id }, "周会改到周三", "下午两点，线上", `${spark.updated_at}:inbox`, { surface: LINGGUANG_PLUGIN_ID, id: spark.id }]);
     const edited = await bound.invoke(actions.update, { id: spark.id, body: "下午三点" });
     assert.equal((await bound.invoke(actions.subject, { subject_id: spark.id })).revision, `${edited.spark.updated_at}:inbox`, "an edit shows as a new revision");
   });
@@ -345,7 +347,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
 test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted and changes nothing; an unchanged one leaves the list", async () => {
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, { title: "Noted", body: "As noted" });
-    const edited = (await bound.invoke(actions.update, { id: spark.id, title: "Edited elsewhere", expected_updated_at: spark.updated_at })).spark;
+    const edited = (await bound.invoke(actions.update, { id: spark.id, title: "Edited elsewhere" })).spark;
     await assert.rejects(bound.invoke(actions.revert, { id: spark.id, expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
     assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "neither discarded nor changed");
     await assert.rejects(client.invoke({ ...caller, permissions: ["lingguang:read"] }, actions.revert, { id: spark.id, expected_updated_at: edited.updated_at }),
@@ -405,4 +407,35 @@ test("RAC-1686: a conversation gets every chosen spark whole, however long (deci
     assert.deepEqual(conversationMaterial(prompts[0]!), { sparks: [short.id, long.id].sort().map(id => shown.get(id)!), history: [], message: "接着想" },
       "each spark reaches the model whole");
   }, async prompt => { prompts.push(prompt); return "回应"; });
+});
+
+test("a spark publishes its full text without the other sparks in its conversation", async t => {
+  const { personal, project, me, publish } = await publishingProject(t, lingguangManifest);
+  const body = "正文 🍃\n".repeat(32_000);
+  const { spark } = await personal.invoke(actions.create, { title: "Idea", body });
+  const other = await personal.invoke(actions.create, { title: "Private", body: "Not shared" });
+  await personal.invoke(actions.openConversation, { spark_ids: [spark.id, other.spark.id] });
+  const { file, here, save, version_uuid } = await publish("lingguang_spark", spark.id);
+  assert.equal(file.data, body);
+  assert.deepEqual((await project.invoke(actions.list, {})).items, []);
+  await personal.invoke(actions.update, { id: spark.id, body: "Changed" });
+  const next = await publish("lingguang_spark", spark.id);
+  assert.notEqual(next.version_uuid, version_uuid);
+  assert.equal(next.file.data, body);
+  const request = { ...here, request_id: "save-current" };
+  const { object: { id } } = await me.invoke(publishingActions.saveCopy, request);
+  assert.equal((await project.invoke(actions.get, { id })).spark.body, body);
+  await project.invoke(actions.update, { id, body: "Working copy" });
+  await me.invoke(publishingActions.choose, { ...here, version_uuid: next.version_uuid });
+  assert.equal((await me.invoke(publishingActions.open, here)).file.data, "Changed");
+  assert.equal((await me.invoke(publishingActions.saveCopy, request)).object.id, id);
+  assert.deepEqual((await project.invoke(actions.list, {})).items.map(item => item.id), [id]);
+  await assert.rejects(me.invoke(publishingActions.saveCopy, { ...request, version_uuid: next.version_uuid }), { code: "actions.input_invalid" });
+  const previous = await save();
+  assert.equal((await project.invoke(actions.get, { id: previous })).spark.body, body);
+  await me.invoke(publishingActions.withdraw, { version_uuid });
+  await assert.rejects(me.invoke(publishingActions.saveCopy, request), { code: "placement.publish_withdrawn" });
+  await assert.rejects(me.invoke(publishingActions.open, { ...here, version_uuid }), { code: "placement.publish_withdrawn" });
+  assert.equal((await project.invoke(actions.get, { id })).spark.body, "Working copy");
+  assert.equal((await personal.invoke(actions.get, { id: spark.id })).spark.body, "Changed");
 });

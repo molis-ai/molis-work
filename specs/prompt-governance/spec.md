@@ -1,6 +1,6 @@
 # 提示词与文案资产治理
 
-状态：待评审（2026-11-30；2026-12-01 对齐[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)与第 113 批任务板重构；2026-12-03 对齐[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)与审计裁定；2026-12-05 对齐[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84)反返工切分）。需求已经用户确认（2026-11-29，口径 G-1 ～ G-12；2026-12-01／2026-12-03／2026-12-05 补充定案）；只写需求，未开工。实施是路线书[第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74) ＋ [决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84)）：`113` 全部合入且 [`110`](../post-anticorruption-roadmap/reference/batches/110.md) 合入后开 `127-1`（与 `111` 并行，避免 `prompt-overrides-replica.ts` 与 `character_drafts` 改两遍），`127-5` 排在 `111-3` 与 [`91-0c`](../post-anticorruption-roadmap/reference/batches/91.md#batch-91-item-0c) 之后收口全仓已落地手册英文终稿（6 份 Opt-In 合同文档由各自落点 PR 按决定 78 ④ 同刀补写）；`91B-0`、`104-1`、`123`、`126-2` 等 `127-1`，`62-1A`/`62-4B`/`115-2`/`116-3`/`117-2`/`118-2`/`119-2`/`124-3` 等 `127-2`，`91-2`/`115-2`/`119-3`/`119-5` 等 `127-3`，`104-2`/`126-3` 等 `127-4`，`114` 等本批全部；第五节的 P1～P9 对应 `127-1`～`127-5`。第四节的 8 条已先落盘进 `113-1`、相关规范、核心手册与批次文件。改合同、拆包、改门禁的部分，开工前仍按 `AGENTS.md` 红线先确认精确改动。
+状态：待评审（2026-11-30；2026-12-01 对齐[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)与第 113 批任务板重构；2026-12-03 对齐[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)与审计裁定；2026-12-05 对齐[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84)反返工切分）。需求已经用户确认（2026-11-29，口径 G-1 ～ G-12；2026-12-01／2026-12-03／2026-12-05 补充定案）；只写需求，未开工。实施是路线书[第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74) ＋ [决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84)）：`113` 全部合入且 [`110`](../post-anticorruption-roadmap/reference/batches/110.md) 合入后开 `127-1`（与 `111` 并行，避免 `prompt-overrides-replica.ts` 与 `character_drafts` 改两遍），`127-5` 排在 `111-3b` 之后收口全仓已落地手册英文终稿（6 份 Opt-In 合同文档由各自落点 PR 按决定 78 ④ 同刀补写）；`91B-0`、`104-1`、`123`、`126-2` 等 `127-1`，`62-1A`/`62-4B`/`115-2`/`116-3`/`117-2`/`118-2`/`119-2`/`124-3` 等 `127-2`，`91-2`/`115-2`/`119-3`/`119-5` 等 `127-3`，`104-2`/`126-3` 等 `127-4`，`114` 等本批全部；第五节的 P1～P9 对应 `127-1`～`127-5`。第四节的 8 条已先落盘进 `113-1`、相关规范、核心手册与批次文件。改合同、拆包、改门禁的部分，开工前仍按 `AGENTS.md` 红线先确认精确改动。
 
 > [!IMPORTANT]
 > **2026-12-01／2026-12-03 补充定案（[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)／[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)）**：① 第 113 批任务板重构已将全部任务板规则收拢为 `agent-host` 唯一英文提示词，在本批正式登记进 `horizontal/prompts` 且定为 **`internal`**（[任务板方案 Q8](../taskboard-refactor/spec.md) 已拍板），**取消**原「从 `assistant-base`/`coding-base` 拆出 `board-wait` Skill」；决定 79 新增的父子默认 `board-wait(all, settled)` 攒批与三类早醒例外直接并入该**唯一 `internal` TaskBoard 提示词**，严禁重复写入各 `editable` 角色提示词；② `plugins/native/goals/src/work-prompt.ts`（`goals.work_prompt`）已按决定 77 在第 113 批整删，**取消**原转 Skill 条目；③ `Schedule` 按决定 76／78 收口为纯后台定时触发器，不再配人用日程 Character，且 `125-4` 将彻底删除 `schedule_conversation_turns` 与 `^IMPORTANT:`，因此本批（`127-2`）**不再重构或迁移即将退役的 `schedule/src/reply.ts` 及 `schedule-{base,reader,brief}` 角色提示词**；④ 将仓内分散的中文 `plugins/native/*/src/prompts.ts`、散落内联中文提示词、**`modules/projects/src/project-guidance.ts` 的 `projectGuidancePromptPrefix` 注入外壳词**，以及 **`packages/kernel/src/contextual.ts` 划选自动推荐（Context Bus / Jev）内嵌多语提示词**一并集中纳入 `horizontal/prompts`（英文单份，G-11）；**`modules/shelf/src/recipes.ts → Skill` 由 `127-3` 独占完成**（`119-5` 不碰旧 `recipes.ts`）；⑤ **严守用户保留体验与 `G-2` 纯洁边界**：保留 **`project-guidance`（「项目指导」）** 在项目设置中独立存在（不并入 `116` 记忆卡片，仅外壳词入 `horizontal/prompts`，单点注入归 `62-4B`、单行容错与去摩擦归 `118-2`），100% 保留划选文字停顿半秒自动调大模型推荐体验（模型路由切默认模型二级口归 `62-4B` + `119-2`），且**本批绝不越界修改 `modules/acceptance`（归 `121-2`）或 `modules/characters/src/roles.ts`（`CharacterMembers` 清理归 `91B-0`）**。
@@ -181,7 +181,7 @@ flowchart TB
 | --- | --- | --- |
 | 列表格式化 | 开发包 `/ui` 新增列表参数 `listArg` 与 `format.list` / `format.list.text`，语言取自平台；工作台 [`i18n.ts`](../../apps/workbench/src/i18n.ts) 的同名函数移入后删除；`common.list.separator` 与各插件的 `joiner` 词条删除 | 新增公开函数 |
 | 报错的话 | 104-2 补完存量后，`defineErrorCodes` 抛错函数与 `ActionError` 的词条参数改为必填，没有专门的话就显式写 `common.error.<kind>`；代码里的说明约定写英文 | 收紧参数类型，1.0 前按零迁移一次改完全部调用方 |
-| 去处声明 | `intake`/`attach` 加 `verb_text`、`examples_text`，与 `title_text` 同一写法；给模型判断用的 `describe` 按 §3.3 改英文单份 | 新增可选字段 |
+| 去处声明 | `intake`/`attach` 加 `verb_text`（情境浮条的按钮字），与 `title_text` 同一写法；只给模型读的 `describe` 与 `examples` 不加翻译位，按 §3.3 改英文单份 | 新增可选字段 |
 | 插件名 | 不加新能力：清单 `name_text`/`summary_text`、宿主 `pluginNameWords`、跨进程 `plugin_text` 三样已有；官方插件补齐三语 | 无 |
 | 翻译检查 | [`scripts/gates/translations.mjs`](../../scripts/gates/translations.mjs) 的核心拆成工具层公共检查器 | 工具层新包，不进运行时 |
 
@@ -236,7 +236,7 @@ flowchart TB
 - **4b**：宿主启动前后实际查看三语菜单、对话框与失败提示；故意加一条未引用的桌面词条，macOS 构建失败。
 - **4c**：在[翻译检查用例](../../tests/translation-check.test.ts)中分别故意新增未引用词条、拼编号调用、删一条译文、写错一个参数，各自失败，恢复后通过；`ui-text-*` 测试改验行为，不锁措辞、不用正则扫源码。
 - 各项按独立功能与插件拆小 PR，桌面和检查分开交付；全站切换语言的整体体验由 126-3 本人验收。误删词条时用同一个变更恢复各语言词条与读取路径。
-- **待核对**：保留附录 A 的 T-76、T-83。逐项复查 [BL-b16-language-hardcoding-residual](../backlog/BL-b16-language-hardcoding-residual.md) 后再更新状态；核实 `horizontal/blueprints` 里「草稿」的含义，本项不顺带改变产品行为。
+- **已核对（2026-12-12）**：T-76 逐项复查了 [BL-b16-language-hardcoding-residual](../backlog/BL-b16-language-hardcoding-residual.md)：日期、选择器语言回退、Pages／Jelly／表单填写页的导出与打印 `lang`、PPTX 的 `lang` 已按当前语言；仍在的按归属移交——人看得到的中文报错归 104-2，给模型的中文材料归 127-2，存下来的字符串（记忆来源与原因、Schedule 操作标题、助理工作标题）要改合同存词条引用，另立后续。T-83：场景小词包只有两条，已并回主包（#3127）；`horizontal/blueprints` 的「草稿」指保存下来、预览后再采用的场景草稿，与文案无关，本项不改产品行为。
 
 ### 3.9 存量删除与方案对齐：交给 113，本批不重复做
 
@@ -347,7 +347,7 @@ flowchart TB
 - **104-1**：调用点迁移和备用模型仍归 104。双通道组合和 `reply_language` 字段由本批提供，104-1 直接用，不再另定 `reply_language_policy`。顺序是 113 → 本批 → 104。
 - **114**：五个成员与创作助理的正文、技能对应关系定稿、迁移技能在 114-1 写，登记到本批的新包，英文单份。
 - **63-2 / 114-3**：评测准则的说明文字（`horizontal/evaluation/src/rules.ts`）只有中文、带 `evaluator_version`，归评测那一批改。
-- **110、111、`91-0c`（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-02/R-05）**：`127-1` 排在 `110` 之后（与 `111` 并行），避免 `prompt-overrides-replica.ts` 与 `character_drafts` 写两遍；`127-5` 排在 `111-3` 与 `91-0c` 之后，防止与 `91-0c` 重写 UI 文档撞车。
+- **110、111、可选组件指引（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-02/R-05）**：`127-1` 排在 `110` 之后（与 `111` 并行），避免 `prompt-overrides-replica.ts` 与 `character_drafts` 写两遍；`127-5` 排在 `111-3b` 之后，按当时已落地的组件和 UI 文档收口。
 
 ## 六、验收标准
 
@@ -468,14 +468,14 @@ flowchart TB
 | T-73 | 翻译门禁只报死键；Risk、Work Brief 比例异常 | 三 B | 3.8 |
 | T-74 | `audit-ui-copy.mjs` 禁「子代理」「Characters」、写死插件专名 | 三 B | 3.8 |
 | T-75 | `ui-text-*` 测试锁字面量 | 三 B | 3.8 |
-| T-76 | `BL-b16-language-hardcoding-residual` 待办与现状漂移 | 三 B | 3.8 待确认 |
+| T-76 | `BL-b16-language-hardcoding-residual` 待办与现状漂移 | 三 B | 3.8（已核对） |
 | T-77 | GLOSSARY 十余个旧词条 | 三 C | 四.8 |
 | T-78 | `STATE-VOCABULARY.md` 的 `quarantined` 是否还在终态 | 三 C | 待确认，113-5 对账 |
 | T-79 | 报错转译用正则猜英文句 | 三 D | 3.8 |
 | T-80 | 约 25 个旧错误码 | 三 D | 113-8，三语词条同批删 |
 | T-81 | `error-owners.json` 写死插件名 | 三 D | 113-2 删门禁 |
 | T-82 | 设置帮助、上手引导文案点名插件 | 三 E | 3.8 |
-| T-83 | 场景包机制在、内容空，blueprint 草稿概念 | 三 E | 3.8 待确认 |
+| T-83 | 场景包机制在、内容空，blueprint 草稿概念 | 三 E | 3.8（已核对） |
 | T-84 | `PRODUCT.md` 创作台段是旧说法 | 三 F | 114 落地后改 |
 | T-85 | `README.zh.md` 无头注、写「版本不符即拒绝打开」 | 三 F | 四.8 |
 | T-86 | `SSOT-MATRIX.md:278` | 三 F | 四.2 |

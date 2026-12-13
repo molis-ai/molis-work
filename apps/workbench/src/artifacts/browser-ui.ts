@@ -48,7 +48,7 @@ export interface ArtifactBrowserUiModel {
 function directory({ view, routePrefix, primitives: p, typeTitle, languagePreview }: ArtifactBrowserUiModel): string {
   const glyph = languagePreview ? () => "" : icon;
   const helpBar = `<div class="artifact-dir-head">${renderHelpButton({ topic: "workbench-artifacts", label: uiText.text("common.help.title"), size: "sm" })}</div>`;
-  if (!view.versions.length) return `${helpBar}<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">${glyph("package")}</span><strong>${uiText("workbench.browser-ui.no-artifacts-yet")}</strong><p>${uiText("workbench.browser-ui.versions-keep-save-fixed-version-pages-questionnaires-decks")}</p></div>`;
+  if (!view.versions.length) return `${helpBar}<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">${glyph("package")}</span><strong>${uiText("workbench.browser-ui.no-artifacts-yet")}</strong><p>${uiText("workbench.browser-ui.versions-keep-fixed-versions-from-plugins")}</p></div>`;
   const groups = new Map<string, Array<(typeof view.versions)[number]>>();
   for (const artifact of view.versions) {
     const list = groups.get(artifact.artifact_type_id);
@@ -142,7 +142,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   const title = languagePreview ? "" : artifact.title;
   const rawJson = (value: unknown) => languagePreview ? "" : `<pre translate="no">${p.escape(JSON.stringify(value, null, 2))}</pre>`;
   const preview = documentPreview(artifact, model);
-  const notice = model.presentation && artifact.lifecycle_state !== "archived" ? "workbench.browser-ui.pinned-version-later-changes-original-do-not-change" : view.compatibility?.reason === "artifact_unavailable"
+  const notice = () => uiText.text(model.presentation && artifact.lifecycle_state !== "archived" ? "workbench.browser-ui.pinned-version-later-changes-original-do-not-change" : view.compatibility?.reason === "artifact_unavailable"
     ? "workbench.browser-ui.version-s-content-unavailable-its-reference-source-information"
     : view.compatibility?.reason === "artifact_archived"
       ? "workbench.browser-ui.version-archived-its-history-retained-but-not-offered"
@@ -152,7 +152,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
           ? artifact.content_kind === "inline"
             ? "workbench.browser-ui.no-compatible-plugin-can-inspect-version-information-raw"
             : "workbench.browser-ui.no-compatible-plugin-can-inspect-version-information-content"
-          : "workbench.browser-ui.pinned-version-later-changes-original-do-not-change";
+          : "workbench.browser-ui.pinned-version-later-changes-original-do-not-change");
   const reference = JSON.stringify({ version_uuid: artifact.version_uuid });
   const versionLabel = `v${artifact.version}${model.relationship ? ` · ${uiText.text(model.relationship === "input" ? "workbench.browser-ui.inputs" : "workbench.browser-ui.deliverable")}` : ""}`;
   const heading = embedded
@@ -160,7 +160,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     : `<header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-artifact-collapse aria-label="${uiText("workbench.browser-ui.back-artifact-list")}" title="${uiText("workbench.browser-ui.back-artifact-list")}">${languagePreview ? "" : icon("chevron-right")}</button><h1 translate="no">${p.escape(title)}</h1><span>${versionLabel}</span>${renderHelpButton({ topic: "workbench-artifacts", label: uiText.text("common.help.title"), size: "sm" })}</header>`;
   const detailNotice = embedded && !preview && view.compatibility?.reason === "consumer_missing"
     ? uiText.text("workbench.browser-ui.no-compatible-plugin-open-version-inspect-its-information")
-    : (artifact.lifecycle_state !== "archived" ? model.presentation?.notice : undefined) ?? uiText.text(notice);
+    : (artifact.lifecycle_state !== "archived" ? model.presentation?.notice : undefined) ?? notice();
   return `<article class="artifact-detail${embedded ? " artifact-embed" : ""}" data-artifact-id="${p.escape(artifact.artifact_id)}" data-artifact-version="${artifact.version}">
     ${heading}
     ${embedded ? "" : `<div class="artifact-detail-content">`}<p class="artifact-notice">${p.escape(detailNotice)}</p>

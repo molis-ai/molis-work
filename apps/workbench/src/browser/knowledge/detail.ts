@@ -15,12 +15,13 @@ export interface KnowledgeDetailHost {
 const FIELDS = (): Array<{ field: KnowledgeEditableField; label: string }> => [
   { field: "title", label: uiText.text("workbench.knowledge-detail.title") }, { field: "brief", label: uiText.text("workbench.knowledge-detail.brief") }, { field: "keywords", label: uiText.text("workbench.knowledge-detail.keyword") },
 ];
-const shown = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string => field === "keywords" ? card.keywords.join(uiText.text("common.list.separator")) : card[field];
+const shown = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string => field === "keywords" ? card.keywords.join(", ") : card[field];
 const suggested = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string | null => {
   const value = card.suggestion?.[field];
   if (value === undefined) return null;
-  return Array.isArray(value) ? value.join(uiText.text("common.list.separator")) : value;
+  return Array.isArray(value) ? globalThis.format.list.text(value) : value;
 };
+// Keywords are edited as text and read back by `keywordsOf`: a data separator, the same in every language, not a formatted list.
 const keywordsOf = (text: string): string[] => text.split(/[,，、;；\n]/u).map(word => word.trim()).filter(Boolean);
 /**
  * What the person typed into a card and has not saved, by piece: the card is drawn again when its exclusion changes, a suggestion
@@ -40,7 +41,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     const failed = el("div", "knowledge-failed");
     const retry = button(uiText.text("common.control.retry"), "mw-btn--secondary");
     retry.addEventListener("click", () => void host.organize(card));
-    failed.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-failed") + (card.error || uiText.text("workbench.knowledge-detail.no-reason-given"))), retry);
+    failed.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-failed", { reason: card.error || uiText.text("workbench.knowledge-detail.no-reason-given") })), retry);
     box.append(failed);
   }
   if (card.state === "listed") box.append(el("p", "settings-muted", card.content_policy === "summary" ? uiText.text("workbench.knowledge-detail.piece-s-owner-lets-out-only-its-title")
@@ -65,10 +66,10 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     const proposal = suggested(card, field);
     if (proposal !== null) {
       const line = el("div", "knowledge-suggestion");
-      const adopt = button(uiText.text("workbench.knowledge-detail.adopt"), "mw-btn--secondary", uiText.text("workbench.knowledge-detail.adopt-new-suggestion") + " · " + label);
+      const adopt = button(uiText.text("workbench.knowledge-detail.adopt"), "mw-btn--secondary", uiText.text("workbench.knowledge-detail.adopt-new-suggestion", { label }));
       adopt.dataset.knowledgeAdopt = field;
       adopt.addEventListener("click", () => void save({ adopt: [field] }, uiText.text("workbench.knowledge-detail.suggestion-adopted")));
-      line.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-suggests") + (proposal || uiText.text("workbench.knowledge-detail.empty"))), adopt);
+      line.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-suggests", { proposal: proposal || uiText.text("workbench.knowledge-detail.empty") })), adopt);
       row.append(line);
     }
     form.append(row);

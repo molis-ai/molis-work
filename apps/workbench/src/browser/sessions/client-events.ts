@@ -166,6 +166,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
   });
 
   ctx.root.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement | null;
     if (!target) return;
     if (event.key === "Enter" && target.hasAttribute("data-detail-query")) {

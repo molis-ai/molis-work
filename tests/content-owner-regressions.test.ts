@@ -6,6 +6,8 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
@@ -16,6 +18,7 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesContentActions, pagesManifest, PAGES_ACTION_PERMISSIONS, ownPagesStores, type PagesActionPorts } from "@molis-ai/molis-work-plugin-pages";
 import { createPptActionHandlers, pptActions, pptManifest, PPT_ACTION_PERMISSIONS, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { createCogniaActionHandlers, ownCogniaStores, cogniaActions, cogniaManifest, COGNIA_ACTION_PERMISSIONS, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
@@ -50,10 +53,11 @@ test("W2-18-DATASET-SCHEMA-01 B-D2: a headerless CSV is refused without touching
   const { dataset } = await f.bound.invoke(datasetActions.create, { title: "Existing" });
   // A CSV with no header is still refused, and the refusal leaves the nonempty table and its public reads untouched.
   const before = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: 'Name,Note\r\nAlice,"first\nsecond, ""quoted"""' })).dataset;
+  const { columns, rows, ...summary } = before;
   for (const csv of ["", "\ufeff"]) {
     await assert.rejects(f.bound.invoke(datasetActions.import, { id: dataset.id, csv }), { code: "dataset.invalid" });
     assert.deepEqual((await f.bound.invoke(datasetActions.get, { id: dataset.id })).dataset, before);
-    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).items, [(({ columns, rows, ...rest }) => ({ ...rest, column_count: columns.length, row_count: rows.length }))(before)]);
+    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).items, [{ ...summary, column_count: columns.length, row_count: rows.length, fixed_ordinal: 0 }]);
   }
   for (const header of ["A".repeat(81), "🟢".repeat(81)]) {
     const imported = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: header + '\r\n"left\nright, ""quote"""' })).dataset;
@@ -162,6 +166,7 @@ test("W2-18-PAGES-EXPORT-01: the public content consumer receives every cell par
 });
 
 test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, generate once and link real Pages", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("pages") }));
   let prompt = "", calls = 0;
   const f = await owners(t, async (input, control) => { await control.beforeDispatch?.(); prompt = JSON.stringify(input); calls++; return "# Combined\nOnly adopted evidence."; });
   const a = f.pages.create({ title: "A".repeat(300), body: paragraph("Prefix A " + "a".repeat(1700) + " END_A") });
@@ -182,8 +187,8 @@ test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, ge
   const text = (await f.bound.invoke(pagesContentActions.read, { item_id: generated.id })).body;
   assert.doesNotMatch(text, /已截断的节选/);
   assert.ok(text.includes("a".repeat(1700) + " END_A") && text.includes("b".repeat(1700) + " END_B"), "the document keeps both sources whole");
-  for (const source of snapshots) assert.ok(text.includes(`openPlugin=pages&openItem=${source.id}`));
-  assert.doesNotMatch(text, /openPlugin=inbox&openItem=pages/);
+  for (const source of snapshots) assert.ok(text.includes(`openPlugin=${builtinPluginUuid("pages")}&openItem=${source.id}`));
+  assert.doesNotMatch(text, new RegExp(String.raw`openPlugin=${builtinPluginUuid("inbox")}&openItem=pages`));
   assert.deepEqual(f.pages.get(a.id), a); assert.deepEqual(f.pages.get(b.id), b);
 });
 
@@ -205,7 +210,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   assert.ok(grant);
   let scans = 0;
   service.registerProvider({ provider: { provider_id: cogniaManifest.plugin_uuid, title: "Cognia", kind: "plugin", project_id: "personal" }, definitions: cogniaManifest.actions!, handlers: createCogniaActionHandlers({
-    ...ownCogniaStores(run => run(store)), model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
+    ...ownCogniaStores(run => run(store)), fixedVersions: emptyFixedVersions, model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
     scan: async (grantId, path, signal) => { scans++; const scanned = await typedActionClient(runtime.host.actionClient(space.reference)).invoke({...reader, signal}, cogniaActions.scan, {grant_id: grantId, path}); entered.resolve(); await release.promise; return scanned; },
   }) });
   const counts = () => ["cognia_previews", "cognia_materials", "cognia_sources"].map(table => Number((db.prepare(`SELECT count(*) AS total FROM ${table}`).get() as { total: number }).total));

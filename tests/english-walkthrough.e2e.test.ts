@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -11,7 +12,7 @@ import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./fixtures/text-wrap-audit.
 // switch the person is where they were, with the same panes. Which words are still Chinese in English is the language
 // system's to finish (specs/font-and-skin-system §6, its 2026-10-21 notes); this checks the layout they get.
 
-const SECTIONS = ["appearance", "assistant", "characters", "coding-settings", "connectors", "diagnostics", "functions", "general", "guidance",
+const SECTIONS = ["appearance", "assistant", "characters", builtinPluginUuid("coding"), "connectors", "diagnostics", "functions", "general", "guidance",
   "mcp", "memory", "models", "planning", "projects", "prompts", "rules", "runtimes", "workspaces"];
 const SIZES = [{ name: "desktop", width: 1440, height: 900 }, { name: "narrow", width: 480, height: 800 }];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -48,7 +49,7 @@ test("VUX-40: switching the language from Settings reloads in place with the spl
   const { evaluate, waitFor, click, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   const projectPath = `/projects/${projectId}/`;
-  const project = `${origin}${projectPath}?openPlugin=goals`;
+  const project = `${origin}${projectPath}?openPlugin=${builtinPluginUuid("goals")}`;
   const fallback = encodeURIComponent(projectPath + "?settings=appearance");
   await navigate(() => command("Page.navigate", { url: project }, sessionId));
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-layout-open]')", 20_000);

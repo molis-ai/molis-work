@@ -1,3 +1,4 @@
+import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, dateLabel, firstCharacters, text } from "./dom.js";
 import { imageUrl, stateOf } from "./list.js";
@@ -18,7 +19,8 @@ const heading = (page: ImagesPage, job: ImageJob): HTMLElement => {
   const row = text("div", "", "images-result-heading");
   const status = text("h2", statuses[job.status] || job.status);
   status.dataset.mwState = stateOf(job.status);
-  row.append(status, button(uiText.text("images.result.reuse"), "data-images-reuse", job.id, "secondary"));
+  row.append(status);
+  if (job.status !== "saved" || !job.images.length) row.append(button(uiText.text("images.result.reuse"), "data-images-reuse", job.id, "secondary"));
   if (job.status !== "running") row.append(button(uiText.text("images.result.delete"), "data-images-delete-job", job.id));
   return row;
 };
@@ -105,17 +107,34 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   s.selectedJob = job;
   el.compose.hidden = true;
   el.result.hidden = false;
-  page.field("title").textContent = uiText.text("images.result.title");
+  page.field("title").textContent = job.status === "saved"
+    ? job.images.length ? uiText.text("images.publication.picture") : uiText.text("images.publication.recipe")
+    : uiText.text("images.result.title");
   page.publishContext(job);
   const signature = JSON.stringify([job, s.cancelling]);
   if (s.resultSignature === signature) return;
   s.resultSignature = signature;
+  s.copyDraft?.form.stop();
+  s.copyDraft = undefined;
   el.result.replaceChildren();
-  el.result.append(heading(page, job), text("p", `${job.connection_name} · ${job.model} · ${dateLabel(job.created_at)}`, "images-result-meta"));
-  if (job.status !== "succeeded") el.result.append(statusPanel(page, job));
+  el.result.append(heading(page, job), text("p", [job.connection_name, job.model, dateLabel(job.created_at)].filter(Boolean).join(" · "), "images-result-meta"));
+  if (job.status !== "succeeded" && job.status !== "saved") el.result.append(statusPanel(page, job));
   for (const item of job.images || []) el.result.append(figureFor(page, job, item, signature));
-  el.result.append(text("p", job.prompt, "images-result-prompt"));
+  if (job.status === "saved") {
+    const caption = document.createElement("textarea");
+    caption.className = "mw-textarea images-prompt";
+    caption.setAttribute("aria-label", job.images.length ? uiText.text("images.result.caption") : uiText.text("images.compose.prompt"));
+    caption.dataset.imagesCopyText = "";
+    caption.name = "prompt";
+    caption.value = job.prompt;
+    const status = text("p", "", "images-result-meta");
+    status.hidden = true;
+    el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
+    const key = `copy:${s.context}:${job.id}`;
+    const form = formDraft(new DraftStore(page.host.drafts), key, el.result, { status });
+    s.copyDraft = { key, field: caption, form, restored: form.restore() };
+  } else el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
-    el.result.append(text("p", `${job.api_format === "gemini-images" ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));
+    el.result.append(text("p", `${job.aspect_ratio ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));
   }
 }

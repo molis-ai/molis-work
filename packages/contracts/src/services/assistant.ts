@@ -240,6 +240,13 @@ export interface AssistantMaterial {
   /** For `image`: the picture the person added, kept by the platform's material service as a conversation attachment (only its reference here). */
   image?: { attachment: MaterialRef; media_type: string; byte_length: number };
   file_attachment?: MaterialRef;
+  /** For a document the Host read: how many pages it has, as the reader counted them. */
+  pages?: number;
+  /** How many parts its text is delivered in, and the whole text's length, when it is longer than one part. */
+  chunks?: number;
+  total_chars?: number;
+  /** The reader took only the first part of the document. The page words these facts at display time; the title stays the file name. */
+  truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
   /** True when the person added it themselves; false when it came from the current page and they left it in. */
@@ -536,6 +543,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * one free-text question, `steer` adds the words to the round. Absent is `steer`: the Host never decides it is an answer.
    */
   target?: "answer" | "steer";
+  /** Required for an answer. The round and question revision the person saw when sending. */
+  answer_to?: { run_id: string; pending_id: string; pending_revision: number };
   /**
    * How a supplement reaches the round under way (specs/ai-input-receipts §4.1; specs/unified-input-voice §4): `next-boundary`
    * (补充) when absent, `interrupt` (打断并改向) or `after-run` (下一轮再做). Only for an existing work's supplement: refused
@@ -647,6 +656,30 @@ export type AssistantMethod =
   | { kind: "skill"; skill: SkillCatalogEntry }
   | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_title: string; name: string; summary: string });
 
+export const DIRECTORY_NOTICE_KEYS = {
+  read: {
+    person: "workbench.assistant-directory.read-person",
+    agent: "workbench.assistant-directory.read-agent",
+    workflow: "workbench.assistant-directory.read-workflow",
+    mcp: "workbench.assistant-directory.read-mcp",
+    background: "workbench.assistant-directory.read-background",
+  },
+  denied: {
+    person: "workbench.assistant-directory.denied-person",
+    agent: "workbench.assistant-directory.denied-agent",
+    workflow: "workbench.assistant-directory.denied-workflow",
+    mcp: "workbench.assistant-directory.denied-mcp",
+    background: "workbench.assistant-directory.denied-background",
+  },
+  incomplete: {
+    person: "workbench.assistant-directory.incomplete-person",
+    agent: "workbench.assistant-directory.incomplete-agent",
+    workflow: "workbench.assistant-directory.incomplete-workflow",
+    mcp: "workbench.assistant-directory.incomplete-mcp",
+    background: "workbench.assistant-directory.incomplete-background",
+  },
+} as const satisfies Record<string, Record<DirectoryReadOrigin, string>>;
+
 /**
  * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.
  * `reminder`: a reminder the person set in a Plugin came due (a time on a to-do); it belongs to no work.
@@ -752,6 +785,8 @@ export interface AssistantFollowUp {
   label: string;
   text: string;
   repeat: "none" | "daily" | "weekly";
+  /** The requested first occurrence (ISO). Recurrences keep its local clock time even after a skipped hour. */
+  first_at: string;
   /** The next time it is due (ISO); absent once a one-time follow-up has run or been missed. */
   next_at?: string;
   time_zone: string;

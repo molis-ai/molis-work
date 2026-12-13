@@ -15,11 +15,10 @@ const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOA
 function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
   const { escapeHtml, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
   function renderGoalRootEntry(count: number, active: boolean): string {
-    return `<button class="desktop-module-item${active ? " is-current" : ""}" type="button" data-work-surface-open="goals"${active ? ' aria-current="page"' : ""}>${icon("target")}<span><strong>Goals</strong><small>${uiText("goals.tree-ui.count-count", { count: count })}</small></span>${icon("chevron-right")}</button>`;
+    return `<button class="desktop-module-item${active ? " is-current" : ""}" type="button" data-work-surface-open="${GOALS_PLUGIN_ID}"${active ? ' aria-current="page"' : ""}>${icon("target")}<span><strong>Goals</strong><small>${uiText("goals.tree-ui.count-count", { count: count })}</small></span>${icon("chevron-right")}</button>`;
   }
 function quotedGoalNames(names: string[]): string {
-  const [open, close] = [uiText.text("goals.quote.open"), uiText.text("goals.quote.close")];
-  return uiFormat.list.text(names.map((name) => `${open}${name}${close}`));
+  return uiFormat.list.text(names.map((name) => uiText.text("common.punctuation.quoted", { value: name })));
 }
 
 
@@ -254,8 +253,8 @@ function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollect
  * Each cell already says what it is to a screen reader (status words, the progress label, the date), so the line is decoration there.
  */
 function treeColumns(): string {
-  const names = ["goals.tree-ui.column-goal", "goals.tree-ui.status", "goals.tree-ui.column-progress", "goals.tree-ui.column-relations", "goals.tree-ui.column-created"] as const;
-  return renderListColumns(names.map(name => uiText.text(name)), { className: "tree-columns", attrs: "data-tree-columns" });
+  const names = [uiText.text("goals.tree-ui.column-goal"), uiText.text("goals.tree-ui.status"), uiText.text("goals.tree-ui.column-progress"), uiText.text("goals.tree-ui.column-relations"), uiText.text("goals.tree-ui.column-created")];
+  return renderListColumns(names, { className: "tree-columns", attrs: "data-tree-columns" });
 }
 
 export type GoalsTreeRenderer = ReturnType<typeof createTreeRenderer>;

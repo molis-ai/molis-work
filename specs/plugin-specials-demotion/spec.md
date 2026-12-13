@@ -9,7 +9,7 @@
 > **2026-11-22 合并终审基线校准（相对 `1d38f73928`）**：
 > - `text-stats` 已于 `#2243` 退役删除、`overview.lead` 已于 `#2240` 删除、`skill-scenes` 已于 `#2248` 修复，现役平等内置插件收敛为 **20 个**（不含收归平台的创作台 `#2239`、纯平台化后的 Shelf 与彻底删除的旧 Alchemist）。
 > - 在途 `#2258`（第 44 批复核清扫，待合前置）合入后提供：250+ 处共用样式 `.mw-*` 泛化与永久门禁 `findSharedStylePluginSelectors`（M7 主体）、Goals `demo-seed` 迁出（M1 主体）、`WORK_PROGRESS_CONTINUITY_PROTOCOL`（替代 `server/src/continuity/` Goals 硬编码）、兄弟插件 `goals:*` 可选化与画框泛化——**`44B` 直接消费其成果，不重复改写**。
-> - 已合入 `#2259`（决定 64/65）新增 `91-0c` 统一列表-详情舞台容器并删 7 处外壳插件名分支，`44B` 在其之上实施。
+> - `#2259`（决定 64/65）当时只合入了 `91-0c` 方案，不能据此认定 7 处外壳分支已经清完。`#2635` 提供可选组件和示例。工作台目录与外壳中的插件特判按[体验规格 §2.3](../product-experience-polish/spec.md#workbench-directory)由 `91B-1` 逐项核对。
 > - 终审新增覆写与补漏：① **D1/U9 覆写**：Shelf 彻底剥离插件外衣收归纯平台模块 `modules/shelf`（`system.shelf`，`/api/platform/shelf`），`always_on = 0`、`dual_instance = 0`、免重写 ~3,150 行 Rust M5 伴侣协议；② **D2/D5 与 Clean v1（U13）统一**：彻底删除旧 Alchemist（含 `home-stores.ts` 与 `better-sqlite3` 豁免），D5 存储改名直接 Clean v1 拍平（仅冻结 macOS 钥匙串服务名）；③ 补齐 `#2231` `platform-sync-catalog.ts` Inbox 劫持修复、保留整个 `io.molis.work.` 前缀（含漏掉的 `characters`/`assistant`）、Goals `management_actions`/`approval_outcomes`、连接器 20 CLI/`feishu`/`lark`/`figma`/`Sentry-Bearer`/`typesafe`、`youtube` 收编进 `rss`、`planning-methods` 迁入 `packages/system-skills/`、3 处 `provider_id` 统一、`RuntimePluginDirectory` 与 `PLATFORM_SETTINGS_REGISTRY`。
 
 ## 白话说明
@@ -246,7 +246,7 @@ PSD-04a 经一骏于 2026-11-26 确认。创作台作者可以在草稿中单独
 
 ## 6. 分片与排期（正式批号 `44B`）
 
-正式立批为路线书 **[`44B` 特殊逻辑平民化](../post-anticorruption-roadmap/reference/batches/44b.md)**（**等在途 `#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260` 合入后开工；`#2259`（`91-0c`）已合入；排在 `106`～`111` [UPP]、`91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前**）。一批一个 PR、批内子分支（决定 31）；`44B-0` 可提前切出独立安全小 PR。
+正式立批为路线书 **[`44B` 特殊逻辑平民化](../post-anticorruption-roadmap/reference/batches/44b.md)**（**等在途 `#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260` 合入后开工；`#2259` 的原规格已合入；排在 `106`～`111` [UPP]、`91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前**）。一批一个 PR、批内子分支（决定 31）；`44B-0` 可提前切出独立安全小 PR。
 
 | 片 | 内容 | 依赖 | 冲突面 |
 | --- | --- | --- | --- |
@@ -254,7 +254,7 @@ PSD-04a 经一骏于 2026-11-26 确认。创作台作者可以在草稿中单独
 | `44B-1` | 合同与 SDK 改名与声明（4.4 全部，M2～M4、M6、M8～M10、M12～M13 的合同部分（M14 依赖与 `enable_with` 随 `106` Manifest 新字段），统一 `resolveActionProviderId`、`artifacts.subject.embeds@1`、`SyncTopologicalLayer`）；`api:update`、`actions:update` | `44B-0` | `dom-events.ts`、`plugin-manifest.ts`、`functions.ts`、`plugin-source-pull.ts` |
 | `44B-2` | 存储与持久化 Clean v1 直接拍平（4.6，按 D5+U13 终审）：直接改中性名、`same-version-exceptions.json`、重生 `0.1.0` 金样，不写过渡升级段（macOS 钥匙串服务名冻结） | `44B-1` | `packages/storage`、`tooling/versions.json` |
 | `44B-3` | **Shelf 纯平台收口（D1 终审）+ 宿主清零**：剥离 `plugins/native/shelf` 收归 `modules/shelf`（`system.shelf`，`/api/platform/shelf`），切 Tauri 路由并删 `always_on` 与 `PLUGIN_MODULE_IMPORT_ALLOWLIST`；彻底删旧 Alchemist（含 `home-stores.ts` 与 `better-sqlite3`）；官方集成连接器驱动化（`youtube` 并入 `rss`、清 20 CLI 与厂商硬编码、合并 `integration-registry.ts`）；`planning-methods` 迁入 `packages/system-skills/`；修 `#2231` `platform-sync-catalog.ts` Inbox 劫持；收口 `PLATFORM_SETTINGS_REGISTRY`、`HostSurfaceRegistration` 与 Goals `management_actions`/`approval_outcomes` | `44B-1`、`#2239`、`#2258` | `apps/desktop`、`modules/shelf`、`web-request.ts`、`project-host.ts`、`home-stores.ts`；跑 `native-checks rust` |
-| `44B-4` | 外壳与目录收口（4.3，消费 `#2258` 共享样式与画框泛化、衔接 `#2259` `91-0c`）：补清剩余 M2/M3/M8/M9 外壳分支与 `RuntimePluginDirectory`，跑 `pnpm visual:compare` | `44B-1`、`#2258` | `apps/workbench/src` |
+| `44B-4` | 外壳与运行时插件登记收口（4.3，消费 `#2258` 共享样式与画框泛化）：补清剩余 M2/M3/M8/M9 外壳分支与 `RuntimePluginDirectory`，跑 `pnpm visual:compare` | `44B-1`、`#2258` | `apps/workbench/src` |
 | `44B-5` | Agent Host 场景包（M13）、创作代理搬进 `horizontal/plugin-studio`、观测/放置小项（M16/M17）、成果库残留（P2）；**注：Workspace Git 搬进 Git 插件（D6=B）与审查种类开放归入 [`109`（UPP-B3）](../post-anticorruption-roadmap/reference/batches/109.md) 与 Coding 同步改，受信标记归入 [`106`～`109`](../post-anticorruption-roadmap/reference/batches/106.md)** | `44B-1`、`#2239` | `horizontal/agent-host`；跑评测与 `studio:replay` |
 | `44B-6` | 上线门禁 G1（5.1）、清空 `APPROVED_BUILD_TIME_EXCEPTIONS`/`NATIVE_PLUGIN_HTTP_FILES`、更新文档与样例注释（D8） | `44B-1`～`5` | — |
 
@@ -281,7 +281,7 @@ PSD-04a 经一骏于 2026-11-26 确认。创作台作者可以在草稿中单独
 | D4 | 另立[统一工作分区需求书](../unified-partition-plugins/spec.md)（批号 `106`～`111`）：废除个人/项目插件分类，`personal` 与项目同构、Home 装包一次分区按需启用、星型单向 Push、干净 v1 清零双轨 |
 | D5 | **终审按 U13 统一为 Clean v1 直接拍平**：存储表、前缀、密钥引用与事件直接改中性名拍平（`same-version-exceptions.json` + 重生 `0.1.0` 金样，不写过渡升级段），仅 **macOS 钥匙串服务名 `com.molis.work.feed.secretstore` 冻结** |
 | D6 | **B（归 `109` [UPP-B3] 与 Coding 同波迁移）**：宿主 `workspace-git*.ts`（约 1,400 行）、`projects.workspace.writers.*`（并行 worktree 与整合审查）与 SDK 的 `git-porcelain.ts`、`git.*` 整体搬进 `plugins/native/git`；Coding 声明 Git 为随启用依赖（V9，可单独移除、先提示，V10），Diff 声明可选依赖，无 Git 时优雅降级；审查种类开放由插件申报（保留第 99 批 `#2244` `install_id` 隔离）；本机 `git` 走 argv-only、分区目录监禁、宿主信任门控的受限 VCS 执行能力（`S-git-plugin-command-scope`） |
-| D7 | **终审全量排期**：`44B-0` 可立即单独切安全小 PR；消费在途待合前置 PR（`#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`），`91-0c`（`#2259`）已合入；随后串行推进 `44B → 106(A) → 107(B1) → 108(B2) → 109(B3) → 110(B4) → 111(C)`，全部排在 `91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前 |
+| D7 | **终审全量排期**：`44B-0` 可立即单独切安全小 PR；消费在途待合前置 PR（`#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`），`#2259` 的原规格已合入；随后串行推进 `44B → 106(A) → 107(B1) → 108(B2) → 109(B3) → 110(B4) → 111(C)`，全部排在 `91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前 |
 | D8 | A：组件板与样例里的真实插件名换成中性样例名 |
 
 ## 8. 验收（编号 PSD-xx，测试名或注释写编号）
@@ -307,4 +307,4 @@ PSD-04a 经一骏于 2026-11-26 确认。创作台作者可以在草稿中单独
 | 7 兼容与迁移 | 按 U13 零过渡升级段与旧兼容读取；仅 macOS 钥匙串服务名冻结 |
 | 8 安全边界 | `44B-0` 全局保留 `io.molis.work.` 前缀（`S-reserved-host-prefix`）；M11 连接器驱动信任；D6=B 受限 argv-only VCS 执行（`S-git-plugin-command-scope`，归 `109`）；各配拒绝测试 |
 | 12 页面与资源 | 共用样式直接消费 `#2258` 成果；不增大首屏预算 |
-| 14 冲突面 | 先消费在途 `#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`；允许 `#2259` 的 `91-0c` 并行/前置；`44B` 与 `106`～`111` 排在 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`/`SRV` 之前 |
+| 14 冲突面 | 先消费在途 `#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`；`#2259` 只合入方案，不作为实现前置；`44B` 与 `106`～`111` 排在 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`/`SRV` 之前 |

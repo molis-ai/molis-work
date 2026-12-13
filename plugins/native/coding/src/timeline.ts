@@ -326,7 +326,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const running = (waiting ? started.find(item => REVIEWED.has(item.name)) : undefined) ?? started[0];
     if (running) {
       const kind = kindOf(running), on = running.target ? " " + running.target : "", what = kind.verb + on;
-      return waiting ? (REVIEWED.has(running.name) ? { live: false, waiting: true, text: uiText.text("coding.timeline.approve") + uiText.text("coding.timeline.colon") + what } : { live: false, waiting: true, text: uiText.text("coding.timeline.held") + uiText.text("coding.timeline.colon") + what })
+      return waiting ? { live: false, waiting: true, text: uiText.text(REVIEWED.has(running.name) ? "coding.timeline.approve-action" : "coding.timeline.held-action", { action: what }) }
         : { live: true, waiting: false, text: kind.doing + on };
     }
     const counts = new Map<string, { kind: ReturnType<typeof kindOf>; targets: Set<string>; calls: number }>();
@@ -386,7 +386,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
   const explainFailure = (reason: string, errorCode?: string) => {
     if (errorCode === "EFFECT_NOT_AUTHORIZED") return { title: uiText.text("coding.failure.not-authorized"), hint: uiText.text("coding.failure.not-authorized.hint") };
     const match = FAILURES.find(([pattern]) => pattern.test(reason));
-    return match ? { title: uiText.text(match[1]), hint: uiText.text(match[2]) } : null;
+    return match ? match[3]() : null;
   };
   const LIVE_TEXT: Record<string, string> = {
     starting: "coding.phase.starting", running: "coding.live.running", compacting: "coding.phase.compacting", pausing: "coding.live.pausing", paused: "coding.live.paused",
@@ -403,7 +403,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     if (!ended) {
       footer.dataset.state = ["awaiting-review", "awaiting-input", "paused"].includes(run.phase) ? "waiting" : "live";
       footer.dataset.started = run.started_at ?? "";
-      const text = uiText.text(LIVE_TEXT[run.phase] ?? LIVE_TEXT.running!);
+      const text = uiText.text(LIVE_TEXT[run.phase] ? LIVE_TEXT[run.phase]! : LIVE_TEXT.running!);
       // Anything new from the round (a tool, a state change, more text) counts as hearing from it.
       const progress = [run.activity.length, ...run.activity.map(item => `${item.state}:${(item.output ?? "").length}`), ...(run.turns ?? []).map(turn => turn.text.length)].join(",");
       if (footer.dataset.progress !== progress) { footer.dataset.progress = progress; footer.dataset.heard = String(Date.now()); }

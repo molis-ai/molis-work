@@ -2,6 +2,7 @@ import type { PluginSourcePullClient, RssFetchReceipt } from "@molis-ai/molis-wo
 import type { FeedSourceRecord, FeedSourceRunRecord } from "./projection.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedSourceHistoryHolding, FeedSourceHistoryRelease } from "./source-history.js";
+/** `idempotencyKey` names one pull of a source: the schedule derives it from the planned time, so one cut off goes on under the same run. */
 export type FeedSourceSyncInput = { idempotencyKey: string } & FeedSyncExecution;
 export interface FeedSourceProviders {
   listCatalog(): readonly { sourceId: string; enabled: boolean; feedUrl: string; name: string }[];
@@ -39,13 +40,6 @@ export interface FeedSourcePorts {
   releaseHistory?(input: { project_id: string; source_id: string; holding?: FeedSourceHistoryHolding }): Promise<FeedSourceHistoryRelease>;
   appendEvent(projectId: string, sourceId: string, type: string, reason: string, payload?: Record<string, unknown>): void;
 }
-export type RegisterFeedSourceInput =
-  | { kind: "research_library"; repository: string; research_source: string; name?: string }
-  | { kind: "rss"; definition_id: string }
-  | { kind: "web_query"; query: string; name?: string }
-  | { kind: "youtube_channel"; channel_id: string; name?: string }
-  | { kind: "custom_rss"; feed_url: string; name?: string };
-
 export interface FeedSourceSyncResult {
   source: FeedSourceRecord;
   run: FeedSourceRunRecord;
@@ -54,15 +48,3 @@ export interface FeedSourceSyncResult {
   replayed: boolean;
 }
 
-export interface UpdateFeedSourceInput {
-  name?: string;
-  description?: string;
-  scope?: string;
-  feed_url?: string;
-}
-
-export interface AddFeedAccountSourceInput { service: string; integration_id?: string; name: string }
-
-export type ConfigureFeedSourceScheduleInput =
-  | { mode: "manual" }
-  | { mode: "interval"; enabled: boolean; interval_minutes: number };

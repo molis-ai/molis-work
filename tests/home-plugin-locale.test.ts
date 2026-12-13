@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -9,14 +10,14 @@ import { pluginDocuments } from "./fixtures/plugin-documents.js";
 installHostUiText();
 // No shipped plugin runs in the Home since batch 109-1; the Home page renderer stays until the Home runtime retires (109-3), and is drawn
 // here with a shipped plugin's entry.
-const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.project_plugin_id === "issues");
+const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === builtinPluginUuid("issues"));
 assert.ok(entry, "the production catalog has Issues");
 
 const draw = (tag: string, content: string | null, message: string | null, retry = false, side = false) =>
   runWithLocale(tag, () => renderHomePluginPage(entry, content, message, randomUUID(), { readText, htmlLang }, retry, side));
 
 test("W2-18-HOME-LOCALE-01: the Home document uses its request locale before mounting its client", () => {
-  const content = '<section data-work-surface="issues">我的原文不能翻译</section>';
+  const content = `<section data-work-surface="${builtinPluginUuid("issues")}">我的原文不能翻译</section>`;
   const english = draw("en", content, null, false, true);
   assert.match(english, /<html lang="en"/);
   assert.match(english, /id="home-model-title">Models<\/h2>/);

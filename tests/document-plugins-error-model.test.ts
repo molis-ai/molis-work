@@ -55,11 +55,11 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   pages: { pkg: "@molis-ai/molis-work-plugin-pages", declarations: "pagesErrors", removed: ["PagesError", "pagesRouteErrorResponse"],
     status: { invalid: 400, body_too_large: 400, not_found: 404, conflict: 409, unavailable: 409, unsupported: 400 } },
   ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409 } },
   dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409 } },
   form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, publication_pending: 409, publication_conflict: 409, answer_invalid: 400 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, answer_invalid: 400 } },
   lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors", removed: ["LingguangError", "lingguangRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, request_conflict: 409, empty_reply: 400 } },
   workflows: { pkg: "@molis-ai/molis-work-plugin-workflows", declarations: "workflowsErrors", removed: ["WorkflowError", "workflowsRouteErrorResponse"],
@@ -267,7 +267,7 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   }
 });
 
-test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); Workflows refuses explicit stale revision (409 workflows.conflict) while saving directly without revision", async t => {
+test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); at Workflows the last save stands (D6)", async t => {
   const recordOf = (body: Record<string, unknown>) => Object.values(body).find((value): value is { id: string; version: number; title: string; description: string } =>
     typeof value === "object" && value !== null && "id" in value && "version" in value);
   for (const [owner, routes] of [["form", await formRoutes(t)], ["dataset", await datasetRoutes(t)], ["ppt", await pptRoutes(t)]] as const) {
@@ -285,12 +285,11 @@ test("real routes: a save made on a version another writer has since changed mer
   const flows = await workflowsRoutes(t);
   const workflow = await flows.post("", { title: "流程" });
   assert.equal(workflow.status, 200, JSON.stringify(workflow.body));
-  const saved = workflow.body.workflow as { workflow_id: string; revision: number };
-  const answer = await flows.post(`/${saved.workflow_id}`, { title: "改过", revision: saved.revision + 40 });
-  assert.deepEqual([answer.status, answer.body.code], [409, "workflows.conflict"], JSON.stringify(answer.body));
-  const noRevision = await flows.post(`/${saved.workflow_id}`, { title: "无版本号保存" });
-  assert.equal(noRevision.status, 200, JSON.stringify(noRevision.body));
-  assert.equal((noRevision.body.workflow as { title: string }).title, "无版本号保存");
+  const saved = workflow.body.workflow as { workflow_id: string };
+  for (const title of ["改过", "别处又改过"]) {
+    const answer = await flows.post(`/${saved.workflow_id}`, { title });
+    assert.deepEqual([answer.status, (answer.body.workflow as { title: string }).title], [200, title], JSON.stringify(answer.body));
+  }
 });
 
 test("real routes: a publish in an environment with no publisher is refused by the plugin's availability object: 409 <owner>.unavailable at Pages, PPT, Dataset and Form", async t => {

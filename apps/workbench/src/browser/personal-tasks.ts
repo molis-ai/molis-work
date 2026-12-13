@@ -37,8 +37,8 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
     return (uuid: string) => {
       if (!names) {
         const parse = (selector: string, fallback: string) => { try { return JSON.parse(document.querySelector(selector)?.textContent || fallback); } catch { return JSON.parse(fallback); } };
-        const directory: { id: string; uuid?: string }[] = parse("script[data-plugin-directory]", "[]"), titles: Record<string, string> = parse("#workbench-plugin-titles", "{}");
-        names = new Map(directory.flatMap(entry => entry.uuid && typeof titles[entry.id] === "string" ? [[entry.uuid, titles[entry.id]!] as const] : []));
+        const directory: { id: string }[] = parse("script[data-plugin-directory]", "[]"), titles: Record<string, string> = parse("#workbench-plugin-titles", "{}");
+        names = new Map(directory.flatMap(entry => typeof titles[entry.id] === "string" ? [[entry.id, titles[entry.id]!] as const] : []));
       }
       return names.get(uuid) ?? t.text("workbench.personal-tasks.another-plugin");
     };

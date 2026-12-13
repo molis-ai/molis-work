@@ -32,8 +32,8 @@ const strings = (value: unknown): string[] => typeof value === "string" ? [value
  */
 export function organizedCardFor(raw: string): string {
   for (const text of strings(JSON.parse(raw))) {
-    const found = /\{"title":("(?:[^"\\]|\\.)*")/.exec(text);
-    if (found) return JSON.stringify({ ...JSON.parse(organizedCard), title: JSON.parse(found[1]!) });
+    const data = extractFencedMaterials(text)?.data as { title?: unknown } | undefined;
+    if (typeof data?.title === "string") return JSON.stringify({ ...JSON.parse(organizedCard), title: data.title });
   }
   return organizedCard;
 }

@@ -12,7 +12,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import { mkdtemp, mkdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,6 +30,9 @@ import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
 import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
+import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-actions.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { Readable } from "node:stream";
 import { createContextOnboardingHttp } from "../apps/local-host/dist/web-context-onboarding.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -276,7 +279,7 @@ test('local scope → grounded summary → one real project and editable source 
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes(builtinPluginUuid('pages')));});
   // 113 P3 (user 12-05 popup 「两条路都算」): the person's adoption is their agreement to exactly the plugins it turned on, in the new project.
   assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify([builtinPluginUuid('pages')])),JSON.stringify(consented));
-  const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),/openPlugin=pages/);pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
+  const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),new RegExp(String.raw`openPlugin=${builtinPluginUuid("pages")}`));pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
   await adoptContextJourney(dir,id,{title:'重复请求'},ports);
   const reopened=openPagesStore(dir,a.project_id!);try{assert.equal(reopened.get(a.summary_open!.id).title,'手动修改后');assert.equal(reopened.list().length,2);}finally{reopened.close();}
   assert.equal(a.artifact_references!.length,2);
@@ -1017,7 +1020,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   await mkdir(folder); await writeFile(join(folder, 'package.json'), '{"name":"my-app"}'); await writeFile(join(folder, 'README.md'), '# My app\nShip the login page');
   // A taker as onboarding sees one: its declared action, called through a client bound to that action alone (§7.7 C1).
   const declared = onboardingTakers('code_root')[0]!, calls: { project: string; input: Record<string, unknown> }[] = [];
-  const taker = { ...declared, plugin_id: builtinPluginUuid('risk'), surface: 'risk', name: 'Test taker' };
+  const taker = { ...declared, plugin_id: builtinPluginUuid('risk'), surface: builtinPluginUuid("risk"), name: 'Test taker' };
   // The materials are kept first by the plugin that keeps documents (contract-design §2.5); every other call is the code-root taker's.
   const keeper = onboardingTakers('documents')[0]!, base = pagesPorts(dir);
   const take = async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
@@ -1111,3 +1114,39 @@ test("BCD-16-onboarding-takers: a test plugin that declares a code root is found
     assert.ok(!ids.includes("1b06775a-a21e-4eea-9b8e-c232ca5c294e"), "a plugin with no declaration takes nothing");
   } finally { stop(); }
 });
+
+// C-09: a file's bytes are all here, or the project was read, and then the request closes, its session ends, or the person signs in again at once.
+for (const change of ['cancelled', 'withdrawn', 'withdrawn and granted again'] as const) {
+  test(`C-09 an upload and a new round whose call is ${change} before they are written leave nothing`, async t => {
+    const dir = await home(t), id = randomUUID(), service = new ActionService();
+    service.registerProvider(contextOnboardingProvider());
+    let session: object | null = {}, cancel = new AbortController();
+    const end = () => { if (change === 'cancelled') cancel.abort(); else session = change === 'withdrawn' ? null : {}; };
+    // One request of the page: it lives on the session it came in with.
+    const call = (entry: Partial<ContextOnboardingEntry>) => {
+      const original = session ??= {};
+      cancel = new AbortController();
+      return { host: { homeActionClient: () => service, actionClient: () => service }, request: { headers: {} }, signal: cancel.signal,
+        assertCurrent: () => { if (session !== original) throw new Error('signed out'); },
+        entry: { home: dir, ports: { withCatalog: async () => ({}) as never }, ...entry } };
+    };
+    const upload = (content: string, after = () => {}) => contextOnboardingDoor.invoke(call({ body: Readable.from((async function* () { yield Buffer.from(content); after(); })()) }),
+      contextOnboardingActions.stageFile.definition, { journey: id, path: 'notes.md' });
+    const refused = change === 'cancelled' ? { name: 'AbortError' } : /signed out/;
+    withContextJourneys(dir, store => store.create(id));
+    const { staged: kept } = await upload('# Kept');
+    const files = join(dir, 'context-onboarding', 'journeys', id, 'files'), before = await stat(join(files, kept), { bigint: true });
+    for (const content of ['# Kept', '# Late']) await assert.rejects(upload(content, end), refused);
+    assert.deepEqual(await readdir(files), [kept], 'nothing new, and the same bytes another call already staged are still there');
+    const after = await stat(join(files, kept), { bigint: true });
+    assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs], 'nor were they written again');
+    const { staged: next } = await upload('# Late');
+    assert.deepEqual((await readdir(files)).sort(), [kept, next].sort(), 'the next request is served');
+
+    const other = randomUUID(), create = (during = () => {}) => contextOnboardingDoor.invoke(
+      call({ ports: { withCatalog: async () => { during(); return {} as never; } } }), contextOnboardingActions.create.definition, { id: other, project_id: 'project-kept' });
+    await assert.rejects(create(end), refused);
+    assert.equal(withContextJourneys(dir, store => store.find(other)), null, 'no round was made');
+    assert.equal((await create()).id, other);
+  });
+}

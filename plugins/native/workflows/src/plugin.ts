@@ -33,7 +33,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
     };
     const model = context.services?.model, ui = context.services?.ui;
-    const ports: WorkflowsActionPorts = { ...stores,
+    const ports: WorkflowsActionPorts = { ...stores, fixedVersions: context.services.fixedVersions!,
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),
@@ -106,7 +106,6 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
     route(workflowsActions.instances, "workflows.instances", request => ({ id: id(request), ...page(request) })),
     route(workflowsActions.update, "workflows.update", (request, body) => ({ id: id(request),
-      ...(body.revision !== undefined ? { revision: Number(body.revision) } : {}),
       ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
     route(workflowsActions.delete, "workflows.delete", request => ({ id: id(request) })),

@@ -1,7 +1,8 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -69,7 +70,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
       { ...count, handle(context) { calls.push(context.call_id); return Number(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
   const requests: any[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = options.model === false ? null : await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
     const review = options.review ? undefined : endingReviewAnswer(body, () => []);
@@ -80,7 +81,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
   host.register(adapter);
@@ -318,7 +319,7 @@ test("a project work finds, reads and — after the person approves the exact in
     () => reply(undefined, "Saved the note."),
   ]);
   try {
-    const sent = await f.service.send({ text: "Save a note saying hello", request_id: "req-00000001", context: { source: { surface: "pages", title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
+    const sent = await f.service.send({ text: "Save a note saying hello", request_id: "req-00000001", context: { source: { surface: builtinPluginUuid("pages"), title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
     await until(() => f.requests[0], "first model request");
@@ -452,14 +453,11 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
     await assert.rejects(inAssistantPage("en", () => f.service.send({ text, request_id: "req-00000011" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "assistant.model_missing");
-      assert.equal(error.message, "No usable model is configured yet, so the assistant can’t start");
-      // What the page shows: the reason, then its kept-text note from the English catalog, and the action's label.
-      const shown = error.message + pageText("en")("workbench.assistant-send.text-kept");
-      assert.equal(shown, "No usable model is configured yet, so the assistant can’t start. Your text is kept");
-      assert.doesNotMatch(shown, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
-      assert.equal(error.details?.action, "Open model settings", "the action label localizes to the active page language while action_kind drives client routing");
-      assert.equal(error.details?.action_kind, "open_model_settings", "client routes the model-settings link by structured action_kind, not Chinese text");
-      assert.equal(pageText("en")("workbench.settings-connectors.open-model-settings"), "Open model settings");
+      const en = pageText("en");
+      assert.equal(error.message, en("workbench.assistant-error.no-usable-model-configured-yet-so-assistant-can"));
+      assert.doesNotMatch(error.message, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
+      assert.equal(error.details?.action, en("workbench.assistant-error.open-model-settings"));
+      assert.equal(error.details?.action_kind, "open_model_settings", "client routes the model-settings link by structured action_kind");
       const kept = error.details?.work as { draft?: string } | undefined;
       assert.equal(kept?.draft, text, "the text is kept word for word");
       return true;
@@ -477,6 +475,14 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
 test("CPK-07: the activity table names only Agent tools — by the tool set's name or the runtime's own name for one", () => {
   const runtimeNames = [...AGENT_TOOLS.flatMap(tool => tool.runtime_name ? [tool.runtime_name] : []), ...RUNTIME_TOOLS_NOT_OFFERED.map(row => row.runtime_name)];
   assert.deepEqual(Object.keys(TOOL_ACTIVITY_VERBS).filter(name => !isAgentTool(name) && !runtimeNames.includes(name)), []);
+});
+
+test("approval values use the page language for lists, including nested fields", () => {
+  const tags = ["A, B", "C"];
+  for (const locale of ["en", "zh", "ja"] as const) inAssistantPage(locale, () => {
+    const fields = readableInput({}, { tags, details: { tags } });
+    assert.deepEqual(fields.map(field => field.value), [format.list.text(tags), format.list.text(tags)]);
+  });
 });
 
 test("activity and review read in the person's terms", () => {
@@ -1780,7 +1786,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },
     input: { text: "会后 24 小时内发纪要" }, editable: ["text"], source_object: { kind: "pages_document", id: "doc-7", version: 3, title: "周会纪要" },
     materials: [{ title: "周会纪要（选中）", text: "会后 24 小时内发纪要" }] };
-  const source = { surface: "pages", title: "Pages" };
+  const source = { surface: builtinPluginUuid("pages"), title: "Pages" };
   try {
     const before = f.requests.length;
     const placed = await f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
@@ -1822,7 +1828,7 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   const f = await fixture(t, []);
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },
     input: { text: "会后 24 小时内发纪要" }, source_object: { kind: "pages_document", id: "doc-7", version: 3, title: "周会纪要" } };
-  const source = { surface: "pages", title: "Pages" };
+  const source = { surface: builtinPluginUuid("pages"), title: "Pages" };
   const scope = f.project.project_id;
   const work = (actor_id: string, extra: Record<string, unknown> = {}) => f.store.create({ actor_id, title: "进行中的工作", scope, origin: null, project_ref: f.project, ...extra });
   try {
@@ -2165,7 +2171,7 @@ test("after find-capabilities the next request types each found capability's inp
     () => reply(undefined, "There are no notes yet."),
   ]);
   try {
-    const sent = await f.service.send({ text: "How many notes are there?", request_id: "req-00000601", context: { source: { surface: "pages", title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
+    const sent = await f.service.send({ text: "How many notes are there?", request_id: "req-00000601", context: { source: { surface: builtinPluginUuid("pages"), title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");
     type Sent = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
     const input = (body: Sent, tool: string) => body.tools.find(one => one.name === tool)?.input_schema?.properties?.input;

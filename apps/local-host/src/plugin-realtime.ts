@@ -40,7 +40,7 @@ export class PluginRealtimeRooms {
     let socket: WebSocket | undefined;
     try {
       if (observeActivity) signal = observeActivity(signal);
-      socket = await this.connect(access, { channel: 'room', room: roomNamespace(page.project_id, page.plugin_id, room), after }, signal);
+      socket = await this.connect(access, { channel: 'room', project: page.project_id, plugin: page.plugin_id, room: roomNamespace(page.project_id, page.plugin_id, room), after }, signal);
       signal.throwIfAborted();
       page.assertCurrent();
       if (this.streams.has(key)) throw refused();

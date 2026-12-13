@@ -63,7 +63,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.sourceFile, (h, input) => h.sourceFile(input)),
     own(a.execution, (h, input) => h.execution(input)),
     own(a.usages, (h, input) => h.usages(input)),
-    own(a.kitReport, h => h.kitReport()),
+    own(a.kitReport, (h, _input, _guard, caller) => h.kitReport(caller.locale)),
     own(a.launch, (h, input, guard) => h.launch(input, { beforeStart: guard.beforeWrite, assert_current: guard.current })),
   ];
 }

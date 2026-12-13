@@ -4,7 +4,7 @@ import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalRelationLabel } from "./relation-presentation.js";
-import { HISTORY_TYPE_KEYS } from "./event-history-body.js";
+import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 import { shownTitle } from "./event-title.js";
 
 const NEW_WORK_JOURNAL_PREFIXES = ["goal.event_config.", "goal.work_event.", "goal.event_state."] as const;
@@ -71,7 +71,7 @@ function workTypeKey(item: GoalEventTimelineItem): string | undefined {
   if (item.kind === "report") return item.type_name ? undefined : "report";
   if (item.kind === "configuration") return "configuration";
   const op = item.system_operation ?? "";
-  return op.includes(".") || !Object.hasOwn(HISTORY_TYPE_KEYS, op) ? "system" : op;
+  return op.includes(".") || !isHistoryType(op) ? "system" : op;
 }
 
 function workLane(item: Pick<GoalEventTimelineItem, "kind" | "semantic_family" | "system_operation">): GoalHistoryLane {
@@ -87,18 +87,11 @@ function workLane(item: Pick<GoalEventTimelineItem, "kind" | "semantic_family" |
 
 /** What sort of record it is, in the reader's language: a report by its type's own name, every other by Goals' words (plugins-10). */
 function workTypeLabel(item: GoalEventTimelineItem): string {
-  if (item.kind === "report") return item.type_name || uiText.text("goals.history.type.report");
-  if (item.kind === "configuration") return uiText.text("goals.history.type.configuration");
+  if (item.kind === "report") return item.type_name || historyTypeLabel("report", uiText.text);
+  if (item.kind === "configuration") return historyTypeLabel("configuration", uiText.text);
   const operation = item.system_operation ?? "";
-  return Object.hasOwn(HISTORY_TYPE_KEYS, operation) ? uiText.text(HISTORY_TYPE_KEYS[operation]!) : uiText.text("goals.history.type.system");
+  return historyTypeLabel(isHistoryType(operation) ? operation : "system", uiText.text);
 }
-
-/** A journal record's sort in the reader's language: its type's words, or the general one. */
-function journalTypeLabel(type: string): string {
-  return isJournalTypeKey(type) ? uiText.text(HISTORY_TYPE_KEYS[type]!) : uiText.text("goals.history.type.record");
-}
-
-const isJournalTypeKey = (type: string): boolean => type.includes(".") && Object.hasOwn(HISTORY_TYPE_KEYS, type);
 
 export function mapJournalHistoryItems(
   events: readonly GoalsDecisionEvent[],
@@ -118,6 +111,9 @@ export function mapJournalHistoryItems(
       to_id: to, to_title: snapshot?.goals.find(goal => goal.goal_id === to)?.title ?? to,
       removed: event.type === "relation.deactivated",
     } : undefined;
+    const typeKey = event.type.includes(".") && isHistoryType(event.type) ? event.type : "record";
+    const typeLabel = historyTypeLabel(typeKey, uiText.text);
+    const statusKey = relation ? (relation.removed ? "removed" : "created") : null;
     return [{
       item_id: `journal:${event.event_id}`,
       source: "journal" as const,
@@ -126,14 +122,14 @@ export function mapJournalHistoryItems(
       journal_seq: event.seq,
       received_at: event.at,
       // A reason is someone's own words; a journal record Goals wrote has none and is named by its type (plugins-10).
-      title: relation ? `${relation.from_title} → ${relation.label} → ${relation.to_title}` : event.reason?.trim() || journalTypeLabel(event.type),
-      type_label: journalTypeLabel(event.type),
-      type_key: isJournalTypeKey(event.type) ? event.type : "record",
+      title: relation ? `${relation.from_title} → ${relation.label} → ${relation.to_title}` : event.reason?.trim() || typeLabel,
+      type_label: typeLabel,
+      type_key: typeKey,
       lane: "other" as const,
       actor_id: event.actor_id,
       actor_kind: null,
-      status_label: relation ? uiText.text(relation.removed ? "goals.history.status.removed" : "goals.history.status.created") : null,
-      status_key: relation ? (relation.removed ? "removed" : "created") : null,
+      status_label: historyStatusLabel(statusKey, uiText.text) ?? null,
+      status_key: statusKey,
       ...(relation ? { relation } : {}),
     }];
   });

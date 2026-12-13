@@ -1,4 +1,5 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CODING_PLUGIN_ID } from "../../contract.js";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { commandsClient } from "../commands.js";
 import { errorMessage } from "../dom.js";
 import { codingCommands } from "./commands.js";
@@ -20,7 +21,7 @@ function mountCommands(page: Page) {
   refs.commandsUi = commandsClient({
     lifetime, translate: readText, q: page.q, input: () => input, status: s.ports.status, commands: () => codingCommands(page), current: () => s.current,
     sessions: () => s.state.sessions.map(session => ({ ...session, state_label: s.SESSION_STATE[session.state] || "" })),
-    openSession: (id, title) => { host.openItem("coding", id, title || ""); return select(page, id); },
+    openSession: (id, title) => { host.openItem(CODING_PLUGIN_ID, id, title || ""); return select(page, id); },
   });
   lifetime.listen(input, "input", () => turns.querySelectorAll<HTMLButtonElement>("[data-coding-prompt]").forEach(button => { button.disabled = Boolean(input.value.trim()); }));
 }
@@ -35,7 +36,7 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
     const result = await api<{ priority: boolean; notified: string[]; paths: string[] }>(page, sessionPath(id) + "/priority", "POST", { on });
     renderPriority(page, id, result.priority);
     status(page, !on ? uiText.text("coding.priority.cleared") : result.notified.length
-      ? uiText.text("coding.priority.notified", { sessions: result.notified.map(title => uiText.text("coding.quote", { title })).join(uiText.text("coding.list.joiner")), paths: result.paths.join(uiText.text("coding.list.joiner")) }) : uiText.text("coding.priority.no-one"));
+      ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one"));
     await refreshState(page);
   } catch (error) {
     status(page, errorMessage(error), true);

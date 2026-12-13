@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderProjectMonogram } from "@molis-ai/molis-work-design-system";
 import { groupedGlobalSettingsSections } from "./settings-sections.js";
-import { PLATFORM_PROJECT_SETTINGS_REGISTRY, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
+import { PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
 
 export interface WebProjectNavigation {
@@ -160,7 +160,7 @@ function renderProjectSettingsNavigation(
     <div class="settings-project-identity"><strong title="${escapeHtml(project.display_name)}">${escapeHtml(project.display_name)}</strong><span>${uiText("workbench.settings-navigation.project-settings")}</span></div>
     <div class="settings-nav-filter"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
     <div class="settings-nav-body">
-      ${PLATFORM_PROJECT_SETTINGS_REGISTRY.flatMap(section => "row" in section ? [`<a href="${`${routePrefix}/settings${section.id === "general" ? "" : `/${section.id}`}`}"${current(section.id)}>${icon(section.row.icon)}${uiText("standalone" in section.row ? section.row.standalone : section.row.label)}</a>`] : []).join("\n      ")}
+      ${PLATFORM_PROJECT_SETTINGS_REGISTRY.flatMap(section => "row" in section ? [`<a href="${`${routePrefix}/settings${section.id === "general" ? "" : `/${section.id}`}`}"${current(section.id)}>${icon(section.row.icon)}${"standalone" in section.row ? uiText("workbench.settings-navigation.project-memory") : escapeHtml(projectSettingsLabel(section.id))}</a>`] : []).join("\n      ")}
     </div>
     <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
   </nav>`;

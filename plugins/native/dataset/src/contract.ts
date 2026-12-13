@@ -1,5 +1,6 @@
+import type { DatasetUpdate } from "./action-schema.js";
+
 export const DATASET_PLUGIN_ID = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
-export const DATASET_PROJECT_PLUGIN_ID = "dataset";
 export const DATASET_ARTIFACT_TYPE_ID = "io.molis.work.dataset.table";
 export const DATASET_ARTIFACT_SCHEMA_VERSION = 1;
 
@@ -13,7 +14,7 @@ export const DATASET_ARTIFACT_SCHEMA_VERSION = 1;
 export const DATASET_BODY_BYTES = 1_000_000;
 export const DATASET_TABLE_BODY_BYTES = 8_000_000;
 
-/** Bytes of the body the page saves this table with (`POST /datasets/:id`): its fields, the version it read and the project. */
+/** Full-table write size for imports. An editor can omit unchanged items when saving subsequent edits. */
 export function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows" | "version">): number {
   const { project_id, title, description, columns, rows, version } = table;
   return new TextEncoder().encode(JSON.stringify({ title, description, columns, rows, read_version: version, project_id })).byteLength;
@@ -40,21 +41,18 @@ export interface DatasetRow extends DatasetStamps {
   readonly cells: Readonly<Record<string, string>>;
 }
 
-/** One cell the person changed since the page read the table: a save keeps every other cell of that row as stored. */
-export interface DatasetEditedCell {
-  readonly row_id: string;
-  readonly column_id: string;
-}
+export type { DatasetEditedCell } from "./action-schema.js";
 
-/** The table without the store's stamps: what a pinned version and an export hold, and a comparison looks at. */
+/** What a rollback snapshot or an export holds: no merge stamps. */
 export function datasetContent<T extends { readonly columns: readonly DatasetColumn[]; readonly rows: readonly DatasetRow[] }>(table: T): T {
   const strip = <I extends DatasetStamps>({ added_at_version: _added, changed_at_version: _changed, ...item }: I) => item;
   return { ...table, columns: table.columns.map(strip), rows: table.rows.map(strip) };
 }
 
 
-export type DatasetColumnInput = Partial<DatasetColumn>;
-export type DatasetRowInput = Partial<DatasetRow>;
+/** A column or row as a save sends it; one read back from storage or a carried table also has the store's stamps. */
+export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number] & DatasetStamps;
+export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number] & DatasetStamps;
 
 export interface DatasetRecord {
   readonly id: string;
@@ -67,13 +65,12 @@ export interface DatasetRecord {
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;
-  readonly artifact_id: string;
-  readonly artifact_version: number;
-  readonly publication_pending?: { readonly version: number; readonly source_version: number };
 }
 
 /** One table as the directory lists it: what a row shows, with its size counted, not its columns and rows (those are read one table at a time with `get`). */
 export interface DatasetSummary extends Omit<DatasetRecord, "columns" | "rows"> {
+  /** Read from the platform for directory display only. The table and its rollback snapshots never carry it. */
+  readonly fixed_ordinal?: number;
   readonly column_count: number;
   readonly row_count: number;
 }

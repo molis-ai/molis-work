@@ -8,7 +8,7 @@ import { pluginLocaleReader, type PluginLocaleReader } from "@molis-ai/molis-wor
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
@@ -228,6 +228,15 @@ export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?:
   const reader = registeredBuiltinText(manifest);
   const resolve = directoryWordResolver(reader);
   return reader ? runWithRegisteredText(reader, () => draw(resolve)) : draw(resolve);
+}
+
+/**
+ * A plugin's name in the language of the scope under way (its `name_text`), built-in, installed or made in the studio alike: a built-in
+ * reads the build's language files, any other the running release's own (`running`, `effectiveManifestText`). The Manifest's `name`
+ * where no language is active or the plugin gave no word for it. Display only.
+ */
+export function pluginDisplayName(manifest: PluginManifest, running: PluginTextReader | null): string {
+  return pluginNameWords(manifest, manifestWordResolver(registeredBuiltinText(manifest) ?? running)).name;
 }
 
 /** Safe resolver for optional Manifest `*_text` fields when the Host text provider and a display locale are active. */

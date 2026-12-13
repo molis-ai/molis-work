@@ -10,7 +10,7 @@
 - 做完一条就删掉对应条目文件，在提交说明里写编号。不改编号，不复用编号。
 - 只抽取与归并，不重新设计需求。几处说法冲突的，列在「待你决定」。
 
-新增条目使用 `BL-<语义名称>.md`，不争抢连续编号；旧编号不改、不复用。每个文件保留分组和原来的八列信息。统一查看：`node scripts/backlog-index.mjs`（摘要、分组计数、`--group/--type/--priority/--owner/--list` 筛选）或 `node scripts/gates/backlog-rows.mjs --report`（原始逐条）；不提交重复汇总表。以下各节保留分组说明，正文都在独立条目里。条数以 `backlog-index` 现算为准。已删除、已并入或只在分支的历史编号见 [REMOVED.md](../docs/backlog-removed.md)。
+新增条目使用 `BL-<语义名称>.md`，不争抢连续编号；旧编号不改、不复用。每个文件保留分组和原来的八列信息。统一查看：`node scripts/backlog-index.mjs`（摘要、分组计数、`--group/--type/--priority/--owner/--list` 筛选），逐条字段见 `node scripts/backlog-index.mjs --json`；不提交重复汇总表。以下各节保留分组说明，正文都在独立条目里。条数以 `backlog-index` 现算为准。已删除、已并入或只在分支的历史编号见[移除记录](../docs/backlog-removed.md)。
 
 类型：**待你验收**（做完了、等用户本人试用）、**待你决定**（要用户拍板）、**未实现**、**部分实现**、**明确后续做**（原 spec 写明了留到以后）、**已知缺口**（实现里如实标注的限制）。
 
@@ -50,9 +50,7 @@
 
 ## 7. 平台与架构
 
-[BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记写死整改收尾时按附录 B 复查 main 查出的 102 处中、低影响项（高影响已修好），待排批次。
-
-[BL-docs-code-divergence-1211](backlog/BL-docs-code-divergence-1211.md) 记 12-11 文档与代码对账查出、尚未有人覆盖的 40 余处背离（插件一视同仁、写死上限、Context over Control、死代码），按负责会话分组；裁定见[决定 92](post-anticorruption-roadmap/reference/decisions.md#decision-92)。
+[BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 查出的中、低影响项。保留原编号和逐项处理情况，按剩余问题排期。
 
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
 

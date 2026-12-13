@@ -1,5 +1,6 @@
 import type { ActionSubject } from "../platform/action-subjects.js";
-import type { ActionReference } from "../platform/actions.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import type { ActionReference, InferActionInput } from "../platform/actions.js";
 import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
 
 export type TrustedReviewReference = ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>;
@@ -52,16 +53,19 @@ export const TRUSTED_REVIEW_COMMAND_SCHEMA = { type: "object", properties: {
   reference,
   choice_id: id, request_key: id, note: { type: "string" },
 }, required: ["reference", "choice_id", "request_key"] } as const;
+inputSchemaFor<TrustedReviewCommand>()(TRUSTED_REVIEW_COMMAND_SCHEMA);
 export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
   action: { type: "object", properties: { capability_id: id, provider_id: id },
     required: ["capability_id", "provider_id"] }, request_id: id, draft: { type: "object" },
 }, required: ["action", "request_id"] } as const;
+inputSchemaFor<TrustedReviewLookup>()(TRUSTED_REVIEW_LOOKUP_SCHEMA);
 export const TRUSTED_REVIEW_READ_SCHEMA = { type: "object", properties: { ...TRUSTED_REVIEW_LOOKUP_SCHEMA.properties, reference },
   oneOf: [
     { required: ["action", "request_id"], not: { required: ["reference"] } },
     { required: ["reference"], not: { anyOf: [{ required: ["action"] }, { required: ["request_id"] }, { required: ["draft"] }] } },
   ],
 } as const;
+inputSchemaFor<FlatUnion<TrustedReviewRead>>()(TRUSTED_REVIEW_READ_SCHEMA);
 export const TRUSTED_REVIEW_OWNER_INPUT_SCHEMA = { type: "object", properties: { request_id: { type: "string", minLength: 1, maxLength: 240 } },
   required: ["request_id"] } as const;
 export const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA = { ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, properties: {
@@ -112,12 +116,6 @@ export interface ProjectApprovalRulePage extends ProjectApprovalRules {
   readonly next_cursor: { readonly order: number; readonly id: string } | null;
 }
 
-/** The reason is optional and local saves use last-write-wins (SUP-07 / D6; AGENTS 不强迫填原因说明、不用单人 CAS 阻断本机保存). */
-export type ProjectApprovalRuleChange = { readonly reason?: string } & (
-  | { readonly kind: "set"; readonly scope: { readonly kind: "project_default" }; readonly requires_person: boolean }
-  | { readonly kind: "withdraw"; readonly id: string }
-);
-
 export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties: {
   cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"] },
 } } as const;
@@ -134,6 +132,16 @@ export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
     { properties: { kind: { const: "withdraw" } }, required: ["id"], not: { anyOf: [{ required: ["scope"] }, { required: ["requires_person"] }] } },
   ],
 } as const;
+
+type RuleChangeFields = InferActionInput<typeof PROJECT_APPROVAL_RULE_CHANGE_SCHEMA>;
+/**
+ * The schema's fields, split by `kind` as its `oneOf` does. The reason is optional and local saves use last-write-wins
+ * (SUP-07 / D6; AGENTS 不强迫填原因说明、不用单人 CAS 阻断本机保存).
+ */
+export type ProjectApprovalRuleChange = Pick<RuleChangeFields, "reason"> & (
+  | { readonly kind: "set" } & Required<Pick<RuleChangeFields, "scope" | "requires_person">>
+  | { readonly kind: "withdraw" } & Required<Pick<RuleChangeFields, "id">>
+);
 
 export const projectApprovalRuleActions = {
   read: { capability_id: "project.approvals.rules.read" },

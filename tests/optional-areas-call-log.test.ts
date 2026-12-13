@@ -84,7 +84,7 @@ test("OPTAREA-02 a person's own call to a plugin the project does not have is st
     assert.deepEqual(rowsOf(host, projectId), [[feedQueryActions.snapshot.capability_id, "actions.plugin_disabled", true]]);
     // The page of an area the person asks for by name, Feed's stage in a project without Feed, is refused before any call (FI-7: the
     // stage is the shell's), so the log keeps only the call above.
-    assert.equal((await get(`${base}/projects/${projectId}/api/stage/feed`)).status, 403);
+    assert.equal((await get(`${base}/projects/${projectId}/api/stage/${builtinPluginUuid("feed")}`)).status, 403);
     assert.deepEqual([...new Set(rowsOf(host, projectId).map(row => row[0]))], [feedQueryActions.snapshot.capability_id]);
     assert.ok(rowsOf(host, projectId).every(row => row[1] === "actions.plugin_disabled" && row[2]));
   });
@@ -94,7 +94,7 @@ test("OPTAREA-03 a project that has the optional plugins still shows them on its
   await withProject(["feed", "inbox", "schedule"].map(builtinPluginUuid), async ({ base, host, projectId }) => {
     const { status } = await get(`${base}/projects/${projectId}/`);
     assert.equal(status, 200);
-    assert.equal(((await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { feed: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0, true, "Feed is asked for and answers its own stage");
+    assert.equal(((await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0, true, "Feed is asked for and answers its own stage");
     assert.deepEqual(host.callLog!.recent(50, { failedOnly: true }), []);
     assert.deepEqual(host.callLog!.list(projectId).filter(row => row.operation !== "command"), []);
   });
@@ -102,7 +102,7 @@ test("OPTAREA-03 a project that has the optional plugins still shows them on its
 
 test("OPTAREA-04 the page follows the project's plugins as they change: enabling Feed makes its area appear without a restart, and removing it makes it go, with no row either way", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, catalog, projectId }) => {
-    const board = async () => (await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { feed?: { source_catalog: unknown[] } } };
+    const board = async () => (await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } };
     assert.equal((await board()).stage_data[builtinPluginUuid("feed")], undefined);
     catalog.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
     assert.equal((await board()).stage_data[builtinPluginUuid("feed")]!.source_catalog.length > 0, true);

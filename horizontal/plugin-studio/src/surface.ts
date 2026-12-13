@@ -6,7 +6,6 @@ import { builderManifest, builderUiContribution, AGENT_STUDIO_STYLES, AGENT_STUD
  * or a project's plugins. The shell gives it its button beside the market; its stage is framed like any page.
  */
 export const studioSurface: HostSurfaceRegistration = {
-  project_plugin_id: "plugin-builder",
   manifest: builderManifest,
   workbench: {
     order: 1,

@@ -7,7 +7,6 @@ import { pluginSurfaceClients } from "../plugin-workbench.js";
 import { PROMPT_SETTINGS_CLIENT_SCRIPT } from "../settings-prompts.js";
 import { SYNC_SETTINGS_CLIENT_SCRIPT } from '../settings-sync.js';
 import { ASSISTANT_SETTINGS_CLIENT_SCRIPT } from "../settings-assistant.js";
-import { LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT } from "../settings-local-directories.js";
 import { WEB_SEARCH_SETTINGS_CLIENT_SCRIPT } from "../settings-web-search.js";
 import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "../settings-memory.js";
 import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "../settings-work-records.js";
@@ -79,7 +78,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
       try {
         const plan = await molisWorkRequest("/api/settings/runtimes/" + encodeURIComponent(runtimeId) + "/plan", { body: { action }, fallback: globalThis.t.text("workbench.settings.could-not-build-runtime-connection-preview") });
         activePlan = plan;
-        title.textContent = plan.display_name + (plan.action === "remove" ? globalThis.t.text("workbench.settings.removal-preview") : globalThis.t.text("workbench.settings.connection-preview"));
+        title.textContent = globalThis.t.text(plan.action === "remove" ? "workbench.settings.removal-preview" : "workbench.settings.connection-preview", { name: plan.display_name });
         message.textContent = plan.message;
         changes.innerHTML = (plan.changes || []).map((change) => "<li><strong>" + escapeText(change.operation === "remove" ? globalThis.t.text("workbench.settings.remove") : change.operation === "replace" ? globalThis.t.text("workbench.settings.replace") : globalThis.t.text("workbench.settings.add")) + "</strong><div><p>" + escapeText(change.target_path) + "</p><small>" + escapeText(change.before) + " → " + escapeText(change.after) + "</small></div></li>").join("") || "<li><strong>" + escapeText(globalThis.t.text("workbench.settings.no-change")) + "</strong><div><p>" + escapeText(globalThis.t.text("workbench.settings.no-change-detail")) + "</p></div></li>";
         backup.textContent = plan.backup_path || globalThis.t.text("workbench.settings.change-needs-no-backup");
@@ -221,7 +220,7 @@ export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `
           const source = frameRoot.dataset.pluginPageSource;
           const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
           const base = source
-            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: "installed-plugin", assets: [], projection: source }
+            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: id, assets: [], projection: source }
             : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
           const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
           const prefix = frameRoot.dataset.settingsRoutePrefix || "";
@@ -332,7 +331,7 @@ export const SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT = `
   })();
 `;
 
-export const SETTINGS_CLIENT_SCRIPT = SETTINGS_REREAD_CLIENT_SCRIPT + PLUGIN_SETTINGS_EDITOR + SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT + SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT + SKILL_SETTINGS_CLIENT_SCRIPT + KIT_SETTINGS_LOADER_SCRIPT + CHARACTERS_SETTINGS_LOADER_SCRIPT + MODEL_SETTINGS_CLIENT_SCRIPT + WEB_SERVICE_SETTINGS_SCRIPT + PROJECT_SETTINGS_CLIENT_SCRIPT + RUNTIME_PLAN_CLIENT_SCRIPT + CONNECTORS_SETTINGS_CLIENT_SCRIPT + PROMPT_SETTINGS_CLIENT_SCRIPT + ASSISTANT_SETTINGS_CLIENT_SCRIPT + LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT + WEB_SEARCH_SETTINGS_CLIENT_SCRIPT + MEMORY_SETTINGS_CLIENT_SCRIPT + AGENT_DIAGNOSTICS_CLIENT_SCRIPT + SETTINGS_UPDATE_CLIENT_SCRIPT + `
+export const SETTINGS_CLIENT_SCRIPT = SETTINGS_REREAD_CLIENT_SCRIPT + PLUGIN_SETTINGS_EDITOR + SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT + SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT + SKILL_SETTINGS_CLIENT_SCRIPT + KIT_SETTINGS_LOADER_SCRIPT + CHARACTERS_SETTINGS_LOADER_SCRIPT + MODEL_SETTINGS_CLIENT_SCRIPT + WEB_SERVICE_SETTINGS_SCRIPT + PROJECT_SETTINGS_CLIENT_SCRIPT + RUNTIME_PLAN_CLIENT_SCRIPT + CONNECTORS_SETTINGS_CLIENT_SCRIPT + PROMPT_SETTINGS_CLIENT_SCRIPT + ASSISTANT_SETTINGS_CLIENT_SCRIPT + WEB_SEARCH_SETTINGS_CLIENT_SCRIPT + MEMORY_SETTINGS_CLIENT_SCRIPT + AGENT_DIAGNOSTICS_CLIENT_SCRIPT + SETTINGS_UPDATE_CLIENT_SCRIPT + `
 ` + FUNCTIONS_SETTINGS_CLIENT_SCRIPT + MCP_ACCESS_CLIENT_SCRIPT + SYNC_SETTINGS_CLIENT_SCRIPT + WORK_RECORDS_SETTINGS_LOADER_SCRIPT + SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT;
 
 

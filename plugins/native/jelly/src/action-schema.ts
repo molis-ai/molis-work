@@ -1,4 +1,4 @@
-import { objectSchema as object, arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, arraySchema as array, nullableSchema as nullable, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
 export const text = { type: "string" } as const;
 export const pageRequest = { cursor: nullable(text), page_size: { type: "integer", minimum: 1 } } as const;
@@ -34,7 +34,15 @@ export const rows = object(rowGroups, []);
 export const restoreInput = object({ ...rowGroups, modified: array(object({ kind: { enum: ["item", "series"] }, id, digest: { type: "string", pattern: "^[0-9a-f]{64}$" } })) }, []);
 
 /** A new entry. Times are both given or both left out (all day); the time zone defaults to the Home's. */
-export const itemInput = object({ id, title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder, time_zone: text, completed: boolean }, ["title", "start_date"]);
-export const itemPatch = object({ title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder, time_zone: text, completed: boolean }, []);
-export const seriesInput = object({ id, title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder, time_zone: text, weekdays, until: nullable(date) }, ["title", "start_date", "weekdays"]);
-export const seriesPatch = object({ title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder, weekdays, until: nullable(date), completed: boolean }, []);
+/** An entry's own id: `@` is left out, since an occurrence of a series is named `<series id>@<date>`. */
+const entryId = { ...id, pattern: "^[^@]+$" } as const;
+export const itemInput = object({ id: entryId, title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder, time_zone: text, completed: boolean }, ["title", "start_date"]);
+/** What one day's entry may change, for a one-off entry and for an occurrence of a series alike (`pickOccurrence` reads these). */
+const occurrencePatch = { title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder } as const;
+export const itemPatch = object({ ...occurrencePatch, time_zone: text, completed: boolean }, []);
+export const seriesInput = object({ id: entryId, title, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder, time_zone: text, weekdays, until: nullable(date) }, ["title", "start_date", "weekdays"]);
+export const seriesPatch = object({ ...occurrencePatch, weekdays, until: nullable(date), completed: boolean }, []);
+export type JellySeriesPatch = InferActionInput<typeof seriesPatch>;
+
+export const notesInput = object({ day: nullable(date), query: text, ...pageRequest }, []);
+export type JellyNotesRequest = InferActionInput<typeof notesInput>;

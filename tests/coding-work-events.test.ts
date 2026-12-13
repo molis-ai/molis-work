@@ -60,8 +60,8 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   assert.ok(!line.events.some(event => event.subject.id === "s-old"), "a session that ended before the window is not on the line");
   const run = sessions.find(event => event.subject.id === "s-run")!;
   assert.deepEqual(run.tasks.refs, [{ kind: "coding_session", id: "s-run" }]);
-  assert.deepEqual(run.open, { kind: "item", surface: "coding", id: "s-run", title: "s-run 的会话", label: "打开会话" });
-  assert.deepEqual(run.origin, { surface: "coding", title: "Coding", icon: "code" });
+  assert.deepEqual(run.open, { kind: "item", surface: builtinPluginUuid("coding"), id: "s-run", title: "s-run 的会话", label: "打开会话" });
+  assert.deepEqual(run.origin, { surface: builtinPluginUuid("coding"), title: "Coding", icon: "code" });
 
   // The number at the head of the line and the panel's rows come from the same facts.
   const waiting = await home.web.post<WaitingReadResult>(`${base}/waiting`, window), table = await home.web.post<BackgroundTasksReadResult>(`${base}/tasks`, {});

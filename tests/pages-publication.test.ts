@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { fixedVersionRows } from "@molis-ai/molis-work-storage";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -150,20 +151,21 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   const id = (await f.bound.invoke(pagesActions.create, { title: "Original title",
     markdown: "Original A\n\n# Keep this heading\n\nRemoved B\n\nKeep this paragraph" })).document.id;
   const pin = () => f.bound.invoke(pagesActions.promote, { id });
-  const compare = (before: number, after: number) => f.bound.invoke(pagesActions.artifactDiff, { id, before_version: before, after_version: after });
-  await pin();
+  const compare = (before: string, after: string) => f.bound.invoke(pagesActions.artifactDiff, { id, before_version: before, after_version: after });
+  const first = await pin(), left = first.artifact.version_uuid;
   await f.bound.invoke(pagesActions.update, { id, markdown: "Edited A\n\n# Keep this heading\n\nKeep this paragraph\n\nNew C" });
-  const second = await pin();
+  const second = await pin(), right = second.artifact.version_uuid;
   await f.bound.invoke(pagesActions.update, { id, title: "Revised title" });
   const pinned = await f.bound.invoke(pagesActions.versions, { id, page_size: 1 });
-  assert.deepEqual(pinned.items, [2]);
+  assert.deepEqual(pinned.items, [{ version_uuid: right, ordinal: 2 }]);
   assert.ok(pinned.next_cursor);
-  await pin();
+  const third = await pin(), latest = third.artifact.version_uuid;
   await f.bound.invoke(pagesActions.update, { id, title: "Unpublished draft", markdown: "Unpublished edits" });
-  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
-  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 2, 1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [{ version_uuid: left, ordinal: 1 }], next_cursor: null });
+  const choices = [{ version_uuid: latest, ordinal: 3 }, { version_uuid: right, ordinal: 2 }, { version_uuid: left, ordinal: 1 }];
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: choices, next_cursor: null });
 
-  const diff = await compare(1, 2);
+  const diff = await compare(left, right);
   assert.equal(diff.identical, false);
   assert.equal(diff.title_changed, false);
   assert.deepEqual(diff.summary, { equal: 2, modified: 1, added: 1, removed: 1 });
@@ -174,34 +176,48 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
     ["equal", 4, 3, "Keep this paragraph", "Keep this paragraph"],
     ["added", null, 4, null, "New C"],
   ]);
-  const reverse = await compare(3, 2);
+  const reverse = await compare(latest, right);
   assert.equal(reverse.identical, false);
   assert.equal(reverse.title_changed, true);
   assert.deepEqual([reverse.before_title, reverse.after_title], ["Revised title", "Original title"]);
   assert.deepEqual(reverse.summary, { equal: 4, modified: 0, added: 0, removed: 0 });
 
-  await assert.rejects(compare(2, 2), { code: "pages.invalid" });
-  await assert.rejects(compare(2, 99), { code: "pages.not_found" });
+  await assert.rejects(compare(right, right), { code: "pages.invalid" });
+  const foreign = (await f.bound.invoke(pagesActions.create, { title: "Other", body: body("unrelated") })).document;
+  const otherPin = await f.bound.invoke(pagesActions.promote, { id: foreign.id });
+  await assert.rejects(compare(right, otherPin.artifact.version_uuid), { code: "pages.not_found" });
   const other = await f.createProject("Outside the document's project", [builtinPluginUuid("pages")]);
   const caller = await f.host.localPersonContext(other.reference);
   await assert.rejects(f.host.actionClient(other.reference).invoke(caller, pagesActions.artifactDiff,
-    { id, before_version: 1, after_version: 2 }), { code: "pages.not_found" });
+    { id, before_version: left, after_version: right }), { code: "pages.not_found" });
 
   const url = f.origin + "/projects/" + f.projectId + "/api/plugins/" + pagesManifest.plugin_uuid + "/pages/" + id + "/versions/diff";
-  const response = await fetch(url + "?before=1&after=2");
+  const response = await fetch(url + "?before=" + left + "&after=" + right);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), diff);
-  const badVersion = await fetch(url + "?before=1.5&after=2");
+  const badVersion = await fetch(url + "?before=1&after=" + right);
   assert.equal(badVersion.status, 400);
   assert.equal((await badVersion.json()).code, "pages.invalid");
-  const wrongProject = await fetch(url + "?before=1&after=2&project_id=" + other.project_id);
+  const wrongProject = await fetch(url + "?before=" + left + "&after=" + right + "&project_id=" + other.project_id);
   assert.equal(wrongProject.status, 403);
   assert.equal((await wrongProject.json()).code, "actions.scope_mismatch");
   // Archiving a version in the 成果库 is the library's own fact: the document still lists and compares the versions Pages keeps.
   await f.host.withProject(f.ref, ({ artifacts }: ProjectVersionStores) => artifacts.commands.archiveVersion({
     project_id: f.projectId, actor_id: LOCAL_PERSON_ACTOR_ID, version_uuid: second.artifact.version_uuid,
   }));
-  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 2, 1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: choices, next_cursor: null });
+
+  // Let the third pin arrive with an earlier clock, as on another offline device.
+  const db = openPartitionLibraryDatabase(f.home, f.projectId, PAGES_PLUGIN_ID);
+  try {
+    db.prepare("UPDATE molis_fixed_versions SET fixed_at=? WHERE version_uuid=?").run("2000-01-01T00:00:00.000Z", latest);
+    fixedVersionRows(db).renumber("pages_document", id);
+    const reordered = await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor });
+    assert.deepEqual(reordered.items.map(row => row.version_uuid), [left, latest]);
+    assert.deepEqual(await compare(left, right), diff, "the same selection compares the same content after renumbering");
+    db.prepare("UPDATE molis_fixed_versions SET withdrawn_at=fixed_at WHERE version_uuid=?").run(left);
+    await assert.rejects(compare(left, right), { code: "pages.not_found" });
+  } finally { db.close(); }
 });
 
 test("AC-T3-01: a large version pair uses positional comparison, skips empty placeholders and keeps original block indexes", async t => {
@@ -211,10 +227,10 @@ test("AC-T3-01: a large version pair uses positional comparison, skips empty pla
     ...Array.from({ length: 449 }, (_, index) => body(index === 2 ? edit : `Paragraph ${index + 1}`).content[0]),
   ] });
   const id = (await f.bound.invoke(pagesActions.create, { title: "Long draft", body: makeBody("Original block") })).document.id;
-  await f.bound.invoke(pagesActions.promote, { id });
+  const left = (await f.bound.invoke(pagesActions.promote, { id })).artifact.version_uuid;
   await f.bound.invoke(pagesActions.update, { id, body: makeBody("Revised block") });
-  await f.bound.invoke(pagesActions.promote, { id });
-  const diff = await f.bound.invoke(pagesActions.artifactDiff, { id, before_version: 1, after_version: 2 });
+  const right = (await f.bound.invoke(pagesActions.promote, { id })).artifact.version_uuid;
+  const diff = await f.bound.invoke(pagesActions.artifactDiff, { id, before_version: left, after_version: right });
   assert.deepEqual(diff.summary, { equal: 448, modified: 1, added: 0, removed: 0 });
   assert.deepEqual(diff.paragraphs[2], { kind: "modified", before_index: 4, after_index: 4, block_kind: "paragraph", before_text: "Original block", after_text: "Revised block" });
 });

@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { unmetReasonText } from "./event-title.js";
 import type { GoalEventStateView } from "./contract/goals.js";
 import { renderProgressSource, formatEventTime } from "./event-history-body.js";
@@ -7,6 +7,7 @@ import { goalRequirementRows, type GoalEventDocumentView, type GoalRequirementRo
 import type { GoalAcceptanceSummary } from "./acceptance-summary.js";
 import { createEventDocumentForms } from "./event-document-forms.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
+import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 import { goalRelationLabel } from "./relation-presentation.js";
 
 export function renderGoalEventDocument(
@@ -50,7 +51,7 @@ export function renderGoalEventDocument(
           <span class="goal-doc-mark" aria-hidden="true">${icon("target")}</span>
           <h1 id="goal-title-${goalId}">${escapeHtml(goal.title)}</h1>
           <p class="goal-info-outcome">${escapeHtml((state?.agreement.outcome || goal.outcome) || uiText.text("goals.event-document-ui.intended-result-has-not-been-explained-yet"))}</p>
-          <div class="goal-info-status" data-current-summary><p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>${judgment.action ? `<button type="button" class="mw-btn mw-btn--link" ${judgment.form && owned ? `data-event-form-open="${judgment.form}"` : `data-event-reader="${judgment.reader || "requirements"}"`}>${escapeHtml(judgment.action)}${icon("chevron-right")}</button>` : ""}${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(state.progress_summary.next_step)}</p>` : ""}</div>
+          <div class="goal-info-status" data-current-summary><p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>${judgment.action ? `<button type="button" class="mw-btn mw-btn--link" ${judgment.form && owned ? `data-event-form-open="${judgment.form}"` : `data-event-reader="${judgment.reader || "requirements"}"`}>${escapeHtml(judgment.action)}${icon("chevron-right")}</button>` : ""}${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next", { step: state.progress_summary.next_step })}</p>` : ""}</div>
           <button type="button" class="goal-info-requirements" data-event-reader="requirements" data-goal-requirement-progress><span>${uiText("goals.event-document-ui.completion-requirement")}</span><span>${doc?.acceptance && rows.length ? uiText("goals.event-document-ui.done-total-satisfied", { done: rows.filter((requirement) => requirement.satisfied).length, total: rows.length }) : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined")}</span>${icon("chevron-right")}</button>
           ${(() => { const materials = (item.input_bindings ?? []).filter((binding) => binding.state !== "inactive" && binding.source_type === "plugin_object").length + (item.artifact_inputs?.length ?? 0);
             return `<button type="button" class="goal-info-requirements" data-event-reader="description" data-goal-materials-entry><span>${uiText("goals.event-document-ui.inputs")}</span><span>${materials ? uiText("goals.event-document-ui.count", { count: materials }) : uiText("goals.event-document-ui.create-link")}</span>${icon("chevron-right")}</button>`; })()}
@@ -84,7 +85,7 @@ export function renderGoalEventDocument(
           <header class="reader-header"><button type="button" class="mw-btn mw-btn--link" data-event-back>${uiText("goals.event-document-ui.back-selected-event")}</button><h2 data-reader-title></h2></header>
           <div class="reader-content" data-reader-content>
             ${doc ? forms.renderPlanning(doc, owned) : ""}
-            ${renderDescription(doc, item, context, readText, escapeHtml)}
+            ${renderDescription(doc, item, context, escapeHtml)}
             ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
           </div>
         </section>
@@ -132,38 +133,6 @@ function currentJudgment(state: GoalEventStateView | undefined, acceptance: Goal
   return { lead: state.progress_summary?.summary || uiText.text("goals.event-document-ui.requirements-satisfied-completion-still-needs-confirmation"), action: review, reader: "requirements" };
 }
 
-const HISTORY_TYPE_KEYS: Record<string, string> = {
-  progress_summary: "goals.history.type.progress-summary",
-  observation_note: "goals.history.type.observation-note",
-  concern_opened: "goals.history.type.concern-opened",
-  concern_resolved: "goals.history.type.concern-resolved",
-  concern_accepted: "goals.history.type.concern-accepted",
-  concern_overturned: "goals.history.type.concern-overturned",
-  decision_requested: "goals.history.type.decision-requested",
-  user_decision: "goals.history.type.user-decision",
-  decision_cited: "goals.history.type.decision-cited",
-  agreement_set: "goals.history.type.agreement-set",
-  closure_submitted: "goals.history.type.closure-submitted",
-  completion_reopened: "goals.history.type.completion-reopened",
-  work_resumed: "goals.history.type.work-resumed",
-  event_owner_continued: "goals.history.type.event-owner-continued",
-  input_acknowledged: "goals.history.type.input-acknowledged",
-  report: "goals.history.type.report",
-  configuration: "goals.history.type.configuration",
-  system: "goals.history.type.system",
-  "goal.created": "goals.history.journal.created",
-  "goal.updated": "goals.history.journal.updated",
-  "goal.accepted": "goals.history.journal.accepted",
-  "relation.added": "goals.history.journal.relation-added",
-  "relation.deactivated": "goals.history.journal.relation-deactivated",
-  record: "goals.history.type.record",
-};
-
-const HISTORY_STATUS_KEYS: Record<string, string> = {
-  created: "goals.history.status.created",
-  removed: "goals.history.status.removed",
-};
-
 function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], state?: GoalEventStateView): string {
   if (!items.length) return `<p class="no-results">${uiText("goals.event-document-ui.no-timeline-points-yet-they-appear-after-intent")}</p>`;
   const groups = new Map<string, GoalHistoryIndexItem[]>();
@@ -177,14 +146,15 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
     const time = formatClock(item.received_at);
     const isDecisionRequest = item.type_key === "decision_requested";
     const pending = isDecisionRequest ? state?.pending_decisions.find((request) => request.event_id === item.event_id) : undefined;
-    const hasTypeKey = Boolean(item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key));
-    const typeLabel = hasTypeKey ? uiText.text(HISTORY_TYPE_KEYS[item.type_key!]!) : item.type_label;
+    const typeKey = item.type_key;
+    const hasTypeKey = isHistoryType(typeKey);
+    const typeLabel = hasTypeKey ? historyTypeLabel(typeKey, uiText.text) : item.type_label;
     const title = item.relation
       ? `${item.relation.from_title} → ${goalRelationLabel(item.relation.type, "out") ?? item.relation.label} → ${item.relation.to_title}`
       : (item.source === "journal" && item.title === item.type_label && hasTypeKey ? typeLabel : item.title);
     const statusLabel = isDecisionRequest && state
       ? pending ? uiText.text("goals.event-document-ui.needs-decision") : uiText.text("goals.event-document-ui.handled")
-      : item.status_key && Object.hasOwn(HISTORY_STATUS_KEYS, item.status_key) ? uiText.text(HISTORY_STATUS_KEYS[item.status_key]!) : item.status_label;
+      : historyStatusLabel(item.status_key, uiText.text) ?? item.status_label;
     return `<button type="button" class="timeline-entry${kind ? ` is-${kind}` : ""}" data-timeline-item="${escapeHtml(item.item_id)}" data-event-id="${escapeHtml(item.event_id ?? "")}" data-source="${escapeHtml(item.source)}" data-original-id="${escapeHtml(item.original_id)}" data-lane="${escapeHtml(item.lane)}" aria-current="${current ? "true" : "false"}" aria-expanded="${current ? "true" : "false"}">
       <time datetime="${escapeHtml(item.received_at)}">${escapeHtml(time)}</time>
       <span class="timeline-dot" aria-hidden="true"><span class="timeline-mark">${item.relation ? "↗" : kind === "result" ? "✓" : kind === "decision" ? "◇" : kind === "problem" ? "!" : "·"}</span></span>
@@ -200,17 +170,14 @@ function isEventStateOwner(item: GoalsDocumentItem, doc: GoalEventDocumentView |
 function originalDefinitionLine(
   label: string,
   values: readonly string[] | undefined,
-  _L: GoalsDocumentUiPrimitives["translate"],
-  escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
-  return `<p>${uiText(label)}${uiText.text("common.punctuation.label-separator")}${escapeHtml((values ?? []).join(uiText.text("common.list.separator")) || uiText.text("goals.event-document-ui.not-filled"))}</p>`;
+  return `<p>${uiText(label)}${uiText.text("common.punctuation.label-separator")}${format.list(values ?? []) || uiText("goals.event-document-ui.not-filled")}</p>`;
 }
 
 function renderDescription(
   doc: GoalEventDocumentView | null | undefined,
   item: GoalsDocumentItem,
   context: GoalsDocumentContext,
-  readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
   const d = doc?.description;
@@ -222,11 +189,11 @@ function renderDescription(
       ? `<ul>${doc.state.current_decisions.map((decision) => `<li>${escapeHtml(decision.conclusion)} · ${escapeHtml(decision.actor_id)}</li>`).join("")}</ul>`
       : `<p>${uiText("goals.event-document-ui.there-no-currently-effective-user-decision")}</p>`}
     <h3>${uiText("goals.event-document-ui.scope")}</h3>
-    ${originalDefinitionLine("goals.event-document-ui.scope-2", d?.in_scope ?? item.goal.in_scope, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.out-scope", d?.out_of_scope ?? item.goal.out_of_scope, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.constraints", d?.constraints ?? item.goal.constraints, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.required-inputs", d?.required_inputs ?? item.goal.required_inputs, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.promised-outputs", d?.promised_outputs ?? item.goal.promised_outputs, readText, escapeHtml)}
+    ${originalDefinitionLine("goals.event-document-ui.scope-2", d?.in_scope ?? item.goal.in_scope)}
+    ${originalDefinitionLine("goals.event-document-ui.out-scope", d?.out_of_scope ?? item.goal.out_of_scope)}
+    ${originalDefinitionLine("goals.event-document-ui.constraints", d?.constraints ?? item.goal.constraints)}
+    ${originalDefinitionLine("goals.event-document-ui.required-inputs", d?.required_inputs ?? item.goal.required_inputs)}
+    ${originalDefinitionLine("goals.event-document-ui.promised-outputs", d?.promised_outputs ?? item.goal.promised_outputs)}
     ${context.coverageHtml}
     ${context.relatedWorkHtml}
   </div>`;
@@ -253,7 +220,7 @@ function renderOriginalCriteria(
   if (!criteria.length) return "";
   return `<details class="original-goal-criteria"><summary>${uiText("goals.event-document-ui.original-goal-standard")}</summary>
     <p>${uiText("goals.event-document-ui.keeps-goals-saved-original-acceptance-criteria-current-results")}</p>
-    <ul>${criteria.map((criterion) => `<li><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.event-document-ui.pass-when")}${escapeHtml(criterion.pass_condition || "")}</small><p>${uiText("goals.event-document-ui.criterion-id")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.criterion_id)}</p><p>${uiText("goals.event-document-ui.decision-method")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.decision_method)}</p><p>${uiText("goals.event-document-ui.target")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(formatOriginalCriterionTarget(criterion.target, readText))}</p><p>${uiText("goals.event-document-ui.required-evidence")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.required_evidence.join(uiText.text("common.list.separator")) || uiText.text("goals.event-document-ui.not-specified"))}</p></li>`).join("")}</ul>
+    <ul>${criteria.map((criterion) => `<li><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.event-document-ui.pass-when", { condition: criterion.pass_condition || "" })}</small><p>${uiText("goals.event-document-ui.criterion-id", { id: criterion.criterion_id })}</p><p>${uiText("goals.event-document-ui.decision-method", { method: criterion.decision_method })}</p><p>${uiText("goals.event-document-ui.target", { target: formatOriginalCriterionTarget(criterion.target, readText) })}</p><p>${uiText("goals.event-document-ui.required-evidence", { evidence: criterion.required_evidence.length ? listArg(criterion.required_evidence) : uiText.text("goals.event-document-ui.not-specified") })}</p></li>`).join("")}</ul>
   </details>`;
 }
 

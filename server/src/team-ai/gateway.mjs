@@ -8,6 +8,11 @@ export function aiAccessRequest(request) {
   return new Request(new URL('/internal/team/ai/access', request.url), {headers, method:'POST'});
 }
 
+export function sameAccess(original, current) {
+  return original && current && original.space===current.space && original.userId===current.userId
+    && JSON.stringify(original.versions)===JSON.stringify(current.versions);
+}
+
 export function reply(body, status = 200) {
   return Response.json(body, {status, headers:{'Cache-Control':'private, no-store'}});
 }
@@ -44,9 +49,13 @@ export async function teamAI(request, env, admit) {
   if (!['/v1/team/ai/access','/v1/team/ai/invoke','/v1/team/ai/cancel'].includes(path)) return reply({error:'NOT_FOUND'}, 404);
   try {
     const admission = await admit(aiAccessRequest(request));
-    if (!admission.ok || path === '/v1/team/ai/access') return admission;
+    if (!admission.ok) return admission;
     const actor = await admission.json();
     if (!actor?.userId || actor.teamId !== request.headers.get('X-Molis-Team-Id')) return reply({error:'TEAM_ACCESS_DENIED'}, 403);
+    if (path === '/v1/team/ai/access') {
+      const {userId,teamId,displayName}=actor;
+      return reply({userId,teamId,displayName});
+    }
     const cancel = path.endsWith('/cancel');
     let body;
     try { body = await input(request, cancel); }
@@ -61,7 +70,7 @@ export async function teamAI(request, env, admit) {
     const current = await admit(aiAccessRequest(request));
     if (!current.ok) return current;
     const subject = await current.json();
-    return subject.teamId === actor.teamId && subject.userId === actor.userId ? result : reply({error:'TEAM_ACCESS_DENIED'}, 403);
+    return subject.teamId === actor.teamId && subject.userId === actor.userId && sameAccess(actor.proof,subject.proof) ? result : reply({error:'TEAM_ACCESS_DENIED'}, 403);
   } catch {
     return reply({error:'TEAM_AI_SERVICE_UNAVAILABLE'}, 503);
   }

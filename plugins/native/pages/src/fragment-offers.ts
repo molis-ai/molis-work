@@ -1,4 +1,7 @@
+import type { PagesAiRequest, PagesGenerate } from "./action-schema.js";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PAGES_PLUGIN_ID } from "./contract.js";
 import { readPagesText as localized } from "./ui-text-safe.js";
 
 const OFFER_TITLE_KEYS: Readonly<Record<string, string>> = {
@@ -56,7 +59,7 @@ export const PAGES_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
   { offer_id: "translate_new", title: "整篇翻译成新文档", intent: "rewrite", apply: "result", hint: "把整篇翻译成另一种语言，确认后存为新文档，原文不变", action: ai, granularities: ["object"] },
 ];
 
-const COMMAND: Readonly<Record<string, { command: string; style?: string }>> = {
+const COMMAND: Readonly<Record<string, Pick<PagesAiRequest, "command" | "style">>> = {
   explain: { command: "explain" }, counter: { command: "counter" }, reader: { command: "reader" }, coach: { command: "coach" },
   expand: { command: "expand" }, continue: { command: "continue" }, actions: { command: "actions" }, bullets: { command: "bullets" },
   summarize: { command: "summarize" }, outline: { command: "outline" },
@@ -66,14 +69,14 @@ const COMMAND: Readonly<Record<string, { command: string; style?: string }>> = {
 };
 
 /**
- * Prepare every applicable choice's complete input. For the whole document (`object`), `readText` gives its current
+ * Prepare every applicable choice's complete input. For the whole document (`object`), `readDocumentText` gives its current
  * text from the provider's own store; nothing else is read, and nothing is written.
  */
-export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: string, providerId?: string, readText?: (id: string) => string | null): FragmentActionOffer[] {
+export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: string, providerId?: string, readDocumentText?: (id: string) => string | null): FragmentActionOffer[] {
   const { fragment } = input;
   if (fragment.object.kind !== kind) return [];
   const roles = fragment.targets.map(target => target.role);
-  const joined = fragment.granularity === "object" ? readText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
+  const joined = fragment.granularity === "object" ? readDocumentText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
     : fragment.targets.length > 1
       ? fragment.targets.map((target, index) => `【第 ${index + 1} 段】\n${target.text}`).join("\n\n")
       : fragment.targets[0]?.text ?? "";
@@ -92,37 +95,22 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
     }));
 }
 
-function formatTargetNames(targets: FragmentOffersInput["fragment"]["targets"], untitled: string): string {
-  const parts = targets.map(target => {
-    const title = target.ref?.title ?? untitled;
-    return localized("pages.offer.item-name", `「${title}」`, { title });
-  });
-  return parts.every(part => part.startsWith("「"))
-    ? parts.join("")
-    : parts.join(localized("common.list.separator", "、"));
-}
-
 function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"]["targets"]): string {
   const untitled = localized("pages.doc.untitled", "无标题");
-  const names = formatTargetNames(targets, untitled);
-  const fallback = offerId === "synthesize"
-    ? `用 ${targets.length} 篇文档${names}合成一篇新文档，原文不变`
-    : `并排比较 ${targets.length} 篇文档${names}的相同点、不同点和冲突`;
-  return offerId === "synthesize"
-    ? localized("pages.offer.synthesize-summary", fallback, { count: targets.length, names })
-    : localized("pages.offer.compare-summary", fallback, { count: targets.length, names });
+  const names = listArg(targets.map(target => uiText.text("pages.offer.item-name", { title: target.ref?.title ?? untitled })));
+  return uiText.text(offerId === "synthesize" ? "pages.offer.synthesize-summary" : "pages.offer.compare-summary", { count: targets.length, names });
 }
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
-function synthesizeInput(input: FragmentOffersInput): unknown {
+function synthesizeInput(input: FragmentOffersInput): PagesGenerate {
   const inputs = input.fragment.targets.filter(target => target.ref).map(target => ({
-    entry_id: `pages:${target.ref!.id}`, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
+    entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
     body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
     provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
   }));
   const titles = inputs.map(item => item.title).filter(Boolean);
   const title = titles.length
-    ? localized("pages.offer.synthesize-title", `综合：${titles.slice(0, 3).join(" · ")}`, { titles: titles.slice(0, 3).join(" · ") })
+    ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })
     : localized("pages.offer.synthesize-untitled", "综合文稿");
   return { request_id: input.request_id, request_hash: input.request_id, inputs, title,
     instructions: localized("pages.offer.synthesize-instructions", "提炼这些材料的共同结论、分歧和可执行建议，写成一篇结构清楚的新文档；引用时注明出自哪份材料。") };

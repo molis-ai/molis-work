@@ -84,7 +84,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
     projectId, routePrefix, enabled, controlToken, directory,
     resolve(view, model) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimeSideView(platform, { project_plugin_id: view.project_plugin_id, manifest }, view.view_id);
+      const bound = manifest && runtimeSideView(platform, { manifest }, view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();
@@ -320,7 +320,7 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 /** This project's memories (and the person's own), the Assistant scoped to this project, and what needs the person's attention. */
 export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "blueprints", handle: ({ request, response, url, hostReference, localHost, controlToken, composition, serverOptions }) =>
-    handleBlueprintHttp(request, response, url, localHost, controlToken, composition, hostReference, serverOptions.assertAccountCurrent) },
+    handleBlueprintHttp(request, response, url, localHost, controlToken, composition, hostReference, serverOptions.assertAccountCurrent, serverOptions.homeDirectory) },
   { id: "memory", handle: async context => {
     const { request, response, url, serverOptions, localHost, hostReference } = context, assistant = projectAssistant(context);
     return Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,

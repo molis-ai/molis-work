@@ -68,11 +68,35 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
   }
 }
 
+async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string) {
+  const submitted = page.s.copyDraft!;
+  const { field } = submitted, prompt = field.value;
+  const context = page.projectId();
+  await whileBusy(page, target, async () => {
+    field.readOnly = true;
+    try {
+      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt });
+      // A refresh or a return to this copy can replace its editor during restoration.
+      // Wait for that editor's existing read so clearing also updates the baseline of the next edit.
+      const current = () => page.s.copyDraft?.key === submitted.key ? page.s.copyDraft : submitted;
+      let editor;
+      do {
+        editor = current();
+        await editor.restored;
+      } while (editor !== current());
+      if (editor.field.value === prompt) await editor.form.clear();
+      if (!page.life.alive || page.projectId() !== context) return;
+      rememberJob(page, job);
+      if (page.s.jobId === id) page.say(uiText.text("images.status.saved"));
+    } finally { field.readOnly = false; }
+  });
+}
+
 function reuse(page: ImagesPage, id: string): void {
   const { s, el } = page;
   const job = s.selectedJob?.id === id ? s.selectedJob : s.jobs.find((item) => item.id === id);
   if (!job) return;
-  el.prompt.value = job.prompt;
+  el.prompt.value = job.status === "saved" ? page.field<HTMLTextAreaElement>("copy-text").value : job.prompt;
   el.size.value = job.size || "";
   el.ratio.value = job.aspect_ratio || "";
   s.cid = job.connection_id;
@@ -139,6 +163,7 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-refresh", run: refresh },
   { attr: "data-images-older", run: (page, target) => whileBusy(page, target, () => loadJobs(page, page.life.signal, { older: true })) },
   { attr: "data-images-job", run: (page, _target, value) => openJob(page, value) },
+  { attr: "data-images-save-copy", run: editCopy },
   { attr: "data-images-reuse", run: (page, _target, value) => reuse(page, value) },
   { attr: "data-images-delete-job", run: (page, target, value) => deleteJob(page, target, value) },
   { attr: "data-images-cancel", run: (page, _target, value) => cancelJob(page, value) },

@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "../identity.js";
 import { WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
@@ -40,7 +41,7 @@ export const goalConfirmedInputSchema = object({ binding_id: text, goal_id: text
  * The prepare query keeps the selected passage. Only the person running the card asks the model for steps.
  */
 export const GOALS_TREE_INTAKE: ActionIntake = {
-  intake_id: "breakdown", item_kind: "goal_tree_proposal", title: "目标步骤", verb: "拆成步骤", effect: "proposes",
+  intake_id: "breakdown", item_kind: "goal_tree_proposal", title: "目标步骤", verb: "拆成步骤", verb_text: { key: "goals.intake.breakdown.verb" }, effect: "proposes",
   describe: "一段计划或一串步骤：拆成可以跟踪、验收的目标步骤，只是提议，要在 Goals 里确认才生效；不是随手记一件事，也不是已经定下的目标",
   examples: ["把这周的发布计划拆成目标步骤", "把这几条拆成可以推进的目标", "这段方案变成可以验收的步骤"],
   prepare: { capability_id: "goals.fragment.offers" },
@@ -59,7 +60,7 @@ const GOALS_START_INTAKE: ActionIntake = {
 /** What the card says once the proposal is filed: it is not in force yet, and the way on is Goals. */
 export const GOALS_TREE_SUBMIT_RESULT: ActionResultView = {
   summary: "已提交目标提案：要在 Goals 里确认才生效",
-  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: "goals", fragment: "{/proposal/proposal_id}" }) },
+  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: GOALS_PLUGIN_ID, fragment: "{/proposal/proposal_id}" }) },
 };
 
 /** An action only the person can call, through a protected entry: the other audiences never see it. */
@@ -94,17 +95,11 @@ export type GoalSourceReviewOffer = Omit<TrustedReviewOffer, "request"> & { requ
   choices: readonly (Omit<TrustedReviewOffer["request"]["choices"][number], "label"> & { label: { key: string } })[];
 } };
 const inputSourceReview = reviewReader<GoalSourceReviewOffer>("goals.inputs.review_source", "goal", "查看待复核的来源版本");
-const inputReviewFields = {
-  goal_id: { ...identifier, type: "string", title: "目标" }, binding_id: { ...identifier, type: "string" },
-  expected_old_digest: { ...snapshotDigest, type: "string" }, observed_new_digest: { ...snapshotDigest, type: "string" },
+const inputReviewSchema = object({
+  goal_id: { ...identifier, title: "目标" }, binding_id: identifier, decision: { enum: ["adopt_latest", "remove"] },
+  expected_old_digest: snapshotDigest, observed_new_digest: snapshotDigest,
   note: { type: "string" },
-} as const;
-const inputReviewSchema = { oneOf: [
-  { type: "object", properties: { ...inputReviewFields, decision: { const: "adopt_latest" } },
-    required: ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"] },
-  { type: "object", properties: { ...inputReviewFields, decision: { const: "remove" } },
-    required: ["goal_id", "binding_id", "decision", "expected_old_digest"] },
-] } as const;
+}, ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"]);
 const inputReviewChange = goalAction<{ decision: "adopt_latest"; binding_id: string; snapshot_digest: string } | { decision: "remove"; binding_id: string }>()(
   "goals.inputs.review_change", "复核来源变更",
   "本人核对原文后采纳当前版本或移除目标中的引用。提交时再次核对绑定与原文的版本", "local_write", inputReviewSchema,

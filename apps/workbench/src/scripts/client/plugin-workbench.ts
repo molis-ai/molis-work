@@ -31,7 +31,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     return heading ? heading.textContent : id;
   };
   // One sentence with the names filled in; no sentence when the list is empty (so a button has no empty title).
-  const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: ids.map(marketName).join(globalThis.t.text("common.list.separator")) }) : "";
+  const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: globalThis.listArg(ids.map(marketName)) }) : "";
   const paintUpdateCount = () => {
     const count = updates?.length ?? 0;
     if (updateCount) {
@@ -344,8 +344,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         button.dataset.artifactFileOpen = "";
         button.dataset.handlerSurface = entry.surface_id;
         button.dataset.handlerMode = mode;
-        const labelKey = mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin";
-        button.textContent = globalThis.t.text(labelKey, { plugin });
+        button.textContent = globalThis.t.text(mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin", { plugin });
         nodes.push(button);
       }
     }

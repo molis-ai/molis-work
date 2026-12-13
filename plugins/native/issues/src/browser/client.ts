@@ -29,7 +29,7 @@ async function onClick(page: IssuesPage, event: Event) {
   else if (is("delete") && current && !isPending(current)) {
     const target = current;
     if (!await page.confirm(t.text("issues.editor.delete-title"), target.title + "\n\n" + t.text("issues.editor.delete-text"), t.text("issues.detail.delete"),
-      () => page.api("delete", { id: target.id, expected_version: target.version }))) return;
+      () => page.api("delete", { id: target.id }))) return;
     state.rows = state.rows.filter((row) => row.id !== target.id);
     if (state.current === target) await page.back();
     page.toast(t.text("issues.editor.deleted"));

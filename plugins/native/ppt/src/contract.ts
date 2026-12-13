@@ -1,5 +1,7 @@
+import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PptUpdate } from "./action-schema.js";
+
 export const PPT_PLUGIN_ID = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
-export const PPT_PROJECT_PLUGIN_ID = "ppt";
 /** The one kind name of a 演示稿 everywhere it is named: its actions, search, placement, the side panel and its 成果 origin. */
 export const PPT_SUBJECT_KIND = "presentation";
 export const PPT_ARTIFACT_TYPE_ID = "io.molis.work.ppt.deck";
@@ -18,18 +20,19 @@ export interface PptSlide {
   readonly copy_of?: string;
 }
 
-/** A slide without the store's stamps: what a pinned version and an export hold, and a comparison looks at. */
+/** An exported slide keeps its local identity without the store's stamps. */
 export function slideContent({ added_at_version: _added, changed_at_version: _changed, ...slide }: PptSlide): PptSlide {
   return slide;
 }
 
-/** The deck with its slides' stamps left out, for a comparison and the assistant's read. */
+/** The deck with its slides' stamps left out, for export and the assistant's read. */
 export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(deck: T): T {
   return { ...deck, slides: deck.slides.map(slideContent) };
 }
 
 
-export type PptSlideInput = Partial<PptSlide>;
+/** A slide as a save sends it; one read back from storage or a carried deck also has the store's stamps and copy marker. */
+export type PptSlideInput = NonNullable<DeepReadonly<PptUpdate>["slides"]>[number] & Partial<Pick<PptSlide, "added_at_version" | "changed_at_version" | "copy_of">>;
 
 export interface PptOutline {
   readonly title: string;
@@ -48,7 +51,4 @@ export interface PptRecord {
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;
-  readonly artifact_id: string;
-  readonly artifact_version: number;
-  readonly publication_pending?: { readonly version: number; readonly source_version: number };
 }

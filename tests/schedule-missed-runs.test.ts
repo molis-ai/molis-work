@@ -124,7 +124,7 @@ test("RES-02 the overview lists the jobs that are on and come in the window, wit
   h.remind("下午提醒");
   const task = h.task("每日回顾");
   const view = h.overview();
-  assert.equal(view.source.surface, "schedule");
+  assert.equal(view.source.surface, SCHEDULE_PLUGIN_ID);
   const titles = view.upcoming.map(run => [run.title, run.needs]);
   assert.deepEqual(titles.find(([title]) => title === "每日回顾"), ["每日回顾", ["model"]], "a task needs the model");
   assert.deepEqual(titles.find(([title]) => title === "下午提醒"), ["下午提醒", []]);

@@ -298,7 +298,7 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     if (ts.isSpreadElement(node)) return inspect(node.expression);
     if (ts.isArrayLiteralExpression(node)) return node.elements.some(inspect);
     if (ts.isObjectLiteralExpression(node)) {
-      if (!materialIds) return inspect(fieldValue(node, "text")) || inspect(fieldValue(node, "content"));
+      if (!materialIds) return ["text", "content", "body"].some(name => inspect(fieldValue(node, name)));
       return node.properties.some(p => ts.isPropertyAssignment(p) ? !reference(p) && inspect(p.initializer)
         : ts.isShorthandPropertyAssignment(p) ? inspect(p.name) : ts.isSpreadAssignment(p) && inspect(p.expression));
     }
@@ -407,7 +407,7 @@ function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Express
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
 export function inlineInstructions(path: string, text: string, manifest?: PluginManifest) {
-  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|compactor|ContextCompactor|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
+  if (!/\b(?:role_id|prompt|base_settings|project_prompts|round_instructions|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|compactor|ContextCompactor|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
   let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
   const local = () => bindings ??= localBindings(source);
@@ -471,7 +471,7 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
         const rule = property === "default_rule" && content && manifest?.action_scenes?.some(scene => scene.default_rule?.instructions === content);
         if (!scenario && !rule) check("instructions", instructions);
       }
-      check("childInstructions", fieldValue(node, "childInstructions"));
+      for (const name of ["childInstructions", "base_settings", "project_prompts", "round_instructions"]) check(name, fieldValue(node, name));
       if (literalString(fieldValue(node, "kind")) === "deny") check("deny", fieldValue(node, "why"));
       if (fieldValue(node, "admit")?.kind === ts.SyntaxKind.FalseKeyword) check("admit", fieldValue(node, "note"));
       const parameters = fieldValue(node, "parameters");

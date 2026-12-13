@@ -6,7 +6,7 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { REPLY_LANGUAGE, promptKey } from "@molis-ai/molis-work-service-prompts";
+import { REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch, promptDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
@@ -258,6 +258,8 @@ export interface AgentStartAuthority {
    * prompts from these; an adapter never invents one.
    */
   prompts?: readonly PromptDefinition[];
+  /** A Host-owned settings snapshot for one declared internal base. Never taken from the package or the start request. */
+  base_settings?: { readonly declaration: PromptDefinition; readonly body: string };
   /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
   skills?: readonly AgentSkillDefinition[];
   /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
@@ -459,12 +461,21 @@ export class AgentHost implements AgentHostApi {
     const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, callId);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch);
+    const settings = authority.base_settings;
+    if (settings && (!authority.prompts?.includes(settings.declaration) || settings.declaration.kind !== "agent"
+      || settings.declaration.class !== "internal" || settings.declaration.layer !== "base" || !settings.body.trim())) {
+      throw promptErrors.invalid("Settings must belong to a declared internal Agent base");
+    }
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
       const layer = prompt.layer ? { layer: prompt.layer } : {};
       const origin = owner_id ? { owner_id } : {};
       if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
       const { body, use } = resolve.inForce(owner_id ?? request.plugin_id, prompt.prompt_id, prompt);
       uses.set(use.key, use);
+      // As with confirmed project guidance, charge the registered default and freeze the actual settings text for this round.
+      if (owner_id === undefined && settings?.declaration === prompt) {
+        return { prompt_id: prompt.prompt_id, body: settings.body, hash: promptHash(settings.body), ...layer };
+      }
       return { ...origin, prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
     };
     const declared = authority.prompts?.filter(prompt => prompt.kind === "agent") ?? [];

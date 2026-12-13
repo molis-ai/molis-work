@@ -1,3 +1,5 @@
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -228,12 +230,29 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
 
   assert.equal(await knowledgeCatalogMaterial(actions(3), [], "仓库着火"), null, "a round without the list tool gets none");
   const small = await knowledgeCatalogMaterial(actions(3), list, "仓库着火");
-  assert.ok(small?.text.startsWith("这个项目的资料目录已收录 3 份，本次可用的都列在下面。") && small.text.includes("- k0000002「资料 2」（Pages）：第 2 份的简介"), small?.text);
-  assert.deepEqual([small!.title, asked.length], ["项目资料目录", 1]);
+  const catalog = (entry: NonNullable<typeof small>, total: number, count: number) => {
+    const block = extractFencedMaterials(entry.text);
+    assert.ok(block && block.block === entry.text);
+    assert.deepEqual(entry.material_notice_offsets, [0]);
+    const { source, data } = block.data as { source: string; data: string };
+    assert.equal(source, "knowledge_catalog");
+    const [summary, ...cards] = data.split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(summary, { total, whole: count === total, listed: count });
+    assert.equal(cards.length, count);
+    for (const [index, card] of cards.entries()) {
+      const { ref, title, plugin_title, sections, brief } = piece(index + 1);
+      assert.deepEqual(card, { ref, title, plugin_title, sections, brief });
+    }
+    assert.equal(entry.title, pageText("en", "coding")("coding.material.knowledge-catalog"));
+  };
+  assert.ok(small);
+  catalog(small, 3, 3);
+  assert.equal(asked.length, 1);
 
   asked.length = 0;
   const large = await knowledgeCatalogMaterial(actions(50), list, "仓库着火");
-  assert.match(large!.text, /已收录 50 份，下面是本次可用且与这一轮相关的 20 份/);
+  assert.ok(large);
+  catalog(large, 50, 20);
   assert.deepEqual(asked, [{ related_to: "仓库着火", limit: 40 }], "one listing, the related pieces first");
   assert.equal(await knowledgeCatalogMaterial(actions(0), list, "仓库着火"), null, "nothing listed, nothing given");
   assert.equal(await knowledgeCatalogMaterial(actions(3, true), list, "仓库着火"), null, "a listing that fails does not stop the round");

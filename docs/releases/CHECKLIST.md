@@ -18,6 +18,7 @@
 
 - [ ] `pnpm install --frozen-lockfile`，整体 `pnpm build`，`pnpm test`。全量优先在 `full-suite.yml` 的 CI 分片运行，本机补 macOS 专属路径（见 [并行开发规范](../system/PARALLEL-DEVELOPMENT.md) 第 7 节）；浏览器用例需要本机 Chrome。全量回归期间不改源码、脚本、`package.json` 和 `skills/`（`AGENTS.md`「构建与测试」）。
 - [ ] 失败的用例逐个分清：产品回归、预期变化、测试缺陷、环境与时序；对照干净基线工作树的结果。发布说明里写数字，不写「通过」两个字。
+- [ ] 分列桌面首次安装、真实客户端接入及隔离进程测试。例如[历史重构验收](../../specs/archive/post-reorganization-acceptance/acceptance.md)核对了 0.1.14 的 CLI、HTTP 和 MCP 子进程，未覆盖桌面首次安装和真实客户端。
 - [ ] `pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check` 通过。
 - [ ] 构建安装包：`pnpm desktop:build:macos`（先跑版本核对，产物在 `release/macos/`，附 SHA256）。公开发行需要 Developer ID 签名与 Apple 公证，缺凭据时 tag 构建会失败（`.github/workflows/release-macos.yml`）；没有公证的本机构建不叫公开发行包。
 - [ ] 安装器：源码与 `dist` 不一致会停止（`apps/local-host/src/installer/fingerprint.ts`）；所以发布构建前整体 `pnpm build`，不复用旧的 `dist`。
@@ -41,7 +42,7 @@
 | **插件分区独立库**（全部有状态内置、外装与创作台插件统一） | `<partition>/libraries/<plugin_uuid>.db` | SQLite WAL + `synchronous=NORMAL`（懒打开长连接） | 各插件 Manifest `databases.partition` 与 `apps/local-host/src/partition-plugin-host.ts` | 每个 `(plugin_uuid, partition)` 物理隔离；所有插件一视同仁 |
 | **项目讨论库** | `server/server.sqlite` | SQLite WAL | `modules/local-collab/src/database.ts` | 本机项目讨论 IM 事实 |
 | **Agent 运行记录库** | `agent-runtime/records.sqlite` | SQLite | `horizontal/agent-host`（Prologue Runtime） | 助理与子代理运行记录、检查点与输入暂存 |
-| **密钥与凭据文件** | `security/secrets.json`（及钥匙串密钥 `security/secrets.key`） | 加密 JSON | `packages/storage/src/adapters/file-secret-store.ts` | 严守 `C-02`：不进快照、不进同步、结构不符拒写并保留原文件 |
+| **密钥与凭据文件** | `security/secrets.json`、系统钥匙串或 `security/secrets.key` | 凭据密文与本机主密钥 | `packages/storage/src/adapters/file-secret-store.ts` | 按 `C-02` 分开核验。快照包含凭据密文和服务连接，主密钥留在本机。凭据不进同步，异机恢复不保证能够解密。结构不符拒写并保留原文件 |
 | **其他平台配置文件** | `config/{installation,web-service,mcp-tools,ui-locale,onboarding,project-arrival,desktop}.json`、`shelf/catalog.json`、`runtime-integrations/<runtime>.json`、`computer/records/<id>/record.json` | JSON | 各所属宿主/模块 | 读时宽容忽略未知扩展键（安全块与密钥/凭据文件除外）；高版本或损坏时不静默覆盖原件 |
 
 - `applySqliteBaseline`（`packages/storage/src/sqlite-baseline.ts`）与 `openHomeDatabase` / `openHomeBlockDatabase` 按 Clean v1 基线幂等执行 `CREATE TABLE IF NOT EXISTS` 并受单 Home 独占写锁（`C-12`）保护；开发前阶段不维护旧库逐版升级链或版本拒开机制。
@@ -53,7 +54,7 @@
 
 - 所有持久化库与配置文件均由最新构建直接干净创建，无需执行旧 Home 迁移或维护窗口。
 - 自动化测试与日常预览一律使用隔离 `MOLIS_WORK_HOME`；如需刷新本机开发 Home（`~/.molis-work`），按 pid 停止该 Home 的常驻进程后直接删除并干净重建即可。
-- 历史 2026-11-07 的 0.1.0 复位重建记录保留在 Git 历史中，不再作为现行操作清单。
+- [0.1.0 候选](v0.1.0.md) 的历史维护可在 Git 历史中查到。2026-11-07 已用 `1b69dcb222` 做隔离演练并干净重建真实 Home。该记录只证明当次维护，发布构建的安装、回归与本人验收须分别登记。
 
 <a id="45-动完之后"></a>
 ### 4.5 内置插件清单摘要核对

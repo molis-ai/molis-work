@@ -6,13 +6,15 @@ import {
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMessage, installTextForTest, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-test("a field's declared choices read by their labels: oneOf titles, or value=label pairs in the description", () => {
+test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
   assert.deepEqual(actionFieldOptions(titled), [{ value: "personal", label: "个人空间" }, { value: "project", label: "当前项目" }]);
   assert.equal(actionFieldValue("placement", "project", titled), "当前项目");
-  // The style the Assistant's own rule actions use.
   const described = { enum: ["pages", "coding", "home"], description: "pages=Pages，coding=Coding，home=项目主页" };
-  assert.equal(actionFieldValue("surface", "home", described), "项目主页");
+  assert.equal(actionFieldValue("surface", "home", described), "home");
+  const plan = { oneOf: [{ const: "review", title: "Review, then sign" }] };
+  assert.equal(actionFieldValue("action", "review", plan), "Review, then sign");
+  assert.equal(actionFieldValue("steps", ["review"], { items: plan }), "Review, then sign");
   // An enum without labels keeps its values; a value outside the choices and a field without them read as they are.
   assert.deepEqual(actionFieldOptions({ enum: ["a", "b"] }), [{ value: "a", label: "a" }, { value: "b", label: "b" }]);
   assert.equal(actionFieldValue("placement", "elsewhere", titled), "elsewhere");
@@ -125,4 +127,37 @@ test("action field labels, booleans and lists localize via readText while preser
   }
   // Outside any UI text context, actionCardView falls back cleanly to Chinese defaults.
   assert.equal(actionCardView(baseCard).fields[0]?.label, "标题");
+});
+
+test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {
+  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
+  const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
+  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
+  const rule = ASSISTANT_RULE_ACTIONS.add.action.input_schema;
+  const follow = ASSISTANT_FOLLOW_UP_ACTIONS.add.action.input_schema;
+  const checkRule = compileActionSchema(rule);
+  const checkFollow = compileActionSchema(follow);
+  const quiet = { kind: "quiet", surfaces: ["system.shelf"], except: ["failed"], label: "later" };
+  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: "weekly", label: "review" };
+  assert.ok(checkRule(quiet));
+  assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
+  assert.ok(checkFollow(reminder));
+  assert.equal(checkFollow({ ...reminder, repeat: "sometimes" }), false);
+  const { kind, except } = rule.properties as Record<string, unknown>;
+  const { repeat } = follow.properties as Record<string, unknown>;
+  for (const [locale, weekly, pause, failed, once] of [
+    ["zh", "每周", "暂停提醒", "一轮失败", "一次"],
+    ["en", "Weekly", "Pause notifications", "A turn failed", "Once"],
+    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "1 回のみ"],
+  ] as const) {
+    const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    assert.equal(actionFieldValue("repeat", "weekly", repeat, read), weekly);
+    assert.equal(actionFieldValue("repeat", "none", repeat, read), once);
+    assert.equal(actionFieldValue("kind", "pause", kind, read), pause);
+    assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
+    assert.deepEqual(actionFieldOptions(repeat, read)?.at(-1), { value: "weekly", label: weekly });
+  }
+  assert.equal(actionFieldValue("repeat", "weekly", repeat), "每周");
+  const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
+  assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
 });

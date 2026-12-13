@@ -99,6 +99,10 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
     if (view.slot !== "settings") problems.push(`视图 ${id} 的 settings_runtimes 只用于 settings 视图`);
     if (view.settings_runtimes !== true) problems.push(`视图 ${id} 的 settings_runtimes 只能是 true`);
   }
+  if (view.settings_mcp_connections !== undefined) {
+    if (view.slot !== "settings") problems.push(`视图 ${id} 的 settings_mcp_connections 只用于 settings 视图`);
+    if (view.settings_mcp_connections !== true) problems.push(`视图 ${id} 的 settings_mcp_connections 只能是 true`);
+  }
   const address: unknown = view.settings_address;
   if (address !== undefined) {
     if (view.slot !== "settings") problems.push(`视图 ${id} 的 settings_address 只用于 settings 视图`);

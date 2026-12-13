@@ -130,6 +130,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       disabledPartitionPlugins: (partitionId) => this.records.disabledPlugins(partitionId),
       listProjects: () => this.records.list(),
       listPartitions: () => this.records.partitions(),
+      existingPartitionIds: ids => this.records.existingPartitionIds(ids),
       getProject: (projectId) => this.records.get(projectId),
       selections: () => this.records.selections(),
       listWorkspaceMemberships: () => this.workspaces.listMemberships(),

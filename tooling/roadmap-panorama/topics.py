@@ -46,10 +46,14 @@ TRACK_LANES = {'A': 'ai', 'B': 'code', 'C': 'core', 'C1': 'core', 'C2': 'core',
                'C3': 'core', 'D': 'wb', 'E': 'plug', 'G': 'srv'}
 
 
+# One reviewed cross-track series. The public titles can change independently.
+PARTITION_BATCHES = frozenset({'106', '107', '108', '109', '110', '111'})
+
+
 def workstream(batch, votes):
     if batch['id'].startswith(('REL-', 'SRV-')):
         return batch['id'].split('-', 1)[0].lower()
-    if batch['title'].startswith('统一工作分区'):
+    if batch['id'] in PARTITION_BATCHES:
         return 'partition'
     if votes:
         # A node can represent several deliveries. Equal coverage retains

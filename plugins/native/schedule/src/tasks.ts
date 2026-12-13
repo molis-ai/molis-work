@@ -294,7 +294,8 @@ function mustGet(db: ScheduleTaskDatabase, taskId: string): ScheduleConversation
 
 function toRecord(db: ScheduleTaskDatabase, row: TaskRow): ScheduleConversationTaskRecord {
   const turns = db.prepare(
-    "SELECT * FROM schedule_conversation_turns WHERE task_id = ? ORDER BY created_at ASC, turn_id ASC",
+    // Turns are local (decision 84). SQLite insertion order breaks ties even when a reply shares the input millisecond.
+    "SELECT * FROM schedule_conversation_turns WHERE task_id = ? ORDER BY created_at ASC, rowid ASC",
   ).all(row.task_id) as TurnRow[];
   return {
     task_id: row.task_id,

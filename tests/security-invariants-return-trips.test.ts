@@ -300,3 +300,18 @@ test("S-return-trip-delivery trips end on time and at start", async () => {
   await unmet.trips.boot(null);
   assert.equal(unmet.trips.list().length, 0);
 });
+
+test("S-return-trip-destination installed stages keep the draft independently of the first UUID digit", async () => {
+  for (const surface of ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "a195638c-0ef3-4d89-9f95-e97baad5e8c8"]) {
+    const o = owner();
+    const stage = { surface, place: { ...place, surface } };
+    goTrip(o, "stage", stage);
+    const address = returnLink("/projects/p", surface, "original?item")!;
+    assert.equal(new URL(address, "https://example.invalid").searchParams.get("openPlugin"), surface);
+    await flush();
+    assert.equal(await o.trips.check("stage"), "ready");
+    assert.equal(o.trips.claim({ return_id: "stage", origin: origin({ ...stage, scope: OTHER_SCOPE }) }), null);
+    assert.deepEqual(o.trips.claim({ return_id: "stage", origin: origin(stage) }), { status: "ready", carry: { draft_key: "composer:1", step: "send:k1" } });
+  }
+  assert.equal(returnLink("/projects/p", "4-not-a-uuid"), null);
+});

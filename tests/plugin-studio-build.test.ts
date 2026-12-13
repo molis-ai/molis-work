@@ -1,7 +1,7 @@
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -111,6 +111,12 @@ test("3b one-click install: the latest build packages as a standard code package
     const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
     await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
     assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
+    const replacement = folders.build + "-next";
+    cpSync(folders.build, replacement, { recursive: true });
+    const inFlight = drafts.package(draft.build_uuid);
+    renameSync(folders.build, folders.build + "-old");
+    renameSync(replacement, folders.build);
+    await assert.rejects(inFlight, { code: "plugin_builder.package_changed" });
     const starter = readCodePackage((await pack(draft.build_uuid)).bundle.payload);
     assert.equal(starter.manifest.entrypoints[0]?.entrypoint, "./index.mjs");
     // A finished Manifest, where the author typed another UUID: the package still carries the draft's, so installing the draft again

@@ -25,7 +25,7 @@ const entryProperties = { entry_key: text, owner_plugin_uuid: text, entry_id: te
   reason: { type: "string", pattern: ATTENTION_NAME_PATTERN },
   status: { enum: ["open", "in_progress", "done", "dismissed"] }, revision,
   detail: { type: "object" }, created_at: text, updated_at: text, completed_at: nullableText };
-const entrySchema = { type: "object", properties: entryProperties, required: Object.keys(entryProperties) };
+const entrySchema = { type: "object", properties: { ...entryProperties, object_kind: text }, required: Object.keys(entryProperties) };
 const generationProperties = { request_id: text, project_id: text, request_hash: text,
   status: { enum: ["running", "failed", "completed"] }, document_id: nullableText,
   instructions: text, title: text, error: nullableText, updated_at: text, entry_keys: strings };
@@ -42,10 +42,11 @@ const judgmentProperties = { judgment_id: text, function_key: text, function_con
 const judgmentSchema = { type: "object", properties: { ...judgmentProperties, based_on_earlier_version: { type: "boolean" } }, required: Object.keys(judgmentProperties) };
 
 /** An entry as Inbox gives it: the owner's record, the project, and Inbox's key for it (`attentionEntryKey`), which its actions take. */
-export type InboxActionEntry = AttentionEntryRecord & { project_id: string; entry_key: string };
-export interface InboxStageSubject { readonly entry_key: string; readonly title: string | null; readonly source_label: string | null }
+export type InboxActionEntry = AttentionEntryRecord & { project_id: string; entry_key: string; object_kind?: string };
+export interface InboxStageSubject { readonly entry_key: string; readonly title: string | null; readonly source_label: string | null; readonly open?: { surface: string; id: string } }
 export interface InboxStageData {
   readonly entries: readonly InboxActionEntry[];
+  readonly partial?: boolean;
   readonly subjects: readonly InboxStageSubject[];
   readonly judgment?: InboxJudgmentSummary;
   readonly judgments: readonly InboxJudgment[];
@@ -55,23 +56,24 @@ export interface InboxStageData {
 export async function readInboxStageSubjects(entries: readonly InboxActionEntry[], ports: {
   briefs(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<InboxBriefs>;
   feedAvailability(): ActionAvailability;
-  subject(entry: InboxActionEntry): Promise<{ title: string } | null>;
+  subject(entry: InboxActionEntry): Promise<{ title: string; open?: { surface: string; id: string } } | null>;
 }): Promise<readonly InboxStageSubject[]> {
   const state = ports.feedAvailability();
   const missing = !state.available && ["actions.dependency_missing", "actions.plugin_disabled"].includes(state.code ?? "");
-  const ids = { item_ids: [...new Set(entries.filter(entry => entry.subject_type === "feed_item").map(entry => entry.subject_id))],
-    source_ids: [...new Set(entries.filter(entry => entry.subject_type === "source_fault").map(entry => entry.subject_id))] };
+  const ids = { item_ids: [...new Set(entries.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item").map(entry => entry.subject_id))],
+    source_ids: [...new Set(entries.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault").map(entry => entry.subject_id))] };
   let items: InboxBriefs["items"] = new Map(), sources: InboxBriefs["sources"] = new Map();
   if (!missing && (ids.item_ids.length || ids.source_ids.length)) {
     try { ({ items, sources } = await ports.briefs(ids)); }
     catch (error) { if (!(error instanceof ActionError) || !["actions.dependency_missing", "actions.plugin_disabled", "actions.missing"].includes(error.code)) throw error; }
   }
-  const resolved = new Map<string, string | null>();
+  const keyOf = (entry: InboxActionEntry) => JSON.stringify([entry.owner_plugin_uuid, entry.subject_type, entry.subject_id]);
+  const resolved = new Map<string, Awaited<ReturnType<typeof ports.subject>>>();
   for (const entry of entries) {
-    if (entry.subject_type === "feed_item" || entry.subject_type === "source_fault") continue;
-    const key = `${entry.subject_type}\n${entry.subject_id}`;
+    if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && (entry.subject_type === "feed_item" || entry.subject_type === "source_fault")) continue;
+    const key = keyOf(entry);
     if (resolved.has(key)) continue;
-    try { resolved.set(key, (await ports.subject(entry))?.title ?? null); }
+    try { resolved.set(key, await ports.subject(entry)); }
     catch (error) {
       if (error instanceof ActionError && ["goals.not_found", "actions.subject_unavailable", "actions.dependency_missing", "actions.plugin_disabled", "actions.missing", "actions.forbidden"].includes(error.code)) {
         resolved.set(key, null);
@@ -79,15 +81,16 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
     }
   }
   return entries.map(entry => {
-    if (entry.subject_type === "feed_item") {
+    if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") {
       const item = items.get(entry.subject_id);
       return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || "Feed" };
     }
-    if (entry.subject_type === "source_fault") {
+    if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") {
       const source = sources.get(entry.subject_id);
       return { entry_key: entry.entry_key, title: source?.name ?? null, source_label: source?.name ?? null };
     }
-    return { entry_key: entry.entry_key, title: resolved.get(`${entry.subject_type}\n${entry.subject_id}`) ?? null, source_label: "Molis Work" };
+    const related = resolved.get(keyOf(entry));
+    return { entry_key: entry.entry_key, title: related?.title ?? null, source_label: "Molis Work", ...(related?.open && { open: related.open }) };
   });
 }
 
@@ -120,7 +123,9 @@ export function invalidateAfterCommit<Input, Output>(definition: ActionDefinitio
 
 const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台", "读取当前事项、主体简介和仍有效的下一步建议；缺失主体保留原事项", "query", { type: "object", properties: { entry_keys: strings } },
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
-    subjects: { type: "array", items: { type: "object", properties: { entry_key: text, title: nullableText, source_label: nullableText }, required: ["entry_key", "title", "source_label"] } },
+    partial: { type: "boolean" },
+    subjects: { type: "array", items: { type: "object", properties: { entry_key: text, title: nullableText, source_label: nullableText,
+      open: { type: "object", properties: { surface: text, id: text }, required: ["surface", "id"] } }, required: ["entry_key", "title", "source_label"] } },
     judgment: { type: "object", required: ["name", "enabled", "available", "reason"] }, judgments: { type: "array", items: judgmentSchema } },
     required: ["entries", "subjects", "judgments"] }, ["inbox:read", "feed:read", "evidence:read"]);
 export const inboxActions = {
@@ -130,8 +135,8 @@ export const inboxActions = {
     { offer_id: "inbox.dismiss", title: "忽略", action: { capability_id: "inbox.entry.status" } },
     { offer_id: "inbox.pages", title: "整理成文稿", action: { capability_id: "inbox.pages.generate" } },
   ]),
-  list: define<Page<InboxActionEntry>>()("inbox.list", "待处理事项", "按游标分页读取当前项目的 Inbox 事项与当前版本", "query",
-    { type: "object", properties: pageFields }, pageSchema(entrySchema), ["inbox:read"]),
+  list: define<Page<InboxActionEntry> & { partial?: boolean }>()("inbox.list", "待处理事项", "按游标分页读取当前项目的 Inbox 事项与当前版本", "query",
+    { type: "object", properties: pageFields }, { ...pageSchema(entrySchema), properties: { ...pageSchema(entrySchema).properties, partial: { type: "boolean" } } }, ["inbox:read"]),
   setStatus: entryRefresh(define<{ entry: InboxActionEntry }>()("inbox.entry.status", "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", statusInput, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"])),
   pagesResults: define<Page<InboxPagesResult>>()("inbox.pages.results", "生成的文稿", "按游标分页读取由 Inbox 材料生成的文稿和运行状态，可按材料筛选", "query",
     { type: "object", properties: { ...pageFields, entry_keys: strings } }, pageSchema(generationSchema), ["inbox:read", "pages:read"], undefined, undefined, undefined,
@@ -161,7 +166,7 @@ export const INBOX_ACTIONS: readonly ActionDefinition[] = Object.values(inboxAct
 export const INBOX_ACTION_PERMISSIONS = ["inbox:read", "inbox:write", "pages:read", "pages:write", "model:invoke", "functions:invoke", "feed:read", "attention:write", "judgments:write", "evidence:read"] as const;
 
 export interface InboxActionPorts {
-  listEntries(request: PageRequest): Page<InboxActionEntry>;
+  listEntries(request: PageRequest): Page<InboxActionEntry> & { partial?: boolean };
   entry(key: string): InboxActionEntry | undefined;
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
   setStatus(entryKey: string, status: AttentionStatus, caller: ActionExecutionContext, seenRevision?: number): InboxActionEntry | Promise<InboxActionEntry>;
@@ -184,13 +189,18 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
     }, enabled ? undefined : { availability: () => unavailable });
   return [
     whenEnabled(inboxActions.stage, async ({ entry_keys }, caller) => {
-      const entries = entry_keys ? [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []) : allInboxPages(ports.listEntries);
+      let partial = false;
+      const entries = entry_keys ? [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []) : allInboxPages(request => {
+        const page = ports.listEntries(request);
+        partial ||= page.partial === true;
+        return page;
+      });
       const subjects = await ports.stageSubjects!(entries, caller);
       const available = new Set(subjects.filter(subject => subject.title !== null).map(subject => subject.entry_key));
       const entriesByKey = new Map(entries.map(entry => [entry.entry_key, entry]));
       const [state, { judgments }] = await Promise.all([entry_keys ? undefined : ports.readJudgment!(caller), ports.recommendations!(caller, available, entriesByKey)]);
       await caller.beforeEffect();
-      return { entries, subjects, ...(state?.summary ? { judgment: state.summary } : {}), judgments };
+      return { entries, subjects, ...(partial ? { partial: true } : {}), ...(state?.summary ? { judgment: state.summary } : {}), judgments };
     }, !!ports.stageSubjects && !!ports.readJudgment && !!ports.recommendations),
     bindActionHandler(inboxActions.offers, async (input, caller) => {
       if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "此查询只接受 Inbox 事项");
@@ -202,7 +212,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
         action: { capability_id: inboxActions.setStatus.capability_id },
         input: { entry_key: entry.entry_key, status },
       }));
-      if (entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
+      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
         const pages = await ports.preparePages(input, caller);
         if (pages) offers.push({ offer_id: "inbox.pages", title: "整理成文稿",
           action: { capability_id: inboxActions.generatePages.capability_id }, input: pages });

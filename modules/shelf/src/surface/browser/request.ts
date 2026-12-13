@@ -1,6 +1,5 @@
-import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
+import { MATERIAL_PASTED_FIELD_HEADER, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ShelfPage, Snapshot } from "./types.js";
 
 const uiText = globalThis.t;

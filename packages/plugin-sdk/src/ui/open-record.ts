@@ -34,9 +34,9 @@ export function createOpenRecordHandler(signal: AbortSignal) {
 
 const HIGHLIGHT = "molis-record-text";
 /** The registry's map side, which the ES2022 + DOM libraries in this build do not type. */
-interface HighlightMap { set(name: string, value: Highlight): unknown; delete(name: string): unknown }
+interface HighlightMap { get(name: string): unknown; set(name: string, value: Highlight): unknown; delete(name: string): unknown }
 const isHighlightMap = (value: unknown): value is HighlightMap =>
-  typeof value === "object" && value !== null && typeof (value as Partial<HighlightMap>).set === "function" && typeof (value as Partial<HighlightMap>).delete === "function";
+  typeof value === "object" && value !== null && typeof (value as Partial<HighlightMap>).get === "function" && typeof (value as Partial<HighlightMap>).set === "function" && typeof (value as Partial<HighlightMap>).delete === "function";
 
 /**
  * Find `text` (case-insensitive, plain text) in the visible text under `root`, scroll the first match into view and mark it with a CSS
@@ -44,18 +44,20 @@ const isHighlightMap = (value: unknown): value is HighlightMap =>
  * handler once the record is drawn; the mark goes when `signal` aborts or after `ms`.
  */
 export function markRecordText(root: Element, text: string, options: { signal?: AbortSignal; ms?: number } = {}): boolean {
-  const needle = text.trim().toLowerCase();
+  const needle = text.trim();
   const doc = root.ownerDocument;
   const view = doc.defaultView;
-  if (!needle || !view) return false;
+  if (!needle || !view || options.signal?.aborted) return false;
+  // Match literally in the original text so Unicode case folding cannot move the DOM offsets.
+  const literal = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
   const walker = doc.createTreeWalker(root, view.NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const at = (node.nodeValue ?? "").toLowerCase().indexOf(needle);
+    const match = literal.exec(node.nodeValue ?? "");
     const parent = node.parentElement;
-    if (at < 0 || !parent || !parent.getClientRects().length || parent.closest("script, style, [hidden]")) continue;
+    if (!match || !parent || !parent.getClientRects().length || parent.closest("script, style, [hidden]")) continue;
     const range = doc.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, at + needle.length);
+    range.setStart(node, match.index);
+    range.setEnd(node, match.index + match[0].length);
     parent.scrollIntoView({ block: "center" });
     const registry = typeof view.Highlight === "function" ? view.CSS?.highlights : undefined;
     if (isHighlightMap(registry)) {
@@ -65,10 +67,15 @@ export function markRecordText(root: Element, text: string, options: { signal?: 
         style.textContent = `::highlight(${HIGHLIGHT}){background:var(--accent-soft);color:inherit}`;
         doc.head.append(style);
       }
-      registry.set(HIGHLIGHT, new view.Highlight(range));
-      const clear = () => registry.delete(HIGHLIGHT);
+      const highlight = new view.Highlight(range);
+      registry.set(HIGHLIGHT, highlight);
+      const clear = () => {
+        view.clearTimeout(timer);
+        options.signal?.removeEventListener("abort", clear);
+        if (registry.get(HIGHLIGHT) === highlight) registry.delete(HIGHLIGHT);
+      };
+      const timer = view.setTimeout(clear, options.ms ?? 6000);
       options.signal?.addEventListener("abort", clear, { once: true });
-      view.setTimeout(clear, options.ms ?? 6000);
     } else {
       const selection = view.getSelection();
       selection?.removeAllRanges();

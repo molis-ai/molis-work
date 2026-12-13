@@ -14,7 +14,8 @@ import { characterSelection, characterSkillSelection, saveCharacter, savedCharac
 import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
-import { codingData } from "./model-data.js";
+import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { codingData, taskFields, noticeFields } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
@@ -222,12 +223,15 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
   // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
-  let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
-  // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
-  const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again") : task;
-  // Only the original request can name workspace paths. A receipt, file, or previous model reply cannot add @mentions.
-  const continuedTask = continued_from && readRound(context.services?.storage, continued_from)?.origin_task;
-  const originTask = continuedTask ?? (typeof body.origin_task === "string" ? body.origin_task : plan?.source.task ?? (body.reask !== undefined ? QUESTION_REASK.task : request));
+  const planned = plan && { text: plan.source.task, ...noticeFields(plan.source.material_notice_offsets) };
+  const opening: MaterialText = planned && continueOf === undefined ? planned : body.reask !== undefined ? { text: QUESTION_REASK.task }
+    : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
+  // Store the request before adding the digest or mentions. A resumed round also needs its original request's own coordinates.
+  const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again") : opening.text;
+  const continued = continued_from && readRound(context.services?.storage, continued_from);
+  const origin = continued ? { text: continued.origin_task, ...noticeFields(continued.origin_material_notice_offsets) }
+    : typeof body.origin_task === "string" ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening;
+  const savedOrigin = { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
   if (plan && record.runtime_session_id && continueOf === undefined) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
@@ -247,10 +251,15 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   // Files named with @ travel with the task when running in the linked workspace; worktrees live outside workspaceReadActions.file, so avoid attaching stale main-workspace copies and let the round read from its worktree directly.
   const control = codingActionControl(beforeWrite);
-  let attached: readonly string[] = [];
-  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context, control), workspace.workspace_id, task,
-    path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path }, control),
-    continued_from ? continuedTask ?? "" : originTask, control.signal));
+  let task = opening, attached: readonly string[] = [];
+  if (!tree) {
+    // An attachment, continuation receipt or previous model reply cannot add workspace references.
+    const words = continued_from && !continued ? "" : origin.text.slice(0, origin.material_notice_offsets?.[0]);
+    const mentions = await attachMentions(workspaceFileReader(context, control), workspace.workspace_id, opening,
+      path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path }, control), words, control.signal);
+    task = { text: mentions.task, ...noticeFields(mentions.material_notice_offsets) };
+    attached = mentions.attached;
+  }
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
   if (role === "writers") {
@@ -267,7 +276,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       subagent_workspaces.push({ worktree_id: child.worktree_id, directory: { canonical_path: child.canonical_path, realpath_verified: true as const } });
       return { ...assignment, directory: child.canonical_path, branch: child.branch, base_commit: child.base_commit };
     });
-    task += "\n\n" + codingData("writer_assignments", tasks);
+    task = joinMaterialText(task, "\n\n", codingData("writer_assignments", tasks));
     writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
@@ -303,17 +312,17 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials = await resolveMaterials(context, selectedMaterials, control);
   if (body.executor_material !== undefined) {
-    const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown } | null;
+    const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
       throw new TypeError("Invalid executor material");
-    text_materials.push({ material_id: material.material_id, title: material.title, text: material.text,
+    text_materials.push({ material_id: material.material_id, title: material.title, text: material.text, ...noticeFields(material.material_notice_offsets),
       delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
   }
   if (goal) text_materials.unshift(goal.material);
   if (plan) text_materials.unshift(planMaterial(plan));
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (body.reask !== undefined) text_materials.push(await reaskMaterial(context, record, body.reask, codingActions(context, beforeWrite)));
-  const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task}`, control);
+  const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task.text}`, control);
   if (catalog) text_materials.push(catalog);
   const skills = autoSkillMaterial(roundSkills.automatic, action_tools);
   if (skills) text_materials.push(skills);
@@ -347,7 +356,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
     material => codingDraft(context, { purpose: "Summarize the earlier rounds of this coding conversation", prompt: "coding.history-summary", material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
-  const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
+  const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
+    ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(body.reask !== undefined ? { reask: true as const } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
@@ -385,7 +395,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     const line = body.continuation_line === undefined || continued_from === undefined ? undefined : text(body.continuation_line, "coding.field.task", 500);
     const folders = attached.filter(path => path.endsWith("/")).length;
-    saveRound(context.services!.storage!, run.ref, { request, origin_task: originTask, ...(line ? { continues: { line } } : {}),
+    saveRound(context.services!.storage!, run.ref, { request, ...savedOrigin,
+      ...(opening.material_notice_offsets ? { request_material_notice_offsets: opening.material_notice_offsets } : {}), ...(line ? { continues: { line } } : {}),
       ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
       ...(attached.length ? { mentions: { files: attached.length - folders, folders } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
@@ -395,7 +406,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenMcpTools.length ? { mcp_tools: chosenMcpTools } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      origin_task: originTask }));
+      ...savedOrigin }));
     receipted = true;
     return { run, history, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}), ...(historyReason ? { history_reason: historyReason } : {}),
       ...(digest ? { digest: { source: digest.source, truncated: digest.truncated, ...(digest.usage ? { usage: digest.usage } : {}), ...(digest.problem ? { problem: digest.problem } : {}) } } : {}) };

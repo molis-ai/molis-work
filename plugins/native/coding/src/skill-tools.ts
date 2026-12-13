@@ -75,7 +75,7 @@ export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: 
     material_id: autoCatalog.material_id,
     // A model resource uses the registered English title even when the caller's UI uses another language.
     title: english.messages[autoCatalog.title.key],
-    text: codingData("automatic_skills", listed),
+    ...codingData("automatic_skills", listed),
     instruction_prompt_id: autoCatalog.prompt_id,
   };
 }

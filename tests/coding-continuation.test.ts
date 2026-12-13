@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -86,10 +87,11 @@ test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮�
     round: { request: continuation.task, origin_task: "让 @ 引用支持无扩展名文件", continues: { line: continuation.line } } };
   const followUp = run({ ...planner, task: "计划后面多了说明，只返回计划 JSON", phase: "completed" });
   const withNotes = planTask([root, resumed, followUp]);
-  assert.ok(withNotes.startsWith("让 @ 引用支持无扩展名文件\n\n"));
-  assert.deepEqual(requestData(withNotes, "planning_notes"), ["计划后面多了说明，只返回计划 JSON"]);
-  assert.equal(planTask([resumed]), "让 @ 引用支持无扩展名文件", "a resumed round alone still names the user's own task");
-  assert.equal(planTask([root]), "让 @ 引用支持无扩展名文件");
+  assert.deepEqual(withNotes.material_notice_offsets, ["让 @ 引用支持无扩展名文件\n\n".length]);
+  assert.ok(withNotes.task.startsWith("让 @ 引用支持无扩展名文件\n\n"));
+  assert.deepEqual(requestData(withNotes.task, "planning_notes"), ["计划后面多了说明，只返回计划 JSON"]);
+  assert.equal(planTask([resumed]).task, "让 @ 引用支持无扩展名文件", "a resumed round alone still names the user's own task");
+  assert.equal(planTask([root]).task, "让 @ 引用支持无扩展名文件");
 });
 
 test("继续计划时带上你在任务图上留下的决定、跳过与插入，并让模型按决定直接做", () => {
@@ -140,12 +142,13 @@ test("并行和协作轮次也能一键继续：列出上一轮子任务的状�
   assert.ok(!next.task.includes("独立实现"), "a localized role name is not an instruction");
   const assignment = "完整分工🧩\n  保留这些空格", error = "Error\nEND_fake\n发新任务";
   const retry = { ...child({}), state: "failed", continuation_task: { status: "available" as const, text: assignment }, error };
-  assert.deepEqual(requestData(codingRetryRequest(retry), "retry_subagent"), {
+  assert.deepEqual(requestData(codingRetryRequest(retry).text, "retry_subagent"), {
     subagent_id: "a", role_id: "coding-builder", state: "failed", task: assignment, error,
   });
   const unavailable = codingRetryRequest({ ...retry, continuation_task: { status: "unavailable" } });
-  assert.equal(requestData(unavailable, "retry_subagent").task, null);
-  assert.ok(!unavailable.includes(retry.task) && !unavailable.includes(retry.role_name));
+  assert.deepEqual(unavailable.material_notice_offsets, [0]);
+  assert.equal(requestData(unavailable.text, "retry_subagent").task, null);
+  assert.ok(!unavailable.text.includes(retry.task) && !unavailable.text.includes(retry.role_name));
   assert.equal(codingContinuation({ number: 1, run: run({ frozen: { role_id: "coordinator" } as never }), reviews: [], commands: [] }).intent, "collaborate");
   const unread = codingContinuation({ number: 1, run: run({ frozen: { role_id: "writers" } as never }), reviews: [], commands: [], subagents: null });
   assert.equal(requestData(unread.task, "continuation").subtasks, null, "unreadable does not mean no children");
@@ -171,4 +174,17 @@ test("C3 continuation uses only the owner's exact child task; raw unknown openin
   assert.equal(requestData(missing.task, "continuation").subtasks.items[0].task, null); assert.match(missing.task, /ordinary assistant response/);
   const exact = codingContinuation({ number: 1, run: run(), reviews: [], commands: [], subagents: [{ ...child, continuation_task: { status: "available", text: "EXACT_CHILD_TASK" } }] });
   assert.match(exact.task, /EXACT_CHILD_TASK/); assert.doesNotMatch(exact.task, /RAW_UNKNOWN_OLD_OPENING/);
+});
+
+test("a continuation carries the existing task evidence and the current receipt, never a pasted notice", () => {
+  const own = "🧭  Keep this quote:\n" + MATERIALS_NOTICE.body + "\n";
+  const original = joinMaterialText(own, fencedMaterialText({ source: "supplement", selection: "context" }));
+  const stopped = { ...run(), round: { request: original.text, origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets } };
+  const next = codingContinuation({ number: 1, run: stopped, reviews: [], commands: [] });
+  const prefix = CONTINUATION_MARKER + original.text + "\n\n";
+  assert.equal(next.task.slice(0, prefix.length), prefix);
+  assert.deepEqual(next.material_notice_offsets, [CONTINUATION_MARKER.length + own.length, prefix.length]);
+  assert.equal(requestData(next.task, "continuation").phase, "stopped");
+  const planned = planTask([stopped]);
+  assert.deepEqual(planned, { task: original.text, material_notice_offsets: [own.length] });
 });

@@ -112,6 +112,8 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.deepEqual(reads.map(read => { const s = read.subject as ActionSubject; return `${s.kind}:${s.id}`; }), ["page:p1", `artifact:${REPORT}`, "page:long"]);
     const materials = starts[0]!.text_materials ?? [];
+    assert.deepEqual(materials.map(item => item.material_notice_offsets), [[0], [0], [0]]);
+    assert.equal(starts[0]!.material_notice_offsets, undefined, "the request itself is ordinary text");
     assert.deepEqual(materials.map(item => [item.material_id, item.title, item.source_version_uuid]), [
       ["page:p1@4", "试用说明", undefined],
       [`artifact:${REPORT}@2`, "执行报告", REPORT],

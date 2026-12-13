@@ -240,7 +240,7 @@ function retryButton(ports: SubagentCardPorts, run: CardsRun, child: Child) {
       retry.disabled = true;
       const id = current();
       try {
-        await api("/sessions/" + encodeURIComponent(id) + "/control", "POST", { kind: "steer", source: "host", run_id: run.ref.run_id, text: codingRetryRequest(child) });
+        await api("/sessions/" + encodeURIComponent(id) + "/control", "POST", { kind: "steer", source: "host", run_id: run.ref.run_id, ...codingRetryRequest(child) });
         status(uiText.text("coding.card.retry-asked"));
       } catch (error) {
         if (!lifetime.alive) return;

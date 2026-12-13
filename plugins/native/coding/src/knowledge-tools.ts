@@ -47,7 +47,7 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
     return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
-      text: codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })) });
+      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })) });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
     return null;

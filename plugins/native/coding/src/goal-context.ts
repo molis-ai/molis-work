@@ -26,7 +26,7 @@ function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference):
   const value = { material_id: PREFIX + (reference?.version_uuid ?? "preview"),
     title: snapshot.goal.title,
     ...(reference ? { source_version_uuid: reference.version_uuid } : {}),
-    text: codingData("goal_snapshot", snapshot) };
+    ...codingData("goal_snapshot", snapshot) };
   agentTextMaterialContent(value);
   return value;
 }

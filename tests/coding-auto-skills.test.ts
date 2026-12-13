@@ -1,3 +1,4 @@
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { declaredPrompts, agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -15,6 +16,7 @@ import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plug
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -171,7 +173,14 @@ async function skillMenu(t: TestContext) {
 }
 
 test("SKP-10: changing language or editing the catalog instructions preserves the title, scope and tools", { timeout: 120_000 }, async t => {
-  const { codingAuto, startRound, mark, roundRequests, prompt, title, definitions, autoKey, task, override } = await skillMenu(t);
+  const { f, codingAuto, startRound, mark, roundRequests, prompt, title, definitions, autoKey, task, override } = await skillMenu(t);
+  // Allow both Skill readers but no project catalog, which would contribute its own material notice.
+  const characters = openCharacters(f.home, "web-user");
+  try {
+    const role = characters.service.create({ title: "Skill reader", instructions: "Use the meeting notes.", host_tools: null,
+      action_tools: [skillCatalogActions.readBodies, skillCatalogActions.readResource].map(tool => ({ capability_id: tool.capability_id, provider_id: SKILLS_PROVIDER_ID })) });
+    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
+  } finally { characters.close(); }
   let baseline: unknown;
   for (const locale of ["zh", "en", "ja"] as const) {
     if (locale === "zh") {
@@ -199,6 +208,12 @@ test("SKP-10: changing language or editing the catalog instructions preserves th
       assert.equal(system.split(body).length, 2, `${id} is used once in ${locale}`);
     }
     assert.ok(messages.includes(title) && messages.includes(codingAuto.install_id));
+    assert.equal(messages.split(MATERIALS_NOTICE.body).length, 2, "only the automatic directory contributes a notice");
+    assert.ok(!run.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
+    const autoUse = definitions.prompts.uses(autoKey)[0]!;
+    const noticeUses = definitions.prompts.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+    assert.equal(autoUse.caller, "agent:" + CODING);
+    assert.deepEqual(noticeUses.filter(use => use.call_id === autoUse.call_id).map(use => use.caller), [autoUse.caller]);
     assert.ok(override.split("\n\n").every(line => messages.includes(line)));
     assert.ok(!system.includes(override.split("\n")[0]!));
     assert.ok(messages.includes("自动纪要") && messages.includes("通用纪要"));

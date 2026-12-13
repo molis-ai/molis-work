@@ -369,6 +369,7 @@ export interface Overlap {
 
 /** `GET /sessions/<id>/runs/<run>/continuation`: how the Host would go on from where a round stopped. */
 export interface ContinuationRead {
+  readonly material_notice_offsets?: readonly number[];
   readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;

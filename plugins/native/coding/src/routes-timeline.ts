@@ -299,7 +299,7 @@ const ROUTES: RouteMaker[] = [
       }));
       const note = codingData("plan_amendment", { amendment: facts, affected_title: (before ?? board).nodes.find(node => node.id === affected)?.title,
         taskboard_id: board.taskboard_id, version: board.version, refresh: "board-read" });
-      try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", text: note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
+      try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", ...note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
       catch (error) { return { board, steered: false, steer_error: error instanceof Error ? error.message : String(error) }; }
     });
   },

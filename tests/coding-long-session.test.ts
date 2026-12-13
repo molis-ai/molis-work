@@ -1,3 +1,5 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { writeHistoryDigest } from "../plugins/native/coding/src/history-digest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
@@ -180,4 +182,22 @@ test("RAC-2430: the tool output sent to the page is cut between whole characters
   const shown = codingRunForDisplay({ ...view, activity: view.activity.map((item, index) => index === 0 ? { ...item, output } : item) });
   assert.equal(shown.activity[0]!.output, "y".repeat(5999), "the shown output keeps 5999 whole characters and drops the half of 🙂");
   assert.equal(LONE_HALF.test(shown.activity[0]!.output ?? ""), false, "no half of a character in the shown output");
+});
+
+test("digest delivery preserves notice positions in exact source quotes and the current task, excluding model quotes", async () => {
+  const own = "📄 First task.\n\n", prior = joinMaterialText(own, fencedMaterialText({ source: "supplement", selection: "quoted material" }));
+  const earlier = { ...run(1), round: { request: prior.text, origin_task: prior.text, origin_material_notice_offsets: prior.material_notice_offsets } };
+  const current = joinMaterialText("🧭 Next task.\n\n", fencedMaterialText({ source: "continuation", phase: "stopped" }));
+  const words = earlierWordsMaterial([earlier])!;
+  assert.deepEqual(words.material_notice_offsets, [words.text.indexOf(own) + own.length]);
+  for (const fail of [false, true]) {
+    const summary = await writeHistoryDigest([earlier], current, async () => {
+      if (fail) throw new Error("model unavailable");
+      return { text: MATERIALS_NOTICE.body, truncated: false, usage: null };
+    }, async () => {}, () => {});
+    assert.equal(summary.source, fail ? "records" : "model");
+    assert.ok(summary.text.includes(prior.text) && summary.text.endsWith(current.text));
+    assert.deepEqual(summary.material_notice_offsets, [summary.text.indexOf(own) + own.length, summary.text.lastIndexOf(MATERIALS_NOTICE.body)]);
+    for (const at of summary.material_notice_offsets!) assert.equal(summary.text.slice(at).split("\n")[0], MATERIALS_NOTICE.body);
+  }
 });

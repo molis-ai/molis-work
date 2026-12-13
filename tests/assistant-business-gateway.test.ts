@@ -550,7 +550,7 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
   const reason = `这项能力已被关闭，不要保存🟢${"原因说明".repeat(600)}`;
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "held" } } }),
-    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply(undefined, "这项能力已被关闭，没有保存。"); },
+    () => reply(undefined, "这项能力已被关闭，没有保存。"),
   ]);
   try {
     const sent = await f.service.send({ text: "save held", request_id: "req-00000021" }, { project_ref: f.project });
@@ -570,7 +570,8 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
     assert.deepEqual(f.queue.receipt(original.review_id)?.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.queue.receipt(original.review_id)?.status, "rejected");
     assert.equal(f.queue.receipt(original.review_id)?.note, reason);
-    for (const id of ["review.revise", "review.declined", "untrusted-materials"]) {
+    assert.equal(JSON.stringify(f.requests[1].messages).split(reason).length - 1, 1);
+    for (const id of ["review.revise", "untrusted-materials"]) {
       const receipts = homePrompts(f.home).uses(`system:agent-host/${id}`);
       assert.equal(receipts.length, 1, id);
       assert.ok(!JSON.stringify(receipts).includes(reason));
@@ -823,21 +824,31 @@ test("a round that reaches its step limit stops there, keeps what it did, says s
   } finally { await f.close(); }
 });
 
-test("the person's 拒绝 reaches the round as theirs, with their reason, and nothing runs", { timeout: 60_000 }, async t => {
+for (const note of ["先别存", undefined]) test(`the person's 拒绝 reaches only the current round once, ${note ? "with" : "without"} a reason, and nothing runs`, { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "no" } } }),
-    body => {
-      const event = roundEvent(JSON.stringify(body));
-      assert.equal(event.source, "review-rejected"); assert.equal(event.reason, "先别存");
-      assert.ok(event.review_id); assert.doesNotMatch(JSON.stringify(body.system), /先别存/);
-      return reply(undefined, "好的，没有保存。");
-    },
+    () => reply(undefined, "好的，没有保存。"),
   ]);
   try {
     const sent = await f.service.send({ text: "save no", request_id: "req-00000028" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
-    await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "reject", note: "先别存" });
+    await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "reject", note });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["completed", "failed"].includes(v.work.state) ? v : undefined; }, "end");
+    const next = f.requests[1];
+    const event = roundEvent(JSON.stringify(next), "HOST");
+    assert.ok(event);
+    assert.equal(event.source, "review-rejected");
+    assert.deepEqual(event.target, { tool: "change-capability", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
+    assert.equal(event.reason, note ?? null);
+    assert.equal(event.review_id, held.reviews[0]!.review_id);
+    assert.doesNotMatch(JSON.stringify(next.system), /先别存/);
+    assert.equal(JSON.stringify(next.messages).split("先别存").length - 1, note ? 1 : 0);
+    assert.equal(JSON.stringify(next.messages).split(event.review_id).length - 1, 1);
+    const work = f.store.get("web-user", sent.work.work_id);
+    const session = await f.adapter.readSession({ session_id: work.session_id!, runtime_id: "prologue" });
+    assert.deepEqual(session.queued_inputs, []);
+    assert.equal(homePrompts(f.home).uses("system:agent-host/review.revise").length, 1);
+    assert.equal(f.requests.length, 2, "one continuation, no provider retry");
     assert.equal(done.rounds[0]!.activity.find(item => item.verb === "change")?.reason, "declined");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
   } finally { await f.close(); }

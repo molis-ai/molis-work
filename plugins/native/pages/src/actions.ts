@@ -96,15 +96,15 @@ const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJEC
 export const pagesActions = {
   presentation: pagesPresentationValues,
   /** One document's current text, version and links, by the shared subject protocol (the Assistant, Home, references). */
-  subject: withAction(defineSubjectContextAction("pages.subject.read", PAGES_SUBJECT_KIND, "文档", read), { execution: { cost: "none" } }),
-  folderSubject: withAction(defineSubjectContextAction("pages.folders.get", PAGES_FOLDER_KIND, "文件夹", read), { execution: { cost: "none" } }),
-  generationSubject: withAction(defineSubjectContextAction("pages.generations.subject", PAGES_GENERATION_KIND, "文稿生成记录", read), { execution: { cost: "none" } }),
+  subject: withAction(defineSubjectContextAction("pages.subject.read", PAGES_SUBJECT_KIND, "document", read), { execution: { cost: "none" } }),
+  folderSubject: withAction(defineSubjectContextAction("pages.folders.get", PAGES_FOLDER_KIND, "folder", read), { execution: { cost: "none" } }),
+  generationSubject: withAction(defineSubjectContextAction("pages.generations.subject", PAGES_GENERATION_KIND, "document generation record", read), { execution: { cost: "none" } }),
   /** What can be done with part of a document; preparing reads and writes nothing (specs/archive/contextual-interaction §5.1). */
   fragmentOffers: defineFragmentOffersAction("pages.fragment.offers", [PAGES_SUBJECT_KIND], "文档片段可以做的事", read, PAGES_FRAGMENT_CHOICES),
   /** The input of 「存为文档」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `create`. */
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
-  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "文档", read)),
+  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "documents", read)),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
   fileEntries: defineFileEntriesAction("pages.files.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID }], "Pages 文档", read),
   /** The document as Markdown, the same conversion Pages uses when it hands a page to another plugin. */

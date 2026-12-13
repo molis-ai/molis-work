@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -334,10 +335,10 @@ test("surface access and notices follow this round's actual attachment on the SD
   for (const id of [...receipts[2]!, ...receipts[4]!]) assert.ok(!receipts[0]!.includes(id));
 });
 
-for (const outcome of ["identity", "scope", "observation", "failure", "refused", "partial"] as const)
+for (const outcome of ["identity", "scope", "observation", "denied", "failure", "refused", "partial"] as const)
 test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK conversation`, { timeout: 45_000 }, async t => {
   const detail = "只给本机看的诊断。PRIVATE_DRIVER_DETAIL";
-  const cannotObserve = outcome === "identity" || outcome === "scope" || outcome === "observation";
+  const cannotObserve = outcome === "identity" || outcome === "scope" || outcome === "observation" || outcome === "denied";
   const name = "Save As 保存", nodes = ["AXButton", "AXMenuItem"].map((role, i) => ({
     role, name, depth: 0, frame: [10 + i * 40, 10, 30, 20] as const,
   }));
@@ -348,6 +349,7 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
     async identity() { if (outcome === "identity") throw new Error(detail); return "window"; },
     async scope() { if (outcome === "scope") throw new Error(detail); return "io.fixture.app"; },
     async observe() {
+      if (outcome === "denied") throw new ActionError("actions.forbidden", detail);
       if (outcome === "observation") throw new Error(detail);
       return new TextEncoder().encode(nodes.map(({ role, name }, i) => `[${i + 1}] ${role} ${JSON.stringify(name)}`).join("\n"));
     },
@@ -405,10 +407,14 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
   assert.ok(!JSON.stringify(requests).includes("PRIVATE_DRIVER_DETAIL"), "the raw driver explanation reached the model");
   const result = JSON.stringify(requests.at(-1)!.messages.at(-1));
   const failure = register.inForce("system:computer", "surface.failure");
-  const refused = outcome === "refused" || outcome === "partial";
-  assert.equal(result.includes(failure.body), !refused);
+  const denied = register.inForce("system:computer", "surface.denied");
+  const unknown = outcome !== "refused" && outcome !== "partial" && outcome !== "denied";
+  assert.equal(result.includes(failure.body), unknown);
+  assert.equal(result.includes(denied.body), outcome === "denied");
   const usages = register.uses(failure.use.key);
-  assert.equal(usages.length, refused ? 0 : 1);
+  assert.equal(usages.length, unknown ? 1 : 0);
+  const refusals = register.uses(denied.use.key);
+  assert.equal(refusals.length, outcome === "denied" ? 1 : 0);
   if (outcome === "partial") {
     assert.equal(view.activity.at(-1)?.name, "surface-act");
     assert.equal(view.activity.filter(item => item.name === "surface-act").length, 1);
@@ -417,6 +423,9 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
     assert.ok(result.includes("person-present"));
     assert.ok(!result.includes("reconcile-required"));
     assert.ok(result.includes("0 action(s) performed"));
+  } else if (outcome === "denied") {
+    assert.ok(result.includes("EFFECT_NOT_AUTHORIZED"));
+    assert.equal(refusals[0]!.call_id, register.uses("system:computer/desktop")[0]!.call_id);
   } else {
     assert.equal(usages[0]!.call_id, register.uses("system:computer/desktop")[0]!.call_id);
     if (outcome === "failure") assert.ok(result.includes("failed") || result.includes("reconcile-required"));

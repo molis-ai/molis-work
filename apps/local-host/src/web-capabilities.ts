@@ -1,3 +1,4 @@
+import { activeLocale, currentLocale, WEB_LOCALES } from "./web-locale.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -61,8 +62,12 @@ export async function capabilitiesView(options: {
     const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, provider_id: selected.provider.provider_id } })
       .catch((error: unknown) => ({ usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable")] })) as ActionUsagesResult : undefined;
     const projectReaders = await projectActionLocaleReaders(host, reference);
-    const words = resolveActionLibraryWords(actions, { host, projectReaders });
-    return { ...model, actions, selected, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
+    const locale = activeLocale() ?? currentLocale();
+    const words = resolveActionLibraryWords(actions, { host, projectReaders, locale });
+    // A name copied in another language must still find the same installed action.
+    const otherNames = model.query.trim() ? WEB_LOCALES.filter(tag => tag !== locale)
+      .map(tag => resolveActionLibraryWords(actions, { host, projectReaders, locale: tag }).titles) : [];
+    return { ...model, actions, selected, library_names: otherNames, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
       ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
       ...(selected?.action.kind === "judgment" ? {

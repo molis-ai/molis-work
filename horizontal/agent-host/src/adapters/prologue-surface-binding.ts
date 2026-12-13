@@ -1,9 +1,9 @@
 import type { ExactRef, Runtime, UiAction, UiExpectedTarget, UiSurface } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { SURFACE_FAILURE } from "../surface-prompts.js";
+import { SURFACE_DENIED, SURFACE_FAILURE } from "../surface-prompts.js";
 import { toolReply } from "../tool-prompts.js";
 import { createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf } from "@prologue/sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction, HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget, HostSurfacePointerTarget, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { agentErrors } from "../errors.js";
@@ -91,6 +91,9 @@ export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], drive
     catch (error) {
       const failure = refusal(error);
       if (surfaceRefusalOf(failure) || isPrologueError(failure)) throw failure;
+      if (failure instanceof ActionError && failure.code === "actions.forbidden") {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(SURFACE_DENIED, selectPrompt));
+      }
       throw createPrologueError("HOST_RESPONSE_INVALID", toolReply(SURFACE_FAILURE, selectPrompt));
     }
   };

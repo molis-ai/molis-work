@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { outlineDocumentKey, type OutlineDocument } from "../contract.js";
-import { DEFAULT_PAGE_SIZE } from "../pagination.js";
+import type { OutlineDocument } from "../contract.js";
+import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../pagination.js";
 import { pagePath } from "./directory.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Failure, OutlineAttempt, Ppt, PptPage } from "./types.js";

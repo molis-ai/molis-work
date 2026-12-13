@@ -4,8 +4,8 @@ import type { CogniaStore } from "./store.js";
 import { COGNIA_PLUGIN_ID, cogniaErrors, type Material } from "./types.js";
 
 const searchKinds = [{ kind: "cognia_material", title: "资料", surface: COGNIA_PLUGIN_ID }];
-const subjectReader = defineSubjectContextAction("cognia.subject.read", "cognia_material", "Cognia 资料", ["cognia:read"], "project");
-const entries = defineSearchEntriesAction("cognia.search.entries", searchKinds, "Cognia 资料", ["cognia:read"], "project");
+const subjectReader = defineSubjectContextAction("cognia.subject.read", "cognia_material", "Cognia material", ["cognia:read"], "project");
+const entries = defineSearchEntriesAction("cognia.search.entries", searchKinds, "Cognia materials", ["cognia:read"], "project");
 
 /** Cognia's part in the system search: the person's imported knowledge (not attachments), in the partition it is enabled in. */
 export const cogniaSearchActions = {

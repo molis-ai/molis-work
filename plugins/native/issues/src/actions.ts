@@ -30,7 +30,7 @@ const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消�
 const naming = (permission: string) => ({ permissions: [permission, "model:invoke"], scheduling: "concurrent" as const, execution: { cost: "metered" as const } });
 const question = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1 } });
 const issueResult = { id: "id", revision: "version" };
-const subjectReader = defineSubjectContextAction("issues.subject.read", "issue", "问题", ["issues:read"]);
+const subjectReader = defineSubjectContextAction("issues.subject.read", "issue", "issue", ["issues:read"]);
 const subject: typeof subjectReader = { ...subjectReader, action: { ...subjectReader.action, audiences: ["user"], execution: { cost: "none" } } };
 const nameDraft = action<IssueNamed>()("name_draft", "整理并保存录入的问题", "Use the configured text model to name and classify a draft. Save once when both are available. Otherwise return a follow-up question or a title for the person to classify.", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue: createdIssue }), question, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...naming("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" } });
 // Writes nothing, but a metered model call is not a query that may be replayed or run where no cost is allowed: a command whose effect is read, as pages.ai is.

@@ -32,7 +32,9 @@ export const SURFACE_READONLY = internalPrompt("system:computer", "surface.read-
 export const SURFACE_UNAVAILABLE = internalPrompt("system:computer", "surface.unavailable",
   "Surface control is unavailable this round. Do not assume access.");
 
+export const SURFACE_DENIED = internalPrompt("system:computer", "surface.denied",
+  "Access to this surface is denied. Stop. Do not try another route or ask again. Tell the person which step was blocked.");
 export const SURFACE_FAILURE = internalPrompt("system:computer", "surface.failure",
   "The driver could not confirm the result. Do not repeat an action automatically. Check the current target and outcome only while authorized. If uncertain, stop and tell the person.");
 
-export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_BUSY, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_FAILURE];
+export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_BUSY, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE];

@@ -6,7 +6,7 @@ import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoIte
 import type { TodoAccess, TodoStore } from "./store.js";
 import { todoErrors } from "./error.js";
 
-const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "待办", ["todo:read"]);
+const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "task", ["todo:read"]);
 // The unified input's ＋ (unified-input-voice K5): a todo picked there goes with the words as a reference, read again by
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
@@ -16,7 +16,7 @@ const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
 
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PLUGIN_ID, glyph: "check" }], "tasks", ["todo:read"]);
 /** The source and its refresh policy are declared on the listing action (`search_source`). */
 const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } };
 

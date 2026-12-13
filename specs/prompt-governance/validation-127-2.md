@@ -60,6 +60,15 @@
 - 另用隔离 Home 的临时观察器，在正式记账之后读取登记键、正文版本和调用编号摘要。按各版通过的测试与交接版默认正文指纹核对，379 个键中 294 个采到样本，40 个采到改写。另 84 个工具分支和 `coding-ending-review` 没有本轮匹配样本。它们的声明、组合点和运行时记账仍可追溯。样本含隔离替身和本地 SDK 回环。没有用假调用补齐计数。
 - 本人输入、材料和诊断字符不用于推断按钮选择。Inbox 的 `compose`、`verify` 和 Pages 的 `synthesize` 只用于未编辑的预填。输入过文字后保存原文，恢复时沿用该要求。真人使用、真实电脑控制和付费模型效果需另验。
 
+### #3135 首轮远端回归后的复查
+
+- [PR CI](https://github.com/molis-ai/molis-work/actions/runs/49137648015) 与 [Full](https://github.com/molis-ai/molis-work/actions/runs/49137148787) 首轮都失败。Full 的 14 个分片里 9 个报错，跨两次检查去重后共 17 份失败或超时。当前草稿的修正复验以新提交的日志为准，首轮结果保留。
+- 从合同包所有公开入口装载了 291 个动作。`action-catalog-wording` 同时检查仅本人或插件能用的动作，并实际从三语宿主读取目录、解析能力库、比对 SDK 的注册与权限。`agent.delegations.prepare` 可供模型查看候选。保存、收窄、撤销、核对停止结果和调整权限方式仍限本人。场景只有草稿读取与保存给模型。`blueprints.packs.save` 是公开的个人场景包约定，当前场景服务尚未绑定，不能据声明认定它已执行。见 `blueprint-adoption-contract` 和 `blueprint-adoption-service`。
+- 工具标题和说明分开核验。按提供者和动作精确取展示词条，切成英文或日文后仍能用中文操作名搜索。同一项目宿主在三种界面下给 SDK 的 612 个目录工具相同，个人空间为 142 个，另各有建议工具。显示用对象种类、原对象名称、界面反馈与本人自写内容不作批量替换。
+- 网站访问被明确禁止时，驱动以 `actions.forbidden` 拒绝。宿主把登记的 `system:computer/surface.denied` 和 `EFFECT_NOT_AUTHORIZED` 交给模型，被禁页面不被读取。驱动结果未知和部分执行仍按各自的核对路径处理。`work-policies` 还核对拒绝说明确实随请求发出并计一次，驱动诊断没有进入模型。加入这条后本地复查共 380 个登记键，前文的 379 为首轮检出。
+- 恢复、角色、压缩、图片和失败记账测试改用真实声明与材料结构。Coding 的 HTTP 测试从四份方法文件核对重启后的节选，夹具关闭本次扩展进程和数据库。PPT 的排序键留在内部，收件箱使用公共输入框自适应。`workbench-language`、`visual-compare`、`inbox-pages-recovery` 和 `ppt-outline` 在隔离测试浏览器合计 19 项通过。
+- 修正后 `pnpm t1` 构建通过。受影响测试 1,458 份预计 403 分钟，在本地启动前由时长限制拒绝。健康、依赖边界、lint、敏感信息检查另跑通过。未在本地启动 Full，未改变验证规则。
+
 ## 2b 按插件交接
 
 每个插件先独立复查、提交，最后统一送测。下表在原有登记和工具权限上验消费端。除 Agent 角色及场景规则外，插件以 Manifest 和包内正文向宿主声明。宿主通过 `plugin-instructions.ts` 校验当前实例，按 UUID 与提示词键取生效改写。插件通过 `PluginModelClient.complete` 或已登记的 Agent 动作发送。模型接收的资料不决定执行权限。

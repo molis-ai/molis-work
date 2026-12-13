@@ -73,8 +73,8 @@ export const observationHoldActions = {
     capability_id: "observation.holds.put",
     operation: "command",
     action: {
-      title: "登记评测样本留存",
-      description: "为评测样本登记工作记录与证据快照留存，豁免自动到期与手动清理；项目删除与插件清除仍优先",
+      title: "Retain evaluation evidence",
+      description: "Protect sample records and evidence snapshots from expiration and manual cleanup. Project deletion and plugin erasure still take precedence.",
       kind: "operation",
       scope: "home",
       effect: "local_write",
@@ -105,8 +105,8 @@ export const observationHoldActions = {
     capability_id: "observation.holds.release",
     operation: "command",
     action: {
-      title: "释放评测样本留存",
-      description: "释放已登记的评测样本留存，使关联工作记录回到常规保留期与清理范围",
+      title: "Release evaluation evidence",
+      description: "Release the sample hold and return linked work records to the normal retention and cleanup rules.",
       kind: "operation",
       scope: "home",
       effect: "local_write",
@@ -133,8 +133,8 @@ export const observationHoldActions = {
     capability_id: "observation.holds.list",
     operation: "query",
     action: {
-      title: "查看评测样本留存",
-      description: "查看当前登记的评测样本留存、覆盖记录数与占用空间",
+      title: "View evaluation holds",
+      description: "Show active evaluation holds, covered record counts and space used.",
       kind: "query",
       scope: "home",
       effect: "read",

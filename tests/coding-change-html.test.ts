@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, runWithLocale, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, runWithLocale, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { gitActions, type WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
@@ -12,7 +12,7 @@ import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actio
 import { compareRunChangeSet, DIFF_LABELS } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff, unifiedPatch } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { closeCodingProject, codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { fakeIntegrationResults, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
@@ -47,7 +47,8 @@ function hostIntegration(file: IntegrationBody["files"][number], locale: ActionL
 test("SCC-04 PG062-09: Coding's change reader and integration preview draw their own markup and patch, as the Host drew them, in the page's language", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-change-html-")), path = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(root, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(path), library = codingLibrary(root, DEMO_PROJECT_ID);
+  const { sessions } = library;
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: "2026-10-23T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-23T00:00:00Z");
   const ref = { session_id: "sdk", run_id: "r" };
@@ -132,15 +133,15 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       assert.match(integration.files[0]!.diff_html!, /new &lt;b&gt;/);
     }
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true });
+    await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);
   }
 });
 
 test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modified and refuses create-then-delete contradiction", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-change-html-del-")), path = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(root, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(path), library = codingLibrary(root, DEMO_PROJECT_ID);
+  const { sessions } = library;
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: "2026-11-22T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-11-22T00:00:00Z");
   const ref = { session_id: "sdk", run_id: "r" };
@@ -195,7 +196,6 @@ test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modif
     assert.doesNotMatch(gone.html, /这个文件是新建的/);
     assert.equal(gone.patch, "--- a/gone.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-v0\n");
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true });
+    await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);
   }
 });

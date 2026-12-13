@@ -23,7 +23,7 @@ const selection = { selected: nullable(record), requested: nullable(reference), 
 const browser = object({ versions: array(record), ...selection });
 const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } });
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
-const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
+const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "pinned artifact", read);
 export interface ArtifactImportResult { version_uuid: string; artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean }
@@ -43,7 +43,7 @@ const bindInput = object({ reference, plugin_id: id, port: id, restore: { type: 
 const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plugin_title: text, port: text,
   source: { enum: ["this", "another-version", "plugin", "none"] }, source_title: nullable(text) })) });
 /** System search: the newest available version of each Artifact, by title and the text inside its payload. */
-const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "项目成果", read);
+const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "project artifacts", read);
 /** The side panel's file tab (specs/archive/side-panel): the newest available version of each Artifact; previews read `subject`. */
 const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts" }], "项目成果", read);
 /**
@@ -69,7 +69,7 @@ function payloadText(value: unknown, title: string, fields: ReadonlySet<string>,
 }
 export const artifactsActions = {
   /** An imported file as the 成果库 and side panel show it (artifact-positioning A4): its text, or its original bytes. */
-  preview: defineArtifactPreviewAction("artifacts.documents.preview", "导入的文件", read),
+  preview: defineArtifactPreviewAction("artifacts.documents.preview", "imported file", read),
   subject,
   searchEntries,
   fileEntries,

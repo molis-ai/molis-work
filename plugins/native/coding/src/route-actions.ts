@@ -167,12 +167,12 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.subject-state": entry({ ...subjectState, action: { ...subjectState.action,
         input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_STATE_TYPE, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA } }, {
     toInput: request => ({ subject_id: request.params.sessionId }), toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: {}, body: {} }) }),
-  "coding.subject": entry(withActionText(defineSubjectContextAction("coding.subject.read", "coding_session", "编码会话", ["artifact:read"]),
+  "coding.subject": entry(withActionText(defineSubjectContextAction("coding.subject.read", "coding_session", "coding session", ["artifact:read"]),
       "Read a coding session's title, status, and summary for references and assistant context.", "coding.action.subject-read.title", "coding.action.subject-read.description"), {
     toInput: request => ({ subject_id: request.params.sessionId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   // System search: every session of the project by version; its text is read back through `coding.subject`.
-  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: CODING_PLUGIN_ID, glyph: "code" }], "编码会话", ["artifact:read"]),
+  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: CODING_PLUGIN_ID, glyph: "code" }], "coding sessions", ["artifact:read"]),
       "List versioned coding session index entries for this project. Full content is read separately.", "coding.action.search-entries.title", "coding.action.search-entries.description"), {
     toInput: request => ({ cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null, limit: Number(request.query.limit ?? 500) }),
     toRequest: input => ({ method: "GET", params: {}, query: query(input, ["cursor", "limit"]), body: {} }) }),

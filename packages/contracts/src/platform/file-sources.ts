@@ -124,7 +124,7 @@ export interface ArtifactPreviewInput { artifact: ArtifactVersionRecord }
 
 export function defineArtifactPreviewAction(capabilityId: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPreviewInput, FileContent> {
   return { capability_id: capabilityId, operation: "query", action: {
-    title: `预览${typeTitle}`, description: `把一版${typeTitle}转成可读的文件，供成果库与侧栏预览、工作流从这一版起步；不修改数据。`,
+    title: `Preview · ${typeTitle}`, description: "Render this version as a readable file for the artifact library, sidebar preview or a workflow starting from this version. Do not change any data.",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"],
     permissions: [...permissions], subject_kinds: ["artifact"],
     input_type: ARTIFACT_PREVIEW_INPUT_TYPE, output_type: ARTIFACT_PREVIEW_OUTPUT_TYPE,

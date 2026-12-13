@@ -180,7 +180,7 @@ export const overviewReadAction = {
   capability_id: "overview.read", operation: "query",
   action: {
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
-    title: "读取跨项目总览",
+    title: "Read a cross-project overview",
     description: "Read summaries of to-dos, calendar, notifications, briefs, background tasks and scheduled runs across projects and personal space. The person can see all. Their assistant sees only spaces the person enabled and selected in personal space settings. Never include originals or attachments.",
     input_schema: inputSchemaFor<OverviewReadRequest>()({
       type: "object",

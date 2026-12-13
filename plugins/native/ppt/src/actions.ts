@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { comparePageKeys, pageFields, pageResult, pageWindow, finishPage } from "./pagination.js";
+import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow, finishPage } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
@@ -9,7 +9,7 @@ import { ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAu
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, outlineDocumentKey, type OutlineDocument, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, type OutlineDocument, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
 import { createInput, id, identity, text, updateInput, version, color, outlineSlide, slideFields } from "./action-schema.js";
 import { fixedDeckContent, type PptStore, type PptStores } from "./store.js";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";

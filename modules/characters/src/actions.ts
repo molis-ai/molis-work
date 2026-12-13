@@ -70,8 +70,8 @@ export const charactersActions = {
       // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).
       folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), [], LOCAL),
   /** System search: the person's Characters (not deleted) by title and how they work. */
-  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "角色", []),
-  subject: defineSubjectContextAction("characters.subject.read", "character", "角色", []),
+  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "characters", []),
+  subject: defineSubjectContextAction("characters.subject.read", "character", "character", []),
 };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */

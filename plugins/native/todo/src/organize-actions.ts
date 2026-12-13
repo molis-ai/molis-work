@@ -43,7 +43,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [TODO_BATCH_SUBJECT_KIND], input_schema: input, output_schema: output, ...extra });
 const READ = ["todo:read"], WRITE = ["todo:read", "todo:write"];
 
-const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_BATCH_SUBJECT_KIND, "整理结果", ["todo:read"]);
+const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_BATCH_SUBJECT_KIND, "task organization result", ["todo:read"]);
 
 export const todoOrganizeActions = {
   extract: define<{ batch: TodoBatch; replayed: boolean }>()(

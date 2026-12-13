@@ -120,7 +120,7 @@ export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
 export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
 
 export function defineBackgroundTasksAction(capabilityId: string, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "List background tasks in this project that are running or waiting for the person. Used by the background tasks panel, work line and home title bar. Read only. Never run a task action.",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions, subject_kinds: kinds,
     input_type: BACKGROUND_TASKS_INPUT_TYPE, output_type: BACKGROUND_TASKS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };

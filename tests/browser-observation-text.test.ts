@@ -109,7 +109,8 @@ test("viewport and page previews mark omissions and page their frozen text in th
   assert.ok((sample + await readAll(offset => read(wholePage.id, offset), wholePage.offset)).endsWith(article));
   assert.equal(f.frames.length, before, "continuation reads the capture without refreshing the live page");
   f.block(true);
-  await assert.rejects(read(wholePage.id, 0), { code: "browser.load_failed" });
+  await assert.rejects(read(wholePage.id, 0), { code: "actions.forbidden" });
+  assert.equal(f.frames.length, before, "the blocked site was not queried again");
   f.block(false);
   f.page.setControl({ mode: "taken-over", work_id: "reader", activity: null });
   f.page.setControl({ mode: "person", work_id: null, activity: null });

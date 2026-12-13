@@ -36,13 +36,13 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof ty
  * clipboard action, so it is its own source open to `user` only: no Agent, workflow or external client finds it.
  */
 const entries = defineSearchEntriesAction("shelf.search.entries", 
-  [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }], "置物架材料", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+  [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
 export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 
-  [{ kind: "shelf_clip", title: "剪贴板", surface: SHELF_PLUGIN_ID }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
+  [{ kind: "shelf_clip", title: "剪贴板", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
-const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
+const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "Shelf material", ["shelf:read"], "home");
 export const shelfSubjectAction = withActionText(
   { ...reader, action: { ...reader.action, ...sharedRead } },
   "subject-read",

@@ -198,7 +198,7 @@ export const materialsActions = {
   open: {
     capability_id: "materials.open",
     operation: "command",
-    action: { title: "打开资料", description: "有界读取项目文件夹里的一个文本文件，记下阅读位置；文件夹可列出时，同时把它作为文件集合交给接了「资料」输出的插件",
+    action: { title: "Open project material", description: "Read a text file within the project folder's limits and save the reading position. When the folder can be listed, also offer its files as a collection to plugins connected to the materials output.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"],
       input_schema: inputSchemaFor<MaterialsOpenInput>()(closed({ workspace_id: { type: "string", minLength: 1 }, path: filePath })),
@@ -207,7 +207,7 @@ export const materialsActions = {
   capture: {
     capability_id: "materials.capture",
     operation: "command",
-    action: { title: "固定资料", description: "重新读取并核对看过的指纹，把全文或一段选区固定成过程项并返回它的引用；给了 port 时同一次提交交到这个输出；不改原文件",
+    action: { title: "Pin project material", description: "Recheck the fingerprint and pin the whole text or selection as a work item. Return its reference and, if a port is provided, deliver it there in the same commit. Leave the source file unchanged.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"],
       input_schema: inputSchemaFor<MaterialsCaptureInput>()({ ...closed({ workspace_id: { type: "string", minLength: 1 }, path: filePath, fingerprint: { type: "string", minLength: 1 },
@@ -217,7 +217,7 @@ export const materialsActions = {
   read: {
     capability_id: "materials.read",
     operation: "query",
-    action: { title: "读取资料引用", description: "Resolve a material reference under the caller's current authority. Use head to verify its target or text to include content. Deny without disclosing data if unreadable. Pinned artifact versions also require artifact:read or the plugin equivalent artifacts:read.",
+    action: { title: "Read a material reference", description: "Resolve a material reference under the caller's current authority. Use head to verify its target or text to include content. Deny without disclosing data if unreadable. Pinned artifact versions also require artifact:read or the plugin equivalent artifacts:read.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       input_schema: inputSchemaFor<MaterialsReadInput>()(closed({ ref: MATERIAL_REF_SCHEMA, mode: { enum: ["head", "text"] }, cursor: cursorShape }, ["ref", "mode"])),
       output_schema: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" }, read_revision: { type: "string", minLength: 1 }, comparable: { type: "boolean" },
@@ -228,7 +228,7 @@ export const materialsActions = {
   position: {
     capability_id: "materials.position",
     operation: "query",
-    action: { title: "上次阅读位置", description: "读取调用的人在当前项目里上次打开的文件；那个文件夹已不在项目里时为空；只读",
+    action: { title: "Read the last reading position", description: "Read the last file this person opened in this project. Return no file if the folder has left the project. Do not write anything.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["project"], ...materialsReading,
       input_schema: inputSchemaFor<Record<string, never>>()(closed({})),
       output_schema: closed({ position: nullable(closed({ workspace_id: { type: "string", minLength: 1 }, path: filePath })) }),
@@ -237,7 +237,7 @@ export const materialsActions = {
   pinned: {
     capability_id: "materials.pinned",
     operation: "query",
-    action: { title: "固定资料的出处", description: "Read a platform-pinned snapshot or selection by process item ID and version, with complete reference, title and summary. Return empty without a path if missing, not pinned by platform materials or owned by someone else. Read only.",
+    action: { title: "View a pinned source", description: "Read a platform-pinned snapshot or selection by process item ID and version, with complete reference, title and summary. Return empty without a path if missing, not pinned by platform materials or owned by someone else. Read only.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["file"], ...materialsReading,
       input_schema: inputSchemaFor<MaterialsPinnedInput>()(closed({ versions: { type: "array", minItems: 1, items: version } })),
       output_schema: closed({ items: { type: "array", items: closed({ version, ref: nullable(MATERIAL_REF_SCHEMA), title: nullable({ type: "string" }), read_revision: nullable({ type: "string" }) }) } }),
@@ -254,8 +254,8 @@ export const MATERIALS_SURFACE = "materials";
 const projectFileKinds = [{ kind: WORKSPACE_FILE_SUBJECT_KIND, title: "项目文件夹里的文件", surface: MATERIALS_SURFACE }];
 const readingFolders = <Definition extends ActionDefinition>(definition: Definition): Definition => ({ ...definition, action: { ...definition.action, ...materialsReading } });
 export const materialsFileSource = {
-  entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", projectFileKinds, "项目文件夹", [])),
-  content: /* @__PURE__ */ readingFolders(defineFileContentAction("materials.files.content", projectFileKinds, "项目文件夹", [])),
+  entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", projectFileKinds, "List project folder files", [])),
+  content: /* @__PURE__ */ readingFolders(defineFileContentAction("materials.files.content", projectFileKinds, "Read a project folder file", [])),
   /** The one reader of a project-folder file's context (`isSubjectReader`): what Placement and the other subject readers find for `workspace_file`. */
-  subject: /* @__PURE__ */ readingFolders(defineSubjectContextAction("materials.subject.read", WORKSPACE_FILE_SUBJECT_KIND, "项目文件夹里的文件", [])),
+  subject: /* @__PURE__ */ readingFolders(defineSubjectContextAction("materials.subject.read", WORKSPACE_FILE_SUBJECT_KIND, "project file", [])),
 };

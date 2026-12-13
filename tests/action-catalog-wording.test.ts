@@ -1,3 +1,5 @@
+import { agentDelegationActions, AGENT_DELEGATIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { blueprintActions, BLUEPRINTS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -65,6 +67,60 @@ test("Assistant actions keep their SDK registration and access in every language
   for (const [id, row] of found) byTitle.set(row.title, [...(byTitle.get(row.title) ?? []), id]);
   const duplicated = Object.fromEntries([...byTitle].filter(([, ids]) => ids.length > 1));
   assert.deepEqual(duplicated, {}, "two actions with one title cannot be told apart in a search result");
+});
+
+// Some operations are deliberately visible only to a person or plugin. The Assistant's directory alone misses those.
+test("published action contracts use English defaults even outside the model directory", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../packages/contracts/package.json", import.meta.url), "utf8"));
+  const seen = new Set<object>(), ids = new Set<string>();
+  function inspect(value: unknown) {
+    if (!value || typeof value !== "object" || seen.has(value)) return;
+    seen.add(value);
+    if ("capability_id" in value && typeof value.capability_id === "string" && "operation" in value && "action" in value) {
+      const { title, description, input_schema } = value.action as { title: string; description: string; input_schema: unknown };
+      assert.match(title, /[a-zA-Z]/, value.capability_id);
+      assert.match(description, /[a-zA-Z]/, value.capability_id);
+      assert.doesNotMatch(JSON.stringify([title, description, input_schema]), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, value.capability_id);
+      ids.add(value.capability_id);
+      return;
+    }
+    for (const child of Object.values(value)) inspect(child);
+  }
+  for (const path of Object.keys(manifest.exports)) inspect(await import(manifest.name + path.slice(1)));
+  for (const { capability_id } of [...Object.values(blueprintActions), ...Object.values(agentDelegationActions)]) {
+    assert.ok(ids.has(capability_id), capability_id);
+  }
+});
+
+test("scenario adoption and work permissions keep human actions out of the model across languages", async t => {
+  const home = await openTestHome(t);
+  const project = await home.createProject("Scenario and delegation", []);
+  const grants = new Map<string, string>();
+  const declaration = [blueprintActions.draftRead, blueprintActions.draftSave, agentDelegationActions.prepare];
+  const providers = new Set<string>([BLUEPRINTS_PROVIDER_ID, AGENT_DELEGATIONS_PROVIDER_ID]);
+  const expected = declaration.map(entry => entry.capability_id).sort();
+  const query = new URLSearchParams({ project: project.project_id, q: "保存工作权限" });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const agent = await runWithLocale(locale, () => home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id,
+      audience: "agent", principal: { kind: "assistant" }, permissions: [], locale }, project.reference));
+    const found = agent.filter(view => providers.has(view.provider.provider_id));
+    assert.deepEqual(found.map(view => view.capability_id).sort(), expected);
+    for (const view of found) {
+      const source = declaration.find(entry => entry.capability_id === view.capability_id)!.action;
+      assert.equal(view.action.description, source.description);
+      assert.deepEqual(view.action.permissions, source.permissions);
+      assert.equal(view.action.effect, source.effect);
+    }
+    const response = await fetch(`${home.origin}/settings/library?${query}`, { headers: { cookie: `molis_work_locale=${locale}` } });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    const id = `library-index-${AGENT_DELEGATIONS_PROVIDER_ID}:${agentDelegationActions.grant.capability_id}`;
+    const messages = JSON.parse(await readFile(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")).messages;
+    const label = messages["workbench.capability-library.system-agent-delegations--agent-delegations-grant.title"];
+    assert.ok(html.includes(`id="${id}"`) && html.includes(label), `${locale} should find the localized grant by the original title`);
+    grants.set(locale, label);
+  }
+  assert.equal(new Set(grants.values()).size, grants.size);
 });
 
 test("the assistant policy and capability library localize the same system action without changing its grant or model contract", async t => {

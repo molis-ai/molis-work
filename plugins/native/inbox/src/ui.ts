@@ -123,7 +123,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
           <p>${uiText("inbox.ui.select-original-materials-inbox-add-instructions-then-continue")}</p>
           <fieldset data-inbox-compose-materials><legend>${uiText("inbox.ui.selected-materials")}</legend></fieldset>
           <label>${uiText("inbox.ui.document-title")}<input class="mw-input" name="title" placeholder="${uiText("inbox.client.research-draft")}" autocomplete="off"></label>
-          <label>${uiText("inbox.ui.instructions")}<textarea class="mw-textarea" name="instructions" required rows="4" placeholder="${uiText("inbox.ui.example-write-ai-product-observation-separating-facts-inferences")}"></textarea></label>
+          <label>${uiText("inbox.ui.instructions")}<textarea class="mw-textarea" data-fit name="instructions" required rows="4" placeholder="${uiText("inbox.ui.example-write-ai-product-observation-separating-facts-inferences")}"></textarea></label>
           <p role="status" data-inbox-compose-status></p>
           <section data-inbox-compose-results aria-label="${uiText("inbox.ui.decision-history")}"></section>
         </div>

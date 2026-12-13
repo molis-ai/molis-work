@@ -1,3 +1,4 @@
+import { systemTextOf } from "./fixtures/prompt-body.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -298,8 +299,10 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   // Home's own background text calls (a knowledge card for a run's work record, on its kick timer) run on the Home's default
   // model by design and may land in this window on a loaded runner; their system prompt is empty, and a card may quote the
   // child's task, so the task alone would not tell them apart.
+  const reader = codingPrompts.find(prompt => prompt.prompt_id === "coding-reader");
+  assert.ok(reader?.body);
   const retryModels = providerRequests.slice(reqBefore).map(raw => JSON.parse(raw) as { model?: string; system?: unknown; messages?: unknown })
-    .filter(req => JSON.stringify(req.messages ?? "").includes("CHILD_FROZEN_MODEL") && JSON.stringify(req.system ?? "").includes("coding-reader"))
+    .filter(req => JSON.stringify(req.messages ?? "").includes("CHILD_FROZEN_MODEL") && systemTextOf(req).includes(reader.body.trim()))
     .map(req => req.model);
   assert.ok(retryModels.length >= 1 && retryModels.every(m => m === "fixture-model"), `expected frozen_model fixture-model when model_selection omitted, got ${JSON.stringify(retryModels)}`);
 });

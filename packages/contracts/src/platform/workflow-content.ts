@@ -82,7 +82,7 @@ interface WorkflowStationSpec { id: string; title: string; icon: string; create?
   /** `concurrent` for a station whose receive waits for a model (the next-step judgment) after saving: it then runs beside the project's queue. */
   receive_scheduling?: "concurrent" }
 
-const ROLE_TITLE = { list: "可交接内容", read: "读取内容", receive: "接收内容", create: "新建空白内容" } as const;
+const ROLE_TITLE = { list: "List available content", read: "Read content", receive: "Receive content", create: "Create blank content" } as const;
 const ROLE_SUMMARY = {
   list: "List all content this provider offers for workflow handoff.",
   read: "Read existing content for a workflow by its exact reference.",

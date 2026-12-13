@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
@@ -55,7 +56,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 function fakePage(decisions: ReadonlyArray<{ scope: string; decision: "allow" | "block" }>, start = "about:blank") {
   let scope = start, visits = 0, looks = 0, released = 0;
   const done: HostSurfaceAction[] = [];
-  const refuse = () => { if (decisions.some(row => row.scope === scope && row.decision === "block")) throw new Error("用户禁止助理查看或操作这个网站。"); };
+  const refuse = () => { if (decisions.some(row => row.scope === scope && row.decision === "block")) throw new ActionError("actions.forbidden", "用户禁止助理查看或操作这个网站。"); };
   const driver: HostSurfaceDriver = {
     kind: "browser", project_id: "project",
     async identity() { return `${scope}#${visits}`; },
@@ -255,7 +256,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
     // Second round, on a blocked site.
     () => reply({ name: "surface-list", input: {} }),
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
-    body => { assert.match(wire(body), /forbid|禁止|denied/iu, "the model is told looking was refused"); return reply(undefined, "这个网站不能查看。"); },
+    body => { assert.match(wire(body), /EFFECT_NOT_AUTHORIZED: [^"]*denied/iu, "the model is told looking was refused"); return reply(undefined, "这个网站不能查看。"); },
   ], [{ scope: "https://example.com", decision: "allow" }, { scope: "https://blocked.test", decision: "block" }]);
   try {
     const first = await f.send("打开 example.com 点 Learn more");

@@ -410,7 +410,7 @@
     "pages.project-deletion.data": "Pages documents and folders",
     "pages.skill.meeting-notes.description": "Use to turn raw meeting notes into actionable conclusions, tasks with owners and dates, and open questions, each grounded in the source. Create a document when requested.",
     "pages.skill.meeting-notes.name": "Organize meeting notes",
-    "pages.skill.meeting-notes.when-not-to-use": "Don’t use to add tasks directly to a to-do list (use Organize to-dos), or for general non-meeting summaries.",
+    "pages.skill.meeting-notes.when-not-to-use": "Use the task organizer to add tasks directly to a list. Use this method only for meeting notes, never for general summaries.",
     "pages.skill.meeting-notes.when-to-use": "Raw meeting notes, a transcript, or personal notes need to become conclusions, tasks, and open questions.",
     "pages.star.add": "Favorite",
     "pages.star.remove": "Unfavorite",

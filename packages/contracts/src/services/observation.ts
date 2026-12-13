@@ -535,7 +535,7 @@ export const observationActions = {
   report: {
     capability_id: "observation.report",
     operation: "command",
-    action: { title: "记下工作过程", description: "把界面阶段或插件自己的事实记进本机的工作记录；只记调用方自己的事实，不改任何业务内容",
+    action: { title: "Record work activity", description: "Record interface stages or the calling plugin's own facts locally. Limit records to the caller's own activity and leave business data unchanged.",
       kind: "operation", scope: "home", effect: "local_write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationReportInput>()(objectSchema({
         facts: { type: "array", minItems: 1, items: FACT_SCHEMA } })),
@@ -547,7 +547,7 @@ export const observationActions = {
   recordsQuery: {
     capability_id: "observation.records.query",
     operation: "query",
-    action: { title: "查询工作记录", description: "Query work records by work, object, time, revision or incremental cursor. Respect purpose settings and cross-project access boundaries.",
+    action: { title: "Search work records", description: "Query work records by work, object, time, revision or incremental cursor. Respect purpose settings and cross-project access boundaries.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationQueryInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
@@ -566,7 +566,7 @@ export const observationActions = {
   evidenceGet: {
     capability_id: "observation.evidence.get",
     operation: "query",
-    action: { title: "读取工作记录证据", description: "Read an evidence snapshot or verify a reference to its owner's version by record ID. Purpose settings and cross-project access apply.",
+    action: { title: "Read evidence", description: "Read an evidence snapshot or verify a reference to its owner's version by record ID. Purpose settings and cross-project access apply.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationEvidenceGetInput>()(objectSchema({
         record_id: token,
@@ -583,7 +583,7 @@ export const observationActions = {
   evidenceList: {
     capability_id: "observation.evidence.list",
     operation: "query",
-    action: { title: "批量读取工作记录证据", description: "Read evidence snapshots or verify owner version references for a batch of record IDs. Apply purpose and project access checks to each. Reject the whole batch if any record falls outside scope.",
+    action: { title: "Read evidence in a batch", description: "Read evidence snapshots or verify owner version references for a batch of record IDs. Apply purpose and project access checks to each. Reject the whole batch if any record falls outside scope.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationEvidenceListInput>()(objectSchema({
         record_ids: { type: "array", minItems: 1, maxItems: OBSERVATION_EVIDENCE_LIST_MAX_RECORDS, items: token },
@@ -599,7 +599,7 @@ export const observationActions = {
   coverageGet: {
     capability_id: "observation.coverage.get",
     operation: "query",
-    action: { title: "查看记录覆盖与缺口", description: "Inspect collection coverage, cutoffs and gaps by entry point, plugin and background task. Distinguish inactivity from missing records.",
+    action: { title: "View recording coverage", description: "Inspect collection coverage, cutoffs and gaps by entry point, plugin and background task. Distinguish inactivity from missing records.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCoverageGetInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
@@ -627,7 +627,7 @@ export const observationActions = {
   settingsGet: {
     capability_id: "observation.settings.get",
     operation: "query",
-    action: { title: "读取工作记录设置", description: "读取工作记录的暂停状态、用途开关、自动清理期限与容量提醒线",
+    action: { title: "View work recording settings", description: "Read pause state, enabled uses, automatic retention periods and capacity warning thresholds.",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<Record<string, never>>()(objectSchema({}, [])),
       output_schema: SETTINGS_VIEW_SCHEMA },
@@ -637,7 +637,7 @@ export const observationActions = {
   settingsSet: {
     capability_id: "observation.settings.set",
     operation: "command",
-    action: { title: "更新工作记录设置", description: "暂停或继续记录、切换用途开关；期限与容量提醒线经 observation.preferences.write 保存",
+    action: { title: "Update work recording settings", description: "Pause or resume recording and toggle individual uses. Save retention and capacity warnings through observation.preferences.write.",
       kind: "operation", scope: "home", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationSettingsUpdateInput>()(objectSchema({
         paused: { type: "boolean" },
@@ -656,7 +656,7 @@ export const observationActions = {
   spaceGet: {
     capability_id: "observation.space.get",
     operation: "query",
-    action: { title: "查看工作记录占用", description: "查看工作记录与证据快照的实际占用、按记录种类与项目的分布及容量提醒状态",
+    action: { title: "View space used by work records", description: "Show actual storage used by work records and evidence snapshots, by record type and project, and the capacity warning state.",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<Record<string, never>>()(objectSchema({}, [])),
       output_schema: objectSchema({
@@ -680,7 +680,7 @@ export const observationActions = {
   cleanupPreview: {
     capability_id: "observation.cleanup.preview",
     operation: "query",
-    action: { title: "预览清理工作记录", description: "按时间范围、项目与记录种类预览将清理的条数、空间大小与对报告及评测的影响",
+    action: { title: "Preview work record cleanup", description: "Preview counts, space and impact on reports and evaluations for a time range, project and record types.",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCleanupScopeInput>()(CLEANUP_SCOPE_SCHEMA),
       output_schema: objectSchema({
@@ -702,7 +702,7 @@ export const observationActions = {
   cleanupApply: {
     capability_id: "observation.cleanup.apply",
     operation: "command",
-    action: { title: "执行清理工作记录", description: "按选定范围清理工作记录并回收不再引用的证据快照，记下到期清除缺口，不删除任何原业务内容",
+    action: { title: "Clean up work records", description: "Remove selected records and unreferenced evidence snapshots. Record gaps caused by expiration. Never remove the original business content.",
       kind: "operation", scope: "home", effect: "destructive", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCleanupScopeInput>()(CLEANUP_SCOPE_SCHEMA),
       output_schema: objectSchema({

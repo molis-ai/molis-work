@@ -14,7 +14,7 @@ export const pagesSkills: readonly PluginMethodDefinition[] = [
     tools: ["find-capabilities", "read-capability", "change-capability"],
     description: "Use to turn raw meeting notes into actionable conclusions, tasks with owners and dates, and open questions, each grounded in the source. Create a document when requested.",
     when_to_use: "Raw meeting notes, a transcript, or personal notes need to become conclusions, tasks, and open questions.",
-    when_not_to_use: "Don’t use to add tasks directly to a to-do list (use Organize to-dos), or for general non-meeting summaries.",
+    when_not_to_use: "Use the task organizer to add tasks directly to a list. Use this method only for meeting notes, never for general summaries.",
     applies_to: "assistant",
     body: methodBody("meeting-notes"),
   },

@@ -72,7 +72,7 @@ export const stateMachineActions = {
     capability_id: "state_machines.list", operation: "query",
     action: {
       kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
-      title: "列出已申报的状态机",
+      title: "List state machines",
       description: "List state machines declared by the platform and plugins in scope, including states, families and initial and terminal states. Metadata remains visible for stopped and disabled plugins. No instance data.",
       input_schema: inputSchemaFor<{ plugin_id?: string }>()({
         type: "object",
@@ -88,7 +88,7 @@ export const stateMachineActions = {
     capability_id: "state_machines.get", operation: "query",
     action: {
       kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
-      title: "读取一台状态机的申报",
+      title: "View a state machine",
       description: "Read declaration metadata by machine_id, including states, families, initial and final states and the owning plugin or platform service. No instance data.",
       input_schema: inputSchemaFor<{ machine_id: string; install_id?: string }>()({
         type: "object", required: ["machine_id"],

@@ -82,7 +82,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 ### 3.3 语言规则
 
 1. **模型侧一律英文。** 平台与官方插件写给模型的正文、固定说明、工具描述、材料声明、人设句、技能目录条目（技能名称与摘要）都用英文。英文描述里夹的中文例子一并改掉，比如 `prologue-action-gateway.ts:365`、`prologue-gateway-declared.ts:28`。
-2. **动作的模型描述和界面标题分开。** 沿用 `ActionDefinition` 的 `action.description` 说明操作、条件和后果，官方提供者用英文。`provider_id` 与 `capability_id` 一起确定执行目标。`title`、`title_text`、`description_text` 和选项的显示标签用于界面，禁止把译名写回模型描述。后台任务也沿用启动时状态查询的 `action` 和原 `job_id`，相同编号不能混报。
+2. **动作的模型描述和界面标题分开。** 沿用 `ActionDefinition` 的 `action.description` 说明操作、条件和后果，官方提供者用英文。`provider_id` 与 `capability_id` 一起确定执行目标。`title`、`title_text`、`description_text` 和选项的显示标签用于界面，禁止把译名写回模型描述。按 2026-12-13 复查补充，公共动作合同的固定英文说明也覆盖仅本人和仅插件调用的动作，含工厂函数生成的说明与参数用途。界面从现有词条读取，保留公开合同要求的非空默认标题。动作能否派发仍由既有受众、权限与效果决定。后台任务也沿用启动时状态查询的 `action` 和原 `job_id`，相同编号不能混报。
 3. **回复语言统一注入。** 用一份英文模板（「Reply in {language}.」一类），语言名从 `apps/workbench/resources/languages.json` 取，替代 `reply-language/{zh,en,ja}.md` 三份。所有 `reply_language: "follow"` 的调用都注入，包括 Agent 轮次和单次调用；放在动态区的最后，界面换语言只改最后一行，不破坏前面的缓存（守决定 67 的 Zone 拼装）。结构化抽取、目标语言已经指定的翻译配方标 `"none"`。
 4. **人设用登记过的英文职责。** 角色名、分组与用途按界面词条显示。机器编号只做查找和授权，不能充当职责。
 5. **界面照旧三语。** 提示词和技能的标题、用途、分组在界面上走三语词包。

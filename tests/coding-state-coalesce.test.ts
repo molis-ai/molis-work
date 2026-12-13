@@ -2,16 +2,16 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { PROJECT_SETTINGS_READS, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { closeCodingProject, codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 test("however many pages poll the Coding directory at once, one read runs and at most one waits; a request mid-read gets the next read", { timeout: 30_000 }, async () => {
@@ -24,7 +24,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
   await recordProjectEnabledConsentAtHome(root, project.project_id, enabledPlugins);
   const projectId = project.project_id, dbPath = project.database_path;
   await seedConfiguredModels(root); seedDemoBoard(dbPath, projectId); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(root, projectId);
+  const library = codingLibrary(root, projectId), { sessions } = library;
   for (const id of ["a", "b", "c"]) {
     await sessions.create(noEffect, { project_id: projectId, session_id: id, title: `会话 ${id}`, runtime_id: "prologue", at: new Date().toISOString() });
     await sessions.setRuntimeSession(noEffect, projectId, id, `sdk-${id}`, new Date().toISOString());
@@ -100,7 +100,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
     await state();
     assert.equal(reads, 3);
     assert.equal(sessions.stepsOf("a"), null, "polling never persists the projected steps");
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, projectId); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await closeCodingProject(server, store, root, library, projectId); }
 });
 
 // PG-054 (specs/archive/repository-anti-corruption/privileges.md): Coding names no Runtime. A new session, and the methods and MCP servers the
@@ -118,7 +118,7 @@ const PLUGIN = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 async function harness(initial: Entry[]) {
   const root = mkdtempSync(join(tmpdir(), "coding-runtime-choice-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(root, DEMO_PROJECT_ID);
+  const library = codingLibrary(root, DEMO_PROJECT_ID), { sessions } = library;
   const calls: Array<[string, unknown]> = [];
   const world = { runtimes: initial, created: 0 };
   // Reading a child's result is the Host's action (PG-035): it answers an empty view, and the call is recorded with the others.
@@ -160,7 +160,7 @@ async function harness(initial: Entry[]) {
   };
   // The arguments of each call to a capability, as the list the Host takes (a single input is a list of one).
   const made = (capability: { capability_id: string }): unknown[][] => calls.filter(([id]) => id === capability.capability_id).map(([, args]) => Array.isArray(args) ? args : [args]);
-  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
+  const close = () => closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);
   return { call, calls, made, sessions, world, close, root };
 }
 

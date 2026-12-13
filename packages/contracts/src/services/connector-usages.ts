@@ -50,7 +50,7 @@ export const CONNECTOR_USAGES_SWITCH_OUTPUT_SCHEMA = { type: "object", propertie
   required: ["switched", "refused"] };
 
 export function defineConnectorUsagesSwitchAction(id: string, title: string, permissions: readonly string[], scope: "home" | "project"): ActionDefinition<ConnectorUsagesSwitchInput, ConnectorUsagesSwitchResult> {
-  return { capability_id: id, operation: "command", action: { title, description: "把本模块里用到一个账号的地方换成同一服务的另一个账号；换过去的与没换的分开列出，账号本身不动。", kind: "operation", effect: "local_write", scope,
+  return { capability_id: id, operation: "command", action: { title, description: "Switch this module's uses of an account to another account on the same service. Report changed and unchanged uses separately. Leave the accounts themselves unchanged.", kind: "operation", effect: "local_write", scope,
     audiences: ["user"], permissions, subject_kinds: ["connector"], input_type: CONNECTOR_USAGES_SWITCH_INPUT_TYPE, output_type: CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE,
     input_schema: inputSchemaFor<ConnectorUsagesSwitchInput>()(CONNECTOR_USAGES_SWITCH_INPUT_SCHEMA), output_schema: CONNECTOR_USAGES_SWITCH_OUTPUT_SCHEMA } };
 }

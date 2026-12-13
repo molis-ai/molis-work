@@ -1,3 +1,4 @@
+import { parseFencedMaterials } from "./fenced-materials.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { TestContext } from "node:test";
@@ -23,7 +24,7 @@ export function compactionAnswer({ system, messages }: { system?: unknown; messa
   const content = Array.isArray(messages) ? messages.find(message => message.role === "user")?.content : undefined;
   const input = Array.isArray(content) ? content.find(block => block.type === "text")?.text : content;
   assert.equal(typeof input, "string", "the compactor receives its history as JSON");
-  const { older } = JSON.parse(input) as { older: Array<{ record: number; source: string; partCount: number; parts: { text: string }[] }> };
+  const { older } = parseFencedMaterials(input) as { older: Array<{ record: number; source: string; partCount: number; parts: { text: string }[] }> };
   // The model can retain the requested passage only if a real tool returned it. It submits coordinates in the original history.
   return JSON.stringify({ selections: older.filter(row => row.partCount > 0 && (row.source === "user" || (row.source === "tool-result"
       && retainToolText && row.parts.map(part => part.text).join("").includes(retainToolText))))

@@ -6,9 +6,9 @@ import { imageExtensions, pictureId } from "./portable-record.js";
 import { imagesErrors } from "./error.js";
 import type { ImagesService } from "./service.js";
 
-const subjectReader = defineSubjectContextAction("images.subject.read", "image_job", "生图记录", ["images:read"]);
+const subjectReader = defineSubjectContextAction("images.subject.read", "image_job", "image generation record", ["images:read"]);
 const searchKinds = [{ kind: "image_job", title: "生成记录", surface: IMAGES_PLUGIN_ID, glyph: "image" }];
-const searchEntries = defineSearchEntriesAction("images.search.entries", searchKinds, "生图记录", ["images:read"]);
+const searchEntries = defineSearchEntriesAction("images.search.entries", searchKinds, "image generation records", ["images:read"]);
 
 /** Images' part in the system search: this project's generation records by their description and model. Image bytes are not text. */
 export const imagesSearchActions = {

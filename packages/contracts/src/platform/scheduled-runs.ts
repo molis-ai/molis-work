@@ -74,13 +74,13 @@ export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum:
 export type RunsOwnerScope = "project" | "home";
 
 export function defineRunsOverviewAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunsWindow, RunsOverview> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "列出接下来要自动运行的事和还没处理的错过的事；只读。", kind: "query", effect: "read", scope, scheduling: "concurrent",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "List upcoming automatic runs and missed runs that still need a decision. Read only.", kind: "query", effect: "read", scope, scheduling: "concurrent",
     audiences: ["user"], permissions, subject_kinds: [],
     input_type: RUNS_OVERVIEW_INPUT_TYPE, output_type: RUNS_OVERVIEW_OUTPUT_TYPE, input_schema: inputSchemaFor<RunsWindow>()(RUNS_WINDOW_SCHEMA), output_schema: RUNS_OVERVIEW_SCHEMA } };
 }
 
 export function defineRunDecisionAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunDecision, RunDecided> {
-  return { capability_id: capabilityId, operation: "command", action: { title, description: "对一件错过的事：现在做一次，或跳过。", kind: "operation", scope, effect: "local_write",
+  return { capability_id: capabilityId, operation: "command", action: { title, description: "Run a missed item once now or skip it.", kind: "operation", scope, effect: "local_write",
     audiences: ["user"], permissions, subject_kinds: [],
     input_type: RUN_DECISION_INPUT_TYPE, output_type: RUN_DECISION_OUTPUT_TYPE, input_schema: inputSchemaFor<RunDecision>()(RUN_DECISION_SCHEMA), output_schema: RUN_DECIDED_SCHEMA } };
 }

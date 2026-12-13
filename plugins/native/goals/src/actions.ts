@@ -49,12 +49,12 @@ export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: GOALS_
 const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
 
-const goalSubjectReader = defineSubjectContextAction("goals.subject.read", "goal", "目标上下文", ["goals:read"]);
+const goalSubjectReader = defineSubjectContextAction("goals.subject.read", "goal", "goal", ["goals:read"]);
 
 export const goalsActions = {
   subject: { ...goalSubjectReader, action: { ...goalSubjectReader.action, execution: { cost: "none" as const } } },
   /** System search: every current Goal with the same revision its context reader reports. */
-  searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", goalSearchKinds, "目标", ["goals:read"])),
+  searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", goalSearchKinds, "goals", ["goals:read"])),
   /** What part of anything the person has in hand can do for Goals (specs/archive/contextual-interaction). */
   fragmentOffers: goalsFragmentOffersAction,
   fragmentSplit: goalEntryActions.fragmentSplit,

@@ -245,14 +245,14 @@ const AMENDMENT = { oneOf: [
 export const agentCollaborationActions = {
   read: {
     capability_id: "agent.collaboration.read", operation: "query",
-    action: { title: "读取会话的等待与接续", description: "读取调用插件自己在这个项目里的会话在等什么、等到哪了，以及等完之后怎样接着做；只读，别的插件的会话不在回答里。", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
+    action: { title: "Read session waits and continuations", description: "Read what the calling plugin's own sessions in this project are waiting for, their progress and how they will resume. Do not disclose another plugin's sessions.", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationReadInput>()({ type: "object", required: ["runtime_id"], properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 } } }),
       output_schema: SESSION_VIEWS_OUTPUT },
   } as ActionDefinition<AgentCollaborationReadInput, { sessions: AgentCollaborationSessionView[] }>,
   control: {
     capability_id: "agent.collaboration.control", operation: "command",
-    action: { title: "取消等待或提前接着做", description: "用户放弃调用插件自己一个会话的等待，或不等了直接接着做；只改等待与接续，不碰它在等的那件事。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Cancel a wait or resume early", description: "Let the person abandon a wait in the calling plugin's session or continue immediately. Change only the wait and continuation. Leave the underlying work untouched.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationControlInput>()({ type: "object", required: ["runtime_id", "kind", "wait_id"], properties: {
         runtime_id: { type: "string", minLength: 1 }, kind: { enum: ["cancel-wait", "continue-now"] }, wait_id: { type: "string", minLength: 1 },
@@ -262,7 +262,7 @@ export const agentCollaborationActions = {
   /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */
   revise: {
     capability_id: "agent.collaboration.revise", operation: "command",
-    action: { title: "调整一轮的计划", description: "用户在任务图上调整这一轮的计划：跳过、插入、调顺序、改派、给受阻的步骤做决定、报自己负责的步骤的结果；单机编辑直接作用于最新计划图，可选 expected_version 仅作观察信息。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Revise a turn's plan", description: "Let the person skip, insert, reorder or reassign steps, decide blocked steps and report their own results on the task graph. Local edits use the latest graph. An optional expected_version is informational only.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationReviseInput>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "amendment"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 },

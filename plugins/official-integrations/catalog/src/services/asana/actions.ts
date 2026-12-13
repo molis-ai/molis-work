@@ -1,4 +1,4 @@
-import { ActionError, arraySchema, isRecord, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, isRecord, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
@@ -49,7 +49,8 @@ const read = serviceAction("asana.task.read", {
     next_cursor: isRecord(next) && typeof next.offset === "string" ? cursor.next(next.offset) : null };
 });
 
-const send = { method: "POST", path: "/api/1.0/tasks" } as const;
+const definite_failures = { "400": "invalid", "401": "reauth_required", "403": "forbidden", "404": "not_found", "429": "rate_limited" } as const;
+const send = { method: "POST", path: "/api/1.0/tasks", definite_failures } as const;
 const receipt = objectSchema({ gid: str });
 
 const create = serviceAction("asana.task.create", {
@@ -65,21 +66,15 @@ const create = serviceAction("asana.task.create", {
 });
 
 // The fixed batch endpoint carries one reviewed task operation. HTTP 200 alone is not its receipt.
-const batch = { method: "POST", path: "/api/1.0/batch" } as const;
+const batch = { method: "POST", path: "/api/1.0/batch", definite_failures } as const;
 const operation = objectSchema({ status_code: { type: "integer" }, body: objectSchema({ data: receipt }, []) });
 const response = objectSchema({ data: { ...arraySchema(operation), minItems: 1, maxItems: 1 } });
 async function deliver(input: unknown, { request, refuse }: ServiceCall) {
   const { data } = await request(batch.path, { method: batch.method, headers: { "content-type": "application/json" },
     body: JSON.stringify(input), response });
   const { status_code: status, body } = data.data[0]!;
-  if (status === 401) return refuse("reauth_required");
-  if (status === 403) return refuse("forbidden");
-  if (status === 404) return refuse("not_found");
-  if (status === 429) return refuse("rate_limited");
-  if (status >= 400 && status < 500 && status !== 408) return refuse("invalid");
-  if (status < 200 || status >= 300 || !body.data) {
-    throw new ActionError("actions.outcome_unknown", "Unconfirmed Asana operation", { text_key: "common.service.unknown" });
-  }
+  if (status < 200 || status >= 300) return refuse(String(status));
+  if (!body.data) return refuse();
   return { gid: body.data.gid };
 }
 

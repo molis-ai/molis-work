@@ -50,4 +50,32 @@ const read = serviceAction("airtable.record.read", {
   return { id: data.id, createdTime: data.createdTime, fields: data.fields };
 });
 
-export default { actions: [tables, records, read] } satisfies ServiceActions;
+const definite_failures = { "400": "invalid", "401": "reauth_required", "404": "not_found", "422": "invalid", "429": "rate_limited" } as const;
+const writer = { ...account, scopes: ["data.records:write"] };
+const fields = { ...objectSchema({}), minProperties: 1 };
+const receipt = objectSchema({ id: str });
+const post = { method: "POST", path: "/v0/{base}/{table}", definite_failures } as const;
+const create = serviceAction("airtable.record.create", {
+  title: "Airtable · Create a record", description: "Create a record with the supplied fields in an Airtable table.",
+  title_text: { key: "airtable.record.create" }, description_text: { key: "airtable.record.create.help" },
+  account: { ...writer, send: post }, effect: "external_send",
+  input: objectSchema({ base: segment, table: segment, fields }), output: receipt,
+}, async ({ fields }, { request }) => {
+  const { data } = await request(post.path, { method: post.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fields }), response: receipt });
+  return { id: data.id };
+});
+
+const patch = { method: "PATCH", path: "/v0/{base}/{table}/{id}", definite_failures } as const;
+const update = serviceAction("airtable.record.update", {
+  title: "Airtable · Edit a record", description: "Update only the supplied fields of one Airtable record.",
+  title_text: { key: "airtable.record.update" }, description_text: { key: "airtable.record.update.help" },
+  account: { ...writer, send: patch }, effect: "external_send",
+  input: objectSchema({ base: segment, table: segment, id: segment, fields }), output: receipt,
+}, async ({ fields }, { request }) => {
+  const { data } = await request(patch.path, { method: patch.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fields }), response: receipt });
+  return { id: data.id };
+});
+
+export default { actions: [tables, records, read, create, update], additional_scopes: ["data.records:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;

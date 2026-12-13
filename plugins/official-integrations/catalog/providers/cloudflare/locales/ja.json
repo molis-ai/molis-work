@@ -18,7 +18,9 @@
     "cloudflare.oauth.client-auth": "Client 認証方式（basic / post / none）",
     "cloudflare.oauth.note": "公式 OAuth Scopes API から必要な読み取り専用権限を選んでください。Wrangler のコロン形式 scope は使えません。",
     "cloudflare.setup.create-cloudflare-api-token": "Cloudflare API Token を作成",
-    "cloudflare.permission.network.reason": "Cloudflare のアカウント情報と最新の更新を読み取ります",
-    "cloudflare.permission.secret.reason": "安全に保存された Cloudflare の接続資格情報を使用します"
+    "cloudflare.permission.network.reason": "Cloudflare のアカウントデータを読み、承認された外部操作を実行します",
+    "cloudflare.permission.secret.reason": "安全に保存された Cloudflare の接続資格情報を使用します",
+    "cloudflare.cache.purge": "Cloudflare · ゾーンのキャッシュを消去",
+    "cloudflare.cache.purge.help": "指定した Cloudflare ゾーンのキャッシュをすべて消去します。"
   }
 }

@@ -18,7 +18,9 @@
     "cloudflare.oauth.client-auth": "Client 认证方式（basic / post / none）",
     "cloudflare.oauth.note": "从官方 OAuth Scopes API 选择需要的只读权限；不使用 Wrangler 的冒号格式 scope。",
     "cloudflare.setup.create-cloudflare-api-token": "创建 Cloudflare API Token",
-    "cloudflare.permission.network.reason": "读取 Cloudflare 账号信息与最新动态",
-    "cloudflare.permission.secret.reason": "使用已安全保存的 Cloudflare 连接凭据"
+    "cloudflare.permission.network.reason": "读取 Cloudflare 账号数据，并执行你确认的外部操作",
+    "cloudflare.permission.secret.reason": "使用已安全保存的 Cloudflare 连接凭据",
+    "cloudflare.cache.purge": "Cloudflare · 清除域名缓存",
+    "cloudflare.cache.purge.help": "清除指定 Cloudflare 域名下的全部缓存文件。"
   }
 }

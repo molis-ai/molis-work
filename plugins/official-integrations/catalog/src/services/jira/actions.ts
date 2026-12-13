@@ -48,7 +48,8 @@ const read = serviceAction("jira.task.read", {
     next_cursor: next < page.total ? cursor.next(String(next)) : null };
 });
 
-const send = { method: "POST", path: "/rest/api/3/issue" } as const;
+const definite_failures = { "400": "invalid", "401": "reauth_required", "404": "not_found", "429": "rate_limited" } as const;
+const send = { definite_failures, method: "POST", path: "/rest/api/3/issue" } as const;
 const receipt = objectSchema({ id: str, key: str });
 
 const reference = { ...objectSchema({ id: str }), additionalProperties: false };
@@ -65,47 +66,44 @@ const create = serviceAction("jira.task.create", {
   return { id, key };
 });
 
-// Jira's fixed submission endpoints queue the change. Restrict each review to one issue and one change.
-const selectedIssueIdsOrKeys = { ...arraySchema(str), minItems: 1, maxItems: 1 };
-const sendBulkNotification = { type: "boolean", const: false } as const;
-const submitted = objectSchema({ taskId: str });
-const edit = { method: "POST", path: "/rest/api/3/bulk/issues/fields" } as const;
-const assignee = objectSchema({ fieldId: { type: "string", const: "assignee" },
-  user: { ...objectSchema({ accountId: str }), additionalProperties: false } });
-const due = objectSchema({ fieldId: { type: "string", const: "duedate" },
-  date: { ...objectSchema({ formattedDate: str }), additionalProperties: false } });
+const empty = { ...account, scopes: ["write:jira-work"], response: "empty" } as const;
+const changed = objectSchema({ issue: str });
+const edit = { method: "PUT", path: "/rest/api/3/issue/{issue}", definite_failures } as const;
 const update = serviceAction("jira.task.update", {
-  title: "Jira · Submit a task edit", description: "Queue an assignee or due date change for one issue. Requires Jira bulk change permission.",
+  title: "Jira · Edit a task", description: "Change a Jira issue's summary, assignee or due date.",
   title_text: { key: "jira.task.update" }, description_text: { key: "jira.task.update.help" },
-  account: { ...account, scopes: ["write:jira-work"], send: edit }, effect: "external_send",
-  input: { ...objectSchema({ selectedIssueIdsOrKeys, sendBulkNotification,
-    selectedActions: { type: "array", items: str },
-    editedFieldsInput: { ...objectSchema({
-      singleSelectClearableUserPickerFields: { ...arraySchema({ ...assignee, additionalProperties: false }), minItems: 1, maxItems: 1 },
-      datePickerFields: { ...arraySchema({ ...due, additionalProperties: false }), minItems: 1, maxItems: 1 },
-    }, []), additionalProperties: false, maxProperties: 1 },
-  }), oneOf: [
-    { properties: { selectedActions: { const: ["assignee"] }, editedFieldsInput: { required: ["singleSelectClearableUserPickerFields"] } } },
-    { properties: { selectedActions: { const: ["duedate"] }, editedFieldsInput: { required: ["datePickerFields"] } } },
-  ] }, output: submitted,
-}, async (input, { request }) => {
-  const { data } = await request(edit.path, { method: edit.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(input), response: submitted });
-  return { taskId: data.taskId };
+  account: { ...empty, send: edit }, effect: "external_send",
+  input: objectSchema({ issue: segment, fields: { ...objectSchema({
+    summary: str, assignee: { ...objectSchema({ accountId: str }), additionalProperties: false }, duedate: { type: "string", format: "date" },
+  }, []), minProperties: 1, additionalProperties: false } }), output: changed,
+}, async ({ issue, fields }, { request }) => {
+  await request(edit.path, { method: edit.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fields }), response: { type: "null" } });
+  return { issue };
 });
 
-const transition = { method: "POST", path: "/rest/api/3/bulk/issues/transition" } as const;
-const change = { ...objectSchema({ selectedIssueIdsOrKeys, transitionId: str }), additionalProperties: false };
+const transition = { method: "POST", path: "/rest/api/3/issue/{issue}/transitions", definite_failures } as const;
 const state = serviceAction("jira.task.transition", {
-  title: "Jira · Submit a status change", description: "Queue a transition for one issue by transition ID. Requires Jira bulk change permission.",
+  title: "Jira · Change task status", description: "Apply a workflow transition to one Jira issue by transition ID.",
   title_text: { key: "jira.task.transition" }, description_text: { key: "jira.task.transition.help" },
-  account: { ...account, scopes: ["write:jira-work"], send: transition }, effect: "external_send",
-  input: objectSchema({ bulkTransitionInputs: { ...arraySchema(change), minItems: 1, maxItems: 1 }, sendBulkNotification }),
-  output: submitted,
-}, async (input, { request }) => {
-  const { data } = await request(transition.path, { method: transition.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(input), response: submitted });
-  return { taskId: data.taskId };
+  account: { ...empty, send: transition }, effect: "external_send",
+  input: objectSchema({ issue: segment, transition: reference }), output: changed,
+}, async ({ issue, transition: change }, { request }) => {
+  await request(transition.path, { method: transition.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ transition: change }), response: { type: "null" } });
+  return { issue };
 });
 
-export default { actions: [search, read, create, update, state], additional_scopes: ["write:jira-work"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+const post = { method: "POST", path: "/rest/api/2/issue/{issue}/comment", definite_failures } as const;
+const postComment = serviceAction("jira.task.comment", {
+  title: "Jira · Comment on a task", description: "Post a text comment on a Jira issue by key or ID.",
+  title_text: { key: "jira.task.comment" }, description_text: { key: "jira.task.comment.help" },
+  account: { ...account, scopes: ["write:jira-work"], send: post }, effect: "external_send",
+  input: objectSchema({ issue: segment, body: str }), output: objectSchema({ id: str }),
+}, async ({ body }, { request }) => {
+  const { data } = await request(post.path, { method: post.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ body }), response: objectSchema({ id: str }) });
+  return { id: data.id };
+});
+
+export default { actions: [search, read, create, update, state, postComment], additional_scopes: ["write:jira-work"], scope_upgrade: "reconnect" } satisfies ServiceActions;

@@ -13,6 +13,23 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openTestShelfStore, saveShelfSettings, shelfStoreProvider, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+test("a work card reaches the Shelf whole within the local JSON budget", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Card handoff");
+  const send = (text: string) => f.request(`/projects/${project.project_id}/api/mainline/receive`, {
+    method: "POST", body: { title: "长标题".repeat(80), text },
+  });
+  const text = "x".repeat(200_001) + "结尾🌿";
+  const received = await send(text);
+  assert.equal(received.status, 200, await received.clone().text());
+  const { item } = await received.json() as { item: { item_id: string } };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
+  const stored = await bindActionClient(f.host.homeActionClient(), () => caller).invoke(a.readText, { item_id: item.item_id });
+  assert.equal(stored.text, text);
+  assert.equal((await send("字".repeat(90_000))).status, 413);
+});
 
 test("C-03: Shelf checks the current caller on both item reads and search, including nested calls", async t => {
   const home = await mkdtemp(join(tmpdir(), "shelf-sensitive-"));

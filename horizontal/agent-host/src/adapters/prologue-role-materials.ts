@@ -3,7 +3,7 @@ import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicT
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { windowOutputCeiling } from "./prologue-frozen.js";
+import { reservedOutputTokens } from "./prologue-run-params.js";
 
 export type InstructionPart = { body: string; on_demand_id?: string };
 export const READ_ROLE_PROMPT = "read-role-prompt";
@@ -22,7 +22,7 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
   if (!defer && units <= budgets.instructionChars) {
     const instructions = inline(), counter = createConservativeCounter();
     const tokens = context.reduce((sum, text) => sum + counter.count(text).tokens, counter.count(instructions).tokens);
-    if (tokens < windowTokens - windowOutputCeiling(windowTokens)) return { instructions, originals, materials };
+    if (tokens < windowTokens - reservedOutputTokens(windowTokens)) return { instructions, originals, materials };
   }
 
   const instructions = parts.map(part => {
@@ -39,7 +39,7 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
 /** Only this session's frozen originals are addressable. Offset is the UTF-16 cursor returned by the preceding read. */
 export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS): DynamicTool {
   const counter = createConservativeCounter();
-  const inputTokens = Math.max(1, windowTokens - windowOutputCeiling(windowTokens));
+  const inputTokens = Math.max(1, windowTokens - reservedOutputTokens(windowTokens));
   return {
     registration: {
       name: READ_ROLE_PROMPT, description: "Read the next part of a role instruction attached to this run. Follow next_offset until null.",

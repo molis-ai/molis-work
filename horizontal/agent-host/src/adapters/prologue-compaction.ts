@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
-import { windowOutputCeiling } from "./prologue-frozen.js";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
 
 interface SelectionAnswer { selections: { record: number; startPart: number; endPart: number }[] }
@@ -87,12 +86,13 @@ export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: Pick<StartRunInput, "protocol" | "endpoint" | "model" | "credentialRef" | "promptCache">;
   prompt: string;
-  /** Output token ceiling derived from the parent model's context window (`windowOutputCeiling`), replacing the old 4096 cap. */
+  /** Optional output token ceiling from the round budget or per-model configuration. Absent leaves sizing to the provider/protocol default. */
   maxOutputTokens?: number;
 }): ContextCompactor {
   // Copy the connection now: later settings changes must not alter this Run.
-  const connection = { ...input.connection }, prompt = input.prompt, maxOutputTokens = input.maxOutputTokens ?? windowOutputCeiling(undefined);
+  const connection = { ...input.connection }, prompt = input.prompt, maxOutputTokens = input.maxOutputTokens;
   const route = structuredRoute(connection.protocol, { schema: SELECTION_SCHEMA, name: "compaction_selection" }, { tool: false });
+  const params = { ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}), ...route.params };
   return async request => {
     const cancelled = () => request.signal?.aborted === true;
     const stopped = () => cancelledCompaction(request.signal?.reason);
@@ -109,7 +109,7 @@ export function createPrologueCompactor(input: {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (cancelled()) throw stopped();
         run = undefined; cancelling = undefined;
-        run = await session.startRun({ ...connection, params: { maxOutputTokens, ...route.params }, messages: [
+        run = await session.startRun({ ...connection, ...(Object.keys(params).length ? { params } : {}), messages: [
           ...toolFreeInstructions(prompt, route),
           { role: "user", text: JSON.stringify({ instructions: request.instructions ?? [], retained: request.retained ?? [],
             older: request.older.map((record, index) => ({ record: index, role: record.role, source: record.source, origin: record.origin,

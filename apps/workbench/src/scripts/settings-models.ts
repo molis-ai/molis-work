@@ -166,13 +166,17 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             return;
           }
           // 1M, 256K, 1,050,000 or 200000: whole tokens, undefined when left empty, NaN when it is none of these.
-          const windowOf = (row) => {
-            const typed = row.querySelector('[data-model-window]').value.replace(/[\\s,，]/g, '');
+          const tokensOf = (row, selector) => {
+            const field = row.querySelector(selector);
+            if (!field) return undefined;
+            const typed = field.value.replace(/[\\s,，]/g, '');
             if (!typed) return undefined;
             const [, digits, unit] = /^(\\d+(?:\\.\\d+)?)([km]?)$/i.exec(typed) ?? [];
             const tokens = Math.round(Number(digits) * { '': 1, k: 1e3, m: 1e6 }[(unit ?? '').toLowerCase()]);
             return tokens > 0 ? tokens : NaN;
           };
+          const windowOf = (row) => tokensOf(row, '[data-model-window]');
+          const maxOutputOf = (row) => tokensOf(row, '[data-model-max-output]');
           const snapshotProvider = () => ({
             check_connection: false,
             display_name: find('[data-model-name]').value,
@@ -186,7 +190,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
               ...JSON.parse(row.dataset.modelRecord || '{}'), model_id: row.querySelector('[data-model-id]').value.trim(),
               enabled: row.querySelector('[data-model-enabled]').checked, reasoning_effort: Boolean(row.querySelector('[data-model-effort]')?.checked),
               vision: { true: true, false: false }[row.querySelector('[data-model-vision]').value],
-              context_tokens: windowOf(row), compact_at_percent: row.querySelector('[data-model-compact]').value ? row.querySelector('[data-model-compact]').valueAsNumber : undefined,
+              context_tokens: windowOf(row), max_output_tokens: maxOutputOf(row), compact_at_percent: row.querySelector('[data-model-compact]').value ? row.querySelector('[data-model-compact]').valueAsNumber : undefined,
             })),
             ...credential(),
           });
@@ -213,6 +217,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             const checking = button.matches('[data-model-save-check], [data-model-recheck]');
             const rows = [...root.querySelectorAll('[data-model-rows] [data-model-row]')];
             const wrong = rows.map((row) => Number.isNaN(windowOf(row)) ? [row.querySelector('[data-model-window]'), globalThis.t.text("workbench.settings-models.max-window-invalid")]
+              : Number.isNaN(maxOutputOf(row)) ? [row.querySelector('[data-model-max-output]'), globalThis.t.text("workbench.settings-models.max-output-invalid")]
               : row.querySelector('[data-model-compact]').checkValidity() ? undefined : [row.querySelector('[data-model-compact]'), globalThis.t.text("workbench.settings-models.compaction-rate-invalid")]).find(Boolean);
             if (wrong) { status(wrong[1], true); wrong[0].focus(); return; }
             clearTimeout(recheck); clearRefusal(); find('[data-model-limited]').hidden = true;

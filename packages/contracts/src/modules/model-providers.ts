@@ -54,6 +54,8 @@ export interface ModelRecord {
   display_name?: string;
   /** The largest context window the model takes, in tokens, as the person filled it in. Absent means unknown — never guessed. */
   context_tokens?: number;
+  /** Optional per-model output token ceiling set by the person. Absent leaves output sizing to the provider/protocol default. */
+  max_output_tokens?: number;
   /** At what percentage of that window a conversation is compacted. Absent: each Agent's own line applies. */
   compact_at_percent?: number;
   vision?: boolean;

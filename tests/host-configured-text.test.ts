@@ -11,7 +11,7 @@ import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, see
 import { functionsConnectionStatus } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
-import { UNMARKED_IMAGES_NOTE, windowOutputCeiling, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
+import { UNMARKED_IMAGES_NOTE, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -104,10 +104,10 @@ function configure(f: ConfiguredHome, providerId = "configured", format: "openai
   return connection;
 }
 
-test("OUTT-01 a Host call follows the configured window unless the caller supplies its own output budget", async t => withFakeInference(async f => {
+test("OUTT-01 a Host call leaves output sizing to the provider default unless the model or caller sets max_output_tokens", async t => withFakeInference(async f => {
   const provider = f.catalog.models.get("configured")!, model = provider.models[0]!;
   const inference = await resolvePrologueInference(f.home);
-  const budgets: number[] = [];
+  const budgets: Array<number | undefined> = [];
   t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
     budgets.push(input.max_output_tokens);
     return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
@@ -120,9 +120,14 @@ test("OUTT-01 a Host call follows the configured window unless the caller suppli
     const maxOutputTokens = 237;
     await complete("custom", { maxOutputTokens });
     await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { message: "模型调用限制无效" });
-    const ceiling = windowOutputCeiling(context_tokens);
-    assert.deepEqual(budgets.splice(0), [ceiling, ceiling, maxOutputTokens]);
+    assert.deepEqual(budgets.splice(0), [undefined, undefined, maxOutputTokens]);
   }
+  // User-configured per-model max_output_tokens wins over provider default, and explicit caller budget wins over both.
+  f.catalog.models.upsert({ ...provider, models: [{ ...model, context_tokens: 200_000, max_output_tokens: 16_384 }] });
+  await complete("model-configured-default");
+  await complete("model-configured-window", { maxOutputTokens: "model-window" });
+  await complete("caller-overrides-model", { maxOutputTokens: 512 });
+  assert.deepEqual(budgets.splice(0), [16_384, 16_384, 512]);
 }));
 
 test("OUTT-04 Skill proposals, trial outputs and judge replies identify which answer was cut short", async t => withFakeInference(async f => {

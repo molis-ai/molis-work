@@ -23,7 +23,7 @@ const connection = { protocol: "anthropic-compatible", endpoint: "https://model.
 
 test("the native compactor keeps a provider's prose around a selection whole, with its receipt", async t => {
   const raw = '  Here is my pick:\n{"selections":[{"record":0,"startPart":2,"endPart":3}]}\nThat is all.  ';
-  const requests: { response_format?: { type: string }; tools?: unknown }[] = [];
+  const requests: { response_format?: { type: string }; tools?: unknown; max_tokens?: number }[] = [];
   const endpoint = await loopbackModel(t, async (_url, request) => {
     requests.push(JSON.parse(request.body));
     const chunk = { choices: [{ index: 0, delta: { content: raw }, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 8 } };
@@ -42,6 +42,10 @@ test("the native compactor keeps a provider's prose around a selection whole, wi
     assert.ok(typeof summary === "string" && summary.endsWith(raw));
     assert.equal(receipts.length, 1);
     assert.deepEqual(requests.map(request => [request.response_format?.type, request.tools]), [["json_schema", undefined]]);
+    assert.equal("max_tokens" in requests[0]!, false, "compaction without explicit maxOutputTokens omits max_tokens instead of forcing 60,000");
+    const bounded = createPrologueCompactor({ runtime, connection: { protocol: "openai-compatible", endpoint, model: "fixture" }, prompt: "Select excerpts.", maxOutputTokens: 12_345 });
+    await bounded({ older });
+    assert.equal(requests[1]?.max_tokens, 12_345, "compaction forwards explicit maxOutputTokens when configured");
   } finally { await runtime.shutdown(); }
 });
 
@@ -128,7 +132,7 @@ test("summary uses the frozen model without tools, retains data provenance and c
   assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
   assert.equal(f.input().params.structured.mode, "local");
   assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
-  assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
+  assert.equal(f.input().params.maxOutputTokens, undefined, "default compaction leaves maxOutputTokens unset so the provider/protocol default applies");
   const { messages, params } = f.input();
   assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
   const supplied = JSON.parse(messages.at(-1).text);

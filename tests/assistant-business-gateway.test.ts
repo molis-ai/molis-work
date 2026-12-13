@@ -2919,6 +2919,41 @@ test("a round declares at most 12 found capabilities per tool and 24 KiB in all,
   assert.equal(next.parameterBranches("read-capability"), undefined, "a new round (or the Host after a restart) starts with none");
 });
 
+test("A direct write refusal and a withdrawn provider reach only their actual SDK continuations", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+  const read = { name: "read-capability", input: { provider_id, capability_id: count.capability_id, input: {} } };
+  const f = await fixture(t, [
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => reply({ name: "read-capability", input: { ...read.input, provider_id: "" } }),
+    () => reply({ name: "change-reversible", input: { provider_id, capability_id: write.capability_id, input: { text: "unauthorized" } } }),
+    () => { f.unregister(); return reply(read); },
+    () => reply(undefined, "The provider is no longer available. Nothing changed."),
+  ]);
+  try {
+    const sent = await f.service.send({ text: "Check which notes can be read.", request_id: "req-disabled-notes" },
+      { project_ref: f.project, reply_locale: "ja" });
+    const done = await until(async () => {
+      const state = await f.service.read(sent.work.work_id);
+      return ["waiting-review", "completed", "failed"].includes(state.work.state) ? state : undefined;
+    });
+    assert.equal(done.work.state, "completed");
+    assert.deepEqual(done.reviews, []);
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all(), []);
+    assert.equal(f.requests.length, 5);
+    const registry = homePrompts(f.home);
+    const call = registry.uses("system:agent-host/duty.operate")[0]!.call_id;
+    for (const [pos, id] of [[2, "missing-id"], [3, "direct-denied"], [4, "removed"]] as const) {
+      const rule = registry.inForce("system:agent-host", "tool.feedback." + id);
+      const words = rule.body.replace("{{field}}", "provider_id");
+      const received = f.requests.flatMap((wire, i) => JSON.stringify(wire.messages.at(-1)).includes(words) ? [i] : []);
+      assert.deepEqual(received, [pos], id);
+      assert.deepEqual(registry.uses(rule.use.key).map(entry => entry.call_id), [call], id);
+    }
+    assert.deepEqual(registry.uses("system:agent-host/tool.feedback.offered"), []);
+  } finally { await f.close(); }
+});
+
 test("ASC-30: a refused call restores its exact input schema in the next real SDK request without accepting the bad value", { timeout: 60_000 }, async t => {
   type Request = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
   const titles = (body: Request) => body.tools.find(tool => tool.name === "read-capability")?.input_schema?.properties?.input?.anyOf?.map(branch => branch.title);

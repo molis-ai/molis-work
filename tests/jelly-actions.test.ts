@@ -381,11 +381,11 @@ test("an occurrence moved before its series' first date still shows in the range
 test("notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete", async t => {
   const f = fixture(t);
   const calendarBeforeNotes = await f.month();
-  const { note } = await f.bound.invoke(a.saveNote, { title: "周一", body: "# 要点\n\n- 订会议室", day: "2026-09-07" });
+  const { note } = await f.bound.invoke(a.saveNote, { title: "周一", body: "# 要点\n\n- 订小会议室", day: "2026-09-07" });
   await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { read_revision: 0, title: "随想", body: "没有日期" });
   assert.deepEqual((await f.bound.invoke(a.notes, { day: "2026-09-07" })).items.map(row => row.id), [note.id]);
   assert.deepEqual((await f.bound.invoke(a.notes, { day: null })).items.map(row => row.title), ["随想"]);
-  assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).items.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订会议室"]]);
+  assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).items.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订小会议室"]]);
   // B112-13: the calendar-only response has the same contents whether the person has pinned notes or not.
   assert.deepEqual(await f.month(), calendarBeforeNotes);
   assert.deepEqual(Object.keys(calendarBeforeNotes).sort(), ["categories", "items", "next_cursor"]);
@@ -544,8 +544,9 @@ test("B112-01 editing a recurring series from an exception only propagates field
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
   const view = {
+    ownerDocument: { createElement: () => ({ innerHTML: "", get content() { return { html: this.innerHTML }; } }) },
     get innerHTML() { return html; },
-    set innerHTML(next: string) { html = next; parseFormFields(next); },
+    replaceChildren(fragment: { html: string }) { html = fragment.html; parseFormFields(html); },
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
     querySelector: (selector: string) => {

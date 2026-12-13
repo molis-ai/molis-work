@@ -415,7 +415,10 @@ test("repository tools decode a non-ASCII checkout and health checks the target'
     writeFileSync(path.join(repo, file), text);
   };
   execFileSync("git", ["init", "-q"], { cwd: repo });
-  cpSync(path.join(root, "scripts"), path.join(repo, "scripts"), { recursive: true });
+  // Health builds the translation checker and its dependencies from source before reading the tracked files.
+  for (const dir of ["scripts", "tooling/translation-check/src", "packages/contracts/src", "packages/plugin-sdk/src"]) {
+    cpSync(path.join(root, dir), path.join(repo, dir), { recursive: true });
+  }
   symlinkSync(path.join(root, "node_modules"), path.join(repo, "node_modules"));
   put("scripts/workspace-packages.mjs", "export const WORKSPACE_PACKAGES = [], nativePluginEntries = () => [];\n");
   put(INVENTORY_DOC, formatHeader() + "\n");
@@ -429,7 +432,7 @@ test("repository tools decode a non-ASCII checkout and health checks the target'
   assert.match(external().stdout, /plugin registry \(not applicable/u);
   const generated = pluginRegistry({ read: readReal }, WORKSPACE_PACKAGES.filter(item => item.path === "plugins/native/feed"));
   assert.deepEqual(generated.problems, []);
-  for (const file of [FEED, FEED_PACKAGE, REGISTRATION_CONTRACT]) put(file, readReal(file)!);
+  for (const file of [FEED, FEED_PACKAGE]) put(file, readReal(file)!);
   put(CATALOG_FILE, generated.text!);
   put(PLATFORM_FILE, generated.platformText!);
   execFileSync("git", ["add", "--", FEED, FEED_PACKAGE, REGISTRATION_CONTRACT, CATALOG_FILE, PLATFORM_FILE], { cwd: repo });

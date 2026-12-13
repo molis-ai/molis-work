@@ -177,7 +177,7 @@ test("reconcile does not reopen a dismissed Goal decision; a new submit does", (
 });
 
 test("Goal pending decisions appear in Inbox and on the Goal document, not in Feed", () => {
-  const data = fixture();
+  const data = partitionFixture();
   try {
     propose(data.app, "child-ui", "propose-ui");
     const view = buildMolisWorkWebView(data.store, data.app, { projectId: BOARD });

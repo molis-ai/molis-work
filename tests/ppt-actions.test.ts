@@ -216,8 +216,15 @@ test("B10: the host checks the slide outline and PPT surfaces the whole reply wh
     ["prose around a valid outline", `  这是大纲。\n${JSON.stringify(outline)}\n请查收。  \n`],
   ] as const) await t.test(reason, async () => {
     reply = raw;
-    await assert.rejects(generate(), (error: Error & { code?: string }) =>
-      error.code === "ppt.invalid" && error.message.endsWith(raw));
+    await assert.rejects(generate(), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "ppt.invalid");
+      assert.equal(error.kind, "invalid");
+      assert.equal(error.text_key, "ppt.actions.invalid-outline");
+      assert.deepEqual(error.details, { json_invalid: true, text: raw });
+      assert.ok(!error.message.includes(raw));
+      return true;
+    });
     assert.deepEqual((await f.bound.invoke(actions.get, { id: draft.id })).presentation, presentation);
   });
 });

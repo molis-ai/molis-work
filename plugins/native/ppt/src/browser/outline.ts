@@ -2,7 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { DEFAULT_PAGE_SIZE } from "../pagination.js";
 import { pagePath } from "./directory.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { OutlineAttempt, Ppt, PptPage } from "./types.js";
+import type { Failure, OutlineAttempt, Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -26,11 +26,18 @@ export function installOutline(page: PptPage): void {
     attempt.submit.textContent = attempt.label;
   };
 
-  const showOutlineError = (text: string) => {
+  const showOutlineError = (text: string, reply?: string) => {
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
     errorBox.hidden = !text;
     errorBox.textContent = text || "";
+    if (reply !== undefined) {
+      const original = document.createElement("span");
+      original.className = "ppt-outline-reply";
+      original.textContent = reply;
+      errorBox.append(original);
+      errorBox.scrollIntoView({ block: "nearest" });
+    }
   };
 
   const markCurrent = (selector: string, current: (button: HTMLElement) => boolean) => {
@@ -169,7 +176,12 @@ export function installOutline(page: PptPage): void {
       if (unchanged) { if (textarea) textarea.value = ""; endOutline(); box.close(); }
       page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
     } catch (error) {
-      if (s.outline === attempt && !attempt.controller.signal.aborted) showOutlineError(messageOf(error) || uiText.text("ppt.error.request"));
+      if (s.outline === attempt && !attempt.controller.signal.aborted) {
+        const failure = error as Failure;
+        const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
+        const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
+        showOutlineError(messageOf(error) || uiText.text("ppt.error.request"), reply);
+      }
     } finally {
       if (s.outline === attempt) endOutline();
     }

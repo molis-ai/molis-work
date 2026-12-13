@@ -209,7 +209,8 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => {
         result.validateResult();
-        if (result.json_invalid) throw pptErrors.invalid(t.text("ppt.actions.invalid-outline") + "\n" + result.text);
+        if (result.json_invalid) throw pptErrors.invalid("The model returned an invalid slide outline.",
+          { json_invalid: true, text: result.text }, { key: "ppt.actions.invalid-outline" });
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
     }, () => modelAvailability()),

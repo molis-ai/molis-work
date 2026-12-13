@@ -29,7 +29,7 @@ const updateItem = createActionDefinition<InferActionInput<typeof updateInput>, 
 bindActionHandler(updateItem, async (input, caller) => { await caller.beforeEffect(); return { item: store.update(input) }; });
 ```
 
-- Do not write a second type for the same input, neither `input as X` in the handler nor an interface beside the store. A record the store owns is a different fact and keeps its own type.
+- Do not write a second type for the same input, neither `input as X` in the handler nor an interface beside the store. A record the store owns is a different fact and keeps its own type. (To check store/handler coupling beyond lint, rename a schema field and confirm TypeScript flags every consumer.)
 - Keep the literals: `as const` on every shared fragment, `maxItems` on a tuple, `nullableSchema` for a value that may be null, no conditional spread among the properties. A fragment without `as const` reads as `unknown`, or turns an `enum` into any string.
 - Do not repeat a check the schema makes. Keep what it cannot say: a blank string that has length, two fields that depend on each other, anything that needs the database.
 - With many actions, let a small helper carry the shared parts: `define<Output>()(name, …, input, output)`, as `plugins/native/risk/src/actions.ts` does.

@@ -6,10 +6,9 @@
 
 核查系统中是否仍存在「官方亲儿子走后门、第三方/创作台插件当二等公民」的双轨制：
 
-- **运行笼与装配 100% 同轨**：
-  - 自带插件（`plugins/native/*`）、创作台生成插件与外部安装插件，是否全部经同一套 `PartitionPluginHost`、按 `local_access` 分档的 `ExtensionHost` 进程、独立分区 WAL SQLite 库（`<partition>/libraries/<plugin_uuid>.db`）与按需懒加载 `srcdoc` iframe 运行？
-  - 核实历史特权归零：`always_on = 0`、`dual_instance = 0`、普通插件 `HomePluginHost = 0`、`PLUGIN_MODULE_IMPORT_ALLOWLIST = 0`。
-  - `Goals` 必须只是普通可选内置插件（新项目不默认安装、可随时移除且保留数据、无内嵌私有终端、不持有项目指导或平台验收事实）。
+- **只有一种插件，运行笼与装配 100% 同轨（决定 95）**：
+  - 删 Manifest `kind`、按声明开口子，自带、创作台与外装插件全部走同一套运行笼、独立分区 WAL 库与懒加载 `srcdoc` iframe（细则见[第五分册](05-plugin-platform.md)）；**服务归平台、账号归用户、插件只声明**（卸载插件不删用户账号，仍有账号在用时保留服务）；用同一份插件的随包与外装两条路对照检验，差异只能收窄。
+  - 核实历史特权归零：`always_on = 0`、`dual_instance = 0`、普通插件 `HomePluginHost = 0`、`PLUGIN_MODULE_IMPORT_ALLOWLIST = 0`；`Goals` 仅作普通可选插件。
 - **必须特殊的能力一律归纯平台，绝不披插件皮搞特权**：
   - `Shelf`（`modules/shelf` / `system.shelf`）、成果库（`system.artifacts`）、角色（`system.characters`）、个人助理（`system.assistant`）、电脑操作（`system.computer`）、外部会话只读治理（`system.sessions`）与插件创作台（`horizontal/plugin-studio`）是否作为纯平台部件清晰收敛，不混用插件钩子？
 - **清查 `sweep-11` 四条反特权硬规范（无 CI 计数门禁，全靠审查把关）**：

@@ -43,29 +43,31 @@ test("a project selection asks about the current activity, and only an explicit 
   const first = "確認をお願いします。", second = "候補日は五月です。";
   const usages = (id: string) => register.uses(key(id));
   const reply = () => register.uses("system:agent-host/reply-language");
-  for (const [i, activity] of ["editing", "completed", "comparing"].entries()) {
-    const multiple = activity === "comparing";
-    const targets = (multiple ? [first, second] : [first]).map(text => ({ kind: "text_range", role: "paragraph", text }));
-    const focus = { context_id: activity, activity, plugin_id: pages, granularity: "range",
+  const hints = ["editing", "completed", "comparing", "word"];
+  for (const [i, hint] of hints.entries()) {
+    const multiple = hint === "comparing", word = hint === "word";
+    const targets = (multiple ? [first, second] : [word ? "候補日" : first]).map(text => ({ kind: "text_range", role: "paragraph", text }));
+    // A single word has a more specific framing than the page's current editing activity.
+    const focus = { context_id: hint, activity: word ? "editing" : hint, plugin_id: pages, granularity: word ? "word" : "range",
       object: { kind: "pages_document", id: document.id, title: "Field notes" }, targets };
     const body = { pane_id: "main", focus };
     const call = () => home.web.post<ContextualJudgeResponse>(`${api}/contextual/judge`, body);
     const judged = await call();
-    assert.equal(judged.plan.basis, "judgment", activity);
+    assert.equal(judged.plan.basis, "judgment", hint);
     await call();
     assert.equal(judgments.length, i + 1, "a repeated selection uses the cached result");
     const { state, instructions, choice } = judgments[i]!;
     assert.ok(judged.plan.candidates.some(item => item.key === choice && item.available));
     assert.deepEqual(parseFencedMaterials<{ selection: Array<{ text: string }> }>(state).selection.map(item => item.text), targets.map(item => item.text));
-    assert.ok(!instructions.includes(first));
+    for (const target of targets) assert.ok(!instructions.includes(target.text));
     assert.equal(reply().length, 0, "the selection judgment has no reply language");
     assert.equal(usages("next").length, judgments.length);
     const callId = usages("next")[0]!.call_id;
-    for (const id of [activity, multiple ? "passages" : "passage", "next"]) {
+    for (const id of [hint, multiple ? "passages" : "passage", "next"]) {
       assert.ok(instructions.includes(register.inForce("system:contextual", `contextual.${id}`).body));
       assert.equal(usages(id)[0]?.call_id, callId);
     }
-    for (const id of ["editing", "completed", "comparing"].filter(name => name !== activity)) {
+    for (const id of hints.filter(name => name !== hint)) {
       assert.ok(!instructions.includes(register.inForce("system:contextual", `contextual.${id}`).body));
       assert.ok(!usages(id).some(use => use.call_id === callId));
     }

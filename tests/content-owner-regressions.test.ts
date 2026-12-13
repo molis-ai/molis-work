@@ -7,6 +7,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActions, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
@@ -164,6 +166,7 @@ test("W2-18-PAGES-EXPORT-01: the public content consumer receives every cell par
 });
 
 test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, generate once and link real Pages", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("plugins/native/pages/locales/zh.json")] }));
   let prompt = "", calls = 0;
   const f = await owners(t, async (input, control) => { await control.beforeDispatch?.(); prompt = JSON.stringify(input); calls++; return "# Combined\nOnly adopted evidence."; });
   const a = f.pages.create({ title: "A".repeat(300), body: paragraph("Prefix A " + "a".repeat(1700) + " END_A") });

@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort, pluginSlotScope } from "@molis-ai/molis-work-app-local-host";
 import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import { inspectApiConnection, sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
 import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
+import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
+import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -60,9 +63,9 @@ test("the Host checks the complete POST body and extracts continuation values wi
   const { home, person, host, view, token } = await setup(t);
   token("linear");
   const provider = view("linear.task.read").provider;
-  function port(options: Omit<Partial<ActionAccount>, "send">) {
+  function port(options: Omit<Partial<ActionAccount>, "send">, input: object = {}) {
     const definition = reader({ ...options, service_id: "linear", methods: ["token"] });
-    const held = resolveActionAccount(home, person, definition, provider, {}, host.permissions?.service, () => undefined);
+    const held = resolveActionAccount(home, person, definition, provider, input, host.permissions?.service, () => undefined);
     t.after(() => held.dispose?.());
     return held.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: held.assertCurrent });
   }
@@ -80,6 +83,8 @@ test("the Host checks the complete POST body and extracts continuation values wi
   const graphql = port({ post: { path: "/graphql", graphql: "query { viewer { id } }", parameters: [] } });
   const post = (body: object) => ({ method: "POST" as const, headers: json, body: JSON.stringify(body) });
   await assert.rejects(graphql.request("/graphql", post({ query: "mutation { delete }", variables: {} })), { code: "service.forbidden" });
+  const filter = port({ post: { path: "/search", fixed: {}, parameters: ["query"] } }, { query: "notes" });
+  await assert.rejects(filter.request("/search", post({ query: "other" })), { code: "service.forbidden" });
   const search = port({ post: { path: "/search", fixed: { kind: "notes" }, parameters: ["term"] },
     headers: { "LinkedIn-Version": "202601", "X-Restli-Protocol-Version": "2.0.0" }, cursor: { link: "after" }, response_header: "X-RestLi-Id" });
   for (const body of [{ kind: "write" }, { term: "missing" }, { kind: "notes", extra: true }]) {
@@ -311,10 +316,9 @@ test("Manifest binds reads and sends to declared origins and only scope-free ser
 test("a Box file follows confirmed hops without forwarding the bearer, and refuses a later unlisted hop", async t => {
   const { call, home, token, person } = await setup(t);
   const account = token("box");
-  const { withConnectorProtocols } = await import("../apps/local-host/dist/connectors/store.js");
   withConnectorProtocols(home, store => store.save({ connectionId: account, serviceId: "box", protocol: "token", grantedScopes: ["root_readonly"] }));
   const source = "https://api.box.com/2.0/files/123/content", download = "https://dl.boxcloud.com/d/1/file/download";
-  let outside = false;
+  let state = "ready";
   const sent = oauthNetwork(t, (url, init) => {
     if (url === source) {
       assert.equal(init.headers.authorization, "Bearer private-key-box");
@@ -322,16 +326,19 @@ test("a Box file follows confirmed hops without forwarding the bearer, and refus
     }
     assert.equal(url, download);
     assert.equal(init.headers.authorization, undefined);
-    return outside ? Response.redirect("https://unlisted.example.org/next") : new Response(new Uint8Array([3, 255, 0]));
+    if (state === "pending") return new Response(null, { status: 202, headers: { "retry-after": "30" } });
+    if (state === "outside") return Response.redirect("https://unlisted.example.org/next");
+    return new Response(new Uint8Array([3, 255, 0]));
   });
   const read = () => call("box.file.read", { fileId: "123" });
-  const result = await read() as { file: import("@molis-ai/molis-work-contracts/platform/project-materials").MaterialRef };
-  const { materialOwner } = await import("../apps/local-host/dist/connectors/action-files.js");
+  const result = await read() as { file: MaterialRef };
   const held = await readConversationAttachment(home, materialOwner(person), result.file, { as: "original" });
   assert.deepEqual(Array.from(held.original!), [3, 255, 0]);
-  outside = true;
+  state = "pending";
   await assert.rejects(read(), { code: "service.upstream" });
-  assert.deepEqual(sent, [source, download, source, download]);
+  state = "outside";
+  await assert.rejects(read(), { code: "service.upstream" });
+  assert.deepEqual(sent, [source, download, source, download, source, download]);
 });
 
 test("upload review binds the selected original and destination metadata to the declared upload origin", async t => {

@@ -911,8 +911,11 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
   }
   let result = response.body;
   if (response.status >= 200 && response.status < 300) {
-    if (action?.material) result = JSON.stringify(await action.material(response.bytes!));
-    else if (declaration?.response === "text") result = JSON.stringify(result);
+    if (action?.material) {
+      // Only a complete download is an original. A pending or partial response is not a file.
+      if (response.status !== 200) throw pluginRequestErrors.upstream("Expected a complete file");
+      result = JSON.stringify(await action.material(response.bytes!));
+    } else if (declaration?.response === "text") result = JSON.stringify(result);
     else if (declaration?.response === "empty") {
       if (result) throw pluginRequestErrors.upstream("Expected an empty response");
       result = "null";

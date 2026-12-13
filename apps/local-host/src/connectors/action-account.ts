@@ -68,9 +68,12 @@ function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: 
     if (!isRecord(value.variables) || !Object.keys(value.variables).every(key => post.parameters.includes(key)) ||
       !isDeepStrictEqual(value, { query: post.graphql, variables: value.variables })) refuse("forbidden", id);
   } else {
-    // C-08: veto operation documents even when a JSON API calls its search input "query".
-    if (post.parameters.includes("query") && (!isDeepStrictEqual(value.query, query) ||
-      typeof query === "string" && /(?:^[\s,\uFEFF]*(?:#[^\n\r]*[\r\n][\s,]*)*\{|\b(?:mutation|subscription|query|fragment)\b[^{}]*\{)/u.test(query))) refuse("forbidden", id);
+    if (post.parameters.includes("query")) {
+      if (!isDeepStrictEqual(value.query, query)) refuse("forbidden", id);
+      // C-08: veto operation documents even when a JSON API calls its search input "query".
+      if (typeof query === "string" && query.includes("{") &&
+        /(?:^[\s,]*(?:#[^\r\n]*[\r\n][\s,]*)*\{|\b(?:mutation|subscription|query|fragment)\b)/u.test(query)) refuse("forbidden", id);
+    }
     const fixed = Object.fromEntries(Object.entries(value).filter(([name]) => !post.parameters.includes(name)));
     if (!isDeepStrictEqual(fixed, post.fixed)) refuse("forbidden", id);
   }
@@ -164,10 +167,10 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const { send, post } = use;
   const request = send ?? post;
   const target = request && actionTarget(request.path, fields, origin, id);
-  if (send?.query) target!.url.search = new URLSearchParams(send.query).toString();
-  if (send?.upload) delete target!.content[send.upload.field];
-  const reviewed = target && JSON.stringify(target.content);
-  const message = send?.encoding && plainMessage(target!.content, id);
+  if (target && send?.query) target.url.search = new URLSearchParams(send.query).toString();
+  if (target && send?.upload) delete target.content[send.upload.field];
+  const reviewed = send && target && JSON.stringify(target.content);
+  const message = send?.encoding && target && plainMessage(target.content, id);
   const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores);
   const destination = () => {
     if (!send || !target) return;

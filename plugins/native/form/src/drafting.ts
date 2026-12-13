@@ -95,7 +95,7 @@ function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ que
 }
 
 /** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
-export type FormModelCall = (prompt: PromptCall, request: Pick<PluginModelRequest, "signal" | "text_materials" | "retain_for_retry"> & { output: PluginModelSchemaOutput })
+export type FormModelCall = (prompt: PromptCall, request: Pick<PluginModelRequest, "signal" | "text_materials" | "retain_for_retry"> & { output: PluginModelSchemaOutput; beforeDispatch: ActionExecutionContext["beforeEffect"] })
   => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "retry">>;
 interface FormDraftPorts {
   complete: FormModelCall;
@@ -141,7 +141,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
       delete row.pending;
       row.refusal = { code: error.code, message: error.message };
     },
-    async draft(input: FormDraftRequest, form: FormRecord, call: Pick<ActionExecutionContext, "actor_id" | "audience" | "signal">): Promise<FormDraftResult | Drafted> {
+    async draft(input: FormDraftRequest, form: FormRecord, call: Pick<ActionExecutionContext, "actor_id" | "audience" | "signal" | "beforeEffect">): Promise<FormDraftResult | Drafted> {
       expire();
       const id = input.interaction?.interaction_id;
       const prior = input.interaction ? answered(input, form, call.actor_id) : null;
@@ -167,7 +167,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
         source: "form-clarification", questions: answers.map(({ question, selected }) => ({ question, selected })),
       }, "Clarification questions and selected labels", AGENT_TEXT_MATERIAL_CHARS) : {};
       const answer = await ports.complete({ prompt_id: "form.draft-questions", data, materials },
-        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials,
+        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: () => call.beforeEffect(),
           ...(prior ? { retain_for_retry: true } : {}) });
       try {
         call.signal?.throwIfAborted();

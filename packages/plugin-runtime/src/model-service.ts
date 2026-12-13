@@ -1,6 +1,6 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPromptCall, promptCallData, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { isPromptCall, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
@@ -231,12 +231,15 @@ function copyTextMaterials(materials: PluginModelRequest["text_materials"]): Plu
   if (!Array.isArray(materials)) throw pluginModelErrors.model_request_invalid("按需材料须是列表");
   const ids = new Set<string>();
   return materials.map(item => {
-    if (!item || item.delivery !== "on-demand" || typeof item.material_id !== "string" || !item.material_id.trim()
-      || ids.has(item.material_id) || typeof item.title !== "string" || typeof item.text !== "string") {
+    const { material_id, delivery, title, text, material_notice_offsets: positions } = item ?? {};
+    if (delivery !== "on-demand" || typeof material_id !== "string" || !material_id.trim()
+      || ids.has(material_id) || typeof title !== "string" || typeof text !== "string") {
       throw pluginModelErrors.model_request_invalid("按需材料需要唯一的标识、标题和完整正文");
     }
-    ids.add(item.material_id);
-    return { material_id: item.material_id, title: item.title, text: item.text, delivery: "on-demand" };
+    const offsets = Array.isArray(positions) ? [...positions] : positions;
+    if (!validMaterialNotices(text, offsets)) throw pluginModelErrors.model_request_invalid("按需材料标注的位置与资料提示不一致");
+    ids.add(material_id);
+    return { material_id, title, text, delivery: "on-demand", ...(offsets?.length ? { material_notice_offsets: offsets } : {}) };
   });
 }
 

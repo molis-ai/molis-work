@@ -1,7 +1,7 @@
 import { PromptSelection } from "./selection.js";
 import { randomUUID } from "node:crypto";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
@@ -79,7 +79,7 @@ export interface PreparedPrompt extends ResolvedPrompt {
   /** Separate editable instruction pages from short immutable directives and the language tail. */
   instructionParts(): readonly { body: string; on_demand_id?: string }[];
   /** Hold the originals behind references until the next send actually includes one of their pages. */
-  deferPages(instructions: Iterable<string>, taskId?: string): PromptPageSelection;
+  deferPages(instructions: Iterable<string>, taskId?: string, attachments?: readonly (MaterialText & { material_id: string })[]): PromptPageSelection;
   /** Record a fixed clause used by an adapter without appending a second copy to system. */
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
@@ -257,13 +257,23 @@ export class PromptRegister {
     const offsets = request.material_notice_offsets ?? [];
     if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.");
     const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
-    const deferPages = (instructions: Iterable<string>, taskId?: string): PromptPageSelection => {
+    const deferPages: PreparedPrompt["deferPages"] = (instructions, taskId, attachments) => {
       for (const key of instructions) uses.defer(key);
-      if (taskId && notice) uses.defer(notice.key);
+      const pages = new Map<string, readonly number[]>();
+      if (taskId && notice) pages.set(taskId, offsets);
+      for (const material of attachments ?? []) {
+        const positions = material.material_notice_offsets;
+        if (!validMaterialNotices(material.text, positions)) throw promptErrors.invalid("The attachment does not contain the declared material notices.");
+        if (positions?.length) pages.set(material.material_id, positions);
+      }
+      // All of the attachments and the task share one clause. An inline occurrence is already
+      // present on the first send, even if a second copy is waiting behind a reader.
+      const clause = notice ?? (pages.size ? selectInternal(MATERIALS_NOTICE) : undefined);
+      if (clause && (taskId || !notice)) uses.defer(clause.key);
       return {
         instruction: key => uses.include(key),
         material(id, start, end) {
-          if (id === taskId && notice && end > start && offsets.some(at => start < at + notice.body.length && end > at)) uses.include(notice.key);
+          if (clause && end > start && pages.get(id)?.some(at => start < at + clause.body.length && end > at)) uses.include(clause.key);
         },
       };
     };

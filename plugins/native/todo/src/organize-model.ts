@@ -4,7 +4,7 @@ import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
@@ -149,14 +149,15 @@ export function organizePrompt(prompt_id: string, input: {
   const request = input.request?.trim();
   const pointer = { source: materials.source, material_id: "organize-evidence" }, requestId = "organize-request";
   const scope = request ? JSON.stringify({ request }) : "";
-  const byReference = request && promptCallData({ data: scope, materials: pointer }).length > TODO_ORGANIZE_DATA_MAX_CHARS;
+  // Reserve the separating newline only when there is a request. Even a reference has a fenced source.
+  const available = (data: string) => TODO_ORGANIZE_DATA_MAX_CHARS - (data ? data.length + 1 : 0);
+  const byReference = request && fencedMaterialText(pointer).text.length > available(scope);
   const data = byReference ? JSON.stringify({ request_material_id: requestId }) : scope;
-  // Size the complete user message, including the runtime's notice and boundaries. Only evidence travels inside them.
-  const readEvidence = promptCallData({ data, materials }).length > TODO_ORGANIZE_DATA_MAX_CHARS;
-  const prompt = { prompt_id, data, materials: readEvidence ? pointer : materials };
+  const evidence = planPromptMaterials(materials, "Todo evidence", available(data), pointer.material_id);
+  const prompt = { prompt_id, data, materials: evidence.materials };
   const text_materials = [];
   if (request && byReference) text_materials.push({ material_id: requestId, title: "Requested scope", text: request, delivery: "on-demand" as const });
-  if (readEvidence) text_materials.push({ material_id: pointer.material_id, title: "Todo evidence", text: promptCallData({ data: "", materials }), delivery: "on-demand" as const });
+  if (evidence.text_materials) text_materials.push(...evidence.text_materials);
   return text_materials.length ? { prompt, text_materials } : { prompt };
 }
 

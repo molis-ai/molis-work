@@ -121,8 +121,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   // The page's own timers (the 400 ms autosave) end with its test: one left running would later save into the next test's
   // store, which reuses the same spark ids (an earlier test's words landing on its S1).
   const timers = new Set<ReturnType<typeof setTimeout>>(), realSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = ((handler: () => void, ms?: number, ...rest: unknown[]) => {
-    const timer = realSetTimeout(() => { timers.delete(timer); handler(); }, ms, ...rest);
+  globalThis.setTimeout = ((handler: (...args: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
+    const timer = realSetTimeout(() => { timers.delete(timer); handler(...rest); }, ms);
     timers.add(timer);
     return timer;
   }) as typeof setTimeout;

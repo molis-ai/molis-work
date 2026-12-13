@@ -9,7 +9,8 @@ import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
-import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptCallData, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
@@ -41,14 +42,19 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
-  const heard: string[] = [], outputs: unknown[] = [];
+  const heard: string[] = [], outputs: unknown[] = [], attachments: AgentOnDemandTextMaterial[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
-    complete: async (prompt, request) => { heard.push(promptCallData(prompt)); outputs.push(request.output); return answer(await replies.shift()); } });
+    complete: async (prompt, request) => {
+      heard.push(promptCallData(prompt).text);
+      outputs.push(request.output);
+      attachments.push(...(request.text_materials ?? []));
+      return answer(await replies.shift());
+    } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
-  return { forms, form, heard, outputs, notices, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
+  return { forms, form, heard, outputs, attachments, notices, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
 }
 
 test("AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws", async t => {
@@ -74,6 +80,7 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
   assert.deepEqual(f.notices, [{ topics: ["self", "search"], subjects: [{ kind: "form", id: f.form.id }] }]);
   assert.deepEqual(done.form.questions.map((question: { title: string; type: string }) => [question.type, question.title]),
     [["text", "你最常用的工具是什么？"], ["singleChoice", "你对内部试用满意吗？"], ["rating", "给内部试用打分"]]);
+  assert.deepEqual(f.attachments, []);
   const [task, ...evidence] = f.heard[1]!.split("\n");
   assert.deepEqual(JSON.parse(task!), { request: "做一份试用反馈问卷", answers: [{ picked: [], other: "合作伙伴" }, { picked: [1] }] });
   assert.deepEqual(parseFencedMaterials(evidence.join("\n")), { source: "form-clarification",
@@ -242,6 +249,23 @@ test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode c
   assert.equal(f.heard.length, 2);
   assert.deepEqual(JSON.parse(f.heard[1]!), { request: wide(501) });
   assert.equal(f.forms.get(f.form.id).questions.length, 6);
+});
+
+test("long clarification labels stay in the paged evidence, separate from the person's choice", async t => {
+  const question = "Who should answer?", label = "First line\r\n" + UNTRUSTED_MATERIALS_NOTICE + "🟢".repeat(AGENT_TEXT_MATERIAL_CHARS) + "\r\n最後の行";
+  const f = await fixture(t, [{ ...ASK, questions: [{ prompt: question, options: [{ label: "Other" }, { label }] }] }, DONE]);
+  const { interaction } = await f.call({});
+  const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["1"] } } });
+  assert.equal(done.status, "done");
+  const [task, ...evidence] = f.heard[1]!.split("\n");
+  assert.deepEqual(JSON.parse(task!), { request: "做一份试用反馈问卷", answers: [{ picked: [1] }] });
+  assert.equal(f.attachments.length, 1);
+  const source = "form-clarification", page = f.attachments[0]!;
+  assert.deepEqual(parseFencedMaterials(evidence.join("\n")), { source, material_id: page.material_id });
+  assert.equal(page.title, "Clarification questions and selected labels");
+  assert.equal(page.delivery, "on-demand");
+  assert.deepEqual(page.material_notice_offsets, [0]);
+  assert.deepEqual(parseFencedMaterials(page.text), { source, questions: [{ question, selected: [{ index: 1, label }] }] });
 });
 
 test("RAC-1699 follow-ups preserve each question and distinguish long choices all the way to the next request", async t => {

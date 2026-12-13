@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MATERIALS_NOTICE, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, fencedMaterialText, planPromptMaterials, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -779,7 +779,7 @@ test("RAC-333 PG-047 S-18 the platform checks a model answer again before the ca
     } finally { await provider.close(); }
   }));
 
-test("only declared evidence is fenced and attributed to the dispatched plugin request", async () =>
+test("only declared evidence is fenced and attributed to the dispatched plugin request",
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
@@ -818,3 +818,45 @@ test("only declared evidence is fenced and attributed to the dispatched plugin r
       assert.equal(register.uses(notice).length, 1);
     } finally { item.store.close(); }
   }));
+
+test("a plugin can supply paged evidence, but only verified positions survive the first authority wait",
+  withDirectory(async directory => {
+    const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
+    try {
+      await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
+      const { text } = fencedMaterialText({ source: "mail", body: "元のメール" });
+      const attachment = { material_id: "mail", title: "Email", text, delivery: "on-demand" as const };
+      const submit = (offsets: number[]) => {
+        plugin.on.ask = ({ model: client }) => {
+          const waiting = client.complete(promptCall(plugin.summarize, "Read the mail"), {
+            text_materials: [{ ...attachment, material_notice_offsets: offsets }],
+          });
+          offsets[0] = 3;
+          return waiting;
+        };
+        return item.invoke(plugin.ask);
+      };
+      for (const bad of [[-1], [1], [0, 0], [Number.NaN]]) {
+        await assert.rejects(submit(bad), { code: "plugin.model_request_invalid" });
+      }
+      assert.equal(model.calls.length, 0);
+      await submit([0]);
+      assert.deepEqual(model.calls[0]!.options.text_materials, [{ ...attachment, material_notice_offsets: [0] }]);
+      assert.equal(homePrompts(directory).uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).length, 0,
+        "offering the material is not a read");
+    } finally { item.store.close(); }
+  }));
+
+test("the evidence budget includes the complete fence and switches to a full paged record at the boundary", () => {
+  const data = { source: "api", body: "🌱\n".repeat(30_000) + "LAST" };
+  const size = fencedMaterialText(data).text.length;
+  assert.deepEqual(planPromptMaterials(data, "Feedback", size), { materials: data });
+  const planned = planPromptMaterials(data, "Feedback", size - 1, "response");
+  assert.deepEqual(planned.materials, { source: "api", material_id: "response" });
+  assert.equal(planned.text_materials?.length, 1);
+  const first = planned.text_materials![0]!;
+  assert.equal(first.material_id, "response");
+  assert.equal(first.delivery, "on-demand");
+  assert.deepEqual(extractFencedMaterials(first.text)?.data, data);
+  assert.deepEqual(first.material_notice_offsets, [0]);
+});

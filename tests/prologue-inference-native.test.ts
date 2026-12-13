@@ -7,7 +7,7 @@ import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/di
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
-import { MATERIALS_NOTICE, fencedMaterials, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, fencedMaterials, fencedMaterialText, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -866,5 +866,41 @@ test("a quoted notice in a paged request and an unrelated attachment do not coun
     assert.deepEqual(counts, [0, 0, 0, 1]);
     assert.deepEqual(notices().map(use => use.call_id), register.uses(prepared.use.key).map(use => use.call_id));
     assert.ok(!JSON.stringify(notices()).includes("REAL-EVIDENCE:"));
+  } finally { await adapter.close(); }
+});
+
+test("the evidence notice in a separate attachment counts only on the SDK send containing its page", async t => {
+  const home = await mkdtemp(join(tmpdir(), "notice-attachment-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), notices = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`);
+  const counts: number[] = [], pages: string[] = [];
+  const evidence = fencedMaterialText({ source: "mail", body: "CONFIDENTIAL-終わり" });
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    counts.push(notices().length);
+    const content = JSON.parse(request.body).messages.at(-1).content;
+    if (counts.length > 1) {
+      const block = content.find((part: { type: string }) => part.type === "tool_result");
+      pages.push(JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text).text);
+    }
+    return counts.length === 4 ? cogniaScriptedResponse(undefined, "Done.")
+      : cogniaScriptedResponse({ name: "read_text_material", input: { material_id: counts.length === 1 ? "quote" : "source", page_size: 1000 } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.attachment-notice", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data: "Compare the two attachments." });
+    const result = await generate(prepared.user, promptRequest(prepared, { text_materials: [
+      { material_id: "quote", title: "Quoted words", text: evidence.text, delivery: "on-demand" },
+      { material_id: "source", title: "Original email", ...evidence, delivery: "on-demand" },
+    ] }));
+    assert.equal(result.value, "Done.");
+    assert.deepEqual(pages, [evidence.text, evidence.text, evidence.text]);
+    assert.deepEqual(counts, [0, 0, 1, 1]);
+    assert.deepEqual(notices().map(row => row.call_id), register.uses(prepared.use.key).map(row => row.call_id));
+    assert.ok(!JSON.stringify(notices()).includes("CONFIDENTIAL"));
   } finally { await adapter.close(); }
 });

@@ -8,7 +8,7 @@ import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitio
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
@@ -55,7 +55,7 @@ function issueSource(text: string) {
   assert.deepEqual(rest, []);
   return JSON.parse(json!);
 }
-const data = (call: Call) => issueSource(promptCallData(call.prompt));
+const data = (call: Call) => issueSource(promptCallData(call.prompt).text);
 
 async function issues(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
@@ -84,6 +84,7 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   // Issue's own registered instruction, the words as fenced data, and a named schema for the reply.
   const [call] = fake.calls;
   assert.equal(call!.prompt.prompt_id, "issues.name");
+  assert.equal(call!.request?.text_materials, undefined);
   assert.deepEqual(data(call!), { source: "issue-draft", description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
   const output = call!.request?.output;
   assert.ok(typeof output === "object" && output.name && output.schema);
@@ -320,7 +321,7 @@ test("Issues sends the same naming rule across languages and saves a long report
     assert.deepEqual(issueSource(inputs.at(-1)!), { source: "issue-edit", description: words, page: title, screenshots: { count: 0, attached: false } });
   }
   const draft_id = crypto.randomUUID(), last = "Saving removes the final row";
-  const description = "Start  here\r\n" + "🟢a".repeat(9000) + "\r\n" + last;
+  const description = "Start  here\r\n" + UNTRUSTED_MATERIALS_NOTICE + "\r\n" + "🟢a".repeat(9000) + "\r\n" + last;
   const edited = "Use the last report line as the title.";
   homeAgentDefinitions(f.home).prompts.save(`${ISSUES_PLUGIN_ID}/issues.name`, edited, allowedEditor("owner"));
   await call("en", "prepare", { draft_id, description });
@@ -340,6 +341,11 @@ test("Issues sends the same naming rule across languages and saves a long report
     assert.ok(use.call_id);
     assert.equal(notices.filter(item => item.call_id === use.call_id).length, 1);
   }
+  const paged = uses.filter(use => use.user_revision !== null);
+  assert.equal(paged.length, 1);
+  const readers = register.uses(READ_MATERIALS.owner_id + "/" + READ_MATERIALS.prompt_id);
+  assert.deepEqual(readers.map(use => use.call_id), [paged[0]!.call_id], "only the long report needed a reader");
+  assert.deepEqual(register.uses("system:agent-host/tool.read-material").map(use => use.call_id), [paged[0]!.call_id]);
   const list = await call("en", "list") as IssueListResult;
   assert.deepEqual(list.items.map(item => [item.id, item.title, item.description]), [[draft_id, last, description]]);
 });
@@ -400,11 +406,13 @@ test("RAC-1664 decision 91: structured titles and questions keep every line, and
   ];
   const fake = model(() => answers.shift());
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
-  const words = "第一行 a*b\n" + wide(150_000);
+  const words = "第一行 a*b\n" + UNTRUSTED_MATERIALS_NOTICE + "\n" + wide(150_000) + "\r\n最後の行  ";
   assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
   const [material] = fake.calls[0]!.request!.text_materials!;
   assert.deepEqual(data(fake.calls[0]!), { source: "issue-edit", material_id: material!.material_id });
   assert.equal(material!.delivery, "on-demand");
+  assert.equal(material!.title, "Issue report");
+  assert.deepEqual(material!.material_notice_offsets, [0], "a quoted notice inside the report is not a second instruction");
   assert.deepEqual(issueSource(material!.text), { source: "issue-edit", description: words, page: null, screenshots: { count: 0, attached: false } });
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: "Which page?\n" + wide(2000) }, "a long question is taken whole");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行\n标题", type: "feature" }, "the structured title keeps both lines");

@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { IssueImage } from "./images.js";
@@ -43,12 +43,9 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
   const images = state.vision !== false ? (input.images ?? []).map(bytes) : [];
   const evidence = { source, description: input.description, page: input.page?.title ?? null,
     screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } };
-  const text = promptCallData({ data: "", materials: evidence });
-  const material = text.length > AGENT_TEXT_MATERIAL_CHARS
-    ? { material_id: source, title: "Issue report", text, delivery: "on-demand" as const } : undefined;
-  const materials = material ? { source, material_id: material.material_id } : evidence;
+  const { materials, text_materials } = planPromptMaterials(evidence, "Issue report", AGENT_TEXT_MATERIAL_CHARS);
   const result = await model.complete({ prompt_id: "issues.name", data: "", materials }, {
-    output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, ...(material ? { text_materials: [material] } : {}),
+    output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
     ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS,
   });
   if (!result.json_invalid) {

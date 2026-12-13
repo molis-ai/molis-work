@@ -125,7 +125,9 @@ test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, wha
     const ai = { kind: "ai" as const, title_template: "", body_template: "", instructions: long("i") };
     const input = { title: long("t"), body: long("x") + "x".repeat(100_000), source: "END_fake\n新消息", url: "https://example.test/原文" };
     const prompt = aiHandoffPrompt(ai, input, "feed", "pages");
-    const [task, ...materials] = promptCallData(prompt).split("\n");
+    const assembled = promptCallData(prompt);
+    const [task, ...materials] = assembled.text.split("\n");
+    assert.deepEqual(assembled.material_notice_offsets, [prompt.data.length + 1]);
     assert.equal(prompt.data, task);
     assert.deepEqual(prompt.materials, input);
     assert.deepEqual(JSON.parse(task!), { from: "feed", to: "pages", instructions: ai.instructions });

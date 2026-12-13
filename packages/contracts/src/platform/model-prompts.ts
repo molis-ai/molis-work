@@ -217,3 +217,14 @@ export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "m
   const evidence = fencedMaterialText(materials);
   return data.length ? joinMaterialText(data, "\n", evidence) : evidence;
 }
+
+/**
+ * Keep an evidence record inline or let the model read the exact same record on demand.
+ * The caller owns the source, title and available inline space. A reference remains data.
+ */
+export function planPromptMaterials<T extends { source: string }>(materials: T, title: string, available: number, material_id = materials.source) {
+  const full = fencedMaterialText(materials);
+  if (full.text.length <= available) return { materials };
+  return { materials: { source: materials.source, material_id },
+    text_materials: [{ material_id, title, ...full, delivery: "on-demand" as const }] };
+}

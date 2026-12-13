@@ -124,7 +124,7 @@ export type AgentTextMaterial = MaterialNotices & {
 } & AgentMaterialSource & AgentMaterialOrigin;
 
 /** Whole, run-local data available through a material read, outside the initial prompt. */
-export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text"> & { delivery: "on-demand" };
+export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text" | "material_notice_offsets"> & { delivery: "on-demand" };
 
 /** The runtime's UTF-8 resource allocation limits for one item and one batch. */
 export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;

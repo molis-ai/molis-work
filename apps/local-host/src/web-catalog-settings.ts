@@ -13,7 +13,7 @@ import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import type { SettingsDeclaration, SettingSource, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { SettingsPageContext, SettingsPageModel, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -270,6 +270,13 @@ async function discoverDynamicSettingsPlugins(
   return found;
 }
 
+const SETTING_SOURCE_WORD = {
+  project: "workbench.scene.project",
+  personal: "workbench.scene.personal",
+  provider_default: "workbench.scene.provider_default",
+  unavailable: "workbench.scene.unavailable",
+} as const satisfies Record<SettingSource | "unavailable", string>;
+
 function renderDynamicPluginSettingsHtml(
   plugin: DiscoveredDynamicSettingsEntries,
   values: SettingsValues,
@@ -304,7 +311,7 @@ function renderDynamicPluginSettingsHtml(
       : entry.schema.type === "string" ? `<input name="value" type="text" value="${escapeValue(valueText)}">`
       : `<textarea name="value" data-format="json">${escapeValue(valueText)}</textarea>`;
     return `<div class="settings-row" data-plugin-setting-key="${escapeValue(entry.key)}" data-plugin-setting-revision="${escapeValue(revision)}" data-plugin-setting-layer="${escapeValue(defaultLayer)}">
-      <div class="settings-row-copy"><strong>${escapeValue(title)}</strong>${summary ? `<p>${escapeValue(summary)}</p>` : ""}<span class="settings-row-meta">${escapeValue(source)}</span></div>
+      <div class="settings-row-copy"><strong>${escapeValue(title)}</strong>${summary ? `<p>${escapeValue(summary)}</p>` : ""}<span class="settings-row-meta">${escapeValue(readWorkbenchText(SETTING_SOURCE_WORD[source], locale))}</span></div>
       <div class="settings-row-control">${current?.state === "ok" ? `<form data-plugin-setting-editor aria-label="${escapeValue(title)}"><label><span class="sr-only">${escapeValue(title)}</span>${field}</label><button type="submit" class="mw-btn mw-btn--secondary">${escapeValue(readText("workbench.settings.apply"))}</button><output aria-live="polite"></output></form>` : `<span data-plugin-setting-value>${escapeValue(valueText)}</span>`}</div>
     </div>`;
   }).join("");

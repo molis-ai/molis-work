@@ -226,6 +226,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(afterWebClear.focus, null, "PEQ-05: Workbench HTTP trusted decision atomically cleared sample notes");
 });
 
+const SANDBOX_SUMMARY = "Signed sandbox greeting";
 const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
 /** The standing package's action ids are its own words under `standing.`; a test names one by the part after it. */
 const standing = (name: string) => "standing." + name;
@@ -403,7 +404,7 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
     files["index.mjs"] = STANDING_CODE;
     files["locales/en.json"] = JSON.stringify({
       format_version: 1, owner: manifest.plugin_uuid, locale: "en",
-      messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
+      messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": SANDBOX_SUMMARY },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
@@ -639,10 +640,20 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const navRes = await fetch(`${home.origin}/settings/appearance?project=${encodeURIComponent(project.project_id)}`);
   assert.equal(navRes.status, 200);
   assert.ok((await navRes.text()).includes(`/settings/${SIGNED_SANDBOX_ID}`), "signed sandbox plugin appears in Workbench settings nav");
-  const settingsBefore = await fetch(`${home.origin}/settings/${SIGNED_SANDBOX_ID}?project=${encodeURIComponent(project.project_id)}`);
+  const settingUrl = `${home.origin}/settings/${SIGNED_SANDBOX_ID}?project=${encodeURIComponent(project.project_id)}`;
+  const settingsBefore = await fetch(settingUrl);
   assert.equal(settingsBefore.status, 200);
   const settingsHtml = await settingsBefore.text();
   assert.match(settingsHtml, /Welcome/);
+  // The installed package supplies the optional summary, the platform the source of the value.
+  for (const locale of ["zh", "en", "ja"]) {
+    const page = await fetch(settingUrl, { headers: { cookie: `molis_work_locale=${locale}` } });
+    assert.equal(page.status, 200);
+    const row = (await page.text()).split("data-plugin-setting-key=")[1]?.split("</section>")[0];
+    const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
+    assert.ok(row && row.includes(SANDBOX_SUMMARY), locale);
+    assert.ok(row.includes(messages["workbench.scene.project"]), locale);
+  }
   const settingsReader = byId("settings.read");
   const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, provider_id: settingsReader.provider.provider_id },
     { keys: ["greeting"] }) as { values: { key: string; revision: string }[] };

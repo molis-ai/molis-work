@@ -133,7 +133,7 @@ async function withProject(t: test.TestContext, run: (ctx: {
   const projectId = project.project_id;
   const db = new LocalProjectDatabase(project.database_path);
   const feed = createLocalFeedApplication(db.db);
-  const source = createLocalFeedSourceService(db.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(db.db, projectId).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   for (const [id, title] of [["m1", "第一条消息"], ["m2", "第二条消息"]] as const) {
     feed.ingestItem({ source, externalId: id, title, summary: `${title}的摘要`, body: `${title}的正文。`, url: `https://example.com/${id}`, occurredAt: new Date().toISOString(), attention: false });
   }

@@ -6,9 +6,21 @@ import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from
 import type { AddFeedAccountSourceInput, UpdateFeedSourceInput } from "./action-schema.js";
 import type { FeedSourcePorts, RegisterFeedSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { normalizeRegistration } from "./source-request.js";
-import { sameHttpsUrl } from "./source-input.js";
+
 import { PublicSourceSync } from "./source-sync.js";
 import { journalReason } from "./journal-reason.js";
+const GMAIL_DEFAULT_SCOPE = "in:inbox is:unread";
+const GMAIL_SCOPE_PRESETS: ReadonlySet<string> = new Set([
+  "in:inbox is:unread",
+  "in:inbox",
+  "is:starred",
+  "is:important",
+]);
+function parseFeedGmailScope(value: string): string | null {
+  const normalized = value.trim().replace(/\s+/gu, " ").toLowerCase();
+  return GMAIL_SCOPE_PRESETS.has(normalized) ? normalized : null;
+}
+
 export class FeedSourceService {
   readonly feed: FeedApplication;
   private readonly publicSync: PublicSourceSync;
@@ -20,28 +32,21 @@ export class FeedSourceService {
     const release = this.ports.acquireSync?.(this.projectId, sourceId);
     try {
       const source = this.activeSource(sourceId);
-      if (source.kind === "research_library") {
-        if (!this.ports.syncRepository) throw feedErrors.source_invalid_configuration("研究库适配器不可用");
-        return await this.ports.syncRepository(source, input);
-      }
       return await this.publicSync.sync(source, input);
     } finally { release?.(); }
   }
 
-  register(input: RegisterFeedSourceInput): { source: FeedSourceRecord; registered: boolean } {
-    const normalized = normalizeRegistration(input, this.ports.providers);
+  async register(input: RegisterFeedSourceInput): Promise<{ source: FeedSourceRecord; registered: boolean }> {
+    const normalized = await normalizeRegistration(input, this.ports.sourcePull?.connector);
+    const write = () => this.registerSource(normalized);
+    return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
+  }
+
+  private registerSource(normalized: Awaited<ReturnType<typeof normalizeRegistration>>) {
     const syncKind = "public_source";
     const existing = this.feed.sources.registration(this.projectId, source =>
       source.sync_kind === syncKind && source.kind === normalized.kind && source.definition_id === normalized.definitionId && normalized.matches(source.config));
     if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
-    if (normalized.kind === "custom_rss") {
-      const catalogHit = this.ports.providers.listCatalog().some(
-        (source) => sameHttpsUrl(source.feedUrl, String(normalized.config.feed_url)),
-      );
-      if (catalogHit) {
-        throw feedErrors.source_use_catalog("这个地址已在 RSS 目录，请直接添加目录来源");
-      }
-    }
     const now = new Date().toISOString();
     const source = this.feed.sources.upsert({
       project_id: this.projectId,
@@ -110,8 +115,25 @@ export class FeedSourceService {
     return source;
   }
 
-  update(sourceId: string, input: UpdateFeedSourceInput): FeedSourceRecord {
-    const source = this.activeSource(sourceId);
+  async update(sourceId: string, input: UpdateFeedSourceInput): Promise<FeedSourceRecord> {
+    const current = this.activeSource(sourceId);
+    let changed: Awaited<ReturnType<typeof normalizeRegistration>> | undefined;
+    if (input.values) {
+      const connector = this.ports.sourcePull?.connector;
+      const entry = (await connector?.catalog())?.find(item => item.integration_id === current.definition_id);
+      const original = current.config.input as Record<string, string>;
+      if (!entry?.setup || current.config.preset_id || Object.keys(input.values).some(key => !entry.setup!.fields.some(field => field.key === key && field.editable))) {
+        throw feedErrors.source_invalid_configuration("来源字段不可修改");
+      }
+      changed = await normalizeRegistration({ kind: "configured", integration_id: entry.integration_id, values: { ...original, ...input.values } }, connector);
+    }
+    const write = () => this.updateSource(current, input, changed);
+    return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
+  }
+
+  private updateSource(current: FeedSourceRecord, input: UpdateFeedSourceInput, changed?: Awaited<ReturnType<typeof normalizeRegistration>>) {
+    const sourceId = current.source_id, source = this.activeSource(sourceId);
+    if (source.updated_at !== current.updated_at) throw feedErrors.source_idempotency_conflict("来源已变化");
     const now = this.now().toISOString();
     const name = input.name == null ? source.name : input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
@@ -123,9 +145,9 @@ export class FeedSourceService {
     let cursor = source.cursor;
     if (source.sync_kind === "gmail" && input.scope != null) {
       if (!input.scope.trim()) {
-        scope = this.ports.providers.gmail.defaultScope;
+        scope = GMAIL_DEFAULT_SCOPE;
       } else {
-        const supported = this.ports.providers.gmail.parseScope(input.scope);
+        const supported = parseFeedGmailScope(input.scope);
         if (!supported) {
           throw feedErrors.source_invalid_configuration(
             "Gmail 拉取范围必须选择未读收件箱、全部收件箱、星标邮件或重要邮件",
@@ -134,20 +156,11 @@ export class FeedSourceService {
         scope = supported;
       }
     }
-    if (input.feed_url != null) {
-      if (source.kind !== "custom_rss") {
-        throw feedErrors.source_invalid_configuration(
-          "只有自定义 RSS / Atom 可以修改 Feed 地址",
-        );
+    if (changed) {
+      if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
+        throw feedErrors.source_idempotency_conflict("这个来源已经存在");
       }
-      const feedUrl = this.ports.providers.customRss.normalizeUrl(input.feed_url);
-      if (this.ports.providers.listCatalog().some((entry) => sameHttpsUrl(entry.feedUrl, feedUrl))) {
-        throw feedErrors.source_use_catalog("这个地址已在 RSS 目录，请直接添加目录来源");
-      }
-      if (this.feed.sources.stored(this.projectId).some(row => row.kind === "custom_rss" && row.source_id !== sourceId && row.config.feed_url === feedUrl)) {
-        throw feedErrors.source_idempotency_conflict("这个自定义 RSS / Atom 已经存在");
-      }
-      config = { ...config, feed_url_input: input.feed_url.trim(), feed_url: feedUrl };
+      config = changed.config;
       cursor = {};
     }
     // The account an account source reads with is the person's binding on the platform (`connectors.plugin_slot.record.bind@1`, the source
@@ -158,7 +171,7 @@ export class FeedSourceService {
       description,
       config: { ...config, ...(scope == null ? {} : { scope }) },
       cursor,
-      ...(input.feed_url == null ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
+      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
       updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));

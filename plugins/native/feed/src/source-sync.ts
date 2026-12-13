@@ -7,11 +7,21 @@ import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceRunRecord } from "./projection.js";
 import type { FeedSourcePorts, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { createFeedSourceSyncGuard } from "./source-sync-guard.js";
-import { sourcePullRequestFor } from "./source-request.js";
-import { normalizeIdempotencyKey, stableId } from "./source-input.js";
+import { configurationOf } from "./source-request.js";
+import { providerItemOf } from "./runtime-connector.js";
+import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { normalizeIdempotencyKey, stableId, sha256 } from "./source-input.js";
 import { receiptContentRefs, withReceiptContentRefs } from "./source-history.js";
-import { resolveSourceFaults, safeErrorCode, interruptedMessage, rssFailureAction, sourceDedupeScope, cursorForMaterials, safeRssReceipt, terminalErrorCode } from "./source-sync-result.js";
+import { resolveSourceFaults, safeErrorCode, interruptedMessage, cursorForMaterials, terminalErrorCode } from "./source-sync-result.js";
 import { journalReason } from "./journal-reason.js";
+type PullResult = SourcePullResult & {
+  events?: ConnectorRawEvent[];
+  cursor?: unknown;
+  recovery?: "retry" | "fix_configuration";
+  error_code?: string;
+  http_status?: number;
+};
+
 export class PublicSourceSync {
   private readonly feed: FeedApplication;
   constructor(private readonly ports: FeedSourcePorts, private readonly projectId: string) { this.feed = ports.feed; }
@@ -33,10 +43,18 @@ export class PublicSourceSync {
     await beforeEffect();
     const operationId = stableId("feed-operation", `${source.source_id}\u0000${idempotencyKey}`);
     const pull = this.ports.sourcePull;
-    if (!pull?.plan || !pull.pull) throw new ActionError("actions.dependency_missing", "Feed 没有取得公开来源的权限");
-    const request = sourcePullRequestFor(source, operationId, this.ports.providers);
-    const { intent_fingerprint: planFingerprint } = await pull.plan(request);
+    if (!pull) throw new ActionError("actions.dependency_missing", "Feed 没有取得来源的权限");
+    const query = source.kind === "web_query" ? { kind: "web_query" as const, operation_id: operationId, source_name: source.name,
+      query: String(source.config.query), read_pages: 3 } : undefined;
+    const config = configurationOf(source);
+    const planFingerprint = query ? (await pull.plan!(query)).intent_fingerprint : stableId("source", JSON.stringify(config));
     await beforeEffect();
+    // Under this source's lease a running receipt belongs to a stopped invocation. Reclaim only bodies no kept row names.
+    if (this.ports.reclaimContent) {
+      const abandoned = this.feed.reads.interruptedBodies(sourceId);
+      if (abandoned.length) await this.ports.reclaimContent(source, abandoned);
+      await write(() => this.feed.sources.clearInterrupted(sourceId));
+    }
     const prior = this.feed.sources.runByOperationId(this.projectId, operationId);
     if (prior?.phase === "terminal") {
       const storedFingerprint = prior.receipt?.intent_fingerprint;
@@ -89,7 +107,22 @@ export class PublicSourceSync {
       await beforeEffect();
     };
     try {
-      const result = await pull.pull(request, { hold, ...(input.signal ? { signal: input.signal } : {}) });
+      const options = { hold, signal: input.signal };
+      let result: PullResult;
+      if (query) result = await pull.pull!(query, options);
+      else {
+        if (!pull.connector) throw new ActionError("actions.dependency_missing", "来源集成不可用");
+        const receipt = await pull.connector.pull({ ...config, operation_id: operationId, record_key: sourceId, cursor: source.cursor }, options);
+        const poll = receipt.result;
+        const details = poll.details;
+        result = { operation_id: operationId, intent_fingerprint: planFingerprint, cursor: poll.cursor_after,
+          outcome: details?.outcome ?? (poll.ok ? "completed" : "failed"), requirement_met: details?.requirement_met ?? poll.ok,
+          error_code: details?.error_code, recovery: details?.recovery,
+          http_status: !poll.ok ? poll.http_status : undefined,
+          receipts: details?.receipts ?? [], budget: details?.budget ?? {}, warnings: details?.warnings ?? [],
+          events: poll.ok ? poll.events.filter(event => !event.evidence) : [],
+          materials: poll.ok ? poll.events.flatMap(event => event.evidence ? [event.evidence] : []) : [] };
+      }
       await beforeEffect();
       return await this.commitPublicResult(source, running, result, write);
     } catch (error) {
@@ -98,12 +131,6 @@ export class PublicSourceSync {
       // must not be asked once the terminal run is there; the run keeps the record an explicit retry can replay.
       const current = this.feed.sources.runByOperationId(this.projectId, operationId);
       if (current?.phase === "terminal") throw error;
-      // A pull refused for its source keeps no receipt, as one the platform refused inside the pull does: the same key pulls again, and what
-      // was fetched for the source as it was is never replayed into it (FI-C-05). A call that may no longer write leaves the record, which the
-      // run still names.
-      if (beforeEffect.refused) {
-        await pull.forget?.([operationId]).catch(() => undefined);
-      }
       await beforeEffect();
       const updatedAt = new Date().toISOString();
       const errorCode = safeErrorCode(error);
@@ -111,7 +138,6 @@ export class PublicSourceSync {
         ...running,
         phase: "interrupted",
         error_code: errorCode,
-        // Bodies a pull wrote before it failed stay with its search record; the run names them so a deletion can find them.
         updated_at: updatedAt,
       };
       await write(() => {
@@ -120,16 +146,9 @@ export class PublicSourceSync {
         // A pull paused because the Home's evidence key is lost (BL-1065) says nothing of the source: it is not counted as the
         // source's failure, so it never turns into a fault that asks the person to fix or retry the source.
         const keyMissing = errorCode === SOURCE_PULL_EVIDENCE_KEY_MISSING;
-        const rssFailure = !keyMissing && this.ports.providers.rss.isSourceKind(latest.kind)
-          ? this.ports.providers.rss.withFailure(latest.cursor)
-          : null;
-        const actionable = rssFailure
-          ? rssFailureAction(errorCode, rssFailure.failures)
-          : null;
         this.feed.sources.upsert({
           ...latest,
-          status: latest.enabled ? (actionable ? "error" : rssFailure || keyMissing ? "active" : "error") : "paused",
-          cursor: rssFailure?.cursor ?? latest.cursor,
+          status: latest.enabled ? keyMissing ? "active" : "error" : "paused",
           last_error_code: errorCode,
           updated_at: updatedAt,
         });
@@ -137,12 +156,6 @@ export class PublicSourceSync {
           operation_id: operationId,
           error_code: errorCode,
         });
-        // The fault that explains the failure is part of the same write.
-        const failedSource = this.feed.sources.get(this.projectId, sourceId);
-        if (!keyMissing && this.ports.providers.rss.isSourceKind(failedSource.kind)) {
-          const fault = rssFailureAction(errorCode, this.ports.providers.rss.failureCount(failedSource.cursor));
-          if (fault) this.recordRssSourceFault(failedSource, errorCode, fault, updatedAt);
-        }
       });
       if (isMaterialProxyConfigurationError(error)) throw error;
       throw feedErrors.source_sync_interrupted(interruptedMessage(errorCode));
@@ -152,72 +165,32 @@ export class PublicSourceSync {
   private async commitPublicResult(
     entrySource: FeedSourceRecord,
     running: FeedSourceRunRecord,
-    result: SourcePullResult,
+    result: PullResult,
     write: <T>(operation: () => T) => Promise<T>,
   ): Promise<FeedSourceSyncResult> {
     const completedAt = new Date().toISOString();
     const consumable = result.outcome === "completed" || (result.outcome === "partial" && result.requirement_met);
-    const rssSource = this.ports.providers.rss.isSourceKind(entrySource.kind);
-    const rssReceipt = rssSource ? result.http_receipt : null;
     let created = 0;
     let deduped = 0;
     let durableSource = entrySource;
     let terminal!: FeedSourceRunRecord;
-    let actionableRssFailure: ReturnType<typeof rssFailureAction> = null;
     await write(() => {
       const latest = this.feed.sources.get(this.projectId, entrySource.source_id);
       if (consumable) {
-        for (const material of result.materials) {
-          const externalId = `${latest.kind}:${sourceDedupeScope(latest)}:${material.candidate_id}`;
-          const ingested = this.feed.ingestItem({
-            source: latest,
-            externalId,
-            title: material.title,
-            summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320),
-            body: cutHead(material.preview, 1_600),
-            url: material.canonical_url,
-            kind: "update",
-            priority: "medium",
-            tags: [latest.kind],
-            author: material.source_name,
-            occurredAt: material.captured_at,
-            material: {
-              material_id: material.id,
-              canonical_url: material.canonical_url,
-              title: material.title,
-              source_name: material.source_name,
-              published_at: material.published_at ?? null,
-              preview: material.preview,
-              content_hash: material.content_hash,
-              content_ref: material.content_ref,
-              content_available: material.content_available,
-              content_type: material.content_type,
-              character_count: material.character_count,
-              captured_at: material.captured_at,
-              provenance: structuredClone(material.provenance) as unknown as Record<string, unknown>,
-            },
-          });
+        for (const { version, ...item } of itemsOf(latest, result)) {
+          if (version && this.feed.reads.hasVersion(latest.source_id, item.externalId, version)) { deduped++; continue; }
+          const ingested = this.feed.ingestItem({ source: latest, ...item, refresh: Boolean(version) });
           if (ingested.created) created += 1;
           else deduped += 1;
         }
       }
-      const errorCode = terminalErrorCode(result);
-      const cursorWithMaterials = consumable
-        ? cursorForMaterials(latest.cursor, result.materials)
-        : latest.cursor;
-      const rssCursor = rssSource
-        ? consumable
-          ? { cursor: this.ports.providers.rss.withSuccess(cursorWithMaterials, rssReceipt, completedAt), failures: 0 }
-          : this.ports.providers.rss.withFailure(cursorWithMaterials)
-        : { cursor: cursorWithMaterials, failures: 0 };
-      actionableRssFailure = rssSource && !consumable && errorCode
-        ? rssFailureAction(errorCode, rssCursor.failures)
-        : null;
+      const errorCode = result.error_code ?? terminalErrorCode(result);
+      const cursor = result.cursor ?? latest.cursor;
       terminal = {
         ...running,
         phase: "terminal",
         outcome: result.outcome,
-        empty: result.materials.length === 0,
+        empty: !result.materials.length && !result.events?.length,
         error_code: errorCode,
         receipt: withReceiptContentRefs({
           schema: "molis-work-feed-collection-receipt-v1",
@@ -226,9 +199,8 @@ export class PublicSourceSync {
           receipts: structuredClone(result.receipts),
           budget: structuredClone(result.budget),
           warnings: [...result.warnings],
-          ...(rssReceipt ? { rss_http: safeRssReceipt(rssReceipt) } : {}),
+          ...(result.http_status ? { http_status: result.http_status } : {}),
         }, [
-          // The search record of this pull holds every material's body, whether or not an Item was kept for it.
           ...receiptContentRefs(running.receipt),
           ...result.materials.map((material) => material.content_ref),
         ]),
@@ -239,17 +211,9 @@ export class PublicSourceSync {
       };
       durableSource = this.feed.sources.upsert({
         ...latest,
-        status: latest.enabled
-          ? (actionableRssFailure
-              ? "error"
-              : rssSource && !consumable
-                ? "active"
-                : result.outcome === "failed" || result.outcome === "reconciliation_required"
-                  ? "error"
-                  : "active")
-          : "paused",
+        status: !latest.enabled ? "paused" : !consumable && (result.recovery || latest.kind === "web_query") ? "error" : "active",
         item_count: latest.item_count + created,
-        cursor: rssCursor.cursor,
+        cursor: consumable ? cursorForMaterials(cursor, result.materials) : cursor,
         last_sync_at: consumable ? completedAt : latest.last_sync_at,
         last_outcome: result.outcome,
         last_error_code: errorCode,
@@ -263,10 +227,10 @@ export class PublicSourceSync {
         deduped,
       });
       // The faults a good pull ends, or the one a failed pull of a feed raises, are part of the same write.
-      if (rssSource) {
-        if (consumable) resolveSourceFaults(this.feed, this.projectId, entrySource.source_id);
-        else if (actionableRssFailure && terminal.error_code) this.recordRssSourceFault(durableSource, terminal.error_code, actionableRssFailure, completedAt);
-      }
+      if (consumable) resolveSourceFaults(this.feed, this.projectId, entrySource.source_id);
+      else if (result.recovery && errorCode) this.recordSourceFault(durableSource, errorCode, {
+        user_action: result.recovery, retryable: result.recovery === "retry", category: result.recovery === "retry" ? "provider" : "configuration",
+      }, completedAt);
     });
     await this.feed.flushPendingJudgments();
     return { source: durableSource, run: terminal, created, deduped, replayed: false };
@@ -277,7 +241,7 @@ export class PublicSourceSync {
     return this.ports.commit ? await this.ports.commit(operation) : this.ports.transaction(operation);
   }
 
-  private recordRssSourceFault(
+  private recordSourceFault(
     source: FeedSourceRecord,
     errorCode: string,
     action: { category: "configuration" | "provider"; retryable: boolean; user_action: "fix_configuration" | "retry" },
@@ -300,5 +264,34 @@ export class PublicSourceSync {
     if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
       this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
     }
+  }
+}
+
+type Item = Omit<Parameters<FeedApplication["ingestItem"]>[0], "source"> & { version?: string };
+
+/** Evidence-backed and inline items enter the same transaction. A provider version identifies a republished item. */
+function* itemsOf(source: FeedSourceRecord, result: PullResult): Generator<Item> {
+  for (const material of result.materials) {
+    yield { externalId: source.source_id + ":" + material.candidate_id, title: material.title,
+      summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320), body: cutHead(material.preview, 1_600),
+      url: material.canonical_url, kind: "update", priority: "medium", tags: [source.kind], author: material.source_name,
+      occurredAt: material.captured_at, material: {
+        material_id: material.id, canonical_url: material.canonical_url, title: material.title, source_name: material.source_name,
+        published_at: material.published_at ?? null, preview: material.preview, content_hash: material.content_hash, content_ref: material.content_ref,
+        content_available: material.content_available, content_type: material.content_type, character_count: material.character_count,
+        captured_at: material.captured_at, provenance: { ...material.provenance },
+      } };
+  }
+  for (const event of result.events ?? []) {
+    const item = providerItemOf(event.payload);
+    const { material, version } = event;
+    const externalId = event.provider_dedupe_id;
+    yield { ...item, externalId, version, occurredAt: event.occurred_at,
+      material: material ? {
+        material_id: stableId("material", JSON.stringify([source.source_id, externalId])),
+        canonical_url: item.url ?? null, title: item.title, source_name: source.name, published_at: material.published_at ?? null,
+        preview: material.text, content_hash: sha256(material.text), content_ref: null, content_available: false, content_type: material.content_type,
+        character_count: material.text.length, captured_at: event.observed_at, provenance: { ...material.provenance, version },
+      } : undefined };
   }
 }

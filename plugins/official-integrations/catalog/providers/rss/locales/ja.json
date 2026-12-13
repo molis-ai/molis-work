@@ -68,6 +68,10 @@
     "rss.category.ai-research": "AI / 研究",
     "rss.category.dev": "エンジニアリング / 開発",
     "rss.category.policy": "中央銀行 / 政策",
-    "rss.category.general-news": "総合ニュース"
+    "rss.category.general-news": "総合ニュース",
+    "rss.source.title": "RSS / Atom",
+    "rss.source.address": "HTTPS フィード URL",
+    "rss.channel.title": "YouTube 公開チャンネル",
+    "rss.channel.address": "チャンネル ID または公開 URL"
   }
 }

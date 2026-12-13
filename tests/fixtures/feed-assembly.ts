@@ -8,9 +8,6 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { listProjectRoots, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactOperations, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
-import { GMAIL_DEFAULT_SCOPE, parseGmailScope } from "@molis-ai/molis-work-integration-catalog";
-import { CUSTOM_RSS_DEFINITION_ID, isRssSourceKind, listRegisterableFeeds, normalizeCustomRssFeedUrl, readRssHttpState, withRssHttpFailure, withRssHttpSuccess } from "@molis-ai/molis-work-integration-catalog";
-import { YOUTUBE_CHANNEL_DEFINITION_ID, normalizeYouTubeChannelId } from "@molis-ai/molis-work-integration-catalog";
 import { bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -217,7 +214,7 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
 
 /** Registers and configures sources over the same connection; a sync of a source is the Runtime plugin's (`feed.sources.sync`). */
 export function createDemoFeedSourceService(db: SqliteDatabase, projectId: string,
-  sourcePullFactory: (db: SqliteDatabase) => TestSourcePullClient = db => createTestSourcePull({ db }),
+  sourcePullFactory: (db: SqliteDatabase) => TestSourcePullClient = () => createTestSourcePull(),
   now: () => Date = () => new Date(), options?: DemoFeedSourceOptions): FeedSourceService {
   const feedDb = feedDatabaseOf(db, projectId);
   const journal = new LocalSqliteJournal(feedDb);
@@ -225,14 +222,7 @@ export function createDemoFeedSourceService(db: SqliteDatabase, projectId: strin
   const pull = () => sourcePull ??= sourcePullFactory(db);
   return new FeedSourceService({
     feed: createDemoFeedApplication(db, options, projectId), ...(options?.acquireSync ? { acquireSync: options.acquireSync } : {}),
-    providers: {
-      listCatalog: listRegisterableFeeds,
-      customRss: { definitionId: CUSTOM_RSS_DEFINITION_ID, normalizeUrl: normalizeCustomRssFeedUrl },
-      youtube: { definitionId: YOUTUBE_CHANNEL_DEFINITION_ID, normalizeChannel: normalizeYouTubeChannelId },
-      gmail: { defaultScope: GMAIL_DEFAULT_SCOPE, parseScope: parseGmailScope },
-      rss: { isSourceKind: isRssSourceKind, failureCount: cursor => readRssHttpState(cursor).consecutive_failures, withFailure: withRssHttpFailure, withSuccess: withRssHttpSuccess },
-    },
-    sourcePull: { plan: request => pull().plan(request), pull: (request, options) => pull().pull(request, options), forget: ids => pull().forget(ids) },
+    get sourcePull() { return pull(); },
     transaction: operation => feedDb.transaction(operation).immediate(),
     appendEvent: (eventProject, sourceId, type, reason, payload = {}) => {
       const value = `${sourceId}\u0000${type}\u0000${Date.now()}\u0000${Math.random()}`;

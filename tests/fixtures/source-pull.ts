@@ -1,25 +1,63 @@
-import { createSourcePullPort, type SourcePullPortOptions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runWithLocale, createSourcePullPort, IntegrationRegistry, type SourcePullPortOptions } from "@molis-ai/molis-work-app-local-host";
+import { createRssIntegrationPlugin, createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import type { PluginSourcePullClient, SourcePullMaterial, SourcePullOptions, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { startFixture } from "./integration-plugins.js";
 
-export type TestSourcePullClient = Required<Pick<PluginSourcePullClient, "plan" | "pull" | "forget">>;
+export type TestSourcePullClient = Required<Pick<PluginSourcePullClient, "plan" | "pull" | "connector">>;
 
-/** Direct service fixtures use the actual Host plan and transport; Runtime authority is covered by the Runtime suites. */
-export function createTestSourcePull(options: SourcePullPortOptions): TestSourcePullClient {
-  const port = createSourcePullPort(options);
+export async function sourceRegistry(partition?: string) {
+  const registry = new IntegrationRegistry();
+  await startFixture(registry, createRssIntegrationPlugin(), partition);
+  await startFixture(registry, createGithubIntegrationPlugin({ providerFor() { throw new Error("unexpected account"); } }), partition);
+  return registry;
+}
+
+/** Direct service fixtures use the Host and running providers. Runtime authority is covered through real invocations. */
+export function createTestSourcePull(options: SourcePullPortOptions = {}): TestSourcePullClient {
+  installHostUiText();
+  let sources: Promise<IntegrationRegistry> | undefined;
+  const port = createSourcePullPort({ integrations: () => sources ??= sourceRegistry(options.partitionId), ...options });
+  const connector = port.connector!;
+  const run = (options?: Partial<SourcePullOptions>) => {
+    const signal = options?.signal ?? new AbortController().signal;
+    return { signal, hold: options?.hold ?? (async () => {}), current: () => signal.throwIfAborted(), beforeEffect: async () => signal.throwIfAborted(),
+      authorize() {}, retainProvider() {} };
+  };
   return {
     plan: async request => port.plan(request),
-    pull: (request, options) => {
-      const signal = options.signal ?? new AbortController().signal;
-      return port.pull(request, { signal, hold: options.hold, current: () => signal.throwIfAborted(), beforeEffect: async () => signal.throwIfAborted() });
+    pull: (request, options) => port.pull(request, run(options)),
+    connector: {
+      catalog: () => runWithLocale("zh", () => connector.catalog()),
+      configure: request => runWithLocale("zh", () => connector.configure(request, () => {})),
+      pull: (request, options) => {
+        if ("slot_id" in request) throw new Error("unexpected account");
+        return runWithLocale("zh", () => connector.pullConfigured(request, run(options)));
+      },
+      async open() { throw new Error("unexpected account"); },
+      async adapt() { throw new Error("unexpected account"); },
+      async accounts() { return {}; },
     },
-    forget: async ids => ({ records_deleted: port.forget(ids) }),
   };
 }
 
-/** A provider result for isolated Feed business tests. Its plan is real; no evidence body or network request is simulated as real I/O. */
-export async function completedSourcePull(client: TestSourcePullClient, request: SourcePullRequest, options: SourcePullOptions,
+/** Feed business tests can supply the same prepared materials for either transport. */
+export function withMaterials(client: TestSourcePullClient, pull: TestSourcePullClient["pull"]): TestSourcePullClient {
+  return { ...client, pull, connector: { ...client.connector, async pull(request, options) {
+    if ("slot_id" in request) throw new Error("unexpected account");
+    const result = await pull(request as never, options as SourcePullOptions);
+    const at = new Date().toISOString();
+    return { receipt_id: request.operation_id, driver_id: request.integration_id, started_at: at, completed_at: at, result: {
+      ok: true, mode: "fixture", cursor_after: request.cursor,
+      events: result.materials.map(evidence => ({ raw_event_id: evidence.id, provider_dedupe_id: evidence.candidate_id,
+        occurred_at: at, observed_at: at, payload: {}, evidence })),
+      details: { ...result, outcome: "completed", receipts: [], budget: {} },
+    } };
+  } } };
+}
+
+export async function completedSourcePull(_client: TestSourcePullClient, request: SourcePullRequest, options: SourcePullOptions,
   materials: readonly SourcePullMaterial[] = []): Promise<SourcePullResult> {
   if (materials.length) await options.hold(materials.map(material => material.content_ref));
-  return { operation_id: request.operation_id, ...(await client.plan(request)), outcome: "completed", requirement_met: true,
-    materials, receipts: [], budget: {}, warnings: [], http_receipt: null };
+  return { operation_id: request.operation_id, intent_fingerprint: request.kind === "web_query" ? (await _client.plan(request)).intent_fingerprint : request.operation_id,
+    outcome: "completed", requirement_met: true, materials, receipts: [], budget: {}, warnings: [] };
 }

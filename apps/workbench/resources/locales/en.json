@@ -9804,6 +9804,8 @@
     "workbench.permission-words.meaning-model-invoke": "Call your configured models to generate content, which may incur model charges",
     "workbench.permission-words.meaning-model-read": "Check which models are available without calling them",
     "workbench.permission-words.meaning-surface-browser": "Open the websites it declares in the sidebar browser",
+    "workbench.permission-words.read-repositories": "Read repositories you enter",
+    "workbench.permission-words.meaning-read-repositories": "Read files in repositories you enter using Git on this computer, including private repositories you can access",
     "workbench.permission-words.meaning-materials-fetch": "Read the text of any public web page, on any site",
     "workbench.permission-words.meaning-connections-use": "Send requests through the service accounts you bound",
     "workbench.permission-words.meaning-terminal-run": "Open a terminal on your computer and run programs there, with the rights of your account",

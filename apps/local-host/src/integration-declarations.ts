@@ -101,6 +101,7 @@ export interface RegisteredConnectionService {
   readonly pluginName?: string;
   readonly markUri?: string;
   readonly declaration: PluginConnectionServiceDeclaration;
+  readonly facts?: { readonly origins: readonly string[] };
   /** A plugin id, or `platform`. */
   readonly owner: string;
   readonly word: ConnectorWordReader;
@@ -115,6 +116,7 @@ export function catalogLabel(service: RegisteredConnectionService, title = servi
 
 export interface RegisteredIntegration {
   readonly declaration: PluginIntegrationDeclaration;
+  readonly limits?: PluginManifest["limits"];
   readonly plugin_id: string;
 }
 
@@ -186,9 +188,9 @@ export class IntegrationDeclarations {
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri });
+      this.services.set(declaration.service_id, { declaration, facts: { origins: declaration.origins ?? [] }, owner: manifest.plugin_uuid, textOwner, word, markUri });
     }
-    for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
+    for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid, ...(manifest.limits && { limits: manifest.limits }) });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });
     this.declared.set(manifest.plugin_uuid, held);
   }

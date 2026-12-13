@@ -20,7 +20,7 @@ test("a call withdrawn while Goals worked writes nothing of Feed's: neither the 
   const store = new LocalProjectDatabase(databasePath);
   try {
     const feed = createLocalFeedApplication(store.db);
-    const source = createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" }).source;
+    const source = (await createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" })).source;
     const ingest = (externalId: string) => feed.ingestItem({ source, externalId, title: externalId, summary: "s", body: "b", priority: "low", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
     const calls: string[] = [];
     const goals: FeedGoalPromotionGoals = {
@@ -49,7 +49,7 @@ test("a call withdrawn while Goals worked writes nothing of Feed's: neither the 
 
 test("the reader's promotion button follows the promote action: shown while Goals can be written through, gone when it cannot", async () => {
   let removed = false;
-  const f = fixture(["Review external input"], { disableGoals: () => removed });
+  const f = await fixture(["Review external input"], { disableGoals: () => removed });
   const [item] = f.items;
   try {
     // The objects reader asks Feed's own read for the person's currently offered actions.
@@ -65,7 +65,7 @@ test("the reader's promotion button follows the promote action: shown while Goal
 });
 
 test("whether the promotion is offered is one predicate for the offers and the reader: Feed's own action at this version, runnable, and nothing else", async () => {
-  const f = fixture(["Review external input"]);
+  const f = await fixture(["Review external input"]);
   try {
     const views = await f.host.inspectActions(f.personContext, f.reference);
     const promote = views.find(view => view.capability_id === feedItemActions.promote.capability_id)!;
@@ -78,7 +78,7 @@ test("whether the promotion is offered is one predicate for the offers and the r
 });
 
 test("only the person names the creation channel: a Runtime's promotion is recorded as the Runtime's", async () => {
-  const f = fixture(["Runtime promotion"]);
+  const f = await fixture(["Runtime promotion"]);
   const [item] = f.items;
   try {
     const promoted = await f.runtime.invoke(feedItemActions.promote, { item_id: item!.item_id });
@@ -90,7 +90,7 @@ test("only the person names the creation channel: a Runtime's promotion is recor
 });
 
 test("only the person's promotion confirms the input: an assistant, Agent, workflow or MCP client's leaves it proposed, and says so", async () => {
-  const f = fixture(["Person", "Agent", "Workflow", "MCP"]);
+  const f = await fixture(["Person", "Agent", "Workflow", "MCP"]);
   const callers: Array<[string, ActionCallContext]> = [["person", f.personContext], ["agent", f.runtimeContext],
     ["workflow", { ...f.runtimeContext, audience: "workflow" }], ["mcp", { ...f.runtimeContext, audience: "mcp" }]];
   try {
@@ -116,7 +116,7 @@ test("only the person's promotion confirms the input: an assistant, Agent, workf
 // (Workflows), and a plugin's own call (a Feed timer: `plugin` audience, which these Goals actions are not open to) never do. A delegation that
 // names no channel is the Runtime's: Feed's own promotion always names `feed` for the person.
 test("Goals takes the person only from the Host's delegated caller: no other origin confirms an input or names the Goal's channel", async () => {
-  const f = fixture(["Delegated"]);
+  const f = await fixture(["Delegated"]);
   const [item] = f.items;
   const delegated = (delegated_audience: ActionAudience, extra: Partial<ActionCallContext> = {}): ActionCallContext =>
     ({ ...f.personContext, audience: "workflow", delegated_by: FEED_PLUGIN_ID, delegated_audience, ...extra });
@@ -162,7 +162,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
 });
 
 test("promotion uses the caller's own grants: a client allowed only the promotion does not reach Goals through it", async () => {
-  const f = fixture(["Granted promotion"]);
+  const f = await fixture(["Granted promotion"]);
   const [item] = f.items;
   const reference = (definition: { capability_id: string }, provider_id: string) => ({ capability_id: definition.capability_id, provider_id });
   const promotion = reference(feedItemActions.promote, FEED_PLUGIN_ID);
@@ -189,7 +189,7 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
   const store = new LocalProjectDatabase(databasePath);
   try {
     const feed = createLocalFeedApplication(store.db);
-    const source = createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" }).source;
+    const source = (await createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" })).source;
     const ingest = (externalId: string) => feed.ingestItem({ source, externalId, title: "Changes underneath " + externalId, summary: "s", body: "b", priority: "low",
       occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
     const promoteWhile = async (item: ReturnType<typeof ingest>, meanwhile: () => void) => {
@@ -229,7 +229,7 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
 test("RAC-2299 Feed promotion names the Goal by the item's whole title, however long", async () => {
   const long = "x".repeat(5000) + "🙂".repeat(130) + "尾";
   const titles = [long, "a".repeat(200)];
-  const f = fixture(titles);
+  const f = await fixture(titles);
   try {
     for (const [index, item] of f.items.entries()) {
       const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item.item_id });
@@ -242,7 +242,7 @@ test("RAC-2299 Feed promotion names the Goal by the item's whole title, however 
 // RAC-2708 (BL-121 ②): the start chain is gone, so the action's input no longer carries start_processing. W1-b: a caller that still sends it
 // has it dropped before the handler, and is never quietly given the old "start processing" behaviour: its promotion is the plain one.
 test("RAC-2708 feed.item.promote ignores start_processing after the start chain is gone", async () => {
-  const f = fixture(["Review external input", "Plain promotion"]);
+  const f = await fixture(["Review external input", "Plain promotion"]);
   const [sent, plain] = f.items;
   try {
     const promoteWithLegacyField = { item_id: sent!.item_id, start_processing: true };

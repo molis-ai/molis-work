@@ -38,7 +38,7 @@ test("W5-01-WORKFLOWS-09 a project deleted while its Workflows plugin runs loses
   const populate = async (project: typeof projects.gone) => {
     const seed = new LocalProjectDatabase(project.database_path);
     try {
-      const source = createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+      const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
       createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "item", title: "一条消息", summary: "摘要", body: "正文", url: "https://example.com/item", occurredAt: new Date().toISOString(), attention: false });
     } finally { seed.close(); }
     const call = async (method: "GET" | "POST", pathname: string, body: Record<string, unknown> = {}) => {

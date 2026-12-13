@@ -392,8 +392,8 @@ test("Home dock judges with the joins enabled in each project, across install an
   const binding = { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY };
   await client.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.judgment.write" }, binding);
   await clientB.invoke(personB, { capability_id: "home.judgment.write" }, binding);
-  const inboxId = await home.host.withProject(other.reference, ({ store, project_id }) => {
-    const source = createLocalFeedSourceService(store.db, project_id).register({ kind: "research_library", repository: "fixture/dock", research_source: "project-joins" }).source;
+  const inboxId = await home.host.withProject(other.reference, async ({ store, project_id }) => {
+    const source = (await createLocalFeedSourceService(store.db, project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/dock", research_source: "project-joins" } })).source;
     const feed = createLocalFeedApplication(store.db);
     const item = feed.ingestItem({ source, externalId: "inbox-b", title: "Inbox in B", summary: "Review", body: "Check this item", occurredAt: new Date().toISOString(), attention: false }).item;
     return attentionEntryKey(feed.ensureInboxEntryForFeedItem(project_id, item.item_id, "manual").entry);
@@ -544,8 +544,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
     await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
-    const feedItem = await home.host.withProject(project.reference, ({ store }: { store: LocalProjectDatabase }) => {
-      const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Notebook" }).source;
+    const feedItem = await home.host.withProject(project.reference, async ({ store }: { store: LocalProjectDatabase }) => {
+      const source = (await createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Notebook" })).source;
       return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "notebook-delivery", title: sendTitle,
         summary: sendBody, body: sendBody, occurredAt: new Date().toISOString(), attention: false }).item;
     });

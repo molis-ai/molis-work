@@ -48,7 +48,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   }
-  try { process.stdout.write(cp.execFileSync(${JSON.stringify(realGit)}, ['-c', ${JSON.stringify(`url.${pathToFileURL(repository).href}.insteadOf=https://github.com/fixture/research.git`)}, ...process.argv.slice(2)], { encoding: 'utf8' })); }
+  try { process.stdout.write(cp.execFileSync(${JSON.stringify(realGit)}, ['-c', 'protocol.file.allow=always', '-c', ${JSON.stringify(`url.${pathToFileURL(repository).href}.insteadOf=https://github.com/fixture/research.git`)}, ...process.argv.slice(2)], { encoding: 'utf8' })); }
   catch (error) { process.exit(error.status || 1); }
 })();
 `, { mode: 0o755 });
@@ -67,13 +67,13 @@ const fs = require('node:fs'), cp = require('node:child_process');
     const abort = () => { controller.abort(); void writeFile(release, "").catch(() => undefined); };
     t.signal.addEventListener("abort", abort, { once: true });
     try {
-      const source = sources.register({ kind: "research_library", repository: "fixture/research", research_source: "observations" }).source;
+      const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } })).source;
       const client = typedActionClient(host.actionClient(reference)), input = { source_id: source.source_id, idempotency_key: "research-authority-1" };
       const pending = client.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : { code: mode === "revoked" ? "actions.revoked" : "feed.source_configuration_changed" });
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Research sync did not reach Git fetch"); })]);
       if (mode === "revoked") allowed = false;
-      if (mode === "reconfigured") sources.update(source.source_id, { scope: "Reconfigured during fetch" });
+      if (mode === "reconfigured") await sources.update(source.source_id, { scope: "Reconfigured during fetch" });
       if (mode === "cancelled") controller.abort();
       const before = sources.feed.snapshot(DEMO_PROJECT_ID);
       await writeFile(release, ""); await rejected;

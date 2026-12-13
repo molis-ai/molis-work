@@ -8,8 +8,6 @@ import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contrac
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 
-export const CUSTOM_RSS_DEFINITION_ID = "custom-rss";
-
 /** What a custom RSS address is refused for: not a public https feed, or a feed that has its own official source. */
 export const rssErrors = defineErrorCodes("rss", {
   custom_url_invalid: "invalid",
@@ -59,19 +57,6 @@ export function normalizeCustomRssFeedUrl(value: string | undefined): string {
   }
   url.hostname = host;
   return url.toString();
-}
-
-export function isCustomRssFeedUrl(value: string): boolean {
-  try {
-    normalizeCustomRssFeedUrl(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function customRssFeedHost(feedUrl: string): string {
-  return new URL(normalizeCustomRssFeedUrl(feedUrl)).hostname;
 }
 
 /** A resolved address the fetch refuses: anything the platform's one table (S-10) does not call public. 198.18.0.0/15 stays allowed:

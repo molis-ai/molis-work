@@ -427,8 +427,7 @@ test("S-68 ATTN-OWNER-08 a real successful RSS pull resolves only Feed's own sou
     deleteIfPresent: key => values.delete(key), backend: () => ({ kind: "aes-gcm-file", label: "test memory", masterKeyExternal: false, formatVersion: 1 }) };
   const content = createEvidenceContentStore({ secretStore: secrets, rootDirectory: join(home, "evidence") });
   let pulls = 0;
-  const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => createTestSourcePull({
-    db, secretStore: secrets, content,
+  const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ secretStore: secrets, content,
     async fetch() {
       pulls++;
       return new Response('<?xml version="1.0"?><rss version="2.0"><channel><title>Recovered</title><link>https://example.com/</link>'
@@ -436,7 +435,7 @@ test("S-68 ATTN-OWNER-08 a real successful RSS pull resolves only Feed's own sou
       { status: 200, headers: { "content-type": "application/rss+xml" } });
     },
   }));
-  const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+  const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
   const old = service.feed.createInboxEntry({ projectId: DEMO_PROJECT_ID, subjectType: "source_fault", subjectId: source.source_id, reason: "source_fault" }).entry;
   await ownedWrite(client, writer, { name: "source-alias", subject: "source_fault", target_id: source.source_id });
   const owned = createdOf(writer).entry;

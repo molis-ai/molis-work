@@ -8,12 +8,10 @@ import type {
   IntegrationHostPorts,
   MailboxDriver,
   MaterialSiteDriver,
-  RepositoryDriver,
 } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
-import type { PublicFeedDriver } from "./public-feed-driver.js";
 
-export type { CliApiBridge, CliDriver, RepositoryGit as ResearchGit } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+export type { CliApiBridge, CliDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 
 function once<T>(make: () => T): () => T {
   let made: { value: T } | undefined;
@@ -43,14 +41,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
       result[service] = value;
     }
     return Object.freeze(result);
-  }
-  function single<T>(pick: (drivers: IntegrationDrivers) => T | undefined, what: string): () => T {
-    const found = declared.map(pick).filter((value): value is T => value !== undefined);
-    if (found.length > 1) throw new Error(`two integrations declare the ${what}`);
-    return () => {
-      if (!found.length) throw new Error(`no integration declares a ${what}`);
-      return found[0]!;
-    };
   }
   const declarationPorts: IntegrationHostPorts = {
     provider: () => () => { throw new Error("integration provider is not bound while reading declarations"); },
@@ -90,7 +80,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     };
   }
   const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account");
-  const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
+  const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI"));
   const documents = collectDocuments();
   const materialSites = Object.values(merged<MaterialSiteDriver>(drivers => drivers.material_sites, "material site reader"));
   const mailboxes = (() => {
@@ -119,10 +109,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     documentsBySource: documents.bySource,
     /** The official CLI drivers, by service: the Host runs only their fixed commands. */
     cli: () => cli,
-    /** The public-feed driver: the platform's source pull asks it, never a package. Its transport and routes are the search layer's types. */
-    publicFeed: once((): PublicFeedDriver => publicFeed()() as PublicFeedDriver),
-    /** The repository driver: reads one source of a published research library at a pinned revision (`services.sourcePull.repository`). */
-    repository: single<RepositoryDriver>(drivers => drivers.repository, "repository driver"),
     /** The mailbox drivers onboarding reads recent mail through, in declared order. */
     mailboxes: (): readonly MailboxDriver[] => mailboxes.list,
     /** One mailbox driver by service id, if an integration declares it. */
@@ -151,8 +137,6 @@ const loadDirectory = once(() => {
 export const materialSiteFor = (url: URL): MaterialSiteDriver | undefined => loadDirectory().materialSiteFor(url);
 export const builtinDocumentDriverFor = (source: string): DocumentDriver | undefined => loadDirectory().documentDriver(source);
 export const builtinCliDrivers = (): Readonly<Record<string, CliDriver>> => loadDirectory().cli();
-export const builtinPublicFeedDriver = (): PublicFeedDriver => loadDirectory().publicFeed();
-export const builtinRepositoryReader = (): RepositoryDriver["read"] => loadDirectory().repository().read;
 export const builtinMailboxDrivers = (): readonly MailboxDriver[] => loadDirectory().mailboxes();
 export const mailboxDriver = (service: string): MailboxDriver | undefined => loadDirectory().mailboxDriver(service);
 

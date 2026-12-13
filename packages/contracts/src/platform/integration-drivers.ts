@@ -4,7 +4,6 @@ import type { WebSearchResult } from "../services/web-search.js";
 import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { IntegrationProviderPort, PluginDefinition } from "./plugin.js";
 import type { IntegrationBinding } from "./plugin-integrations.js";
-import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryReadResult, RssFetchReceipt, SourceCatalogEntry } from "./plugin-source-pull.js";
 
 /**
  * Connector drivers (D3 A, M11, specs/plugin-specials-demotion): what an integration package declares the Host does for it. Each
@@ -23,10 +22,6 @@ export interface IntegrationDrivers {
   readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
   /** Official command-line clients, by service: the Host runs only their fixed commands. */
   readonly cli?: Readonly<Record<string, CliDriver>>;
-  /** A public-feed pull (`services.sourcePull` `public_feed`). */
-  readonly public_feed?: () => PublicFeedDriver;
-  /** Reads one source of a published research library at a pinned revision (`services.sourcePull.repository`). */
-  readonly repository?: RepositoryDriver;
   /** Recent mail, for onboarding. */
   readonly mailbox?: MailboxDriver;
 }
@@ -147,34 +142,6 @@ export interface CliApiBridge {
   args(url: URL): string[];
   /** The HTTP answer for what the client printed (`undefined` when it failed). */
   response(output: unknown): { status: number; body: unknown };
-}
-
-type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
-/**
- * A public-feed driver (M10): the plan, the vocabulary a plugin is answered with, the transport and the exact routes are all the
- * driver's, and every allowlist a pull is held to is the driver's own. The transport and route resolver are the search layer's
- * types, which the Host names (`Transport`, `Routes`).
- */
-export interface PublicFeedDriver<Transport = unknown, Routes = unknown> {
-  catalog(): readonly SourceCatalogEntry[];
-  addressed(): readonly PublicFeedAddressedDefinition[];
-  normalizeAddress(definition_id: string, value: string): string;
-  target(definition_id: string, address?: string): { readonly feed_url: string; readonly definition_id: string; readonly domain: string };
-  failureCount(cursor: unknown): number;
-  cursorAfterFailure(cursor: unknown): { readonly cursor: unknown; readonly failures: number };
-  cursorAfterSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completed_at: string): unknown;
-  conditional(cursor: unknown): { etag?: string; lastModified?: string };
-  createTransport(fetch: FetchPort, options: { userAgent: string; conditional: { etag?: string; lastModified?: string }; onReceipt(receipt: RssFetchReceipt): void }): Transport;
-  routeResolver(): Routes;
-}
-
-/**
- * Git as a repository snapshot runs it: the arguments after `-C <directory>`, resolving to its standard output. The Host starts it (no
- * shell, its own environment, C-06); a driver never starts a program itself. Tests pass their own.
- */
-export type RepositoryGit = (directory: string, args: readonly string[]) => Promise<string>;
-export interface RepositoryDriver {
-  read(home: string, request: RepositoryReadRequest, options: { readonly signal?: AbortSignal; readonly git: RepositoryGit }): Promise<RepositoryReadResult>;
 }
 
 /**

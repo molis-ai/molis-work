@@ -68,6 +68,10 @@
     "rss.category.ai-research": "AI / 研究",
     "rss.category.dev": "工程 / 开发",
     "rss.category.policy": "央行 / 政策",
-    "rss.category.general-news": "综合新闻"
+    "rss.category.general-news": "综合新闻",
+    "rss.source.title": "RSS / Atom",
+    "rss.source.address": "HTTPS 订阅地址",
+    "rss.channel.title": "YouTube 公开频道",
+    "rss.channel.address": "频道 ID 或公开频道地址"
   }
 }

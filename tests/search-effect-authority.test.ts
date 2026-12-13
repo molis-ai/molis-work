@@ -1,42 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
-import { createSearchOpaqueBlobStore, createSearchSecretStore } from "@molis-ai/molis-work-service-search";
-import { searchMemorySecrets } from "./fixtures/search-memory-secrets.js";
+import { gitSnapshot } from "../apps/local-host/dist/source-git-snapshot.js";
+import { readSource } from "../apps/local-host/dist/source-https.js";
+import { RESEARCH_REVISION } from "./fixtures/research-library.js";
 
-test("W5-01-ALC-RES03: each opaque storage mutation checks current authority at its SQL effect", async t => {
-  const home = mkdtempSync(join(tmpdir(), "search-effects-")), storage = new LocalSqliteStorage(join(home, "search.sqlite"));
-  t.after(() => { storage.close(); rmSync(home, { recursive: true, force: true }); });
-  storage.db.exec(LOCAL_OPAQUE_BLOB_SCHEMA_SQL);
-  let authorized = true;
-  const store = createSearchOpaqueBlobStore(storage.db, () => { if (!authorized) throw new Error("revoked"); });
-  const key = { namespace: "test", key: "operation" };
-  const created = await store.createIfAbsent({ ...key, opaque: "original" }); assert.ok(created.created);
-  const before = storage.db.prepare("SELECT * FROM opaque_blobs").all();
-  authorized = false;
-  const expectedCasToken = created.casToken;
-  await assert.rejects(store.createIfAbsent({ ...key, key: "new", opaque: "new" }), /revoked/);
-  await assert.rejects(store.compareAndSet({ ...key, opaque: "changed", expectedCasToken }), /revoked/);
-  await assert.rejects(store.compareAndSetBefore({ ...key, opaque: "changed", expectedCasToken, deadlineUnixMs: Date.now() + 60_000 }), /revoked/);
-  await assert.rejects(store.delete({ ...key, expectedCasToken }), /revoked/);
-  assert.throws(() => store.collect({ namespace: key.namespace, discard: () => true }), /revoked/);
-  assert.deepEqual(storage.db.prepare("SELECT * FROM opaque_blobs").all(), before);
-  assert.equal((await store.read(key))?.opaque, "original", "read-only inspection remains available");
-  authorized = true;
-  // A caller-supplied predicate can revoke synchronously; check after it, immediately before DELETE.
-  assert.throws(() => store.collect({ namespace: key.namespace, discard: () => { authorized = false; return true; } }), /revoked/);
-  assert.deepEqual(storage.db.prepare("SELECT * FROM opaque_blobs").all(), before);
+test("a withdrawn pull and arbitrary request headers are refused before any dispatch", async () => {
+  const url = new URL("https://example.com/feed");
+  let sent = 0;
+  const ports = { async fetch() { sent++; return new Response("unused"); } };
+  const call = { signal: new AbortController().signal, current() {}, async beforeEffect() {} };
+  for (const fields of [{ address: "https://other.example/" }, { Cookie: "x" }, { Authorization: "x" }, { etag: "header\r\nmore" }]) {
+    await assert.rejects(readSource(url, "typed", fields as never, call, ports), { code: "provider_protocol_invalid" });
+  }
+  await assert.rejects(readSource(url, "typed", undefined, { ...call, async beforeEffect() { throw new Error("withdrawn"); } }, ports), /withdrawn/u);
+  assert.equal(sent, 0);
 });
 
-test("W5-01-ALC-RES03: search bootstrap secrets reject create and delete after authority is withdrawn", async () => {
-  let authorized = true;
-  const backend = searchMemorySecrets(), secrets = createSearchSecretStore(backend, () => { if (!authorized) throw new Error("revoked"); });
-  assert.equal(await secrets.createIfAbsent("test-key", "old-value"), true);
-  authorized = false;
-  await assert.rejects(secrets.createIfAbsent("new-key", "new-value"), /revoked/);
-  await assert.rejects(secrets.delete("test-key"), /revoked/);
-  assert.equal(backend.get("test-key"), "old-value"); assert.equal(backend.get("new-key"), null);
+test("a snapshot rejects escapes, links and large files, pins its reads and cleans up after cancellation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "snapshot-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const controller = new AbortController(), { signal } = controller;
+  const call = { signal, current: () => signal.throwIfAborted(), async beforeEffect() { signal.throwIfAborted(); } };
+  const reads: string[] = [];
+  const snapshot = gitSnapshot(home, new URL("https://example.com/a/b.git"), call, async (_, args) => {
+    if (args[0] === "rev-parse") return RESEARCH_REVISION;
+    if (args[0] === "ls-tree") return "100644 blob a 2\tok\0" + "120000 blob b 3\tlink\0" + "100644 blob c 16777217\tlarge\0" + "100644 blob d 4\t../outside\0";
+    if (args[0] === "cat-file") { reads.push(args[2]!); controller.abort(); }
+    return "";
+  });
+  try {
+    const { readText } = await snapshot.snapshot();
+    for (const path of ["../outside", "/outside", "link", "main:ok"]) await assert.rejects(readText(path), /regular file in this snapshot/u);
+    await assert.rejects(readText("large"), /Snapshot file too large/u);
+    assert.deepEqual(reads, []);
+    await assert.rejects(readText("ok"), { name: "AbortError" });
+    assert.deepEqual(reads, [RESEARCH_REVISION + ":ok"]);
+  } finally { await snapshot.close(); }
+  assert.deepEqual(await readdir(home), []);
 });

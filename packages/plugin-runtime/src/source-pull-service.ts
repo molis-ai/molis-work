@@ -1,13 +1,13 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION,
-  type PluginSourcePullClient, type PluginSourceVocabulary, type RepositoryReadRequest, type RepositoryReadResult, type SourcePullKind, type SourcePullOptions, type SourcePullRequest, type SourcePullResult,
+  PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION,
+  type PluginSourcePullClient, type PluginSourceVocabulary, type SourcePullKind, type SourcePullOptions, type SourcePullRequest, type SourcePullResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { createPluginConnectorSourceClient, type PluginConnectorPort } from "./source-pull-connector.js";
 import { checkedSourcePresentation, checkedSourcePresentationInput } from "@molis-ai/molis-work-plugin-sdk";
 
-/** The account-source client lives in its own file and is offered with this service (`services.sourcePull.connector`). */
+/** The connector client lives in its own file and is offered with this service (`services.sourcePull.connector`). */
 export { createPluginConnectorSourceClient, type PluginConnectorPort };
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, enterPluginRead, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
@@ -22,15 +22,8 @@ const OPERATION_ID = /^[A-Za-z0-9._:-]{1,200}$/u;
 const EVIDENCE_REF = /^molis-work-evidence\/sha256\/[0-9a-f]{64}$/u;
 /** The fields each kind of request may carry, and no others: where a pull goes is the platform's to decide, never an argument. */
 const REQUEST_FIELDS: Readonly<Record<SourcePullKind, readonly string[]>> = Object.freeze({
-  public_feed: ["kind", "operation_id", "source_name", "definition_id", "address", "cursor", "max_items", "max_bytes", "deadline_ms"],
   web_query: ["kind", "operation_id", "source_name", "query", "read_pages"],
 });
-const permissionFor = (kind: SourcePullKind) => kind === "web_query" ? PLUGIN_SOURCE_PULL_QUERY_PERMISSION : PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION;
-const PULL_PERMISSIONS = [PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION] as const;
-/** `owner/name` as GitHub names them: each part starts with a letter or digit, so nothing here can read as a Git option or climb a path. */
-const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/u;
-const REPOSITORY_SOURCE = /^[A-Za-z0-9_-]{1,100}$/u;
-
 /** What the Host's side is handed for one pull. `hold` is the plugin's; everything else is the call's own state. */
 export interface PluginSourcePullRun {
   /** Told the references of the bodies about to be written; the write waits for it. */
@@ -42,16 +35,14 @@ export interface PluginSourcePullRun {
   beforeEffect(): Promise<void>;
 }
 
-/** The Host's side: the request's route, the transports, the search records, the evidence store. No plugin code chooses any of them. */
+/** The Host's side: the request's route, the transports, the evidence store. No plugin code chooses any of them. */
 export interface PluginSourcePullPort {
   plan(request: SourcePullRequest): { intent_fingerprint: string };
   pull(request: SourcePullRequest, run: PluginSourcePullRun): Promise<SourcePullResult>;
   readEvidence(content_ref: string): string | null;
-  forget(operation_ids: readonly string[]): number;
-  readRepository(request: RepositoryReadRequest, run: Pick<PluginSourcePullRun, "signal" | "current" | "beforeEffect">): Promise<RepositoryReadResult>;
   /** Pure: no I/O, no state. */
   readonly vocabulary: PluginSourceVocabulary;
-  /** Account sources through the integration registry; a Host without a registry leaves it out and the plugin gets no `connector`. */
+  /** Sources through the integration registry; a Host without a registry leaves it out and the plugin gets no `connector`. */
   readonly connector?: PluginConnectorPort;
 }
 
@@ -61,7 +52,7 @@ export interface PluginSourcePullGate extends PluginInstance {
   assertActive(): void;
   requireGrant(permission: string): void;
   /**
-   * A pure read of a held service (whether an account is connected, the public-feed vocabulary), asked as a read: the space's default serves
+   * A pure read of a held service (whether an account is connected, a source presentation), asked as a read: the space's default serves
    * an enabled plugin and the person's refusal refuses (总规范 §5.9 统筹口径二十四). Absent, `requireGrant` answers.
    */
   requireRead?(permission: string): void;
@@ -82,7 +73,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     const permission = permissions.find(item => scope.caller.permissions.includes(item) && ("definition" in scope ? scope.definition.action.permissions.includes(item) : true));
     if (!permission) throw errors.source_pull_permission_undeclared(`这次调用没有声明并持有 ${permissions.join(" 或 ")}`);
     if ("definition" in scope && concurrent && scope.definition.action.scheduling !== "concurrent") throw errors.source_pull_action_not_concurrent("取数的动作必须声明 scheduling: concurrent");
-    if (writes && pluginInvocationReadOnly(scope)) throw errors.source_pull_read_only("只读调用里不能取数或忘记检索记录");
+    if (writes && pluginInvocationReadOnly(scope)) throw errors.source_pull_read_only("只读调用里不能取数");
     return { scope, permission };
   };
   const currentFor = (scope: InvocationScope, permission: string, signal?: AbortSignal) => () => {
@@ -91,10 +82,10 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
   };
   const entered = (request: unknown, writes: boolean) => {
     const checked = checkedRequest(request);
-    return { checked, ...enter([permissionFor(checked.kind)], writes, writes) };
+    return { checked, ...enter([PLUGIN_SOURCE_PULL_QUERY_PERMISSION], writes, writes) };
   };
   const client: { -readonly [Key in keyof PluginSourcePullClient]: PluginSourcePullClient[Key] } = {};
-  if (PULL_PERMISSIONS.some(declared)) {
+  if (declared(PLUGIN_SOURCE_PULL_QUERY_PERMISSION)) {
     client.plan = async request => {
       const { checked, scope, permission } = entered(request, false);
       currentFor(scope, permission)();
@@ -121,31 +112,15 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
       await beforeEffect();
       return structuredClone(result);
     };
-    client.forget = async operation_ids => {
-      if (!Array.isArray(operation_ids) || operation_ids.length > 1_000 || !operation_ids.every(id => typeof id === "string" && OPERATION_ID.test(id))) throw errors.source_pull_request_invalid("检索记录的操作号不合法");
-      const { scope, permission } = enter(PULL_PERMISSIONS.filter(declared), true, false);
-      const current = currentFor(scope, permission, scope.signal);
-      current();
-      if ("definition" in scope) await scope.caller.beforeEffect();
-      current();
-      return { records_deleted: port.forget([...new Set(operation_ids)]) };
-    };
   }
   if (declared(PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION)) {
     // Pure and read-only: any call of this installation may ask, its action declaring the permission or not, and the permission service is
     // asked as for a read (总规范 §5.9 统筹口径二十四); the person turning the permission off refuses it. Each answer is a copy of plain data.
     const vocabulary = port.vocabulary;
     const reading = () => enterPluginRead(gate, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, message => errors.source_pull_call_required(message));
-    const answer = <T>(use: () => T): T => {
-      reading();
-      return structuredClone(use());
-    };
     const word = (value: unknown, max = 2_048): string => {
       if (typeof value !== "string" || value.length === 0 || value.length > max) throw errors.source_pull_request_invalid(`参数必须是 1 到 ${max} 个字符的文本`);
       return value;
-    };
-    const plain = (value: unknown): unknown => {
-      try { return structuredClone(value); } catch { throw errors.source_pull_request_invalid("游标和回执必须是普通数据"); }
     };
     client.vocabulary = Object.freeze<PluginSourceVocabulary>({
       presentation: async (id, input) => {
@@ -155,12 +130,6 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
         current();
         return checkedSourcePresentation(result);
       },
-      catalog: () => answer(() => vocabulary.catalog()),
-      addressed: () => answer(() => vocabulary.addressed()),
-      normalizeAddress: (definitionId, value) => answer(() => vocabulary.normalizeAddress(word(definitionId, 200), word(value))),
-      feedFailureCount: cursor => answer(() => vocabulary.feedFailureCount(plain(cursor))),
-      feedCursorAfterFailure: cursor => answer(() => vocabulary.feedCursorAfterFailure(plain(cursor))),
-      feedCursorAfterSuccess: (cursor, receipt, completedAt) => answer(() => vocabulary.feedCursorAfterSuccess(plain(cursor), receipt === null ? null : plain(receipt) as never, word(completedAt, 64))),
     });
   }
   if (declared(PLUGIN_EVIDENCE_READ_PERMISSION)) {
@@ -173,37 +142,10 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
       },
     });
   }
-  if (declared(PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION)) {
-    client.repository = Object.freeze({
-      async read(request: RepositoryReadRequest, options?: { readonly signal?: AbortSignal }): Promise<RepositoryReadResult> {
-        const checked = checkedRepositoryRequest(request);
-        const { scope, permission } = enter([PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION], true, true);
-        const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
-        const current = currentFor(scope, permission, signal);
-        const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
-        await beforeEffect();
-        const result = await port.readRepository(checked, { signal, current, beforeEffect });
-        await beforeEffect();
-        return structuredClone(result);
-      },
-    });
-  }
   if (declared(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION) && port.connector) client.connector = createPluginConnectorSourceClient(manifest, port.connector, gate);
   return Object.freeze(client);
 }
 
-/** The repository request's shape, settled before anything reaches the Host: two named fields, no others. */
-function checkedRepositoryRequest(request: unknown): RepositoryReadRequest {
-  if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("仓库读取请求必须是对象");
-  const value = request as Record<string, unknown>;
-  const extra = Object.keys(value).filter(key => key !== "repository" && key !== "source_id");
-  if (extra.length > 0) throw errors.source_pull_request_invalid(`仓库读取请求不认这些字段：${extra.join("、")}`);
-  if (typeof value.repository !== "string" || !REPOSITORY.test(value.repository) || value.repository.includes("..")) throw errors.source_pull_request_invalid("仓库必须写成 owner/name");
-  if (typeof value.source_id !== "string" || !REPOSITORY_SOURCE.test(value.source_id)) throw errors.source_pull_request_invalid("source_id 不合法");
-  return { repository: value.repository, source_id: value.source_id };
-}
-
-/** The request's shape, settled once before anything reaches the Host: a known kind and only the fields that kind lists. */
 function checkedRequest(request: unknown): SourcePullRequest {
   if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("取数请求必须是对象");
   const value = request as Record<string, unknown>, kind = value.kind;
@@ -214,23 +156,7 @@ function checkedRequest(request: unknown): SourcePullRequest {
   if (typeof value.operation_id !== "string" || !OPERATION_ID.test(value.operation_id)) throw errors.source_pull_request_invalid("operation_id 不合法");
   if (typeof value.source_name !== "string" || !value.source_name.length) throw errors.source_pull_request_invalid("source_name 必须是非空文本");
   const base = { operation_id: value.operation_id, source_name: value.source_name };
-  if (kind === "web_query") {
-    if (typeof value.query !== "string" || !value.query.length) throw errors.source_pull_request_invalid("query 必须是非空文本");
-    if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages 必须是正整数");
-    return { kind, ...base, query: value.query, read_pages: value.read_pages as number };
-  }
-  const { definition_id } = value;
-  if (typeof definition_id !== "string" || !definition_id.length || definition_id.length > 200) throw errors.source_pull_request_invalid("definition_id 必须是 1 到 200 个字符");
-  const address = value.address;
-  if (address !== undefined && (typeof address !== "string" || address.length === 0 || address.length > 2_048)) throw errors.source_pull_request_invalid("address 必须是 1 到 2048 个字符");
-  const cursor = value.cursor === undefined ? {} : { cursor: structuredClone(value.cursor) };
-  // The pull's own budget, when the plugin sets one; what it leaves out the Host takes from the Manifest's `limits`, or sets none.
-  const limits: Record<string, number> = {};
-  for (const field of ["max_items", "max_bytes", "deadline_ms"] as const) {
-    const amount = value[field];
-    if (amount === undefined) continue;
-    if (!Number.isSafeInteger(amount) || (amount as number) <= 0) throw errors.source_pull_request_invalid(`${field} 必须是正整数`);
-    limits[field] = amount as number;
-  }
-  return { kind: "public_feed", ...base, definition_id, ...(address === undefined ? {} : { address }), ...cursor, ...limits };
+  if (typeof value.query !== "string" || !value.query.length) throw errors.source_pull_request_invalid("query 必须是非空文本");
+  if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages 必须是正整数");
+  return { kind: "web_query", ...base, query: value.query, read_pages: value.read_pages as number };
 }

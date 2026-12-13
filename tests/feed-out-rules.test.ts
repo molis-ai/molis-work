@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
+import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
 import assert from "node:assert/strict";
@@ -28,27 +29,27 @@ import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 
 const TOKEN = "feed-out-rules-test-token-0123456789012345";
 
-function harness(artifacts?: Parameters<typeof createLocalFeedApplication>[1]) {
+async function harness(artifacts?: Parameters<typeof createLocalFeedApplication>[1]) {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-out-rules-"));
   const path = join(directory, "project.sqlite");
   seedDemoBoard(path);
   const store = new LocalProjectDatabase(path);
   const app = openProjectVersionStores(store);
   const feed = createLocalFeedApplication(store.db, artifacts);
-  const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({
+  const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({
     kind: "web_query",
     query: "launch coverage",
-  }).source;
+  })).source;
   return { directory, store, app, feed, source };
 }
 
-function close(data: ReturnType<typeof harness>): void {
+function close(data: Awaited<ReturnType<typeof harness>>): void {
   data.store.close();
   rmSync(data.directory, { recursive: true, force: true });
 }
 
 test("FVR-01 FVR-02 a capture line adds a version only when the captured content changes, including after a Feed upgrade", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "发布相关", match: { contains: "launch" } });
     const ingest = (revision: number, title: string) => data.feed.ingestItem({
@@ -97,8 +98,8 @@ test("FVR-01 FVR-02 a capture line adds a version only when the captured content
   }
 });
 
-test("new Feed Item matching an out rule leaves an exact Artifact and no success Inbox row", () => {
-  const data = harness();
+test("new Feed Item matching an out rule leaves an exact Artifact and no success Inbox row", async () => {
+  const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
       name: "发布相关",
@@ -134,7 +135,7 @@ test("new Feed Item matching an out rule leaves an exact Artifact and no success
 
 test("out-rule judgment records a suggestion without admitting the Feed Item", async () => {
   const fixture = feedCaptureFixture(() => ({ status: "ok", suggested_behavior_ids: [INBOX_ADMIT_OPTION_ID] }));
-  const data = harness(fixture.options);
+  const data = await harness(fixture.options);
   fixture.attach(data.feed, DEMO_PROJECT_ID);
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
@@ -165,8 +166,8 @@ test("out-rule judgment records a suggestion without admitting the Feed Item", a
   }
 });
 
-test("re-ingesting the same envelope does not create a new Artifact lineage", () => {
-  const data = harness();
+test("re-ingesting the same envelope does not create a new Artifact lineage", async () => {
+  const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
       name: "发布相关",
@@ -215,8 +216,8 @@ test("re-ingesting the same envelope does not create a new Artifact lineage", ()
   }
 });
 
-test("creating a rule does not backfill historical Feed Items", () => {
-  const data = harness();
+test("creating a rule does not backfill historical Feed Items", async () => {
+  const data = await harness();
   try {
     const historical = data.feed.ingestItem({
       source: data.source,
@@ -254,8 +255,8 @@ test("creating a rule does not backfill historical Feed Items", () => {
   }
 });
 
-test("registerVersion failure writes artifact_out_failed Attention and keeps the Feed Item", () => {
-  const data = harness({
+test("registerVersion failure writes artifact_out_failed Attention and keeps the Feed Item", async () => {
+  const data = await harness({
     artifacts: {
       // The 成果库 refuses the capture itself, not the call: Feed records it as the item's failed capture.
       capture: (_projectId, write) => write({
@@ -306,8 +307,8 @@ for (const [what, refusal, expected] of [
   ["provider replaced", new ActionError("actions.provider_changed", "所需能力的提供方已变化，原引用不能自动替换"), { code: "actions.provider_changed" }],
   ["cancelled", new DOMException("This operation was aborted", "AbortError"), { name: "AbortError" }],
 ] as const) {
-  test(`RAC-510 a refusal of the call while capturing (${what}) goes up and is not recorded as a failed capture`, () => {
-    const data = harness({
+  test(`RAC-510 a refusal of the call while capturing (${what}) goes up and is not recorded as a failed capture`, async () => {
+    const data = await harness({
       artifacts: { capture: () => { throw refusal; } },
     });
     try {
@@ -329,8 +330,8 @@ for (const [what, refusal, expected] of [
 
 // Anything else a capture throws is the item's failed capture, as on main, an error without a code too (a TypeError of the content, a SQLite
 // error): the item stays, so one item that cannot be captured does not hold its batch back on every retry.
-test("RAC-510 a capture that throws without a code is recorded as feed_artifact_register_failed and keeps the Feed Item", () => {
-  const data = harness({
+test("RAC-510 a capture that throws without a code is recorded as feed_artifact_register_failed and keeps the Feed Item", async () => {
+  const data = await harness({
     artifacts: { capture: (_projectId, write) => write({ head: () => null, publish() { throw new TypeError("不是可保存的 JSON 值"); } }) },
   });
   try {
@@ -352,8 +353,8 @@ test("RAC-510 a capture that throws without a code is recorded as feed_artifact_
   }
 });
 
-test("source_rule Attention can coexist with a successful out capture", () => {
-  const data = harness();
+test("source_rule Attention can coexist with a successful out capture", async () => {
+  const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
       name: "发布相关",
@@ -381,8 +382,8 @@ test("source_rule Attention can coexist with a successful out capture", () => {
   }
 });
 
-test("out-rule CRUD rejects an empty match and can disable a rule", () => {
-  const data = harness();
+test("out-rule CRUD rejects an empty match and can disable a rule", async () => {
+  const data = await harness();
   try {
     assert.equal(data.feed.outRules.list(DEMO_PROJECT_ID).length, 0);
     assert.throws(
@@ -459,22 +460,24 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     await rm(homeDirectory, { recursive: true, force: true });
   });
 
-  const addFeed = await fetch(`${origin}/api/settings/projects/${project.project_id}/plugins`, {
-    method: "POST",
-    headers: {
-      origin,
-      "content-type": "application/json",
-      "x-molis-work-control-token": TOKEN,
-      "x-molis-work-idempotency-key": "add-feed",
-    },
-    body: JSON.stringify({ plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) }),
-  });
-  assert.equal(addFeed.status, 200);
+  for (const plugin_id of [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]) {
+    const added = await fetch(`${origin}/api/settings/projects/${project.project_id}/plugins`, {
+      method: "POST",
+      headers: {
+        origin,
+        "content-type": "application/json",
+        "x-molis-work-control-token": TOKEN,
+        "x-molis-work-idempotency-key": "add-" + plugin_id,
+      },
+      body: JSON.stringify({ plugin_id, expected_revision: await projectPluginRevisionAt(origin, project.project_id) }),
+    });
+    assert.equal(added.status, 200);
+  }
 
   const prefix = `/projects/${encodeURIComponent(project.project_id)}`;
   // Out-rules belong to a Source; a new project has none until one is added.
   const registered = await webFetch(`${origin}${prefix}${FEED_API}/sources`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }) });
+    body: JSON.stringify({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} }) });
   assert.equal(registered.status, 201, await registered.clone().text());
   const page = await (await webFetch(`${origin}${prefix}/`)).text();
   // A rule by description is one of the person's judgment rules, written only in the personal space (统筹 12-05 ruling 2, #2657, not the
@@ -571,9 +574,9 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
 
 
 test("Feed rule preview matches recent source messages without writes or backfill", async () => {
-  const data = harness();
+  const data = await harness();
   try {
-    const another = createLocalFeedSourceService(data.store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "another source" }).source;
+    const another = (await createLocalFeedSourceService(data.store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "another source" })).source;
     for (let index = 0; index < 7; index++) data.feed.ingestItem({
       source: data.source, externalId: `preview-${index}`, title: index === 6 ? "LAUNCH now" : `Message ${index}`,
       summary: index === 5 ? "launch in summary" : "summary",
@@ -602,7 +605,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
 });
 
 test("Feed rule saves the fields it gives and keeps a field edited elsewhere while its selected capability was being checked", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "原规则", match: { contains: "launch" } });
     const service = new ActionService();
@@ -628,7 +631,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
 });
 
 test("Feed rule save checks what it writes after the wait: no field it did not give, no unchecked judgment turned on, no automatic admission without inbox:write", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const J1 = { capability_id: "fixture.judgment", provider_id: "fixture" }, J2 = { capability_id: "fixture.other", provider_id: "fixture" };
     let entered!: () => void, release!: () => void, ready!: Promise<void>;

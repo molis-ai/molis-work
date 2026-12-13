@@ -86,9 +86,6 @@ export function feedItemContext(item: FeedItemRecord): string {
 export interface FeedSourceCatalogView {
   id: string;
   name: string;
-  kind: "rss";
-  feed_url: string;
-  category: string;
-  category_label: string;
-  limitations: readonly string[];
+  setup: import("@molis-ai/molis-work-contracts/platform/plugin-integrations").SourceSetup<string>;
+  presentation?: string;
 }

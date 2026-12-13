@@ -719,20 +719,26 @@ const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id,
 /** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
 const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
 
-export function createConnectorSourcePort(options: ConnectorSourcePortOptions): PluginConnectorPort {
+export function accountSources(options: ConnectorSourcePortOptions): Omit<PluginConnectorPort, "configure" | "pullConfigured"> {
   const { home } = options;
   const requireSource = (registry: IntegrationRegistry, integration_id: string, service_id: string) => {
     const entry = registry.integration(integration_id);
-    if (!entry || entry.declaration.kind !== "source" || entry.declaration.service_id !== service_id) {
+    if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id) {
       throw connectorSourcePullErrors.integration_unavailable(`集成 ${integration_id} 不是连接槽所用服务 ${service_id} 的账号来源`);
     }
   };
   return {
     async catalog() {
       const registry = await options.registry();
-      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id } }) => {
+      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation } }) => {
         const service = registry.connectionService(service_id);
-        return service ? [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category }] : [];
+        if (!service) return [];
+        const { word } = service;
+        return [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category, presentation,
+          title: word(title ?? service.declaration.title),
+          ...(setup ? { setup: { target: setup.target, fields: setup.fields.map(field => ({ ...field, label: word(field.label) })),
+            presets: setup.presets?.map(item => ({ id: item.id, values: item.values, label: word(item.label),
+              group: item.group && word(item.group), limitations: item.limitations?.map(word) })) } } : {}) }];
       });
     },
     async open(service_id, integration_id) {
@@ -839,7 +845,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
     },
     async accounts(service_ids) {
       const registry = await options.registry();
-      const pullable = new Set(registry.listIntegrations("source", options.partitionId).map(entry => entry.declaration.service_id));
+      const pullable = new Set(registry.listIntegrations("source", options.partitionId).filter(entry => !entry.declaration.setup).map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
           && supportsAccountSource(row)
@@ -854,7 +860,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
 }
 
 /** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
-function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+export function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
   if (!result || typeof result !== "object") throw connectorSourcePullErrors.provider_invalid("来源没有返回可用的结果，这次拉取没有采用");
   if (!result.ok) return;
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
@@ -866,7 +872,7 @@ function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
 }
 
 /** The pending call, or the signal's reason as soon as it is aborted. */
-function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   pending.catch(() => undefined);
   if (signal.aborted) return Promise.reject(signal.reason);
   let onAbort!: () => void;

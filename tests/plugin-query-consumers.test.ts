@@ -40,7 +40,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
   try {
     const runtime = await host.withProject(reference, r => r);
     const feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "query-fixture" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, projectId).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "query-fixture" } })).source;
     const item = feed.ingestItem({ source, externalId: "one", title: "独立材料", summary: "目录摘要", body: "正文只在获得读取权限后提供", occurredAt: new Date().toISOString(), attention: false }).item;
     feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
     await actions.invoke(scheduleActions.createTask, { title: "原任务", instructions: "查阅原材料", time: "10:00" });
@@ -250,7 +250,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const runtime = await host.withProject(reference, runtime => runtime), feed = createLocalFeedApplication(runtime.store.db);
-  const source = createLocalFeedSourceService(runtime.store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "fixture-owner" }).source;
+  const source = (await createLocalFeedSourceService(runtime.store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "fixture-owner" } })).source;
   const item = feed.ingestItem({ source, externalId: "fixture", title: "Fixture owner title", summary: "summary", body: "Fixture owner body", occurredAt: new Date().toISOString(), attention: false }).item;
   const server = createMolisWorkWebServer({ databasePath, projectId: DEMO_PROJECT_ID, homeDirectory: home, localHost: host });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -287,9 +287,9 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   for (const manifest of [feedManifest, inboxManifest]) await recordInstallConsent(host.permissions!.service, manifest, one.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: one.project_id });
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: one.project_id,
     permissions: [...INBOX_ACTION_PERMISSIONS, "metadata-fixture:judge", "evidence:read"] };
-  const item = await host.withProject(one.reference, runtime => {
-    const feed = createLocalFeedApplication(runtime.store.db), source = createLocalFeedSourceService(runtime.store.db, one.project_id)
-      .register({ kind: "research_library", repository: "fixture/metadata", research_source: "owner" }).source;
+  const item = await host.withProject(one.reference, async runtime => {
+    const feed = createLocalFeedApplication(runtime.store.db), source = (await createLocalFeedSourceService(runtime.store.db, one.project_id)
+      .register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/metadata", research_source: "owner" } })).source;
     const item = feed.ingestItem({ source, externalId: "metadata", title: "元数据读取材料", summary: "待核查材料摘要", body: "需要核查的原文", occurredAt: new Date().toISOString(), attention: false }).item;
     return feed.ensureInboxEntryForFeedItem(one.project_id, item.item_id, "manual").entry;
   });

@@ -10,7 +10,7 @@ import { catalogWhoami, createCatalogProvider } from "./provider.js";
 import type { CatalogConnectorSpec } from "./types.js";
 import { githubDrivers } from "./services/github/drivers.js";
 import { gmailDrivers } from "./services/gmail/drivers.js";
-import { rssDrivers } from "./services/rss/drivers.js";
+import { createRssIntegrationPlugin } from "./services/rss/index.js";
 
 const byService = <T>(entry: (spec: CatalogConnectorSpec) => T | undefined): Readonly<Record<string, T>> =>
   Object.freeze(Object.fromEntries(CATALOG_CONNECTORS.flatMap(spec => {
@@ -47,11 +47,11 @@ const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ 
 
 /**
  * What the official integrations declare the Host does for their services (D3 A, D5-07: one package): their integrations, listed RSS,
- * GitHub, Gmail and then the catalog's own; their accounts and documents; their official CLIs; public-feed pulls, a published research library, and recent mail for onboarding.
+ * GitHub, Gmail and then the catalog's own; their accounts and documents; their official CLIs; a published research library, and recent mail for onboarding.
  */
 export const drivers: IntegrationDrivers = Object.freeze({
   integrations: ports => [
-    ...rssDrivers.integrations(),
+    createRssIntegrationPlugin(),
     ...githubDrivers.integrations(ports),
     ...gmailDrivers.integrations(ports),
     ...catalogIntegrations(ports),
@@ -63,8 +63,6 @@ export const drivers: IntegrationDrivers = Object.freeze({
     refused: error => error instanceof ActionError && error.code === DOCUMENT_REFUSED,
   },
   cli: CATALOG_CLI_DRIVERS,
-  public_feed: rssDrivers.public_feed,
-  repository: githubDrivers.repository,
   mailbox: gmailDrivers.mailbox,
 } satisfies IntegrationDrivers);
 

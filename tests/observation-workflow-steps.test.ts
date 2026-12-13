@@ -26,7 +26,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
   const project = await served.createProject("Workflow records", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(project.database_path);
   try {
-    const source = createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+    const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
     createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "note", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。", occurredAt: new Date().toISOString(), attention: false });
   } finally { seed.close(); }
   let failNext = true;
@@ -88,9 +88,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
   const project = await served.createProject("Workflow cancel records", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(project.database_path);
   try {
-    const source = createLocalFeedSourceService(seed.db, project.project_id).register({
-      kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation",
-    }).source;
+    const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
     const feed = createLocalFeedApplication(seed.db);
     feed.ingestItem({ source, externalId: "note-cancel", title: "中途取消", summary: "s1", body: "b1", occurredAt: new Date().toISOString(), attention: false });
     feed.ingestItem({ source, externalId: "note-revoke", title: "中途撤权", summary: "s2", body: "b2", occurredAt: new Date().toISOString(), attention: false });

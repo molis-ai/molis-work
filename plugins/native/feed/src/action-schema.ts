@@ -6,12 +6,13 @@ export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1 } as const;
 export const sourceId = { type: "string", minLength: 1, maxLength: 200 } as const;
 
-export const registerInput = { type: "object", properties: { kind: { enum: ["research_library", "rss", "web_query", "youtube_channel", "custom_rss"] }, name: text, repository: text, research_source: text,
-  definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"] } as const;
+const values = { type: "object", additionalProperties: text } as const;
+export const registerInput = object({ kind: { enum: ["web_query", "configured"] }, name: text,
+  integration_id: id, preset_id: id, query: text, values }, ["kind"]);
 export type FeedSourceRegistration = InferActionInput<typeof registerInput>;
 export const addAccountInput = object({ service: { type: "string", minLength: 1 }, integration_id: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]);
 export type AddFeedAccountSourceInput = InferActionInput<typeof addAccountInput>;
-export const updateSourceInput = object({ source_id: sourceId, name: text, description: text, scope: text, feed_url: text }, ["source_id"]);
+export const updateSourceInput = object({ source_id: sourceId, name: text, description: text, scope: text, values }, ["source_id"]);
 export type UpdateFeedSourceInput = Omit<InferActionInput<typeof updateSourceInput>, "source_id">;
 
 export const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] } as const;

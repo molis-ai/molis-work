@@ -1,3 +1,4 @@
+import { isSafeOAuthPattern } from "./oauth-pattern.js";
 import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
@@ -33,14 +34,14 @@ const SERVICE_FIELDS = new Set([
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
 const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 
-export function integrationDeclarationProblems(manifest: { plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
+export function integrationDeclarationProblems(manifest: { permissions?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
   const { connection_services: services, integrations, source_presentations: presentations } = manifest;
   if (services === undefined && integrations === undefined && presentations === undefined) return [];
   const problems: string[] = [];
@@ -66,7 +67,20 @@ export function integrationDeclarationProblems(manifest: { plugin_uuid?: unknown
     if (!Array.isArray(integrations) || integrations.length === 0) problems.push("integrations 必须是至少一项的数组");
     else {
       const seen = new Set<string>();
-      for (const integration of integrations) problems.push(...integrationProblems(integration, serviceIds, seen, word));
+      for (const integration of integrations) {
+        problems.push(...integrationProblems(integration, serviceIds, seen, word));
+        if (!isRecord(integration)) continue;
+        if (integration.presentation !== undefined && (integration.kind !== "source" || !Array.isArray(presentations) || !presentations.includes(integration.presentation))) {
+          problems.push("来源的 presentation 必须在 source_presentations 声明");
+        }
+        const service = Array.isArray(services) && services.find(item => item?.service_id === integration.service_id);
+        if (integration.setup !== undefined) {
+          if (integration.kind !== "source" || integration.read_methods !== undefined || service?.auth_kind !== "none" || service.auth?.methods?.length !== 0
+            || !validSetup(integration.setup, service.origins ?? [], word)) problems.push("setup 必须声明无账号来源的字段、预设和请求地址");
+          const permission = isRecord(integration.setup) && isRecord(integration.setup.target) && integration.setup.target.transport === "git" ? "sources:read_repository" : "sources:pull_public_feed";
+          if (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission)) problems.push("来源须声明 " + permission);
+        } else if (integration.kind === "source" && service?.auth_kind === "none" && service.auth?.methods?.length === 0) problems.push("无账号来源必须声明 setup");
+      }
     }
   }
   return problems;
@@ -417,7 +431,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   } else {
     if (documentSource !== undefined) problems.push(`集成 ${id} 只有文档导入才写 document_source`);
     if (value.connection_methods !== undefined) problems.push(`集成 ${id} 只有文档导入才写 connection_methods`);
-    if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
+    if (value.title !== undefined && (value.kind !== "source" || !word(value.title))) problems.push("只有来源与文档导入可写 title，须为无参短句");
   }
   const limit = value.max_query_characters;
   if (limit !== undefined) {
@@ -449,4 +463,52 @@ function connectionMethodProblems(id: string, value: unknown, declared: Readonly
 
 function text(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function validSetup(value: unknown, origins: unknown, word: WordCheck): boolean {
+  const only = (item: Record<string, unknown>, ...keys: string[]) => Object.keys(item).every(key => keys.includes(key));
+  if (!isRecord(value) || !only(value, "fields", "presets", "target") || !Array.isArray(value.fields) || !value.fields.length || value.fields.length > 8) return false;
+  const fields = new Map<string, RegExp | undefined>();
+  for (const field of value.fields) {
+    if (!isRecord(field) || !only(field, "key", "label", "pattern", "default", "editable") || !word(field.label)
+      || typeof field.key !== "string" || !/^[a-z][a-z0-9_]{0,31}$/u.test(field.key) || fields.has(field.key)
+      || field.editable !== undefined && typeof field.editable !== "boolean"
+      || field.pattern !== undefined && !isSafeOAuthPattern(field.pattern)) return false;
+    const pattern = field.pattern ? new RegExp(field.pattern, "u") : undefined;
+    if (field.default !== undefined && (typeof field.default !== "string" || !field.default.trim() || pattern && !pattern.test(field.default))) return false;
+    fields.set(field.key, pattern);
+  }
+  const declared = (address: string) => {
+    const url = URL.parse(address);
+    return url !== null && !url.username && !url.password && !url.port && !url.hash && Array.isArray(origins) && origins.includes(url.origin);
+  };
+  const target = value.target;
+  if (!isRecord(target)) return false;
+  if (target.transport === "git") {
+    return only(target, "transport", "origin", "repository_field") && typeof target.origin === "string" && declared(target.origin)
+      && typeof target.repository_field === "string" && fields.has(target.repository_field) && value.presets === undefined;
+  }
+  if (target.transport !== "https") return false;
+  if (typeof target.url_field === "string") {
+    if (!only(target, "transport", "url_field") || !fields.has(target.url_field)) return false;
+  } else {
+    if (!only(target, "transport", "url_template") || typeof target.url_template !== "string" || !declared(target.url_template)) return false;
+    const template = target.url_template.replace(/([/=])\{([a-z0-9_]+)\}(?=[/?&]|$)/gu, (all, prefix, key) => fields.has(key) ? prefix + "x" : all);
+    if (/[{}]/u.test(template)) return false;
+  }
+  if (value.presets === undefined) return true;
+  const ids = new Set<string>();
+  if (!Array.isArray(value.presets)) return false;
+  for (const item of value.presets) {
+    if (!isRecord(item) || !only(item, "id", "label", "values", "group", "limitations") || typeof item.id !== "string"
+      || !/^[a-zA-Z0-9_.-]{1,100}$/u.test(item.id) || ids.has(item.id) || !word(item.label)
+      || item.group !== undefined && !word(item.group) || item.limitations !== undefined && (!Array.isArray(item.limitations) || !item.limitations.every(v => word(v)))
+      || !isRecord(item.values) || Object.keys(item.values).length !== fields.size) return false;
+    ids.add(item.id);
+    for (const [key, pattern] of fields) {
+      const entry = item.values[key];
+      if (typeof entry !== "string" || !entry.trim() || entry.length > 2048 || pattern && !pattern.test(entry) || key === target.url_field && !declared(entry)) return false;
+    }
+  }
+  return true;
 }

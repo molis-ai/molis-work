@@ -1,11 +1,6 @@
 import type { FeedApplication } from "./application.js";
 import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type RssFetchReceipt, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import type { FeedSourceRecord } from "./projection.js";
-export function sourceDedupeScope(source: FeedSourceRecord): string {
-  return source.kind === "rss" ? (source.definition_id ?? source.source_id) : source.source_id;
-}
-
+import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 export function cursorForMaterials(current: unknown, materials: SourcePullResult["materials"]): unknown {
   if (materials.length === 0) return current;
   const newest = [...materials].sort((left, right) => right.captured_at.localeCompare(left.captured_at))[0]!;
@@ -14,30 +9,6 @@ export function cursorForMaterials(current: unknown, materials: SourcePullResult
     lastCapturedAt: newest.captured_at,
     ...(newest.published_at ? { lastPublishedAt: newest.published_at } : {}),
     lastCandidateId: newest.candidate_id,
-  };
-}
-
-export function rssFailureAction(
-  errorCode: string,
-  failures: number,
-): { category: "configuration" | "provider"; retryable: boolean; user_action: "fix_configuration" | "retry" } | null {
-  if (["feed_parse_failed", "provider_protocol_invalid", "plan_invalid"].includes(errorCode)) {
-    return { category: "configuration", retryable: false, user_action: "fix_configuration" };
-  }
-  if (failures >= 3) {
-    return { category: "provider", retryable: true, user_action: "retry" };
-  }
-  return null;
-}
-
-export function safeRssReceipt(receipt: RssFetchReceipt): Record<string, unknown> {
-  return {
-    status: receipt.status,
-    not_modified: receipt.not_modified,
-    final_url: receipt.final_url,
-    validator: receipt.etag ? "etag" : receipt.last_modified ? "last_modified" : "none",
-    ...(receipt.feed_title ? { feed_title: receipt.feed_title } : {}),
-    ...(receipt.home_url ? { home_url: receipt.home_url } : {}),
   };
 }
 

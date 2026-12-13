@@ -50,12 +50,7 @@ function buildFeedModel(
     page: { next_cursor: view.data.snapshot.next_cursor },
     entries: feedEntries(view),
     sources,
-    source_catalog: (view.data.source_catalog ?? []).map((source) => ({
-      id: source.id,
-      name: source.name,
-      category_label: source.category_label,
-      limited: (source.limitations?.length ?? 0) > 0,
-    })),
+    source_catalog: view.data.source_catalog ?? [],
     connector_auth: {
       github: view.data.connector_auth?.github ?? { bound: false },
       gmail: view.data.connector_auth?.gmail ?? { bound: false },
@@ -143,19 +138,18 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
   const runs = view.data.snapshot.runs.filter((run) => run.source_id === source.source_id);
   const uiKind = feedSourceUiKind(source);
   const presentation = view.data.source_presentations[source.source_id];
-  if ((uiKind === "rss" || uiKind === "gmail") && !presentation) throw new ActionError("actions.plugin_unavailable", msg("feed.stage-ui.source-presentation-unavailable", "来源展示尚未由原集成提供"));
+  const entry = view.data.source_catalog?.find(item => item.id === source.definition_id);
+  if ((entry?.presentation || uiKind === "gmail") && !presentation) throw new ActionError("actions.plugin_unavailable", msg("feed.stage-ui.source-presentation-unavailable", "来源展示尚未由原集成提供"));
   const running = runs.some((run) => run.phase === "running");
   const attention = source.status === "error" || source.status === "disconnected";
   const statusKind = running ? "syncing" : attention ? "attention" : source.status === "paused" ? "paused" : "active";
   const retryAfterAt = runs.find((run) => run.error_code === "connector.rate_limited")?.receipt?.retry_after_at;
-  const catalogFeedUrl = source.kind === "rss"
-    ? view.data.source_catalog?.find((entry) => entry.id === source.definition_id)?.feed_url
-    : undefined;
+  const values = (source.config.preset_id ? source.config.values : source.config.input) as Record<string, string> | undefined;
   const configuredEndpoint = uiKind === "gmail"
     ? "gmail.googleapis.com · gmail.readonly"
     : uiKind === "github"
       ? "api.github.com · notifications"
-      : String(source.config.repository_input ?? source.config.url ?? source.config.feed_url_input ?? source.config.feed_url ?? catalogFeedUrl ?? source.config.query ?? source.config.channel_input ?? source.account_label ?? source.kind);
+      : String(source.config.url ?? values?.[entry?.setup.fields[0]?.key ?? ""] ?? source.config.query ?? source.account_label ?? source.kind);
   const scope = typeof source.config.scope === "string" && source.config.scope
     ? source.config.scope
     : uiKind === "github" ? uiText.text("feed.stage-ui.notifications-prs-review-requests") : uiKind === "gmail" ? uiText.text("feed.stage-ui.selected-labels-unread-mail") : uiKind === "connector" ? uiText.text("feed.stage-ui.account-inbound-updates") : uiText.text("feed.stage-ui.public-feed-updates");
@@ -181,7 +175,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     updated_at: source.updated_at,
     item_count: source.item_count,
     ui_kind: uiKind,
-    type_label: source.kind === "research_library" ? uiText.text("feed.stage-ui.research-library") : uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "rss" ? "RSS / Atom" : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source"),
+    type_label: entry?.name ?? (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
     status_kind: statusKind,
     status_label: running ? uiText.text("feed.stage-ui.pulling") : sourceStatusLabel(source.status, readText),
     last_fetch_label: source.last_sync_at ? ui.formatDate(source.last_sync_at) : uiText.text("feed.stage-ui.not-pulled-yet"),
@@ -195,14 +189,14 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     schedule_label: source.schedule.mode === "manual"
       ? uiText.text("feed.stage-ui.manual-pulls-only")
       : source.schedule.enabled ? uiText.text("feed.stage-ui.every-count-count", { count: source.schedule.interval_minutes }) : uiText.text("feed.stage-ui.scheduled-pulls-off"),
-    scope_label: source.kind === "research_library" ? String(source.config.research_source ?? "") : scope,
+    scope_label: scope,
     scope_options: (presentation?.scope_options ?? []).map((preset) => ({ value: preset.value, label: preset.label })),
     configured_endpoint: configuredEndpoint,
     protocol_status: presentation?.conditional_request
       ? readText(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
       : null,
     home_url: presentation?.home_url ?? null,
-    editable_endpoint: source.kind === "custom_rss",
+    fields: entry?.setup.fields.map(field => ({ ...field, value: values?.[field.key] ?? "", editable: Boolean(field.editable && !source.config.preset_id) })),
     messages: [...(view.data.source_messages[source.source_id] ?? [])],
     runs_next_cursor: view.data.snapshot.run_cursors[source.source_id] ?? null,
     runs: runs.map((run) => ({

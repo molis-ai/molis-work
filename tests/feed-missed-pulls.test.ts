@@ -30,8 +30,8 @@ function harness(t: TestContext) {
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   return {
     clock, pulls,
-    source(catalogIndex = 0) {
-      const source = current.service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[catalogIndex]!.id }).source;
+    async source(catalogIndex = 0) {
+      const source = (await current.service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[catalogIndex]!.id, values: {} })).source;
       current.service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
       return source.source_id;
     },
@@ -46,7 +46,7 @@ function harness(t: TestContext) {
 }
 
 test("User 12-06 §5.3 missed Feed pulls past grace are skipped and advance to the next interval without queueing catch-up", async t => {
-  const h = harness(t), sourceId = h.source();
+  const h = await harness(t), sourceId = await h.source();
   // 09:15 due, wakes at 10:00 (past 10m grace): never pulled, never queued, advances to 10:15.
   h.clock.now = new Date("2026-11-10T10:00:00.000Z");
   const skipped = await h.tick();

@@ -11,10 +11,10 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 interface Result {
-  result?: { status: number; body: { body: string } };
+  result?: { status: number; body: string };
   error?: { code?: string; message: string };
   observed: { policyLookups: number; socketLookups: number; pinned: Array<{ address: string; family: number }>; connections: number;
-    fallbackFetch: number; rejectUnauthorized: boolean[]; servernames: string[]; openSockets: number; abortListeners: number; responseBodyObserved: boolean; receipt?: { not_modified: boolean } };
+    fallbackFetch: number; rejectUnauthorized: boolean[]; servernames: string[]; openSockets: number; abortListeners: number; responseBodyObserved: boolean };
 }
 const xml = '<rss><channel><title>Socket fixture</title></channel></rss>';
 
@@ -74,7 +74,7 @@ async function fixture(t: TestContext, wrongCertificate = false) {
 test("W2-18-RSS-SOCKET-01: production HTTPS pins the checked address; rebinding, private and mixed answers never touch the private TCP trap", async t => {
   const f = await fixture(t);
   const result = await f.run({});
-  assert.equal(result.result?.body.body, xml); assert.equal(result.observed.socketLookups, 0);
+  assert.equal(result.result?.body, xml); assert.equal(result.observed.socketLookups, 0);
   assert.deepEqual(result.observed.pinned, [{ address: "8.8.8.8", family: 4 }]);
   assert.deepEqual(result.observed.servernames, ["rss-socket.example"]); assert.deepEqual(result.observed.rejectUnauthorized, [true]);
   assert.equal(f.requests[0]?.host, "rss-socket.example"); assert.deepEqual(f.servernames, ["rss-socket.example"]);
@@ -84,16 +84,16 @@ test("W2-18-RSS-SOCKET-01: production HTTPS pins the checked address; rebinding,
   }
   assert.equal(f.requests.length, requests); assert.equal(f.privateContacts(), 0);
   const proxyAddress = await f.run({ answers: ["198.18.0.1"] });
-  assert.equal(proxyAddress.result?.body.body, xml); assert.deepEqual(proxyAddress.observed.pinned, [{ address: "198.18.0.1", family: 4 }]);
+  assert.equal(proxyAddress.result?.body, xml); assert.deepEqual(proxyAddress.observed.pinned, [{ address: "198.18.0.1", family: 4 }]);
 });
 
 test("W2-18-RSS-SOCKET-02: trusted TLS, validators, 304 and same-host redirects work; wrong certificates, foreign/extra redirects and body limits release sockets", async t => {
   const f = await fixture(t);
-  const moved = await f.run({ path: "/redirect" }); assert.equal(moved.result?.body.body, xml); assert.equal(moved.observed.policyLookups, 2);
+  const moved = await f.run({ path: "/redirect" }); assert.equal(moved.result?.body, xml); assert.equal(moved.observed.policyLookups, 2);
   assert.deepEqual(f.requests.map(request => request.path), ["/redirect", "/rss"]);
   for (const request of f.requests) { assert.equal(request.etag, '"rss-v1"'); assert.equal(request.modified, "Tue, 13 Oct 2026 00:00:00 GMT"); }
-  const unchanged = await f.run({ path: "/not-modified" }); assert.equal(unchanged.observed.receipt?.not_modified, true);
-  assert.equal((await f.run({ path: "/gzip" })).result?.body.body, xml);
+  const unchanged = await f.run({ path: "/not-modified" }); assert.equal(unchanged.result?.status, 304);
+  assert.equal((await f.run({ path: "/gzip" })).result?.body, xml);
   assert.equal((await f.run({ path: "/foreign" })).error?.code, "provider_protocol_invalid");
   const loop = await f.run({ path: "/loop" }); assert.equal(loop.result?.status, 302); assert.equal(loop.observed.connections, 3);
   assert.equal((await f.run({ path: "/denied" })).result?.status, 403);
@@ -119,8 +119,8 @@ test("W2-18-RSS-SOCKET-01: effective Node environment proxy flags refuse custom 
     assert.match(refused.error!.message, /环境代理/u); assert.equal(refused.observed.policyLookups, 0); assert.equal(refused.observed.connections, 0);
   }
   assert.equal(f.privateContacts(), 0); assert.equal(f.requests.length, 0);
-  assert.equal((await f.run({}, { HTTPS_PROXY: f.proxy })).result?.body.body, xml);
-  assert.equal((await f.run({}, { NODE_USE_ENV_PROXY: "1", https_proxy: "", HTTPS_PROXY: f.proxy })).result?.body.body, xml);
+  assert.equal((await f.run({}, { HTTPS_PROXY: f.proxy })).result?.body, xml);
+  assert.equal((await f.run({}, { NODE_USE_ENV_PROXY: "1", https_proxy: "", HTTPS_PROXY: f.proxy })).result?.body, xml);
   for (const mode of ["catalog", "youtube"]) {
     const original = await f.run({ mode }, { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: f.proxy });
     assert.equal(original.observed.fallbackFetch, 1); assert.equal(original.observed.connections, 0); assert.equal(f.privateContacts(), 0);

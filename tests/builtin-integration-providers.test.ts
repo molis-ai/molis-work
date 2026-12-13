@@ -23,7 +23,7 @@ const FIXTURE = "dummy-fixture-token";
 const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
 
 /** The source ids the Host serves. A service may register without offering a feed. */
-const served = (registry: { integration(id: string): unknown }) => BUILTIN_IDS.filter(id => registry.integration(id));
+const served = (registry: IntegrationRegistry) => BUILTIN_IDS.filter(id => { const source = registry.integration(id); return source && !source.declaration.setup; });
 
 const binding = (extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding => ({ source_id: "source-1", connection_id: null, credential_ref: null, config: {}, ...extra });
 
@@ -155,7 +155,7 @@ test("RAC-2663 RAC-2861 each source reads its current connection through Extensi
   });
 });
 
-test("RAC-2663 plugins-06 every shipped kind:source official integration dispatches through ExtensionHost + control.account, and app-secret/non-source services declare source_available: false", async t => {
+test("RAC-2663 plugins-06 each shipped account source dispatches through ExtensionHost + control.account, and app-secret/non-source services declare source_available: false", async t => {
   await withIntegrationHome(async home => {
     const seen: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
     oauthNetwork(t, async (url, init) => {
@@ -168,7 +168,7 @@ test("RAC-2663 plugins-06 every shipped kind:source official integration dispatc
     });
     const registry = await homeIntegrationRegistry(home.directory);
     const sourceIds = registry.listIntegrations()
-      .filter(item => item.declaration.kind === "source" && item.declaration.integration_id !== "rss")
+      .filter(item => item.declaration.kind === "source" && !item.declaration.setup)
       .map(item => item.declaration.integration_id);
     assert.ok(sourceIds.length >= 30, `expected all live official sources, got ${sourceIds.length}`);
 
@@ -266,6 +266,8 @@ test("RAC-2863 concurrent sources in one Home and in another Home retain their o
   let apiAnswer: OAuthNetworkAnswer = async () => { throw new Error("no active answer"); };
   oauthNetwork(t, (url, init) => apiAnswer(url, init));
   await withIntegrationHome(async first => withIntegrationHome(async second => {
+    // Creating the accounts confirms the addresses each Home has registered for the service.
+    await Promise.all([homeIntegrationRegistry(first.directory), homeIntegrationRegistry(second.directory)]);
     for (const service of CURRENT_SERVICES) {
       const accounts = [first.directory, first.directory, second.directory].map((home, index) => ({ home, token: `fixture-${service}-account-${index}`,
         connection: withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: `Account ${index}`, token: `fixture-${service}-account-${index}` })) }));
@@ -400,14 +402,11 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const account: AccountDriver = { check: "identity" };
   const documents: DocumentDriver = { read: async () => { throw new Error("not read"); }, refused: () => false };
   const mailbox: MailboxDriver = { service: "mail-a", title: "Mail", account_title: "Mail account", origin: "https://mail.example.com/", readRecent: async () => [] };
-  const feed = () => { throw new Error("made at start"); };
   const declared: ReadonlyArray<readonly [IntegrationDrivers, RegExp]> = [
     [{ cli: { "service-a": cli } }, /two integrations declare the CLI of service-a/u],
     [{ accounts: { "service-a": account } }, /two integrations declare the account of service-a/u],
     [{ documents }, /two integrations declare the document driver/u],
     [{ mailbox }, /two integrations declare the mailbox driver/u],
-    [{ public_feed: feed }, /two integrations declare the public-feed driver/u],
-    [{ repository: { read: async () => { throw new Error("not read"); } } }, /two integrations declare the repository driver/u],
   ];
   for (const [driver, refused] of declared) {
     assert.doesNotThrow(() => integrationDriverDirectory([{ ...driver }, {}]), "one declaration is taken as it is");

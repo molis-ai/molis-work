@@ -10,7 +10,28 @@ export type { ConnectorUsage, ConnectorUsagesInput, ConnectorUsagesSwitchInput, 
 /** The provider id the Host registers the person's own connection actions under: one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const CONNECTOR_PROVIDER_ID = "system.connectors";
 
+export interface SourceMaterial {
+  readonly text: string;
+  readonly content_type: string;
+  readonly provenance: Record<string, unknown>;
+  readonly published_at?: string;
+}
+
+export interface PollDetails {
+  readonly outcome: "completed" | "partial" | "failed" | "cancelled" | "reconciliation_required";
+  readonly requirement_met: boolean;
+  readonly receipts: readonly Record<string, unknown>[];
+  readonly budget: Record<string, unknown>;
+  readonly warnings: readonly string[];
+  readonly error_code?: string;
+  readonly recovery?: "fix_configuration" | "retry";
+}
+
 export interface ConnectorRawEvent {
+  material?: SourceMaterial;
+  version?: string;
+  /** Set only by the Host after holding and sealing the body. */
+  evidence?: import("../platform/plugin-source-pull.js").SourcePullMaterial;
   raw_event_id: string;
   provider_dedupe_id: string;
   occurred_at: string;
@@ -38,7 +59,7 @@ export type ConnectorFailureKind =
   | "rate_limited"
   | "stale_history";
 
-export type ConnectorPollResult =
+export type ConnectorPollResult = { details?: PollDetails } & (
   | {
       ok: true;
       mode: "live" | "fixture";
@@ -53,10 +74,23 @@ export type ConnectorPollResult =
       action?: string;
       http_status?: number;
       retry_after_at?: string;
-    };
+      cursor_after?: unknown;
+    });
 
 /** One Host-issued call, passed as an argument through drivers, providers and credential refresh. Never serialized as plugin input. */
+export interface SourceResponse {
+  readonly status: number;
+  readonly final_url: string;
+  readonly content_type?: string;
+  readonly etag?: string;
+  readonly last_modified?: string;
+  readonly body: string;
+}
+
 export interface ConnectorCallControl {
+  readonly limits?: import("../platform/plugin-source-pull.js").SourcePullLimits;
+  snapshot?(): Promise<{ readonly revision: string; readText(path: string): Promise<string> }>;
+  request?(validators?: { etag?: string; last_modified?: string }): Promise<SourceResponse>;
   readonly signal: AbortSignal;
   beforeEffect(): Promise<void>;
   /** Synchronous check after the last wait and immediately before dispatch or persistence. */

@@ -34,7 +34,7 @@ function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readonly Fixt
     connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: true,
     source_messages: Object.fromEntries(facts.sources.map(source => [source.source_id, facts.feed_items.filter(item => item.source_id === source.source_id).slice(0, 3).map(item => item.title)])),
     source_presentations: Object.fromEntries(facts.sources.flatMap(source => {
-      const id = feedSourcePresentationId(source);
+      const id = feedSourcePresentationId(source, view.feed_source_catalog ?? []);
       return id ? [[source.source_id, id === "rss-http" ? rssSourcePresentation({ cursor: source.cursor }) : gmailSourcePresentation()]] : [];
     })) };
   const subjects = attention_entries.map(entry => {

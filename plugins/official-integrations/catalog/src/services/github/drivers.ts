@@ -1,7 +1,6 @@
 import type { IntegrationDrivers } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { createGithubIntegrationPlugin } from "./index.js";
 import { createGithubProvider, githubWhoami } from "./provider.js";
-import { readResearchRepository } from "./repository-read.js";
 
 /** What GitHub asks of the Host, within the catalog's declaration (D3 A): its notifications source, reading its account, and a published research library at a pinned revision. */
 export const githubDrivers = {
@@ -14,5 +13,4 @@ export const githubDrivers = {
     },
     source: ({ token, fetch }) => createGithubProvider({ token, fetchImpl: fetch, allowFixture: false }),
   } },
-  repository: { read: readResearchRepository },
 } satisfies IntegrationDrivers;

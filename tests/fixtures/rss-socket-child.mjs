@@ -3,7 +3,8 @@ import dns from "node:dns";
 import tls from "node:tls";
 import { getEventListeners } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
-import { createAllowlistedRssTransport } from "@molis-ai/molis-work-integration-catalog/rss-transport";
+import { createRssIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { readSource } from "../../apps/local-host/dist/source-https.js";
 
 const config = JSON.parse(process.argv[2]);
 const hostname = "rss-socket.example", controller = new AbortController(), sockets = new Set();
@@ -57,18 +58,28 @@ const lookup = async host => {
   }
   return config.answers ?? ["8.8.8.8"];
 };
-const transport = createAllowlistedRssTransport(config.mode === "catalog" ? [`https://${hostname}/rss`] : [], async () => {
+const fetch = async () => {
   observed.fallbackFetch++;
   return new Response('<rss><channel><title>Catalog fixture</title></channel></rss>', { headers: { "content-type": "application/rss+xml" } });
-}, { userAgent: "molis-rss-socket-test", allowCustomPublicFeeds: true, lookup,
-  isPublicChannelFeed: config.mode === "youtube" ? url => url === `https://${hostname}/rss` : undefined,
-  conditional: { etag: '"rss-v1"', lastModified: "Tue, 13 Oct 2026 00:00:00 GMT" },
-  onReceipt(receipt) { observed.receipt = receipt; },
-});
-const path = config.path ?? "/rss";
-const pending = transport.execute({ appId: "rss-socket-test", binding: { providerId: "rss", transportProfileId: "fixture" },
-  request: { providerId: "rss", operation: "ingest", body: { feedUrl: `https://${hostname}${path}` } }, signal: controller.signal });
-try { result = await pending; }
+};
+const route = config.mode === "catalog" ? "preset" : config.mode === "youtube" ? "template" : "typed";
+const current = () => controller.signal.throwIfAborted();
+try {
+  const { sources } = await createRssIntegrationPlugin().start();
+  const source = sources[route === "template" ? "youtube-channel" : "custom-rss"]({ config: {} });
+  const call = { signal: controller.signal, current, beforeEffect: async () => current() };
+  const cursor = { rss_http: { schema: "molis-work-rss-http-v1", etag: '"rss-v1"', last_modified: "Tue, 13 Oct 2026 00:00:00 GMT" } };
+  const poll = await source.connector_driver.poll({ cursor }, { ...call, async request(validators) {
+    try {
+      result = await readSource(new URL("https://" + hostname + (config.path ?? "/rss")), route, validators, call, { lookup, fetch });
+      return result;
+    } catch (failure) {
+      error = { message: failure.message };
+      throw failure;
+    }
+  } });
+  if (error) error.code = poll.details.error_code;
+}
 catch (failure) { error = { code: failure?.code, message: String(failure?.message ?? failure) }; }
 finally {
   observed.abortListeners = getEventListeners(controller.signal, "abort").length;

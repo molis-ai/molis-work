@@ -9045,6 +9045,8 @@
     "workbench.permission-words.meaning-model-invoke": "调用你配置的模型来生成内容，可能产生模型费用",
     "workbench.permission-words.meaning-model-read": "查看有哪些模型、能不能用，不调用模型",
     "workbench.permission-words.meaning-surface-browser": "在侧栏浏览器里打开它声明的网站",
+    "workbench.permission-words.read-repositories": "读取你输入的仓库",
+    "workbench.permission-words.meaning-read-repositories": "通过本机 Git 读取你输入的仓库里的文件，包括你有权访问的私有仓库",
     "workbench.permission-words.meaning-materials-fetch": "读取任何公开网页上的文字，不限网站",
     "workbench.permission-words.meaning-connections-use": "通过你绑定的服务账号发请求",
     "workbench.permission-words.meaning-terminal-run": "在你电脑上打开终端运行程序，程序有你这个账户的权限",

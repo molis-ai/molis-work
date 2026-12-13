@@ -12,7 +12,7 @@ test('Live public RSS uses production fetch, deduplicates, and opens retained co
   const catalog=await openMolisWorkProjectCatalog({homeDirectory:b.homeDirectory});
   catalog.addProjectPlugin({project_id:b.projectId!,plugin_id:builtinPluginUuid('feed'),actor_id:'live-acceptance'});catalog.close();
   const service=createLocalFeedSourceService(b.store.db,DEMO_PROJECT_ID);
-  const source=service.register({kind:'custom_rss',name:'公开 RSS 验收',feed_url:'https://simonwillison.net/atom/everything/'}).source;
+  const source=(await service.register({kind:'configured',integration_id:'custom-rss',name:'公开 RSS 验收',values:{feed_url:'https://simonwillison.net/atom/everything/'}})).source;
   const first=await service.sync(source.source_id,{idempotencyKey:'live-first',signal:AbortSignal.timeout(45000)});
   assert.equal(first.run.outcome,'completed',JSON.stringify(first.run));
   assert.ok(first.created>0,'actual remote entries persisted');

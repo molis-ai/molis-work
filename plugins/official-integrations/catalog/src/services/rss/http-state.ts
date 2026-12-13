@@ -1,5 +1,12 @@
-import type { RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-export type { RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+export interface RssFetchReceipt {
+  status: number;
+  not_modified: boolean;
+  final_url: string;
+  etag?: string;
+  last_modified?: string;
+  feed_title?: string;
+  home_url?: string;
+}
 const RSS_HTTP_CURSOR_SCHEMA = "molis-work-rss-http-v1";
 const MAX_HEADER_LENGTH = 1_024;
 const MAX_URL_LENGTH = 2_048;
@@ -87,10 +94,6 @@ export function extractRssDocumentMetadata(
     ...(safeText(title, MAX_TITLE_LENGTH) ? { feed_title: safeText(title, MAX_TITLE_LENGTH) } : {}),
     ...(home ? { home_url: home } : {}),
   };
-}
-
-export function isRssSourceKind(kind: string): boolean {
-  return kind === "rss" || kind === "custom_rss";
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | null {

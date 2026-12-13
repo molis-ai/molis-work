@@ -26,7 +26,7 @@ Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做�
 
 本包拥有 Source/Signal/Feed 数据表，Attention 与情境账经平台服务读写；不直接实现 GitHub/Gmail/RSS 协议。正文渲染用插件 SDK 的 `/rich-text`（`renderRichText`、`richPlainText`），送模型的上下文先过 SDK 的 `redactSecrets`；Provider 失败、部分接收与重试不能混成同一个成功状态。
 
-`research_library` 来源由 Host 注入 `syncRepository`（Feed 自己的 `syncResearchLibrary`，读仓库的一步由注入的读取端口做：宿主版是宿主自己的读取器，Runtime 版是平台的 `repository.read`），沿用 Sources 的 `public_source` 同步入口与计划。GitHub integration 验证固定提交上的发布包和哈希，Feed 每条研究发现保存正文、原始引用、阅读范围与包版本。来源规则默认 `admission: "suggest"`；明确选 `inbox` 时，Feed 将匹配内容或需复核的判断结果写入 Attention。`evaluateItems` 可对最近至多 20 条消息重新运行规则；Functions 本身不执行写入。
+GitHub 集成的 worker 核对发布索引和文件哈希，再把研究发现、原始引用、阅读范围和包版本交给 Feed。来源规则默认 `admission: "suggest"`；明确选 `inbox` 时，Feed 将匹配内容或需复核的判断结果写入 Attention。`evaluateItems` 可对最近至多 20 条消息重新运行规则；Functions 本身不执行写入。
 
 入箱后的下一步判断走 `inboxJudgment` 注入端口，Host 将它接到统一 `inbox.next` 场景。`subscribeInboxCreated` 连接 Attention 的实际创建事件，覆盖直接携带 attention 的导入及来源故障；去重后在业务提交后的 `flushPendingJudgments` 中执行。已回滚或关闭的事项不触发判断。每个应用实例拥有自己的队列，来源、连接器、定时器和工作流须传入绑定可信调用上下文的 `feedOptions`；仅传 Home 路径不产生 Inbox 调用授权。首页建议通过 homeJudgment 接到共同 Home 场景。Feed 筛选通过 captureJudgment 接到本插件声明的 feed.capture 场景；手动处理和工作流向后续判断传递原调用者；等判断的并发动作（工作流收取 `ingestItemJudged`、试跑 `evaluateItems`、入箱）只判断自己导入的消息和由此产生的 Inbox 事项，不排空其他生产方的队列。捕捉结果由常驻实例入箱时，该实例立即消费新 Inbox 事件，避免把事件留在另一实例的队列。
 
@@ -44,13 +44,12 @@ Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做�
 
 定时拉取失败也花掉当次计划：同步在失败时自己会把中断记在来源上（状态、错误码、更新时间），调度器随后只确认授权、来源未删除未暂停、配置与人改过的名称/说明/计划没有变化，再记录需要处理的故障并推进下次拉取；已被拒绝的执行仍然保持拒绝。删除来源并保留历史时，该来源未关闭的故障 Inbox 条目一并标为已忽略（来源再也无法同步），保留下来的消息各自的 Inbox 引用不动。之后再次添加同一来源（同样的配置，或同一服务、来源集成和名称的账号来源）会以原来的 id 恢复它，保留的历史接着用；账号来源删除时解开了账号，恢复后要重新选。插件提醒和定时操作结果由 Scheduler 的 wakeup 送进 Feed，项目装配时绑定与其他事件相同的判断触发器，投递提交后才执行；判断失败不撤销已投递的提醒。
 
-连同本地历史删除来源时，同一次删除还清理拉取留在 Home 里的东西：先在事务内记下来源的 Material 与拉取收据所指的加密正文和各次拉取的 SEL 记录，提交后由 Host 注入的 `history` 端口删掉 SEL 记录，再把证据账本里已经没有任何持有的正文删掉；仍被别的来源或别的分区持有的正文保留。每次拉取在运行收据的 `content_refs` 里记下它的 SEL 记录持有的正文（含没有留下 Item 的和中断的拉取），这是「SEL 记录引用什么」的 Molis 侧凭据。保留历史的删除不动它们。结果记在事件 `feed_source.history_released`。
+连同本地历史删除来源时，先在事务内记下来源的材料与运行收据指向的正文，提交后释放本来源的持有。别的来源或分区仍持有的正文保留。结果记在事件 `feed_source.history_released`。
 
 Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 批起没有 Home 那一半。证据正文按内容哈希存在 Home，几个分区的来源可以共用同一份；谁持有哪份正文记在平台证据账本（`packages/storage` `home/home.db` `evidence_holds`，经 `services.evidence`，S-98），分区与安装由宿主盖章，持有键是来源 id，只记引用，不存内容，也读不到任何分区库。账总是引用的超集：拉取要写正文之前先 `hold`（返回后才写文件），来源的行从分区库删除、事务提交之后才 `release`；崩溃只会多留一行（正文晚一点释放），不会少一行（误删仍被指着的正文）。`release` 与 `reclaim`（收回一次失败、取消或中断的拉取多登记的）在账本的一个写事务里先删本来源的持有，再只删此刻没有任何持有的候选正文；一次最多 5000 条引用（`FEED_CONTENT_LEDGER_BATCH`，超出的分批），读不全就一律保留。只有本存储的正文引用（`molis-work-evidence/sha256/<hash>`）进账，研究库素材之类的引用由 `isFeedBodyRef` 挑出去。收回与释放只在 Feed 自己正在执行、声明了 `evidence:collect` 的动作里才行（`feed.sources.delete`）。分区实例每次启动由保留的后台作业 `feed-reconcile`（`src/runtime-reconcile.ts`）把自己库里所有正文的引用幂等 `hold` 一遍，并按本人绑定的账号核对账号来源的状态（连接变化时平台发 `host.connection.changed@1`，实例订阅它，事件不入库，漏掉的由启动对账补上），所以从外面带进来的库（恢复、导入、拷贝）不会让账少于引用。
 
 来源拉取和规则判断在项目队列外等待。Host 为同一数据库/项目/来源提供共享活动租约；不同幂等键也不能并发拉取同一来源。来源配置改变或原调用取消/撤权后，旧响应不提交结果和失败状态，原运行可在新调用中恢复。账号链路把相同执行检查传到 Listener 的每个异步提交点。
 
-`createFeedExactRouteResolver` 只负责 Feed 的 catalog RSS、自定义 RSS 和 YouTube 来源。公共 web query 路由、SEL intent 装配与证据密文保存由 Host/Storage 提供；Feed 通过注入端口使用它们，继续拥有来源策略、游标和同步提交。
 
 ## 有界读取
 
@@ -58,7 +57,7 @@ Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 �
 
 `feed.rules.list`、`feed.rules.recommendations`、`feed.rules.judgments` 使用同一分页合同。规则编辑器的 HTTP 目录读完所有页。后台拉取、连接状态和页面命令在 Feed 的事务提交后按变化对象通知页面及相应聚合面。页面在重新可见或连接变化时重读，收到带对象的失效时更新对应消息、来源或规则。刷新保留阅读深度、滚动位置和编辑中的输入。
 
-来源管理直接调用来源 owner；后台保留引用和历史清理通过 Feed 自己的数据库分页去重，单次返回最多 200 个引用或操作编号，不聚合项目快照。公开搜索与工作流列表仍返回合同要求的完整元数据，不读取无关正文或材料。
+来源管理直接调用来源 owner；后台保留引用和历史清理通过 Feed 自己的数据库分页去重，单次返回最多 200 个引用，不聚合项目快照。公开搜索与工作流列表仍返回合同要求的完整元数据，不读取无关正文或材料。
 
 ## 本地开发
 
@@ -133,6 +132,6 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 
 Feed 主区声明通用 `data-frame-assets-input` / `data-frame-assets-next-input`，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
 
-公开来源同步通过平台 `services.sourcePull.plan/pull/forget`：平台拥有计划、预算、网络策略与指纹，Feed拥有来源配置、运行、游标与引用。拉取前先计划并复核来源；正文引用先写运行、再在平台证据账本登记持有，等待后复核来源再允许平台落正文。终态同键重放不再抓取；非终态恢复继承原引用，暂停/改配置/删除/取消后不追加结果。Feed 不另设墙钟：一次拉取由平台那一层结束。公开订阅到搜索层每次拉取的期限就结束，网页查询由平台的网页搜索与读取链接各自的期限结束，本人离开页面、插件停用或定时任务被停时，调用者的信号也会中止请求；研究库由 git 每条命令自己的超时结束，调用者的信号只在读快照前后各查一次。
+无需账号的来源由服务声明 `setup`。Feed 经 `services.sourcePull.connector` 取目录、校验配置、发起拉取。正文引用先写运行，再登记持有。终态同键重放，非终态在下次拉取前核对保留引用，回收多余正文后重新取数。暂停、改配置、删除、取消或提供方撤回后不得追加结果。
 
 网页查询经本人在设置「网页搜索」里选的默认来源搜，再由平台的公网读取器读前 3 条结果的网页正文；这个 3 是 Feed 在拉取请求里自己声明的（`read_pages`），平台不定条数。默认来源用不了时这次同步记为失败，并带上平台给的原因，不会改用别的来源。网页查询因本机代理设置而中断时，Feed 记下这次中断，并将宿主给出的代理修正提示交给界面。改好设置后可用同一幂等键重试。

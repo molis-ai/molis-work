@@ -1,3 +1,4 @@
+import { sourceRegistry } from "./fixtures/source-pull.js";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
@@ -149,12 +150,12 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   const homeInstalls = openHomePluginStore(home);
   const scope = partitionPluginScope(home, DEMO_PROJECT_ID, FEED_PLUGIN_ID, installIdentity(feedManifest));
   const platformHome = standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null });
-  if (options.provider) await fixtureIntegrations((_integration, binding) => options.provider!(binding), DEMO_PROJECT_ID, await homeIntegrationRegistry(home));
+  const registry = options.provider ? await fixtureIntegrations((_integration, binding) => options.provider!(binding), DEMO_PROJECT_ID, await homeIntegrationRegistry(home)) : await sourceRegistry(DEMO_PROJECT_ID);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: platformHome, installDatabase: homeInstalls.db, partitionScope: scope,
-    ...(options.fetch ? { sourcePullFetch: options.fetch } : {}), ...(options.git ? { sourcePullGit: options.git } : {}) });
+    sourcePullIntegrations: async () => registry, ...(options.fetch ? { sourcePullFetch: options.fetch } : {}), ...(options.git ? { sourcePullGit: options.git } : {}) });
   const goalsRunning = options.goals ? createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
@@ -209,7 +210,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   }
   feedStorage = new LocalSqliteStorage(scope.libraryPath());
   const feedDb = feedStorage.db;
-  const projectOnlyTable = /\b(opaque_blobs|artifacts|artifact_versions|plugin_notifications)\b/u;
+  const projectOnlyTable = /\b(artifacts|artifact_versions|plugin_notifications)\b/u;
   const count = (sql: string, ...parameters: unknown[]) => {
     const target = projectOnlyTable.test(sql) ? store.db : feedDb;
     return (target.prepare(sql).get(...parameters as never[]) as { n: number }).n;
@@ -344,17 +345,17 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
   const { client, count } = await platform(t);
   const sources = () => count("SELECT count(*) AS n FROM feed_sources");
   const before = sources();
-  const custom = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "https://Example.com/updates.xml#top", name: "Updates" }) as unknown as { source: { source_id: string; config: { feed_url: string } }; registered: boolean };
+  const custom = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://Example.com/updates.xml#top" }, name: "Updates" }) as unknown as { source: { source_id: string; config: { values: { feed_url: string } } }; registered: boolean };
   assert.equal(custom.registered, true);
-  assert.equal(custom.source.config.feed_url, "https://example.com/updates.xml", "the address is the platform's normal form");
+  assert.equal(custom.source.config.values.feed_url, "https://example.com/updates.xml", "the address is the platform's normal form");
   assert.equal(sources(), before + 1);
   assert.equal(count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_PLUGIN_ID}:feed_source' AND object_id = ? AND actor_id = ?`, custom.source.source_id, OWNER), 1);
-  const again = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "https://example.com/updates.xml" }) as { source: { source_id: string }; registered: boolean };
+  const again = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/updates.xml" } }) as { source: { source_id: string }; registered: boolean };
   assert.deepEqual([again.registered, again.source.source_id, sources()], [false, custom.source.source_id, before + 1], "the same source is not added twice");
-  const youtube = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "youtube_channel", channel_id: "UCabcdefghijklmnopqrstuv" }) as { registered: boolean };
+  const youtube = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "youtube-channel", values: { channel_id: "UCabcdefghijklmnopqrstuv" } }) as { registered: boolean };
   assert.equal(youtube.registered, true);
   // An address the platform refuses is refused, and nothing is left behind.
-  await assert.rejects(client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "http://127.0.0.1/feed.xml" }), { code: "rss.custom_url_invalid" });
+  await assert.rejects(client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "http://127.0.0.1/feed.xml" } }), { code: "host.source.configuration" });
   assert.equal(sources(), before + 2);
 });
 
@@ -363,7 +364,7 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
 // 4c-4: an account source is pulled with the person's bound account, so a sync also holds connections:use and sources:pull_connector,
 // and records a source that needs the person in the Inbox.
 const CONNECTOR = ["connections:use", "sources:pull_connector"];
-const SYNC = [...WRITE, "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", ...CONNECTOR, "attention:write", "artifact:write"];
+const SYNC = [...WRITE, "evidence:collect", "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", ...CONNECTOR, "attention:write", "artifact:write"];
 /**
  * Deleting a source also removes its items' Inbox entries and links to Goals, so the call holds what those ledgers ask; it gives its
  * bodies back in the platform's evidence ledger, which only an action that declares `evidence:collect` may do (S-98, batch 109).
@@ -385,7 +386,7 @@ async function syncing(t: TestContext, options: { custom?: boolean; ledger?: boo
   const catalogEntry = listTestFeedSourceCatalog()[0]!;
   const entry = options.custom ? { ...catalogEntry, feed_url: "https://example.com/held.xml" } : catalogEntry;
   feeds.set(entry.feed_url, feedXml([{ id: "one", title: "First" }, { id: "two", title: "Second" }]));
-  const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, options.custom ? { kind: "custom_rss", feed_url: entry.feed_url } : { kind: "rss", definition_id: entry.id }) as { source: { source_id: string } };
+  const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, options.custom ? { kind: "configured", integration_id: "custom-rss", values: { feed_url: entry.feed_url } } : { kind: "configured", integration_id: "custom-rss", preset_id: entry.id, values: {} }) as { source: { source_id: string } };
   const sourceId = registered.source.source_id;
   const sourceEvents = (type: string) => f.count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_PLUGIN_ID}:feed_source' AND object_id = ? AND type = ? AND actor_id = ?`, sourceId, `${FEED_PLUGIN_ID}:feed_source.${type}`, OWNER);
   /** The bodies the source's runs name, whatever state each run is in. */
@@ -407,10 +408,8 @@ test("QEA-68 a Runtime Feed registers and pulls a YouTube channel through Source
       <updated>2026-08-30T08:00:00Z</updated><summary>Retained channel update body.</summary></entry></feed>`,
     { headers: { "content-type": "application/atom+xml" } });
   } });
-  const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
-    kind: "youtube_channel", channel_id: "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv",
-  }) as unknown as { source: { source_id: string; config: { channel_id: string } } };
-  assert.equal(registered.source.config.channel_id, "UCabcdefghijklmnopqrstuv");
+  const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "youtube-channel", values: { channel_id: "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv" } }) as unknown as { source: { source_id: string; config: { values: { channel_id: string } } } };
+  assert.equal(registered.source.config.values.channel_id, "UCabcdefghijklmnopqrstuv");
   const input = { source_id: registered.source.source_id, idempotency_key: "youtube-original-pull" };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; replayed: boolean; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.replayed, result.run.phase, result.run.outcome], [1, false, "terminal", "completed"]);
@@ -470,7 +469,8 @@ test("RAC-518 a caller revoked at any point leaves every held body named by a ru
   const asked = probe.checks();
   assert.ok(asked >= 6, "a sync asks its caller many times: " + asked);
   let refused = 0, completed = 0;
-  for (let from = 1; from <= asked + 2; from += 3) {
+  // An interrupted predecessor adds authority checks when its orphaned holds are reclaimed.
+  for (let from = 1; from <= asked + 2 || (!completed && from < asked * 2); from += 3) {
     f.feeds.set(f.entry.feed_url, feedXml([{ id: `sweep-${from}-a`, title: `Sweep ${from} a` }, { id: `sweep-${from}-b`, title: `Sweep ${from} b` }]));
     const outcome = await f.client.invoke(caller(SYNC, from).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: `sweep-sync-key-${from}` }).then(() => "done" as const, () => "refused" as const);
     if (outcome === "done") completed += 1; else refused += 1;
@@ -480,18 +480,14 @@ test("RAC-518 a caller revoked at any point leaves every held body named by a ru
   assert.ok(refused >= 1 && completed >= 1, `the sweep reached both sides (refused ${refused}, completed ${completed})`);
 });
 
-/** The search records of the project's pulls: the platform keeps one per pull, under the pull's operation id (`forgetIntelligenceOperations`). */
-const pullRecords = (f: Awaited<ReturnType<typeof syncing>>) => f.count("SELECT count(*) AS n FROM opaque_blobs WHERE key LIKE 'intent-run/%'");
+const pullRecords = (f: Awaited<ReturnType<typeof syncing>>) => f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", f.sourceId);
 
-// The Host's release of a source's history (FI-6 deleted it) was proven in tests/feed-local-history-delete.test.ts; these two cases and the
-// evidence ledger's own (tests/feed-evidence-holds.test.ts: a body another source or partition holds, the holds a failed pull left, a ledger that
-// cannot tell) now prove it for the Runtime Feed.
-test("D0117 RAC-518 deleting a source with its local history gives its bodies and search records back, and the commit records it", async t => {
+test("D0117 RAC-518 deleting a source with its local history gives its bodies and runs back, and the commit records it", async t => {
   const f = await syncing(t);
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "to-delete-key" });
   const refs = f.holds().map(hold => hold.content_ref), bodies = f.bodies();
   assert.equal(refs.length, 2);
-  assert.ok(pullRecords(f) > 0, "the pull left its search record");
+  assert.ok(pullRecords(f) > 0, "the pull left its run");
   // D0117: seed both payload revisions and a different source, then exercise the real delete action.
   const signals = new SignalsModule(fromProjectConnection(f.feedDb));
   const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c" }, provenance: {} };
@@ -503,7 +499,7 @@ test("D0117 RAC-518 deleting a source with its local history gives its bodies an
   assert.equal(deleted.history_decision, "delete_local_history");
   assert.deepEqual(f.holds(), [], "the ledger holds nothing of the deleted source");
   for (const ref of refs) assert.ok(!bodies.has(ref), "a body nobody else holds is gone");
-  assert.equal(pullRecords(f), 0, "and the search records of its pulls");
+  assert.equal(pullRecords(f), 0, "and the runs of its pulls");
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0);
   for (const table of ["signals", "signal_events"]) assert.equal(f.count(`SELECT count(*) AS n FROM ${table} WHERE source_id = ?`, f.sourceId), 0, table);
   assert.equal(f.count("SELECT count(*) AS n FROM signal_revisions WHERE signal_id = ?", signal.signal_id), 0, "signal payload revisions go with local history");
@@ -512,7 +508,7 @@ test("D0117 RAC-518 deleting a source with its local history gives its bodies an
   assert.equal(f.sourceEvents("history_released"), 1, "what the release found is recorded with the deletion");
 });
 
-test("RAC-518 deleting a source that keeps its local history keeps its items, its bodies with their holds, and its search records", async t => {
+test("RAC-518 deleting a source that keeps its local history keeps its items, its bodies with their holds, and its runs", async t => {
   const f = await syncing(t);
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "to-retain-key" });
   const holds = f.holds(), records = pullRecords(f), items = () => f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId);
@@ -524,7 +520,7 @@ test("RAC-518 deleting a source that keeps its local history keeps its items, it
   assert.deepEqual(f.holds(), holds, "the ledger still holds every body");
   const bodies = f.bodies();
   for (const hold of holds) assert.ok(bodies.has(hold.content_ref), "and every body stays");
-  assert.equal(pullRecords(f), records, "the search records stay");
+  assert.equal(pullRecords(f), records, "the runs stay");
   assert.deepEqual([f.sourceEvents("deleted"), f.sourceEvents("history_released")], [1, 0], "nothing records a release that did not happen");
 });
 
@@ -697,7 +693,7 @@ test("RAC-518 a research library is read through the platform: one item per publ
   const files = new Map<string, string>(), calls: Array<readonly string[]> = [];
   publishLibrary(files);
   const f = await platform(t, { git: libraryGit(files, calls) });
-  const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
+  const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   const sourceId = registered.source.source_id;
   const sync = (key: string) => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: key }) as Promise<{ created: number; deduped: number; replayed: boolean; run: { outcome: string } }>;
   const first = await sync("research-sync-1");
@@ -716,20 +712,20 @@ test("RAC-518 a research library is read through the platform: one item per publ
 });
 
 // FI-C-04 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): a research package's material is its library's
-// (`research:<id>`), not a body of the Home's evidence store, so no read of the item asks the evidence store for it. Each read action gives the
+// inline text, not a body of the Home's evidence store, so no read of the item asks the evidence store for it. Each read action gives the
 // package's text after a real Runtime sync, the next rule preview sees it too, and a caller revoked is still refused.
 test("FI-C-04 an item synced from a research library is read by every read action, with its library's text and its reference left as synced", async t => {
   const files = new Map<string, string>();
   publishLibrary(files);
   const f = await platform(t, { git: libraryGit(files) });
-  const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
+  const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: "fi-c-04-sync" });
   const { item_id: itemId } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(sourceId) as { item_id: string };
   const text = "One verifiable finding", read = (permissions: readonly string[] = BODIES) => caller(permissions).context;
   type Material = { content_ref?: string | null; content_available?: boolean; preview?: string | null };
   const { item } = await f.client.invoke(read(), feedQueryActions.item, { item_id: itemId }) as { item: { body: string | null; materials: Material[] } };
   assert.ok(item.body?.includes(text), `the item carries the package's text: ${item.body}`);
-  assert.deepEqual(item.materials.map(material => [material.content_ref?.startsWith("research:"), material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
+  assert.deepEqual(item.materials.map(material => [material.content_ref === null, material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
     "the material is the library's, as the sync recorded it");
   const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as unknown as { items: Array<{ item_id: string; body: string | null }> };
   assert.equal(snapshot.items.find(row => row.item_id === itemId)?.body, null, "FBR-02: directory pages never hydrate article bodies; the exact item/content readers above and below retain them");
@@ -781,9 +777,7 @@ test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: ano
 
 test("BL-feed-precise-wakeup recomputes the exact earliest wake job across source create, schedule, update, pause, resume, disable, delete, and manual mode", async t => {
   const f = await syncing(t, { clock: true });
-  const second = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
-    kind: "custom_rss", feed_url: "https://example.com/second-feed.xml", name: "Second Feed",
-  }) as { source: { source_id: string } };
+  const second = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/second-feed.xml" }, name: "Second Feed" }) as { source: { source_id: string } };
   const enabledWake = () => f.due!.entries({ partition_id: DEMO_PROJECT_ID }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === FEED_WAKE_OBJECT);
   assert.equal(f.due!.next(), null);
 
@@ -909,7 +903,7 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
       try {
         lib.writer.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, item_count, origin, config_json, schedule_json,
           credential_ref, account_label, last_sync_at, last_outcome, last_error_code, imported_at, updated_at)
-          VALUES ('legacy-rss', 'custom_rss', 'custom_rss', 'public_source', 'Legacy RSS', '', 'active', 1, 0, 'molis_work', '{"feed_url":"https://example.com/legacy.xml"}', ?, NULL, NULL, NULL, NULL, NULL, ?, ?)`)
+          VALUES ('scheduled', 'rss', 'custom-rss', 'public_source', 'Scheduled', '', 'active', 1, 0, 'molis_work', '{"values":{"feed_url":"https://example.com/scheduled.xml"}}', ?, NULL, NULL, NULL, NULL, NULL, ?, ?)`)
           .run(JSON.stringify({ mode: "interval", enabled: true, interval_minutes: 45, next_pull_at: futureDue }), now, now);
       } finally { lib.close(); }
     }
@@ -1675,7 +1669,7 @@ test("RAC-510 a sync cancelled after its pull and before its commit leaves no it
   assert.deepEqual([before.items - start.items, before.entries - start.entries, before.captures - start.captures, before.failures], [1, 1, 1, 0]);
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "captured-b", title: "Captured B" }]));
   const call = caller(SYNC), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  // The pull is done once the evidence ledger holds its bodies; the commit to the project is what is left.
+  // Pause before writing the held body or committing the project changes.
   f.pauseLedger(() => { entered.resolve(); return release.promise; });
   const pending = f.client.invoke(call.context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "cancelled-sync-key" })
     .then(() => "written" as const, (error: unknown) => error as { code?: string });
@@ -1736,6 +1730,33 @@ test("RAC-1037 a connection change wakes the job: an account that stops working 
   assert.equal(unbound.row().status, "active");
 });
 
+test("restart interrupts a pull before commit, reclaims its abandoned body and fetches the current response", async t => {
+  const f = await syncing(t);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  const input = { source_id: f.sourceId, idempotency_key: "cancel-between-bodies" };
+  const call = caller(SYNC);
+  f.pauseLedger(async () => f.pauseLedger(() => { entered.resolve(); return release.promise; }));
+  const pending = f.client.invoke(call.context, feedSourceActions.sync, input);
+  const cancelled = assert.rejects(pending, { code: "actions.cancelled" });
+  await Promise.race([entered.promise, pending.then(() => assert.fail("second hold missing"))]);
+  call.cancel();
+  release.resolve();
+  await cancelled;
+  const abandoned = f.holds().map(row => row.content_ref);
+  assert.ok(abandoned.some(ref => f.bodies().has(ref)));
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0);
+  await f.running.runtime.stop(f.installId());
+  await f.running.runtime.start(f.installId());
+  await until(() => f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ? AND phase = 'interrupted'", f.sourceId) === 1, "pull marked interrupted");
+  f.feeds.set(f.entry.feed_url, feedXml([{ id: "new", title: "Fresh article" }]));
+  const recovered = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number };
+  assert.equal(recovered.created, 1);
+  assert.deepEqual(f.fetched, [f.entry.feed_url, f.entry.feed_url]);
+  assert.ok(abandoned.every(ref => !f.bodies().has(ref)));
+  assert.deepEqual(f.holds().map(row => row.content_ref), f.named());
+});
+
 test("RAC-518 a Runtime Feed names every body its library keeps in the Home's ledger when it starts, so a library that came without its ledger entries is held again", async t => {
   const f = await syncing(t);
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "held-sync-key" });
@@ -1780,8 +1801,6 @@ test("FI-C-07 a start the Home's ledger first refuses still names the library's 
 type SourceChange = "pause" | "configure" | "delete";
 const SOURCE_CHANGES: readonly SourceChange[] = ["pause", "configure", "delete"];
 const SOURCE_REFUSALS = new Set(["feed.source_paused", "feed.source_not_found", "feed.source_configuration_changed", "feed.source_changed"]);
-/** Where the platform keeps the search record of each pull (`intent-run/<scope>/<sha256 of the operation id>`). */
-const PULL_RECORDS = "search-evidence-layer/molis-work/search-store-v1/data/operation/v1";
 
 function changeSource(feedDb: SqliteDatabase, sourceId: string, change: SourceChange): void {
   if (change === "pause") feedDb.prepare("UPDATE feed_sources SET enabled = 0, status = 'paused' WHERE source_id = ?").run(sourceId);
@@ -1794,18 +1813,15 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
   const feedTables = (feedDb.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'feed%' OR name LIKE '%listener%' OR name LIKE '%signal%' OR name IN ('${ATTENTION_ENTRIES_TABLE}', 'events')) ORDER BY name`)
     .all() as Array<{ name: string }>).map(row => row.name);
   assert.ok(["feed_items", "feed_source_runs", ATTENTION_ENTRIES_TABLE, "listener_deliveries"].every(name => feedTables.includes(name)), feedTables.join());
-  const tables = [...feedTables, "opaque_blobs"];
-  const snapshot = () => JSON.stringify([
-    ...feedTables.map(table => feedDb.prepare(`SELECT * FROM "${table}"`).all()),
-    store.db.prepare("SELECT * FROM opaque_blobs").all(),
-  ]);
+  const tables = feedTables;
+  const snapshot = () => JSON.stringify(tables.map(table => feedDb.prepare(`SELECT * FROM "${table}"`).all()));
   /** The rows that differ between two snapshots, by table: `+table row` written, `-table row` removed. */
   const differences = (before: string, after: string) => tables.flatMap((table, index) => {
     const was = new Set((JSON.parse(before) as unknown[][])[index]!.map(row => JSON.stringify(row))), is = new Set((JSON.parse(after) as unknown[][])[index]!.map(row => JSON.stringify(row)));
     return [...[...is].filter(row => !was.has(row)).map(row => `+${table} ${row}`), ...[...was].filter(row => !is.has(row)).map(row => `-${table} ${row}`)];
   });
   const runs = (sourceId: string) => feedDb.prepare("SELECT * FROM feed_source_runs WHERE source_id = ? ORDER BY run_id").all(sourceId) as Array<{ run_id: string; operation_id: string }>;
-  const tally = { refused: { pause: 0, configure: 0, delete: 0 } as Record<SourceChange, number>, midPull: 0, pulledChanged: 0, inTransaction: 0, ownRecordForgotten: 0 };
+  const tally = { refused: { pause: 0, configure: 0, delete: 0 } as Record<SourceChange, number>, midPull: 0, pulledChanged: 0, inTransaction: 0 };
   for (let k = 1; k <= checks + 2; k += 1) {
     const change = SOURCE_CHANGES[k % 3]!, { sourceId, call } = attempt(k), before = runs(sourceId), runsBefore = before.length, what = `${change} at check ${k}`;
     let atChange: { tables: string; runs: Array<{ run_id: string; operation_id: string }> } | undefined, seen = 0;
@@ -1832,19 +1848,8 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
       assert.ok(after.length > at.runs.length, `${what}: the pull that wrote began after the change`);
       tally.pulledChanged += 1;
     } else {
-      // A pull refused for its source keeps no receipt: the platform forgets that pull's own search record, so the same key pulls again
-      // (createSourcePullPort). Removing that one record is the only difference a refusal may leave; nothing else goes and nothing is written.
-      const pulls = new Set(at.runs.filter(run => !before.some(old => old.run_id === run.run_id)).map(run => createHash("sha256").update(run.operation_id, "utf8").digest("hex")));
-      const ownRecord = (difference: string) => {
-        if (outcome === null || !difference.startsWith("-opaque_blobs ")) return false;
-        const row = JSON.parse(difference.slice("-opaque_blobs ".length)) as { namespace: string; key: string };
-        const pull = /^intent-run\/[0-9a-f]{64}\/([0-9a-f]{64})$/u.exec(row.key);
-        return row.namespace === PULL_RECORDS && pull !== null && pulls.has(pull[1]!);
-      };
-      const changed = differences(at.tables, snapshot());
-      const left = changed.filter(difference => !ownRecord(difference));
+      const left = differences(at.tables, snapshot());
       assert.deepEqual(left, [], `${what}: nothing of the pull was written after the change (${String(outcome)}):\n${left.join("\n")}`);
-      if (changed.length > left.length) tally.ownRecordForgotten += 1;
       if (outcome !== null) {
         const code = (outcome as { code?: unknown }).code;
         assert.ok(typeof code === "string" && SOURCE_REFUSALS.has(code), `${what}: refused for its source, not otherwise: ${String(outcome)}`);
@@ -1873,7 +1878,7 @@ test("FI-C-05 a research library paused, edited or deleted while a pull waits to
   const files = new Map<string, string>();
   publishLibrary(files);
   const f = await platform(t, { git: libraryGit(files) });
-  const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
+  const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   const probe = caller(SYNC);
   await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: "fi-c-05-research-probe" });
   await sweepSourceChanges(f.store, f.feedDb, probe.checks(), k => ({ sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: sourceId, idempotency_key: `fi-c-05-research-${k}` }) }));
@@ -2046,9 +2051,9 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   assert.equal(searched.items[0]?.title, "Bounded 404");
   assert.equal(searched.items.length, 1);
   // FBR-11 / N1203: directory summaries preserve refusal status without exposing the full receipt.
-  f.feedDb.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ rss_http: { status: 403 }, retry_after_at: "2026-11-13T00:00:00Z", secret_body: "not-a-summary" }), source.source_id);
+  f.feedDb.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ http_status: 403, retry_after_at: "2026-11-13T00:00:00Z", secret_body: "not-a-summary" }), source.source_id);
   const summary = await read(null);
-  assert.ok(summary.runs.some(run => run.receipt?.rss_http && JSON.stringify(run.receipt.rss_http).includes("403")));
+  assert.ok(summary.runs.some(run => run.receipt?.http_status === 403));
   assert.equal(JSON.stringify(summary.runs).includes("not-a-summary"), false);
   const runIds = Array.from({ length: 12 }, (_, n) => "history-" + String(n).padStart(2, "0"));
   for (const id of runIds) f.feedDb.prepare("INSERT INTO feed_source_runs (run_id,operation_id,source_id,phase,started_at,updated_at) VALUES (?,?,?,'terminal',?,?)")
@@ -2063,12 +2068,12 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   const refs = Array.from({ length: 405 }, (_, n) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`);
   // A single large receipt is expanded and deduplicated inside the owner database, never loaded as a JS snapshot.
   f.feedDb.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ content_refs: [...refs, ...refs] }), source.source_id);
-  const refPages = [...feed.reads.history(source.source_id, "refs")];
+  const refPages = [...feed.reads.history(source.source_id)];
   assert.ok(refPages.every(page => page.length <= 200));
   const expected = [...new Set([...refs, ...f.holds().map(row => row.content_ref)])].sort();
   assert.deepEqual(refPages.flat(), expected);
   // Since batch 109-1 a partition's library holds one project, so there is no other project in it to keep these references from.
-  assert.deepEqual([...feed.reads.history("foreign-source", "refs")], []);
+  assert.deepEqual([...feed.reads.history("foreign-source")], []);
 });
 
 test("113-6 scheduled and missed Feed pulls share the host's projection budget", async t => {
@@ -2133,7 +2138,7 @@ for (const change of ["pause", "configure", "delete", "cancel", "revoke", "pause
     const f = await platform(t, { ledger: true, afterPlan: async () => { if (waiting) { entered.resolve(); await release.promise; } },
       fetch: async () => { fetched++; return new Response(feedXml([{ id:"planned-body", title:"Body after a current plan" }]), { headers: { "content-type":"application/rss+xml" } }); } });
     const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register,
-      { kind:"custom_rss", feed_url:"https://example.com/plan.xml" }) as { source:{source_id:string} };
+      { kind: "web_query", query: "planned" }) as { source:{source_id:string} };
     const source_id = registered.source.source_id, input = { source_id, idempotency_key:"qea74-plan" };
     if (change === "pause-after-terminal") await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input);
     waiting = true;
@@ -2144,7 +2149,7 @@ for (const change of ["pause", "configure", "delete", "cancel", "revoke", "pause
     assert.deepEqual([fetched, f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", source_id), f.holds().length], before, "planning fetched and wrote nothing");
     try {
       if (change.startsWith("pause")) await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id, enabled:false });
-      else if (change === "configure") await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.update, { source_id, feed_url:"https://example.com/changed.xml" });
+      else if (change === "configure") await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.update, { source_id, scope: "changed" });
       else if (change === "delete") await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id, history_decision:"retain_history" });
       else if (change === "cancel") original.cancel();
       else allowed = false;
@@ -2172,7 +2177,7 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
     const held=f.holds().map(row=>row.content_ref);
     try {
       assert.equal(held.length,1);assert.deepEqual(f.named(),held);assert.ok(held.every(ref=>!f.bodies().has(ref)));
-      if(change==="configure")await f.client.invoke(caller(DESCRIBE).context,feedSourceActions.update,{source_id:f.sourceId,feed_url:"https://example.com/reconfigured.xml"});
+      if(change==="configure")await f.client.invoke(caller(DESCRIBE).context,feedSourceActions.update,{source_id:f.sourceId,values: { feed_url:"https://example.com/reconfigured.xml" }});
       else if(change==="delete")await f.client.invoke(caller(DELETE).context,feedSourceActions.delete,{source_id:f.sourceId,history_decision:"retain_history"});
       else if(change==="cancel")original.cancel();else allowed=false;
     } finally {release.resolve();}
@@ -2182,7 +2187,7 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
     assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?",f.sourceId),0);assert.equal(f.sourceEvents("sync_completed"),0);
     assert.deepEqual(f.named(),held,"the interrupted run still names everything the Home holds");
     if(change==="delete")return;
-    if(change==="configure")await f.client.invoke(caller(DESCRIBE).context,feedSourceActions.update,{source_id:f.sourceId,feed_url:f.entry.feed_url});
+    if(change==="configure")await f.client.invoke(caller(DESCRIBE).context,feedSourceActions.update,{source_id:f.sourceId,values: { feed_url:f.entry.feed_url }});
     const recovered=await f.client.invoke(caller(SYNC).context,feedSourceActions.sync,input) as {created:number;run:{recovery_count:number}};
     assert.deepEqual([recovered.created,recovered.run.recovery_count],[1,1]);assert.equal(f.holds().length,1);assert.ok(held.every(ref=>f.bodies().has(ref)));
     await f.client.invoke(caller(DELETE).context,feedSourceActions.delete,{source_id:f.sourceId,history_decision:"delete_local_history"});
@@ -2412,8 +2417,10 @@ test("F-pm3-10 account reconciliation never resurrects a source retired while co
     connections,
     async commit<T>(_control: PluginJobControl, body: () => T) {
       const result = body();
-      commitResults.push(Boolean(result));
-      commitDone.resolve();
+      if (typeof result === "boolean") {
+        commitResults.push(result);
+        commitDone.resolve();
+      }
       return result;
     },
     hold: undefined,

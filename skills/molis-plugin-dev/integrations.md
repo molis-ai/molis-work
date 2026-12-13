@@ -14,3 +14,23 @@
 - **Credentials (`C-02`)**: Installed code receives neither credentials nor their references. Declare `connections:use` for account access and use the call’s `control.account`. The Host checks the person’s choice for each consumer and sends credentials only to confirmed destinations, including on redirects. Changes to request or account origins, tenant, credential format, OAuth or MCP endpoints pause the account. The person can review and confirm the addresses on the account card in Settings without signing in again. This also applies to accounts with no recorded confirmation (`S-104`).
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint` directly — never guess side effects from tool names.
 - **Shared accounts & Feed privacy (`U-01`)**: Reuse existing matching connections without silently switching accounts. Same-partition `scope_default` does **not** grant access to external private-account Feed items: Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`, so calling plugins must declare `"feed:read"` in their Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`).
+
+## Sources without an account
+
+Declare your own service with `auth_kind: "none"`, `auth: { methods: [] }` and the HTTPS origins used by fixed destinations. Reference it from a `source` integration. For example, [the probe](../../examples/probe-plugin/src/service.ts) accepts a typed URL and offers a ready-made list.
+
+```ts
+setup: {
+  fields: [{ key: "address", label: { key: "probe.address" }, editable: true }],
+  presets: [{ id: "notes", label: { key: "probe.public" }, values: { address: "https://probe.example.org/notes" } }],
+  target: { transport: "https", url_field: "address" },
+}
+```
+
+Use `pollingSource({ manifest, normalize, createProvider })`. The optional `normalize(values)` derives canonical field values. Feed keeps the typed input separately. A field can supply a `default` for the form and a safe `pattern` for the normalized value. A fixed `url_template` can place `{field}` in a path segment or query value. The Host encodes each value and checks the service's confirmed origins. A normalizer cannot change a typed destination.
+
+Request `sources:pull_public_feed` and call `control.request({ etag, last_modified })` once during sync. Omit validators on the first request. Parse `body` in the worker and return `items` plus a cursor. A 304 is a successful empty pull. To keep a body, include `material: { text, content_type, provenance }` and supply the item's title, summary and URL. The Host holds each evidence reference before writing. Use `limits.source_pull` for `max_items`, `max_bytes` and `deadline_ms`.
+
+For a repository use `target: { transport: "git", origin: "https://example.org", repository_field: "repository" }` with `sources:read_repository`. Explain that files in the repository the person enters may include private files accessible to Git on this computer. Call `const { revision, readText } = await control.snapshot()`. Read regular files by relative path at that revision. The Host fixes the remote, branch and executable and keeps credentials. Validate the publication format and hashes in the worker.
+
+A consumer uses `services.sourcePull.connector.catalog()`, `configure` and `pull`. Pulling needs `sources:pull_connector` and the matching transport permission. An account source requires a bound slot and `connections:use`. An anonymous source receives no account handle.

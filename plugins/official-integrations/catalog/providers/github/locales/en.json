@@ -3,6 +3,10 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "en",
   "messages": {
+    "github.repository.read": "Read files in repositories you enter, including private repositories accessible to your local Git",
+    "github.repository.library": "Research library",
+    "github.repository.name": "GitHub repository",
+    "github.repository.source": "Research source ID",
     "github.connection.inbound": "Feed reads unread notifications",
     "github.connection.outbound": "Check the current GitHub account in Connections. The capability catalog shows what AI can use.",
     "github.connection.summary": "Connect your account on this computer. Feed reads unread notifications, and you can check the account in Connections.",

@@ -13,7 +13,7 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
     "feed.sources.create": async ({ request }) => {
       const fields = Object.keys(registerInput.properties);
       const result = await options.actions.invoke(feedSourceActions.register,
-        Object.fromEntries(fields.flatMap(key => typeof request.body[key] === "string" ? [[key, request.body[key]]] : [])));
+        Object.fromEntries(fields.flatMap(key => request.body[key] !== undefined ? [[key, request.body[key]]] : [])));
       return { status: result.registered ? 201 : 200, body: result };
     },
     "feed.sources.add-account": async ({ request }) => {
@@ -23,7 +23,7 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
     },
     "feed.sources.update": async ({ params, request }) => {
       const result = await options.actions.invoke(feedSourceActions.update, { source_id: requireParam(params.source_id, "Feed 来源不存在"),
-        ...Object.fromEntries(["name", "description", "scope", "feed_url"].flatMap(key => typeof request.body[key] === "string" ? [[key, request.body[key]]] : [])) });
+        ...Object.fromEntries(["name", "description", "scope", "values"].flatMap(key => request.body[key] !== undefined ? [[key, request.body[key]]] : [])) });
       return { status: 200, body: result };
     },
     "feed.sources.delete": async ({ params, request }) => {

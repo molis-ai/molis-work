@@ -7,7 +7,6 @@
  */
 
 import { listEnabledFeedSources } from "@adeptify/search-evidence-layer/feeds";
-import { rssSays } from "./words.js";
 
 /** Closed product categories for Sources UI grouping/filter. */
 export type FeedCategory =
@@ -34,8 +33,6 @@ const FEED_CATEGORY_TEXT: Record<FeedCategory, string> = {
   general_news: "rss.category.general-news",
 };
 
-/** A category's name in the reader's language. */
-export const feedCategoryLabel = (category: FeedCategory): string => rssSays(FEED_CATEGORY_TEXT[category]);
 
 export interface FeedSourceCatalogEntry {
   sourceId: string;
@@ -470,7 +467,7 @@ function feed(input: {
  * Full registerable feed list: SDK enabled sources + Molis Work additions,
  * each with a stable category.
  */
-export function listRegisterableFeeds(): readonly FeedSourceCatalogEntry[] {
+function listRegisterableFeeds(): readonly FeedSourceCatalogEntry[] {
   const sdk = listEnabledFeedSources().map((source) => {
     const category = SDK_CATEGORY[source.sourceId] ?? "general_news";
     const base: FeedSourceCatalogEntry = {
@@ -501,13 +498,11 @@ export function listRegisterableFeeds(): readonly FeedSourceCatalogEntry[] {
   const extras = MOLIS_WORK_EXTRA_FEEDS.filter(
     (s) => s.enabled && !seen.has(s.sourceId),
   );
-  // The table keeps each limitation as a key of the RSS integration's words; the list says them in the reader's language.
-  return Object.freeze([...sdk, ...extras].map(source => source.limitations
-    ? Object.freeze({ ...source, limitations: Object.freeze(source.limitations.map(key => rssSays(key))) }) : source));
+  return [...sdk, ...extras];
 }
 
-export function listFeedUrls(): readonly string[] {
-  return Object.freeze(
-    listRegisterableFeeds().map((source) => source.feedUrl),
-  );
-}
+export const presets = listRegisterableFeeds().map(source => ({
+  id: source.sourceId, label: source.name, values: { feed_url: source.feedUrl },
+  group: { key: FEED_CATEGORY_TEXT[source.category] },
+  ...(source.limitations ? { limitations: source.limitations.map(key => ({ key })) } : {}),
+}));

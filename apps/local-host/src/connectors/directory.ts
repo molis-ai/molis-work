@@ -92,8 +92,8 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
   installHostUiText();
   const byService = new Map<string, Set<IntegrationKind>>();
   const declaredSources = new Set<string>();
-  for (const { declaration: { service_id, kind, integration_id } } of declarations.listIntegrations()) {
-    if (service_id === undefined) continue;
+  for (const { declaration: { service_id, kind, integration_id, setup } } of declarations.listIntegrations()) {
+    if (service_id === undefined || setup) continue;
     if (kind === "source") {
       declaredSources.add(service_id);
       if (integration_id !== service_id) continue;

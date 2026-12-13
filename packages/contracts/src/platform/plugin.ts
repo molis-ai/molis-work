@@ -84,6 +84,7 @@ export interface PluginInstanceRecord {
 export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
 
 export interface BoundSource {
+  normalize?(values: Readonly<Record<string, string>>): Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>;
   connector_driver: ConnectorDriver;
   signal_adapter: RawEventAdapter;
   /**
@@ -268,6 +269,8 @@ export interface PluginRuntimeApi {
 }
 
 export interface IntegrationProviderItem {
+  material?: import("../services/connector-host.js").SourceMaterial;
+  version?: string;
   externalId: string;
   title: string;
   summary: string;
@@ -308,7 +311,7 @@ export function integrationLiveFailure(
   };
 }
 
-export type IntegrationProviderSyncResult =
+export type IntegrationProviderSyncResult = { details?: import("../services/connector-host.js").PollDetails } & (
   | {
       ok: true;
       mode: "live" | "fixture";
@@ -323,7 +326,8 @@ export type IntegrationProviderSyncResult =
       action?: string;
       httpStatus?: number;
       retryAfterAt?: string;
-    };
+      cursor?: unknown;
+    });
 
 export interface IntegrationProviderPort {
   readonly type: string;

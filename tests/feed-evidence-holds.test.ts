@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore, type EvidenceHolder } from "@molis-ai/molis-work-storage";
-import { FEED_CONTENT_LEDGER_BATCH, FEED_FORGET_BATCH, createConnectionWatch, keepFeedReconcile, releaseHeldHistory, type FeedApplication, type FeedHistoryReleasePorts,
+import { FEED_CONTENT_LEDGER_BATCH, createConnectionWatch, keepFeedReconcile, releaseHeldHistory, type FeedApplication, type FeedHistoryReleasePorts,
   type FeedReconcilePorts } from "@molis-ai/molis-work-plugin-feed";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -135,36 +135,30 @@ test("FI-C-06: a large history is given back in batches of at most 5000 bodies a
   f.ledger.hold(mine, refs.slice(0, FEED_CONTENT_LEDGER_BATCH));
   f.ledger.hold(mine, [...refs.slice(FEED_CONTENT_LEDGER_BATCH), stray]);
   f.ledger.hold(holder("p2", "s1"), shared);
-  const operations = Array.from({ length: 2 * FEED_FORGET_BATCH + 500 }, (_, n) => `op-${n}`), forgotten = new Set<string>();
   const asked: string[] = [];
   let failAt = 2;
   // As Feed's deletion asks `services.evidence`: a reclaim names its batch, the last batch releases every hold the source has left.
   const ports: FeedHistoryReleasePorts = {
     reclaim: async batch => { asked.push(`reclaim:${batch.length}`); if (--failAt === 0) throw new Error("the Home went away"); return { ...f.give(mine, batch, batch, store), complete: true }; },
     release: async batch => { asked.push(`release:${batch.length}`); if (--failAt === 0) throw new Error("the Home went away"); return { ...f.give(mine, "all", batch, store), complete: true }; },
-    forget: async ids => { asked.push(`forget:${ids.length}`); let n = 0; for (const id of ids) if (!forgotten.has(id)) { forgotten.add(id); n += 1; } return { records_deleted: n }; },
   };
   // The held history names a research note too: it is not a body of the ledger's, so no batch carries it.
-  const held = { content_refs: [...refs, "research:note-1"], operation_ids: operations };
+  const held = { content_refs: [...refs, "research:note-1"] };
   await assert.rejects(releaseHeldHistory(held, ports), { message: "the Home went away" });
-  assert.deepEqual(asked, [`reclaim:${FEED_CONTENT_LEDGER_BATCH}`, "release:1001"], "the first batch went back, the second failed, and no record was forgotten");
+  assert.deepEqual(asked, [`reclaim:${FEED_CONTENT_LEDGER_BATCH}`, "release:1001"], "the first batch went back, the second failed");
   const holdsOf = (partition: string) => f.rows().filter(row => row.partition_id === partition).map(row => row.content_ref).sort();
   assert.deepEqual(holdsOf("p1"), [...refs.slice(FEED_CONTENT_LEDGER_BATCH), stray].sort(), "the batch not reached is still held by the source whose rows point at it");
   assert.deepEqual(holdsOf("p2"), [...shared].sort(), "another partition's holds are never touched");
   assert.ok(shared.every(body => existing.has(body)), "a body another partition holds stays");
   assert.ok(refs.slice(FEED_CONTENT_LEDGER_BATCH).every(body => existing.has(body)), "no body of the batch not reached went");
   assert.equal(refs.slice(1, FEED_CONTENT_LEDGER_BATCH).filter(body => existing.has(body)).length, 0, "the batch given back is gone");
-  // Deleting again repeats each step: the batch already given back finds its bodies gone, the rest goes now, and every record is forgotten.
+  // Deleting again repeats each step: the batch already given back finds its bodies gone, the rest goes now.
   asked.length = 0;
-  assert.deepEqual(await releaseHeldHistory(held, ports), { bodies_deleted: 1_000, bodies_kept: 2, records_deleted: operations.length, complete: true });
-  assert.deepEqual(asked, [`reclaim:${FEED_CONTENT_LEDGER_BATCH}`, "release:1001", `forget:${FEED_FORGET_BATCH}`, `forget:${FEED_FORGET_BATCH}`, "forget:500"]);
+  assert.deepEqual(await releaseHeldHistory(held, ports), { bodies_deleted: 1_000, bodies_kept: 2, complete: true });
+  assert.deepEqual(asked, [`reclaim:${FEED_CONTENT_LEDGER_BATCH}`, "release:1001"]);
   assert.deepEqual(holdsOf("p1"), [], "the last batch takes back every hold the source had left, the stray one a failed pull left too");
   assert.deepEqual(holdsOf("p2"), [...shared].sort());
   assert.ok(shared.every(body => existing.has(body)) && existing.has(stray), "shared bodies stay; the stray one was no candidate, so it is kept, not deleted");
-  // A forget that fails throws as well, after the bodies: the source stays to be deleted again.
-  await assert.rejects(releaseHeldHistory({ content_refs: [], operation_ids: ["op-x"] }, { ...ports, forget: async () => { throw new Error("search went away"); } }), { message: "search went away" });
-  // A Feed that may not forget records gives the bodies back and says the history is not all gone.
-  assert.deepEqual(await releaseHeldHistory({ content_refs: [], operation_ids: ["op-y"] }, { ...ports, forget: null }), { bodies_deleted: 0, bodies_kept: 0, records_deleted: 0, complete: false });
 });
 
 /** A stand-in for a platform or application handle: only the members these cases exercise, the rest absent. */
@@ -179,7 +173,7 @@ test("FI-C-07: the kept bodies are named in batches; a ledger that does not answ
     feed_items: [{ source_id: "s1", materials: [...kept.map(content_ref => ({ content_ref })), { content_ref: "research:note-1" }] }] };
   let failing = Number.POSITIVE_INFINITY;
   const asked: string[] = [];
-  const ports: FeedReconcilePorts = { feed: standIn<FeedApplication>({ sources: { list: () => snapshot.sources }, reads: {
+  const ports: FeedReconcilePorts = { feed: standIn<FeedApplication>({ sources: { list: () => snapshot.sources, recoverInterrupted() {} }, reads: {
     *projectBodyRefs() {
       const rows = [...snapshot.feed_items[0]!.materials.map(row => ({ source_id: "s1", ref: row.content_ref })), { source_id: "s2", ref: ref(0) }];
       for (let offset = 0; offset < rows.length; offset += 200) yield rows.slice(offset, offset + 200);

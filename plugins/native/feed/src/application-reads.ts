@@ -36,10 +36,16 @@ export class FeedReads {
     return { item: { ...item, materials: [...page.items] }, next_cursor: page.next_cursor };
   }
 
-  *history(sourceId: string, kind: "refs" | "operations") {
+  interruptedBodies(sourceId: string): string[] {
+    const refs = new Set(this.ports.historyReads.interrupted(sourceId));
+    if (refs.size) for (const page of this.history(sourceId, true)) for (const ref of page) refs.delete(ref);
+    return [...refs];
+  }
+
+  *history(sourceId: string, keptOnly = false) {
     let after = "";
     for (;;) {
-      const page = this.ports.historyReads[kind](sourceId, after);
+      const page = this.ports.historyReads.refs(sourceId, after, keptOnly);
       if (!page.length) return;
       yield page;
       after = page.at(-1)!;
@@ -62,7 +68,7 @@ export class FeedReads {
   facets() { return this.ports.feed.query.facets(); }
 
 
-  hasPackage(sourceId: string, externalId: string, hash: string) {
-    return this.ports.feed.query.hasPackage(sourceId, externalId, hash);
+  hasVersion(sourceId: string, externalId: string, hash: string) {
+    return this.ports.feed.query.hasVersion(sourceId, externalId, hash);
   }
 }

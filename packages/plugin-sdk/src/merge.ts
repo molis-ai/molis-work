@@ -3,5 +3,5 @@
  * (`mergeUnseenItems`) and the marks on another place's edit that follow the person's later typing (`liveMarks`). Nothing of
  * Node, so a page bundle takes it; it is its own subpath because `/browser` stays a leaf with no import.
  */
-export { mergeUnseenItems, type StampedItem } from "./item-merge.js";
+export { itemsForSave, mergeUnseenItems, type StampedItem } from "./item-merge.js";
 export { liveMarks, type OtherEditMark } from "./line-merge.js";

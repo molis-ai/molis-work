@@ -5,8 +5,19 @@
  * changed it (`stampItems`); a save says which version the page read and which items the person changed since
  * (`read_version`, `edited`), and `mergeUnseenItems` keeps what was added or changed elsewhere after that read.
  *
- * Both are pure: no store, no clock, no ids of their own unless `newId` is given. Nothing here refuses a save.
+ * These functions are pure: no store, no clock, no ids of their own unless `newId` is given.
  */
+
+/**
+ * A page already knows which items changed since its read. Omit an untouched list. For an edit, move or
+ * deletion, send the new order but only the contents of edited items. Pair with read_version and edited.
+ */
+export function itemsForSave<T extends { readonly id?: string }>(
+  before: readonly { readonly id: string }[], after: readonly T[], edited: ReadonlySet<string>,
+) {
+  if (before.length === after.length && after.every((item, i) => item.id === before[i]!.id && !edited.has(item.id))) return undefined;
+  return after.map(item => !item.id || edited.has(item.id) ? item : { id: item.id });
+}
 
 /** What a store keeps on each item of a whole-page list. The stamps are the store's: a caller's values are replaced. */
 export interface StampedItem {
@@ -60,7 +71,7 @@ export interface ItemMergeResult<T> {
  * | --- | --- | --- |
  * | added after the read | no | kept, after the nearest earlier stored item that stays |
  * | added by the read | no | removed (the person removed it) |
- * | changed after the read | yes, not edited | the stored one |
+ * | any | yes, not edited | the stored one (only the id needs to be sent) |
  * | changed after the read | yes, edited, same content | the person's |
  * | changed after the read | yes, edited, different | `bothChanged` |
  * | none (removed elsewhere) | yes, edited | the person's |
@@ -84,13 +95,10 @@ export function mergeUnseenItems<T extends StampedItem>(input: ItemMergeInput<T>
       if (edited.has(mine.id)) placed.push({ id: mine.id, items: [mine] });
       continue;
     }
-    if (!after(theirs.changed_at_version)) placed.push({ id: mine.id, items: [mine] });
-    else if (!edited.has(mine.id)) {
-      kept.push(theirs.id);
+    if (!edited.has(mine.id)) {
+      if (after(theirs.changed_at_version)) kept.push(theirs.id);
       placed.push({ id: mine.id, items: [theirs] });
-    }
-    // Both changed it to the same content: nothing to choose between.
-    else if (bothChanged === "mine" || same(theirs, mine)) placed.push({ id: mine.id, items: [mine] });
+    } else if (!after(theirs.changed_at_version) || bothChanged === "mine" || same(theirs, mine)) placed.push({ id: mine.id, items: [mine] });
     else if (bothChanged === "keep_both") {
       if (!input.newId) throw new TypeError("mergeUnseenItems: keep_both needs newId");
       const copy = { ...theirs, id: input.newId(), copy_of: theirs.id };

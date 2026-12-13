@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { liveMarks, mergeLine, mergeLines, mergeUnseenItems, stampItems, type BothChanged, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
 
 // A whole-page save of a list lands on the latest record and keeps what the page had not seen (decision 70): one case per
@@ -13,6 +14,15 @@ let counter = 0;
 const newId = () => `copy-${++counter}`;
 const merge = (server: Item[], body: Item[], edited: string[] | undefined, bothChanged: BothChanged<Item> = "keep_both", readVersion = 1) =>
   mergeUnseenItems({ server, body, readVersion, edited: edited && new Set(edited), same, bothChanged, newId });
+
+test("a page can move an unchanged item, delete another and edit a third without overwriting concurrent changes", () => {
+  const before = [item("a", "First"), item("b", "Second"), item("c", "Third"), item("d", "Fourth")];
+  const edited = new Set(["c"]);
+  const sent = itemsForSave(before, [before[3]!, before[0]!, item("c", "Mine")], edited)!;
+  const server = [before[0]!, before[1]!, before[2]!, item("d", "Theirs", 1, 2)];
+  const saved = merge(server, sent.map(entry => "text" in entry ? entry : { id: entry.id, text: "" }), [...edited]);
+  assert.deepEqual(saved.items, [item("d", "Theirs", 1, 2), before[0], item("c", "Mine")]);
+});
 
 test("an item added elsewhere after the read stays, after the nearest earlier stored item that stays", () => {
   const server = [item("a", "A"), item("x", "X", 2), item("b", "B"), item("y", "Y", 3)];

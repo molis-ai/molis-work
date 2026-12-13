@@ -353,3 +353,159 @@ test("the onboarding permit button sends only the person's choice and rereads th
     { path: scope, body: undefined }, { path: "/projects/here/api/sessions/project-ai-read", body: { allowed: true } }, { path: scope, body: undefined },
   ]);
 });
+
+function pagedSessionsClient(
+  sessions: readonly Session[],
+  options: {
+    maxPageSize?: number;
+    listCalls?: Array<string | null>;
+    historyReads?: string[];
+    onListPage?: (pageIndex: number, cursor: string | null) => void;
+    onHistoryPage?: (readIndex: number, sessionKey: string) => void;
+  } = {},
+): BoundActionClient {
+  return {
+    discoverOne: async () => undefined,
+    discover: async () => [],
+    invoke: (async (
+      definition: { capability_id: string },
+      input: { cursor?: string | null; limit?: number; session_key?: string; from?: { before: string } },
+    ) => {
+      if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
+        return { scope_revision: "permit-1", revision: "scope-1" };
+      }
+      if (definition.capability_id === sessionsActions.list.capability_id) {
+        const cursor = input.cursor ?? null;
+        const pageIndex = options.listCalls?.length ?? 0;
+        options.listCalls?.push(cursor);
+        options.onListPage?.(pageIndex, cursor);
+        const start = cursor ? Number(cursor) : 0;
+        const size = Math.min(input.limit ?? 50, options.maxPageSize ?? (input.limit ?? 50));
+        const slice = sessions.slice(start, start + size);
+        const nextOffset = start + slice.length;
+        return {
+          sessions: slice.map(session => ({
+            session_key: session.key,
+            tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" },
+            seen_via: [],
+            title: session.title,
+            directory: "/work/app",
+            last_activity_at: "2026-10-03T10:00:00.000Z",
+            activity: "idle",
+            forked_from: null,
+            return_target: null,
+            attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } },
+          })),
+          sources: [],
+          unfiled_count: null,
+          next_cursor: nextOffset < sessions.length ? String(nextOffset) : null,
+          scope_revision: 1,
+          trust: "untrusted",
+        };
+      }
+      const session = sessions.find(one => one.key === input.session_key)!;
+      const readIndex = options.historyReads?.length ?? 0;
+      options.historyReads?.push(session.key);
+      options.onHistoryPage?.(readIndex, session.key);
+      const end = input.from ? session.entries.findIndex(one => one.position === input.from!.before) : session.entries.length;
+      const page = session.entries.slice(Math.max(0, end - 2), end);
+      return {
+        session_key: session.key,
+        entries: page,
+        older_cursor: end - 2 > 0 ? page[0]!.position : null,
+        newer_cursor: null,
+        matches: [],
+        search: null,
+        read_state: session.partial ? "partial" : "complete",
+        stopped: session.partial ? { code: "sessions.read_stopped", at: null, retryable: true } : null,
+        activity: "idle",
+        trust: "untrusted",
+      };
+    }) as BoundActionClient["invoke"],
+  };
+}
+
+test("M3: >40 filed sessions reads only the newest 40, counts remaining sessions via next_cursor in notice, and preserves decision 91 and refusal precedence", async () => {
+  const longUserWords = "本人完整需求说明：".repeat(1_200);
+  const allSessions: Session[] = Array.from({ length: 165 }, (_, index) => ({
+    key: `sess-${String(index).padStart(3, "0")}`,
+    title: `Session ${index}`,
+    entries: [
+      entry("1", "you", "2026-10-01T09:00:00.000Z", index === 0 ? longUserWords : `Question ${index}`),
+      entry("2", "tool", "2026-10-01T09:01:00.000Z", `Answer ${index}`),
+    ],
+  }));
+  const listCalls: Array<string | null> = [], historyReads: string[] = [];
+  const read = await readOnboardingSessions(pagedSessionsClient(allSessions, { maxPageSize: 25, listCalls, historyReads }));
+  assert.ok(!("refused" in read));
+  assert.equal(read.files.length, 40, "only the newest 40 sessions are imported into a single onboarding round");
+  assert.deepEqual(
+    read.files.map(file => file.path),
+    allSessions.slice(0, 40).map(session => `sessions/${session.key}.md`),
+  );
+  assert.deepEqual(historyReads, allSessions.slice(0, 40).map(session => session.key), "older omitted sessions never trigger historyRead");
+  assert.ok(listCalls.length >= 3, "continues paging sessions.list along next_cursor past the 40th session");
+  assert.ok(read.notice, "omitted earlier sessions are reported in notice");
+  assert.match(read.notice!, /125/, "notice reports exact omitted session count (165 - 40 = 125)");
+  assert.match(read.notice!, /未读入本轮整理/);
+  const newestText = read.files[0]!.bytes!.toString("utf8");
+  assert.ok(newestText.includes(longUserWords), "decision 91: role === 'you' stays whole without truncation");
+
+  // Mid-read permission refusal keeps its refusal notice instead of overwriting it with the omitted-count notice.
+  const revokedReads: string[] = [];
+  const revokedMidway = await readOnboardingSessions(pagedSessionsClient(allSessions.slice(0, 55), {
+    historyReads: revokedReads,
+    onHistoryPage: readIndex => {
+      if (readIndex === 2) throw sessionsErrors.scope_changed("读取范围已经变化");
+    },
+  }));
+  assert.ok(!("refused" in revokedMidway));
+  assert.equal(revokedReads.length, 3);
+  assert.match(revokedMidway.notice ?? "", /外部会话的读取范围或许可已变化/);
+  assert.doesNotMatch(revokedMidway.notice ?? "", /15/);
+});
+
+test("M3: AbortSignal stops immediately while counting omitted sessions or reading histories", async () => {
+  const allSessions: Session[] = Array.from({ length: 120 }, (_, index) => ({
+    key: `sess-${String(index).padStart(3, "0")}`,
+    title: `Session ${index}`,
+    entries: [entry("1", "you", "2026-10-01T09:00:00.000Z", `Hello ${index}`)],
+  }));
+
+  // 1) Abort during continuation paging of omitted sessions (after the first 40 are listed, before all pages finish).
+  const listAbort = new AbortController();
+  const listCalls: Array<string | null> = [], historyReads: string[] = [];
+  await assert.rejects(
+    readOnboardingSessions(
+      pagedSessionsClient(allSessions, {
+        maxPageSize: 40,
+        listCalls,
+        historyReads,
+        onListPage: pageIndex => {
+          if (pageIndex === 1) listAbort.abort();
+        },
+      }),
+      listAbort.signal,
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(listCalls.length, 2, "stops immediately on page 2 without fetching page 3");
+  assert.equal(historyReads.length, 0, "never proceeds to historyRead after abort");
+
+  // 2) Abort mid-way through historyRead after listing completes.
+  const historyAbort = new AbortController();
+  const partialHistoryReads: string[] = [];
+  await assert.rejects(
+    readOnboardingSessions(
+      pagedSessionsClient(allSessions.slice(0, 50), {
+        historyReads: partialHistoryReads,
+        onHistoryPage: readIndex => {
+          if (readIndex === 3) historyAbort.abort();
+        },
+      }),
+      historyAbort.signal,
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(partialHistoryReads.length, 4, "stops immediately at the aborted historyRead without reading sessions 5..40");
+});

@@ -181,7 +181,7 @@ const timer=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(hold)})){clearIn
   try {
     const request = await prepare(home, "github", "cli");
     const connecting = home.web.post("/api/settings/connectors/methods/cli/connect", { service_id: "github", display_name: "Work", setup_id: request.authorization_id });
-    const rejected = assert.rejects(connecting, { status: 400 });
+    const rejected = assert.rejects(connecting, { status: 409, code: "connector.request.changed" });
     const deadline = Date.now() + 5000;
     while (!existsSync(entered)) { assert.ok(Date.now() < deadline, "identity inspection reached barrier"); await new Promise(resolve => setTimeout(resolve, 20)); }
     await cancel(home, request.authorization_id); rmSync(hold); await rejected;
@@ -224,7 +224,8 @@ test("S-37 ASC-35 ASC-36: cancelling a device request before its first poll: the
   const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
   await cancel(home, request.authorization_id);
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6000);
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 400 });
+  // Reading a discarded session throws an uncoded store error before the poll. Only the Host's generic failure may leave the route.
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 500, code: "actions.execution_failed" });
   assert.equal(requests, 0, "a cancelled authorization is not asked again");
   assert.equal((await status(home, request.authorization_id)).status, "cancelled");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);

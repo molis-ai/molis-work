@@ -1,8 +1,7 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {ActionError,LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
-import {actionErrorResponse} from '@molis-ai/molis-work-plugin-sdk';
 import {ensureStorageSpace} from '@molis-ai/molis-work-storage';
-import {decodeLocalWebPathPart,readLocalWebBody,requestAbortSignal,sendLocalWebJson} from './web-http.js';
+import {decodeLocalWebPathPart,readLocalWebBody,requestAbortSignal,sendLocalWebJson,sendLocalWebRefusal} from './web-http.js';
 import {ProjectDeletionService,type ProjectDeletionPorts} from './project-deletion-service.js';
 import {readUnpublishedCopyProjectIds} from './project-copy-journal.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
@@ -48,7 +47,7 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
   if(Object.keys(body).some(key=>!['recycled','operation_id'].includes(key)))throw new ActionError('actions.input_invalid','项目回收参数无效');
   const result=await new ProjectDeletionService(withCatalog,ports).changeRecycled(home,{project_id:targetId,actor_id:LOCAL_PERSON_ACTOR_ID,recycled:body.recycled as boolean,operation_id:body.operation_id as string},check);
   const {database_path:_path,...item}=result;sendLocalWebJson(response,200,item);
- }catch(error){const failure=actionErrorResponse(error);sendLocalWebJson(response,failure.status,failure.body);}
+ }catch(error){sendLocalWebRefusal(response,error);}
  finally{disconnected.dispose();}
  return true;
 }

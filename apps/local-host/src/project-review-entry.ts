@@ -6,7 +6,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEMA, TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA,
   projectApprovalRuleActions, trustedReviewActions, type ProjectApprovalRuleChange, type ProjectApprovalRulePage,
   type TrustedReviewCommand, type TrustedReviewRead } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { entryUserAction } from "./entry-user-action.js";
@@ -15,7 +14,7 @@ import { openProjectPersonContext } from "./local-web-actions.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { shellPageRead, webManagementAuthenticated } from "./web-sessions.js";
 import { requestHost } from "./web-http.js";
 import { castTeamApproval } from "./team-approval-vote.js";
@@ -140,8 +139,7 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
       : await door.invoke(call, projectReviewEntryActions.decide.definition, body as TrustedReviewCommand);
     sendLocalWebJson(response, 200, result);
   } catch (error) {
-    const refusal = actionErrorResponse(error);
-    if (!response.destroyed) sendLocalWebJson(response, refusal.status, refusal.body);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
 }

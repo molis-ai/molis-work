@@ -1,9 +1,9 @@
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { preparedCliRequest, connectPreparedCli } from "./connectors/cli.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readLocalWebBody, requestHost, sendLocalWebJson as json } from "./web-http.js";
+import { readLocalWebBody, requestHost, sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
 import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connectors/oauth.js";
 import { pollDeviceOAuth, startDeviceOAuth } from "./connectors/oauth.js";
 import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connectors/cli.js";
@@ -110,7 +110,8 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       else connectorAuthorizationEnded(response, cancelled ? "cancelled" : "failed", { service: error instanceof ApiOAuthError ? error.serviceId : undefined });
       return true;
     }
-    json(response, 400, { error: error instanceof ApiOAuthError || error instanceof ConnectorCliError || error instanceof ActionError || (item && error instanceof Error) ? error.message : "连接失败，请检查应用配置、回调地址及权限后重试" });
+    if (error instanceof ApiOAuthError || error instanceof ConnectorCliError) json(response, 400, { error: error.message });
+    else sendLocalWebRefusal(response, error);
   }
   return true;
 }

@@ -1,6 +1,5 @@
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -52,7 +51,7 @@ import { handlePluginTrustHttp } from "./plugin-trust-http.js";
 import { handlePlacementHttp } from "./placement-http.js";
 import { handleContextualHttp } from "./contextual/contextual-http.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
+import { sendLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { assistantPortsFor } from "./web-catalog-index-routes.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -140,7 +139,7 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
     sendJson(response, 200, { runtimes: runtimes.filter(hostsAgentSessions).map(({ runtime_id, display_name }) => ({ runtime_id, display_name })),
       selected, revision: setting.revision, problem: resolved.picked && !resolved.runtime
         ? uiText.text("workbench.project-settings.runtime-offline", { name: runtimes.find(item => item.runtime_id === selected)?.display_name ?? selected ?? "" }) : null });
-  } catch (error) { const refusal = actionErrorResponse(error); sendJson(response, refusal.status, refusal.body); }
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 } };
 
@@ -148,7 +147,7 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
 export const workspaceMembershipRoute: WebRoute<ProjectRuntimeContext> = { id: "workspace-membership", handle: ({ request, response, url, options, localHost, hostReference, composition, serverOptions }) =>
   handleProjectWorkspaceHttp({ method: request.method, pathname: url.pathname, hasProject: Boolean(options.project),
     actions: bindLocalWebActions(localHost, hostReference, ["projects:settings"]),
-    readBody: () => readBody(request), respond: (status, body) => sendJson(response, status, body),
+    readBody: () => readBody(request), respond: (status, body) => writeLocalJson(response, status, body),
     pickDirectory: () => pickLocalDirectory(),
     defaultOutput: read => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => defaultOutputOf(catalog, options.project!.project_id, read)) }) };
 
@@ -182,7 +181,7 @@ export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: 
     sendJson(response, 200, request.method === "POST"
       ? await actions.invoke<unknown, AgentWriteCheckerList>(agentWriteCheckerActions.save, await readBody(request))
       : await actions.invoke(agentWriteCheckerActions.list, {}));
-  } catch (error) { const refusal = actionErrorResponse(error); sendJson(response, refusal.status, refusal.body); }
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 } };
 
@@ -206,7 +205,7 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
     if (options.project) enabled = await composition.withCatalog({ homeDirectory: home }, catalog =>
       projectReachState(catalog, options.project!.project_id, home, directory)(id) !== "outside");
   }
-  if (!enabled) { const refusal = actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件")); sendJson(response, refusal.status, refusal.body); return true; }
+  if (!enabled) { sendLocalWebRefusal(response, new ActionError("actions.plugin_disabled", "此项目未启用该插件")); return true; }
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 

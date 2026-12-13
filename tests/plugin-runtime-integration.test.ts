@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { driverConnector } from "./fixtures/connector-control.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -53,6 +54,10 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
     repository.save({ ...record, state: "disabled" });db.pragma("query_only = ON");
     assert.deepEqual(readPluginRuntimeRecords(db), [{ ...record, state: "disabled" }]);
   } finally { db.close(); }
+});
+
+test("a runtime repository kept per connection lets that connection go once it is closed", () => {
+  execFileSync(process.execPath, ["--expose-gc", new URL("./fixtures/runtime-repository-gc.mjs", import.meta.url).pathname], { timeout: 20_000 });
 });
 
 function saveSource(db: SqliteDatabase): void {

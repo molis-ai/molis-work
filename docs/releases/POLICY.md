@@ -31,7 +31,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 | 工作区包 | 每个 `pnpm-workspace.yaml` 列出的包 | 私有，版本固定 0.0.0；它们不单独发布，随产品一起构建 | 脚本 |
 | 各库的结构版本 | 参考 [CHECKLIST.md](CHECKLIST.md#3-各库版本表) | 开发前阶段一律固定为 `1`、原地修改 v1 基线、零升级段；1.0 对外发布起按阶段二启用逐版升级 | 开发规范（第 113 批 `113-2` G1 起不再由门禁强制） |
 
-不属于这份策略的版本：插件（内置、第三方、生成的）都没有版本号，按插件 UUID 加内容摘要认（第 7 节）；`vendor/` 里的包版本跟上游。官方集成（`plugins/official-integrations/*`：GitHub、Gmail、目录连接器、RSS［含 YouTube 频道］）也不属于这份策略：内置插件指 `BUILTIN_PLUGIN_CATALOG` 里的条目（`docs/system/GLOSSARY.md` 第 3.2 节），官方集成另算，也没有插件版本号。它们通过各自的 `./drivers` 导出驱动、经生成的登记清单由 `apps/local-host/src/builtin-drivers.ts` 与 `apps/local-host/src/integration-registry.ts` 统一装配，没有持久的插件安装记录；所以第 7 节的跟随不涉及它们。
+不属于这份策略的版本：插件（内置、第三方、生成的）都没有版本号，按插件 UUID 加内容摘要认（第 7 节）；`vendor/` 里的包版本跟上游。官方集成（`plugins/official-integrations/*`：GitHub、Gmail、目录连接器、RSS［含 YouTube 频道］）也不属于这份策略：内置插件指 `BUILTIN_PLUGIN_CATALOG` 里的条目（`docs/system/GLOSSARY.md` 第 3.2 节），官方集成另算，也没有插件版本号。它们由构建生成登记清单，经 `apps/local-host/src/integration-registry.ts` 装配并在 ExtensionHost 中运行，没有持久的插件安装记录；所以第 7 节的跟随不涉及它们。
 
 ## 2. 版本号怎么选
 

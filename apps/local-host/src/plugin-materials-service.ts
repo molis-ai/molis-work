@@ -29,7 +29,7 @@ export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, 
     // The same passive check the Host's own screens use; it starts no helper.
     ocrLanguages: materialOcrLanguages,
     imageTextAvailable: () => materialImageTextAvailable(),
-    readSource: (url, options, caller) => readMaterialSource(url, { signal: options.signal,
+    readSource: (url, options, caller) => readMaterialSource(url, { home: home.directory, partitionId: project_id ?? undefined, signal: options.signal,
       pastedLink: isRoutedMaterialLink(caller, context.install_id, url) ? url : undefined,
       beforeEffect: options.beforeEffect,
       ...(options.allowedDomains ? { allowed_hosts: options.allowedDomains } : {}) }),

@@ -202,7 +202,7 @@ function inlineLocaleSourcePlugin(integrationsRoot) {
 }
 
 /**
- * The bundled runtime and Host drivers read no files: each service's own words (`providers/<service>/locales/*.json`, and nothing else
+ * The bundled runtime reads no files: each service's own words (`providers/<service>/locales/*.json`, and nothing else
  * from `providers/`) are put into `provider-locale.js` as data, in a fixed order, so the same sources build the same bundle.
  */
 function inlineProviderLocalesPlugin(integrationsRoot) {
@@ -239,8 +239,6 @@ const integrationPackageEntries = existsSync(integrationsSourceRoot)
       .sort()
   : [];
 
-const hostDriverImports = [];
-const hostDriverNames = [];
 const runtimeImports = [];
 const runtimeCases = [];
 
@@ -258,13 +256,9 @@ for (const dirName of integrationPackageEntries) {
   const drivers = driversModule.drivers;
   if (!drivers) throw new Error(`${pkgJson.name}: ${driversEntry} does not export drivers`);
 
-  const alias = `drivers_${hostDriverNames.length}`;
-  hostDriverImports.push(`import { drivers as ${alias} } from ${JSON.stringify(join(pkgDir, driversEntry))};`);
-  hostDriverNames.push(alias);
-
-  const definitions = drivers.integrations?.({
+  const definitions = drivers.integrations({
     provider: () => () => { throw new Error("integration provider is not bound while reading declarations"); },
-  }) ?? [];
+  });
 
   let runtimeAlias = null;
   if (runtimeEntry) {
@@ -333,39 +327,7 @@ if (runtimeImports.length > 0) {
   await writeIfChanged(join(integrationOutDir, "runtime.mjs"), runtimeCode);
 }
 
-const hostDriversSource = [
-  ...hostDriverImports,
-  `export const drivers = [${hostDriverNames.join(", ")}];`,
-  ``,
-].join("\n");
-
-const hostDriversResult = await build({
-  stdin: {
-    contents: hostDriversSource,
-    resolveDir: root,
-    sourcefile: "official-integrations-host-drivers.mjs",
-    loader: "js",
-  },
-  absWorkingDir: root,
-  bundle: true,
-  write: false,
-  format: "cjs",
-  platform: "node",
-  packages: "bundle",
-  target: "node24",
-  charset: "utf8",
-  plugins: integrationPackageEntries.length > 0
-    ? [
-        inlineLocaleSourcePlugin(integrationsSourceRoot),
-        inlineProviderLocalesPlugin(integrationsSourceRoot),
-      ]
-    : [],
-});
-const hostDriversCode = hostDriversResult.outputFiles[0]?.text;
-if (!hostDriversCode) throw new Error("official integrations host-drivers: esbuild produced empty bundle");
-await writeIfChanged(join(integrationOutDir, "host-drivers.cjs"), hostDriversCode);
-
 await writeIfChanged(join(outRoot, "catalog.json"), `${JSON.stringify(catalog)}\n`);
-await pruneStaleEntries(integrationOutDir, new Set(["runtime.mjs", "host-drivers.cjs"]));
+await pruneStaleEntries(integrationOutDir, new Set(["runtime.mjs"]));
 await pruneStaleEntries(outRoot, keep);
 process.stdout.write(`builtin plugins: ${catalog.length} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);

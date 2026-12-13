@@ -448,6 +448,12 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 **守住它的用例**：`tests/system-materials-actions.test.ts`、`tests/side-panel-platform.test.ts`、`tests/coding-workbench.e2e.test.ts`。
 
+### 11.6 文档、最近邮件和网站读取
+
+- `artifact-document-import.ts` 按来源和连接方式选账号，`IntegrationRegistry.accountRead` 固定分区、插件实例和授权。`connectors/access.ts` 的 `withAccount` 只交出本次读取的账号句柄。worker 的 `documents[id].read` 报告凭据被拒后，宿主至多刷新一次 OAuth 并重读，保存前再次核对实例、授权和连接版本。
+- `web-context-onboarding.ts` 按登记顺序列出邮箱，`context-onboarding-sources.ts` 交给 `recent_mail[id].read` 读取选定账号。账号请求由宿主对已确认的地址签名。`context-onboarding-read.ts` 在接收文件和保存引用前核对授权。
+- `plugin-materials-service.ts` 和 `web-query-pull.ts` 进入 `material-source-providers.ts`。宿主先抓公开页，按域名找 `IntegrationRegistry.siteReader`。worker 的 `site_readers[id].read` 只能经 `fetchMaterialPublicBytes` 跟读，重定向与后续请求沿用原域名限制。未启用、未匹配或插件故障时用原页读普通文章。取消、撤权和地址拒绝终止读取。
+
 ## 12. 工作记录写入、查询与管理链（2026-11-14 补，第 28、29 批）
 
 采集层（`horizontal/observation`，用户看到的名字是「工作记录」）只拥有观察记录、证据快照、覆盖登记与缺口、用途开关及保留清理设置；业务事实、对象身份和正式状态仍归原主人，记录里只放（主人、类型、id、版本）的引用。三条写入路最后都进同一个内存队列（`ObservationWriter.enqueue`，每 250 毫秒或满 200 条一个事务）和同一个 Home 库 `<Home>/observation/observation.db`，不各写一份；读取与记录管理经同一套 `system.observation` 动作对外服务。合同见 [observation-collection/contract-design.md](../../specs/observation-collection/contract-design.md)。

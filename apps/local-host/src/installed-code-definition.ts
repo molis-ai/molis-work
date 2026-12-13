@@ -17,7 +17,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { WebSearchDriver } from '@molis-ai/molis-work-contracts/platform/integration-drivers';
+import type { DocumentReader, RecentMailReader, SiteReader, WebSearchDriver } from '@molis-ai/molis-work-contracts/platform/integration-drivers';
 import {
   declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
@@ -281,8 +281,14 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       return service.account_reader ? [[id, { identity: handler(instance, c => c?.accounts?.[id]?.identity) }]] : [];
     }));
     const searches: Record<string, WebSearchDriver> = {};
+    const documents: Record<string, DocumentReader> = {};
+    const recent_mail: Record<string, RecentMailReader> = {};
+    const site_readers: Record<string, SiteReader> = {};
     for (const { kind, integration_id: id } of manifest.integrations ?? []) {
       if (kind === 'source') sources[id] = handler(instance, c => c?.sources?.[id]);
+      if (kind === 'document_import') documents[id] = { read: handler(instance, c => c?.documents?.[id]?.read) };
+      if (kind === 'recent_mail') recent_mail[id] = { read: handler(instance, c => c?.recent_mail?.[id]?.read) };
+      if (kind === 'site_reader') site_readers[id] = { read: handler(instance, c => c?.site_readers?.[id]?.read) };
       if (kind === 'web_search') searches[id] = { search: handler(instance, c => c?.web_search?.[id]?.search) };
     }
     return {
@@ -303,6 +309,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       })),
       ...(Object.keys(sources).length ? { sources } : {}),
       ...(Object.keys(accounts).length ? { accounts } : {}),
+      ...(Object.keys(documents).length ? { documents } : {}),
+      ...(Object.keys(recent_mail).length ? { recent_mail } : {}),
+      ...(Object.keys(site_readers).length ? { site_readers } : {}),
       ...(Object.keys(searches).length ? { web_search: searches } : {}),
       ...(manifest.source_presentations?.length ? { presentSource: handler(instance, c => c?.presentSource) } : {}),
       state_machines: manifest.state_machines,

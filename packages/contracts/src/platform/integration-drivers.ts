@@ -5,21 +5,11 @@ import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { IntegrationProviderPort, PluginDefinition } from "./plugin.js";
 import type { IntegrationBinding } from "./plugin-integrations.js";
 
-/**
- * Connector drivers (D3 A, M11, specs/plugin-specials-demotion): what an integration package declares the Host does for it. Each
- * built-in integration exports `drivers` from its `./drivers` entry; the generated registry (`apps/local-host/src/plugin-registry.generated.ts`)
- * lists them, and the Host reads only these declarations, never a service's name. Their order is the order they are listed in: the
- * registry's (the generator lists packages by name), then each package's own (there is no order field).
- */
+import type { ConnectorCallControl } from "../services/connector-host.js";
+
+/** Definitions for the catalog build and its provider fixtures. */
 export interface IntegrationDrivers {
-  /** The integrations themselves, built over the Host's ports: what an installed package hands over from its own instance. */
-  readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
-  /** Importing one document from a connected service. */
-  readonly documents?: DocumentDriver;
-  /** Public site readers supplied by a trusted host-driver bundle (C-10). */
-  readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
-  /** Recent mail, for onboarding. */
-  readonly mailbox?: MailboxDriver;
+  readonly integrations: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
 }
 
 /** What the Host gives the integrations it builds: a provider override slot (for tests), and the clock. */
@@ -36,38 +26,37 @@ export type IntegrationDriverDefinition = PluginDefinition & { readonly connecti
 export interface IntegrationConnectionText {
   readonly readLocale: (path: string) => string | null;
 }
-export interface MaterialSiteResponse {
+
+export interface SiteResponse {
   readonly final_url: string;
   readonly status: number;
   readonly type: string;
   readonly data: Uint8Array;
 }
 
-/** The caller's transport and extractor. A follow-up can neither expand allowed domains nor inherit a private paste. */
-export interface MaterialSitePorts {
+export interface SiteReadPorts {
   readonly locale: string;
-  fetch(url: string, options: { headers?: Record<string, string>; maxBytes?: number }): Promise<MaterialSiteResponse>;
+  readonly signal: AbortSignal;
+  fetch(url: string, options?: { headers?: Record<string, string>; maxBytes?: number }): Promise<SiteResponse>;
   extract(material: MaterialSource): Promise<MaterialExtraction>;
-  publicHttps(value: unknown): string | null;
-  decodeEntities(html: string): string;
   text(key: string, args?: readonly TextArg[]): string;
-  errorMessage(error: Error): string;
-  checkAborted(): void;
-  rethrowControlFailure(error: unknown): void;
 }
 
-export interface MaterialSiteDriver {
-  matches(url: URL): boolean;
-  readonly headers?: Readonly<Record<string, string>>;
-  read(source: string, response: MaterialSiteResponse, ports: MaterialSitePorts): Promise<MaterialSourceContent>;
+export interface SiteReader {
+  /** Return null for paths the ordinary article reader should handle. */
+  read(source: string, response: SiteResponse, ports: SiteReadPorts): Promise<MaterialSourceContent | null>;
 }
 
-/** One document read once from a connected service, as a copy. */
-export interface DocumentDriver {
-  read(input: { readonly source: string; readonly url: string }, ports: { readonly token: string; readonly fetch?: typeof fetch; readonly tokenKind?: "access_token" | "app_credentials";
-    readonly signal?: AbortSignal; beforeDispatch?(): void | Promise<void> }): Promise<{ source: string; source_id: string; source_url: string; title: string; content: string; format: "markdown" | "text"; warnings: ImportedDocumentWarning[] }>;
-  /** Whether a read failed because the service refused the credential. */
-  refused(error: unknown): boolean;
+export interface DocumentReader {
+  /** Report a refused credential with ActionError details { credential_refused: true }. */
+  read(input: { url: string }, control: ConnectorCallControl): Promise<{
+    source_id: string; source_url: string; title: string; content: string; format: "markdown" | "text"; warnings: ImportedDocumentWarning[];
+  }>;
+}
+
+export interface MailFile { path: string; text?: string; reason?: string }
+export interface RecentMailReader {
+  read(input: { days: 7 | 30 }, control: ConnectorCallControl): Promise<MailFile[]>;
 }
 
 /** A provider returns a structured refusal across the ExtensionHost boundary. */
@@ -76,20 +65,5 @@ export type WebSearchDriverResult =
   | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
 
 export interface WebSearchDriver {
-  search(input: { readonly query: string; readonly count: number }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<WebSearchDriverResult>;
+  search(input: { readonly query: string; readonly count: number }, control: ConnectorCallControl): Promise<WebSearchDriverResult>;
 }
-
-/**
- * The mailbox driver: which service's connection it needs, the addresses it reads, and how a message becomes a readable document. The
- * Host owns the connection, the token refresh and the request guard.
- */
-export interface MailboxDriver {
-  readonly service: string;
-  readonly title: string;
-  /** The account the person signs in with to connect it (a Google account for Gmail). */
-  readonly account_title: string;
-  /** Every address `readRecent` asks for starts with this. */
-  readonly origin: string;
-  readRecent(get: (url: string) => Promise<Record<string, unknown>>, input: { days: 7 | 30; account: string }): Promise<MailboxFile[]>;
-}
-export interface MailboxFile { path: string; text?: string; reason?: string }

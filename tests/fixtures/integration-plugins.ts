@@ -33,12 +33,12 @@ export async function tokenCard(home: string, serviceId: string) {
   return { service_id: card.connector_id, generation: card.generation };
 }
 
-export async function startService(home: string, serviceId: string) {
+export async function startService(home: string, serviceId: string, partition = PERSONAL_SPACE_PROJECT_ID) {
   installHostUiText();
   const registry = await homeIntegrationRegistry(home);
   const { manifest } = PLATFORM_PLUGIN_REGISTRATIONS.find(({ manifest }) =>
     manifest.connection_services?.some(service => service.service_id === serviceId))!;
-  return startFixture(registry, createOfficialIntegration(manifest.plugin_uuid, manifest));
+  return startFixture(registry, createOfficialIntegration(manifest.plugin_uuid, manifest), partition);
 }
 
 /** The definitions are test input, never a provider override on the product's Home. */

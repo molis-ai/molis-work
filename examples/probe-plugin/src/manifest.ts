@@ -19,7 +19,8 @@ export const probeManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   market: { category: "write" },
   permissions: [
-    { permission: "connections:use", reason: "读取你连接的笔记账号", reason_text: { key: "probe.read" } },
+    { permission: "connections:use", reason: "读取所选账号的笔记、文档和邮件", reason_text: { key: "probe.read" } },
+    { permission: "materials:fetch", reason: "读取公开笔记正文", reason_text: { key: "probe.read" } },
     { permission: "sources:pull_public_feed", reason: "读取你选择的公开笔记", reason_text: { key: "probe.read" } },
     { permission: "storage:private", reason: "保存笔记和设置" },
     { permission: PROBE_READ, reason: "读取笔记" },

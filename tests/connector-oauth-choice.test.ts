@@ -4,7 +4,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createCatalogProvider, catalogWhoami, readExternalDocument } from "@molis-ai/molis-work-integration-catalog";
+import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
 import { readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
@@ -82,7 +82,12 @@ else if (args[0] === "api" && args[1] === "GET") {
   const synced = await provider.sync({ cursor: {} }, connectorControl());
   assert.equal(synced.ok, false);
   if (!synced.ok) assert.equal(synced.failure, "configuration");
-  const document = await readExternalDocument({ source: "feishu", url: "https://example.feishu.cn/docx/abcdefghij" }, { token: "lark-cli", fetch: feishuCliFetch });
+  const { homeIntegrationRegistry } = await import("@molis-ai/molis-work-app-local-host");
+  const { withAccount, resolveApiConnection } = await import("../apps/local-host/dist/connectors/access.js");
+  const providerRead = (await homeIntegrationRegistry(directory)).accountRead("documents", "feishu-documents");
+  const access = await resolveApiConnection(directory, connection.connection_id, connectorControl(), "feishu");
+  const document = await withAccount(directory, providerRead.service.declaration, { kind: "document_import", access },
+    providerRead.scope, connectorControl(), call => providerRead.reader.read({ url: "https://example.feishu.cn/docx/abcdefghij" }, call));
   assert.equal(document.content, "Document body");
   const denied = await feishuCliFetch("https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node?token=abcdefghij");
   assert.equal(denied.status, 401);

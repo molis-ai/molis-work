@@ -1,3 +1,4 @@
+import { catalogDocuments } from "./document-import.js";
 import { services } from "./service-actions.js";
 import { catalogAccounts } from "./extension-entry.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
@@ -214,6 +215,7 @@ export function createCatalogIntegrationPlugin(input: {
       return {
         actions: services.get(input.connectorId)?.actions.map(action => action.handler),
         accounts: catalogAccounts(input.connectorId, manifest),
+        documents: catalogDocuments(manifest),
         ...(web_search ? { web_search } : {}),
         ...(source ? { sources: { [source.integration_id]: pollingSource({
           manifest, now: input.now,
@@ -238,9 +240,9 @@ export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
 export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "./provider.js";
 export { CatalogLiveError } from "./http.js";
 export type { CatalogFetch } from "./types.js";
-export { readExternalDocument, externalDocumentErrors } from "./document-import.js";
+export { externalDocumentErrors } from "./document-import.js";
 export type { CatalogWebResult } from "./types.js";
-export type { ExternalDocument, ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
+export type { ExternalDocumentSource } from "./document-import.js";
 
 // The services that came into the catalog's package (D5-07): GitHub, Gmail with its search scopes, and RSS.
 export * from "./services/github/index.js";

@@ -34,14 +34,16 @@ function integrationProblems(manifest: PluginManifest, contribution: PluginContr
   for (const id of Object.keys(contribution.accounts ?? {})) {
     if (!expectedAccounts.has(id)) problems.push(`Undeclared account reader for ${id}`);
   }
-  for (const kind of ["source", "web_search"] as const) {
+  for (const [kind, delivered] of [
+    ["source", contribution.sources], ["web_search", contribution.web_search], ["document_import", contribution.documents],
+    ["recent_mail", contribution.recent_mail], ["site_reader", contribution.site_readers],
+  ] as const) {
     const expected = new Set(manifest.integrations?.filter(entry => entry.kind === kind).map(entry => entry.integration_id));
-    const delivered = kind === "source" ? contribution.sources : contribution.web_search;
     for (const id of Object.keys(delivered ?? {})) {
       if (!expected.has(id)) problems.push(`${kind} ${id} 没有在 Manifest 里声明`);
     }
     for (const id of expected) {
-      const implementation = kind === "source" ? contribution.sources?.[id] : contribution.web_search?.[id]?.search;
+      const implementation = kind === "source" ? delivered?.[id] : kind === "web_search" ? delivered?.[id]?.search : delivered?.[id]?.read;
       if (!delivered || !Object.hasOwn(delivered, id) || typeof implementation !== "function") {
         problems.push(`声明的 ${kind} ${id} 没有兑现`);
       }

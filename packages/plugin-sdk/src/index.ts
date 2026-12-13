@@ -337,3 +337,4 @@ export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFil
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";
 export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
 export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./chunked-json-route.js";
+export { decodeMaterialHTMLEntities } from "./html-entities.js";

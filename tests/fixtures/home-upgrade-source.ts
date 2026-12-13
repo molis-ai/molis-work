@@ -35,7 +35,9 @@ export default {
       };
     }
     const ids = ${JSON.stringify(manifest.integrations?.filter(i => i.kind === "source").map(i => i.integration_id) ?? [])};
-    return { sources: Object.fromEntries(ids.map(id => [id, source])) };
+    const imports = ${JSON.stringify(manifest.integrations?.filter(i => i.kind === "document_import").map(i => i.integration_id) ?? [])};
+    return { sources: Object.fromEntries(ids.map(id => [id, source])),
+      documents: Object.fromEntries(imports.map(id => [id, { async read() { return {}; } }])) };
   },
 };
 `;

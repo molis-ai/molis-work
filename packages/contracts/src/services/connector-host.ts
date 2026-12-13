@@ -96,14 +96,14 @@ export interface ConnectorCallControl {
   /** Synchronous check after the last wait and immediately before dispatch or persistence. */
   current(): void;
   /**
-   * The account selected for this source or web search, for this call only. The Host attaches its credential after checking the
+   * The account selected for this read, for this call only. The Host attaches its credential after checking the
    * current grant, declared read method and public destination. The functions stop working when the call ends.
    */
   readonly account?: SourceAccountClient;
 }
 
 /**
- * Read-only requests through the account behind one source call. No slot, no record key, no connection id, no credential, and no signal
+ * Read-only requests through the account behind one call. No slot, no record key, no connection id, no credential, and no signal
  * of the integration's own: the call's signal ends every request (an integration in the ExtensionHost could not hand one across anyway).
  */
 export interface SourceAccountClient {

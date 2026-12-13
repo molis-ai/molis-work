@@ -23,7 +23,7 @@ import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contrac
 import { hostLog } from "../host-log.js";
 import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, integrationRegistryFor, syncIntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
-import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
+import { DOCUMENT_RESPONSE_BYTES, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { type WebSearchDefault, readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
 import type { ManagedConnectorView } from "./actions.js";
 import { accountText, credentialEcho } from "./account-identity.js";
@@ -157,35 +157,59 @@ export function accountProviderGuard(registry: IntegrationRegistry, connection: 
   };
 }
 
-async function withAccount<T>(home: string, declaration: PluginConnectionServiceDeclaration, target: AccountTarget, scope: AccountScope,
+type ReaderTarget = { kind: "document_import" | "recent_mail"; access: ApiConnectionAccess };
+
+export async function withAccount<T>(home: string, declaration: PluginConnectionServiceDeclaration, target: AccountTarget | ReaderTarget, scope: AccountScope,
   caller: ConnectorCallControl, read: (control: ConnectorCallControl) => Promise<T>): Promise<T> {
   const id = declaration.service_id;
-  const service = scope.requestService;
+  const reader = "access" in target ? target.kind : undefined;
+  let access = "access" in target ? target.access : undefined;
+  const connection = target.kind === "saved" ? target.connection : access?.connection;
+  const exchange = declaration.card?.credential?.exchange;
+  // S-69: only the owner's document reader can use its confirmed exchange origin. It is never a slot origin.
+  const service = reader === "document_import" && exchange && !exchange.as_query && declaration.account_reader?.origin === new URL(exchange.url).origin
+    ? connectorRequestServiceFrom({ origins: [declaration.account_reader.origin], request_credential: declaration.request_credential })
+    : scope.requestService;
   if (!service) throw pluginRequestErrors.service_unknown("服务没有声明账号请求地址");
-  const connection = target.kind === "saved" ? target.connection : undefined;
   const method = connection?.auth_method ?? "token";
-  if (method !== "token" && method !== "oauth" || !service.credential[method]) throw pluginRequestErrors.connection_unavailable("服务不支持这个账号的凭据");
+  const cli = reader === "document_import" && method === "cli" && access?.fetchImpl;
+  let exchanged: string | undefined, refreshed = false;
+  const scheme = method === "token" || method === "oauth" ? service.credential[method] : undefined;
+  if (!cli && !scheme) throw pluginRequestErrors.connection_unavailable("服务不支持这个账号的凭据");
   const pinned = target.kind === "candidate" ? connectionTenantOrigin(id, { token: target.token }, home)
-    : withConnectorConnections(home, store => store.targetOrigin(target.connection.connection_id), "required");
+    : withConnectorConnections(home, store => store.targetOrigin(connection!.connection_id), "required");
   const current = () => { lifetime.assertActive(); caller.current(); if ("granted" in scope) requireAccountGrant(scope); };
   const lifetime = createExecutionLifetime({ signal: caller.signal, watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } });
   const control = { signal: lifetime.signal, current, beforeEffect: async () => { current(); await caller.beforeEffect(); current(); } };
   const port: SourceAccountPort = {
-    describe: () => ({ bound: true, ...(pinned ? { origin: pinned } : {}) }),
+    describe: () => ({ bound: true, ...(pinned ? { origin: pinned } : {}),
+      ...(reader === "recent_mail" ? { display_name: connection?.account_label ?? "" } : {}) }),
     async request(dispatch) {
       const origin = reachable(service, dispatch.url, "检查账号");
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
       if (connection && !scope.delivery) checkAccountRead(home, id, connection.connection_id, dispatch);
+      if (cli) {
+        const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
+        const body = await response.text();
+        if (Buffer.byteLength(body) > DOCUMENT_RESPONSE_BYTES) throw pluginRequestErrors.too_large("文档超过 2 MB 导入上限，请拆分后导入。");
+        return { status: response.status, body, headers: {}, authenticated: true };
+      }
       const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
         current();
         const url = service.tenant?.gateway && method === "oauth" ? gatewayUrl(service.tenant, id, dispatch.url, origin, authExtras) : dispatch.url;
         if (!url) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
         const parts = method === "token" ? tokenParts(id, token, home) : { token };
-        if (method === "token" && declaration.card?.credential?.exchange) {
-          return exchangeIdentity(dispatch, declaration.card.credential.exchange, parts.username!, parts.token);
+        if (method === "token" && exchange) {
+          if (!exchanged) {
+            const result = await exchangeCredential(dispatch, exchange, parts.username!, parts.token, reader);
+            if ("status" in result) return result;
+            if (!reader) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
+            exchanged = result.token;
+          }
+          current();
         }
-        const headers = credentialHeader(service.credential[method]!, parts);
+        const headers = credentialHeader(scheme!, exchanged ? { token: exchanged } : parts);
         if (parts.header) {
           const { header, query, value } = parts.header;
           if (Object.hasOwn(dispatch.headers, header) || url.searchParams.has(query)) throw new ActionError("plugin.connections_request_invalid", "凭据只来自人绑定的账号");
@@ -193,7 +217,8 @@ async function withAccount<T>(home: string, declaration: PluginConnectionService
           url.searchParams.set(query, value);
         }
         const secrets = [parts.token, ...Object.values(headers).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
-        const reply = await sendOnce({ ...dispatch, url }, headers, undefined, {}, secrets);
+        const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
+        const reply = await sendOnce({ ...dispatch, url, signal }, headers, undefined, {}, secrets, reader);
         if (target.kind === "candidate" && declaration.additional_scopes && reply.status >= 200 && reply.status < 300) {
           const listed = reply.headers["x-oauth-scopes"]?.split(/[,\s]+/u);
           target.scopes = declaration.additional_scopes.filter(scope => listed?.includes(scope));
@@ -201,15 +226,19 @@ async function withAccount<T>(home: string, declaration: PluginConnectionService
         return reply;
       };
       if (target.kind === "candidate") return sendWith(target);
-      const connectionId = target.connection.connection_id;
-      const first = await sendWith(await resolveApiConnection(home, connectionId, control, id));
-      if (scope.delivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth") return first;
-      const refreshed = await resolveApiConnection(home, connectionId, control, id, "if_available");
-      return refreshed ? sendWith(refreshed) : first;
+      const connectionId = connection!.connection_id;
+      const first = await sendWith(access ?? await resolveApiConnection(home, connectionId, control, id));
+      // A document restarts the entire read on a structured refusal. Mail retries one request in the whole call.
+      if (scope.delivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
+      refreshed = reader === "recent_mail";
+      const next = await resolveApiConnection(home, connectionId, control, id, "if_available");
+      if (!next) return first;
+      if (reader) access = next;
+      return sendWith(next);
     },
   };
   try {
-    await control.beforeEffect();
+    await lifetime.wait(control.beforeEffect());
     const account = createDeclaredSourceAccountClient(port, control, scope.delivery ? [scope.delivery] : scope.readMethods ?? ["GET", "HEAD"], Boolean(service.tenant));
     try { return await lifetime.wait(read({ ...control, account })); }
     finally { await control.beforeEffect(); }
@@ -217,18 +246,25 @@ async function withAccount<T>(home: string, declaration: PluginConnectionService
 }
 
 /** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
-async function exchangeIdentity(dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
-  username: string, secret: string): Promise<PluginConnectionResponse> {
+async function exchangeCredential(dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
+  username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("换取凭据的地址与账号不符");
   const fields = { [exchange.username]: username, [exchange.secret]: secret };
   if (exchange.as_query) url.search = new URLSearchParams(fields).toString();
   const response = await sendOnce({ ...dispatch, url, headers: exchange.as_query ? {} : { "content-type": "application/json" },
-    method: exchange.as_query ? "GET" : "POST", body: exchange.as_query ? undefined : JSON.stringify(fields) }, {}, undefined, {});
+    method: exchange.as_query ? "GET" : "POST", body: exchange.as_query ? undefined : JSON.stringify(fields) }, {}, undefined, {}, [], reader);
   const answer = (status: number, body = "") => ({ status, body, headers: {}, authenticated: true });
   if (response.status !== 200) return answer(response.status);
-  let token: unknown;
-  try { token = JSON.parse(response.body)?.[exchange.result]; } catch { return answer(502); }
+  let result;
+  try { result = JSON.parse(response.body); } catch { return answer(502); }
+  const token = result?.[exchange.result];
+  if (reader === "document_import" && (typeof token !== "string" || !token || typeof result.code === "number" && result.code !== 0)) {
+    // Only the service's numeric refusal may reach the worker. Keep the exchange body and token here.
+    throw pluginRequestErrors.connection_unavailable("Application credential exchange failed", {
+      exchange_refused: true, ...typeof result?.code === "number" ? { provider_code: result.code } : {},
+    });
+  }
   if (typeof token !== "string" || !token) return answer(401);
   if (exchange.as_query) {
     dispatch.url.searchParams.set(exchange.as_query, token);
@@ -240,7 +276,7 @@ async function exchangeIdentity(dispatch: PluginConnectionDispatch, exchange: No
       return { ...check, body: JSON.stringify({ ...result, login: username }) };
     } catch { return answer(502); }
   }
-  return answer(200, JSON.stringify({ login: username }));
+  return { token };
 }
 
 export async function readPluginIdentity(home: string, service: string, target: AccountTarget, control: ConnectorCallControl): Promise<AccountIdentity | null> {
@@ -804,7 +840,7 @@ async function send(dispatch: PluginConnectionDispatch, credential: Record<strin
 }
 
 async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: ((next: URL) => void) | undefined,
-  options: PluginConnectionsPortOptions, secrets: string[] = []): Promise<PluginConnectionResponse> {
+  options: PluginConnectionsPortOptions, secrets: string[] = [], reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse> {
   const headers = { "user-agent": "Molis-Work", ...dispatch.headers, ...credential };
   const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, ...(dispatch.body === undefined ? {} : { body: dispatch.body }),
     signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: check ? { check, credentials: Object.keys(credential ?? {}) } : "manual",
@@ -816,7 +852,7 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
           : serviceOutcomeUnknown();
       }
       return FAILURES[reason](check ? detail : "账号请求失败");
-    } });
+    } }, reader);
   const visible: Record<string, string> = {};
   for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes")) visible[name] = value;
   if (secrets.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))

@@ -37,7 +37,7 @@ const SERVICE_FIELDS = new Set([
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation", "hosts"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
@@ -100,6 +100,10 @@ export function integrationDeclarationProblems(manifest: { permissions?: unknown
       for (const integration of integrations) {
         problems.push(...integrationProblems(integration, serviceIds, seen, word));
         if (!isRecord(integration)) continue;
+        const permission = integration.kind === "site_reader" ? "materials:fetch" : integration.kind === "recent_mail" ? "connections:use" : undefined;
+        if (permission && (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission))) {
+          problems.push(`集成 ${integration.integration_id} 须声明 ${permission}`);
+        }
         if (integration.presentation !== undefined && (integration.kind !== "source" || !Array.isArray(presentations) || !presentations.includes(integration.presentation))) {
           problems.push("来源的 presentation 必须在 source_presentations 声明");
         }
@@ -536,10 +540,20 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   if (typeof value.kind !== "string" || !(INTEGRATION_KINDS as readonly string[]).includes(value.kind)) {
     problems.push(`集成 ${id} 的 kind 必须是 ${INTEGRATION_KINDS.join("、")} 之一`);
   }
-  if (typeof value.service_id !== "string" || !SERVICE_ID.test(value.service_id)) {
+  if (value.kind === "site_reader") {
+    if (value.service_id !== undefined || !Array.isArray(value.hosts) || !value.hosts.length || value.hosts.some(host => {
+      if (typeof host !== "string") return true;
+      const name = host.startsWith("*.") ? host.slice(2) : host;
+      return !HOST_NAME.test(name) || IP_LITERAL.test(name) || isLocalOnlyHostname(name) || URL.parse("https://" + name)?.hostname !== name;
+    })) problems.push(`网站读取集成 ${id} 只写公开域名或 *.域名，不写 service_id`);
+  } else if (typeof value.service_id !== "string" || !SERVICE_ID.test(value.service_id)) {
     problems.push(`集成 ${id} 的 service_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字`);
   } else if (value.kind === "document_import" && !serviceIds.has(value.service_id)) {
     problems.push(`文档导入集成 ${id} 的 service_id 必须是本 Manifest 的 connection_services 里声明的服务`);
+  }
+  if (value.kind !== "site_reader" && value.hosts !== undefined) problems.push(`集成 ${id} 只有网站读取才写 hosts`);
+  if (value.kind === "recent_mail" && (typeof value.service_id !== "string" || !serviceIds.has(value.service_id))) {
+    problems.push(`最近邮件集成 ${id} 必须使用本插件声明的服务`);
   }
   const documentSource = value.document_source;
   if (value.kind === "document_import") {

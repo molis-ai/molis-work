@@ -552,6 +552,20 @@ export default definePlugin({
 
 需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID。停用或撤权后该使用方下一次请求即被拒绝，已保存的连接与 Feed 来源保留。
 
+### 文档、最近邮件和特定网站
+
+在 `integrations[]` 声明下表的读取方式，在 `start` 的返回值中按 `integration_id` 交付对应实现。漏交或多交都会导致加载失败。随应用提供和另行安装的插件均在自己的 worker 中执行。可运行的声明与实现见 [probe](../../examples/probe-plugin/src/service.ts)。
+
+| kind | 声明 | 交付 |
+| --- | --- | --- |
+| `document_import` | 本插件的 `service_id`、唯一的 `document_source` 和支持的 `connection_methods` | `documents[id].read({ url }, control)` 返回 `{ title, content, format, warnings, source_id, source_url }`。格式为 `markdown` 或 `text`，来源链接去掉分享参数。 |
+| `recent_mail` | 本插件的 `service_id`，每个服务一份 | `recent_mail[id].read({ days }, control)` 返回 `{ path, text }` 或 `{ path, reason }` 组成的数组。引导按声明顺序使用服务的 `title` 和 `card.provider`。 |
+| `site_reader` | `hosts` 写精确域名或 `*.example.com`，不写服务。通配符只匹配子域。安装时拒绝重叠域名。 | `site_readers[id].read(source, response, ports)` 接收宿主取得的公开页，返回 `MaterialSourceContent`。普通文章路径返回 `null`。 |
+
+文档和邮件声明 `connections:use`。用户未指定账号时，宿主只在有唯一合适的已连接账号时自动选择。调用 `control.account.request({ url })` 时只用服务允许的地址。邮件可从 `await control.account.describe()` 取得显示名称。只有服务确实拒绝凭据时，文档读取器才抛出带 `details.credential_refused: true` 的 `ActionError`，宿主对 OAuth 最多刷新并重读一次。不要保存或转交账号句柄。
+
+网站读取声明 `materials:fetch`，需要提取图片文字时再声明 `materials:read`。用 `ports.fetch(url, { headers, maxBytes })` 取字幕或图片，沿用调用方允许的域名、公开地址检查和大小限制。粘贴私有链接的许可不传给插件。停用或读取器故障时，宿主把已取得的公开页按普通文章处理。宿主拒绝、取消或中途撤权会终止整个读取。
+
 ### 账号检查和预览
 
 在 `connection_services[]` 声明自己带来的服务。需要检查粘贴的密钥时，声明 `account_reader: {}` 和 `connections:use`，在启动时按服务 ID 交出 `accounts`。OAuth 方法已声明 `identity` 的，宿主按声明读取授权身份。仅有身份接口的服务可把固定的 HTTPS 源站写进 `account_reader.origin`，该地址不开放给连接槽或来源。普通服务复用 `origins` 或 `tenant`，默认只读 GET、HEAD。只读查询确需 POST 时，在相应的 `read_methods` 里声明。

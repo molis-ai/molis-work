@@ -33,6 +33,7 @@ import {
   acceptsAccounts,
   assertConnectorText,
   hasIntegrationDeclarations,
+  matchesSite,
   type ConnectorWordReader,
   type IntegrationDeclarationsView,
   type RegisteredConnectionService,
@@ -196,7 +197,7 @@ export class IntegrationRegistry {
    */
   sourceAccount(integrationId: string, partitionId = PERSONAL_SPACE_PROJECT_ID): SourceAccountScope | undefined {
     const entry = this.declarations.integration(integrationId);
-    if (!entry) return undefined;
+    if (!entry || entry.declaration.kind === "site_reader") return undefined;
     const service_id = entry.declaration.service_id;
     const service = this.declarations.connectionService(service_id);
     const held = this.registrations.get(entry.plugin_id), instance = held?.instances.get(partitionId);
@@ -239,6 +240,47 @@ export class IntegrationRegistry {
     const service = this.connectionService(serviceId);
     if (!service || !acceptsAccounts(service)) return;
     return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === service.owner && entry.declaration.service_id === serviceId)?.declaration;
+  }
+
+  /** Capture the same worker and grant through the caller's final save. */
+  accountRead<K extends "documents" | "recent_mail">(key: K, id: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
+    const entry = this.integration(id);
+    const scope = this.sourceAccount(id, partitionId);
+    const service = scope && this.connectionService(scope.service_id);
+    if (!entry || !scope || !service || entry.plugin_id !== service.owner
+      || entry.declaration.kind !== (key === "documents" ? "document_import" : "recent_mail")) {
+      throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+    }
+    const captured = this.capture(entry.plugin_id, partitionId);
+    const reader = captured()[key]?.[id];
+    if (!reader) throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+    const current = () => {
+      captured();
+      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", undefined, { key: "common.error.forbidden" });
+    };
+    return { service, scope, reader: reader as NonNullable<PluginContribution[K]>[string], current };
+  }
+
+  mailboxes(partitionId = PERSONAL_SPACE_PROJECT_ID) {
+    return this.listIntegrations("recent_mail", partitionId).map(({ declaration }) => {
+      const { service_id, integration_id } = declaration;
+      const { declaration: service, word } = this.connectionService(service_id)!;
+      return { service_id, integration_id, title: word(service.title), account_title: word(service.card?.provider ?? service.title) };
+    });
+  }
+
+  siteReader(hostname: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
+    const entry = this.listIntegrations("site_reader", partitionId).find(({ declaration }) => declaration.hosts.some(host => matchesSite(host, hostname)));
+    if (!entry) return;
+    const instance = this.registrations.get(entry.plugin_id)!.instances.get(partitionId)!;
+    const captured = this.capture(entry.plugin_id, partitionId);
+    const reader = captured().site_readers?.[entry.declaration.integration_id];
+    if (!reader || !instance.granted("materials:fetch")) return;
+    const current = (permission = "materials:fetch") => {
+      captured();
+      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", undefined, { key: "common.error.forbidden" });
+    };
+    return { reader, current };
   }
 
   webSearchProviders(partitionId = PERSONAL_SPACE_PROJECT_ID): RegisteredWebSearch[] {
@@ -294,7 +336,7 @@ export class IntegrationRegistry {
     return this.declarations.integration(integrationId);
   }
 
-  listIntegrations(kind?: IntegrationKind, partitionId?: string): readonly RegisteredIntegration[] {
+  listIntegrations<K extends IntegrationKind = IntegrationKind>(kind?: K, partitionId?: string): readonly RegisteredIntegration<K>[] {
     const entries = this.declarations.listIntegrations(kind);
     return partitionId === undefined ? entries : entries.filter(entry => this.registrations.get(entry.plugin_id)?.instances.get(partitionId)?.live());
   }

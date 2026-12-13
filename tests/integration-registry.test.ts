@@ -219,7 +219,8 @@ function fixturePlugin(
         async sync() { return { ok: true, mode: "fixture", items: [], cursor: { source: binding.source_id } }; },
       };
     } });
-    return { sources: Object.fromEntries(integrations.filter(i => i.kind === "source").map(i => [i.integration_id, source])) };
+    return { documents: Object.fromEntries(integrations.filter(i => i.kind === "document_import").map(i => [i.integration_id, { async read() { throw new Error("unused"); } }])),
+      sources: Object.fromEntries(integrations.filter(i => i.kind === "source").map(i => [i.integration_id, source])) };
   } });
 }
 
@@ -286,7 +287,7 @@ test("RAC-488 a plugin nothing names is registered and bound the way the built-i
   assert.equal((await bound.connector_driver.poll({ cursor: null }, connectorControl())).ok, true);
 });
 
-test("start requires the exact source and search implementations declared by this plugin", async () => {
+test("start requires the exact integration implementations declared by this plugin", async () => {
   const registry = new IntegrationRegistry();
   const id = "76d60c68-eeeb-495c-82a6-1897a1e1532a";
   const manifest = manifestOf(id, [service("library")], [{ integration_id: "library-feed", kind: "source", service_id: "library" }]);
@@ -296,7 +297,20 @@ test("start requires the exact source and search implementations declared by thi
   assert.equal(registry.integration("library-feed"), undefined);
   const search = manifestOf(id, [service("library")], [{ integration_id: "library-search", kind: "web_search", service_id: "library" }]);
   await assert.rejects(start(search, {}), { code: "plugin.contribution_unredeemed", message: /library-search/u });
+  for (const declaration of [
+    { integration_id: "missing", kind: "document_import", service_id: "library", document_source: "book", connection_methods: ["token"] },
+    { integration_id: "missing", kind: "recent_mail", service_id: "library" },
+    { integration_id: "missing", kind: "site_reader", hosts: ["library.example"] },
+  ] as const) {
+    const permissions = ["connections:use", "materials:fetch"].map(permission => ({ permission, reason: "Read fixture" }));
+    await assert.rejects(start({ ...manifestOf(id, [service("library")], [declaration]), permissions }, {}),
+      { code: "plugin.contribution_unredeemed", message: /missing/u });
+  }
   const empty = manifestOf(id, [], []);
+  for (const key of ["documents", "recent_mail", "site_readers"]) {
+    await assert.rejects(start(empty, { [key]: { stray: { async read() { throw new Error("unused"); } } } }),
+      { code: "plugin.contribution_unredeemed", message: /stray/u });
+  }
   await assert.rejects(start(empty, { sources: { stray() { throw new Error("unused"); } } }), { code: "plugin.contribution_unredeemed", message: /stray/u });
   await assert.rejects(start(empty, { web_search: { stray: { async search() { throw new Error("unused"); } } } }), { code: "plugin.contribution_unredeemed", message: /stray/u });
 });
@@ -882,4 +896,39 @@ test("RAC-490 a switched-off service keeps its name and can be enabled again", a
   await enable();
   assert.equal(registry.connectionService("shared-feed")?.owner, a);
   assert.equal((await installed()).recovery_error, null);
+});
+
+test("site reader ownership is exclusive across exact names and overlapping wildcard domains", async () => {
+  const registry = new IntegrationRegistry();
+  const site = (plugin: string, integration_id: string, hosts: string[]) => ({
+    ...manifestOf(plugin, [], [{ kind: "site_reader", integration_id, hosts }]),
+    permissions: [{ permission: "materials:fetch", reason: "Read the public story" }],
+  });
+  const a = "1cecb0f9-a415-4279-af08-53354c613512", b = "86ed1a88-3fc2-41d2-b83a-da195eb68a60";
+  for (const host of ["localhost", "*.local", "127.0.0.1", "https://example.org", "a.*.example.org", "example.org/page"]) {
+    assert.throws(() => parsePluginManifest(site(a, "story", [host])), { code: "plugin.declaration_invalid" });
+  }
+  await startFixture(registry, { manifest: site(a, "story", ["*.post.example.org", "news.example.org"]),
+    async start() { return { site_readers: { story: { async read() { return null; } } } }; } });
+  assert.ok(registry.siteReader("a.post.example.org"));
+  assert.equal(registry.siteReader("post.example.org"), undefined);
+  assert.equal(registry.siteReader("notpost.example.org"), undefined);
+  for (const host of ["a.post.example.org", "*.post.example.org", "*.sub.post.example.org", "*.example.org", "news.example.org"]) {
+    assert.throws(() => registry.assertFree(site(b, "another", [host])), { code: "plugin.integration_declaration_conflict" });
+  }
+  assert.doesNotThrow(() => registry.assertFree(site(b, "another", ["post.example.org"])));
+});
+
+test("recent mail lists services in declaration order with the owner's account words and refuses duplicates", async () => {
+  const registry = new IntegrationRegistry();
+  const plugin = "f88685d3-7264-45a7-aec7-a1705f8a978a";
+  const recent = (service_id: string) => ({ kind: "recent_mail" as const, service_id, integration_id: service_id + "-mail" });
+  const manifest = { ...manifestOf(plugin, [service("first"), service("second", { card: { provider: "Team account" } })],
+    [recent("second"), recent("first")]), permissions: [{ permission: "connections:use", reason: "Read mail" }] };
+  const reader = { async read() { return []; } };
+  assert.throws(() => registry.assertFree({ ...manifest, integrations: [recent("first"), { ...recent("first"), integration_id: "inbox" }] }),
+    { code: "plugin.integration_declaration_conflict" });
+  await startFixture(registry, { manifest, async start() { return { recent_mail: { "first-mail": reader, "second-mail": reader } }; } });
+  assert.deepEqual(registry.mailboxes().map(item => [item.service_id, item.title, item.account_title]),
+    [["second", "second service", "Team account"], ["first", "first service", "first service"]]);
 });

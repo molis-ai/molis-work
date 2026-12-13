@@ -66,7 +66,8 @@ function phase(repository: string, mode: "shipped" | "installed" | "personal", s
 }
 
 const id = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
-const service = { owner: id, cursor: { source: "notebook", account: true, connection: null, credential: null }, title: "notes" };
+const service = { owner: id, cursor: { source: "notebook", account: true, connection: null, credential: null }, title: "notes",
+  document: "/document", mail: "/mail?days=7", page: "Note/more" };
 const kept = ["kept probe note"];
 const assets = "/assets/molis-work-plugins/";
 const page = "/projects/:project/plugins/" + id;

@@ -8,6 +8,9 @@ import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { gmailRecentMail } from "./services/gmail/recent-mail.js";
+import { catalogDocuments } from "./document-import.js";
+import { siteReaders } from "./material-sites/index.js";
 import { services } from "./service-actions.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
@@ -116,7 +119,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
   const actions = manifest.connection_services?.flatMap(service => services.get(service.service_id)?.actions.map(action => action.handler) ?? []);
   if (pluginUuid === RSS_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
-      return { actions, sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { actions, site_readers: siteReaders, sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     } });
   }
 
@@ -143,6 +146,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     return definePlugin({ manifest, async start() {
       return {
         actions, accounts: { gmail: gmailAccountReader },
+        recent_mail: { "gmail-recent": gmailRecentMail },
         presentSource: presentGmail,
         sources: { gmail: pollingSource({
           manifest,
@@ -170,6 +174,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     const web_search = catalogWebSearchDrivers(connectorId);
     return {
       actions, accounts: catalogAccounts(connectorId, manifest),
+      documents: catalogDocuments(manifest),
       ...(web_search ? { web_search } : {}),
       ...(source ? { sources: { [source.integration_id]: pollingSource({
         manifest,

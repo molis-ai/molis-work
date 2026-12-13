@@ -14,7 +14,7 @@ import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { SettingsPageContext, SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SettingsPageContext, SettingsPageModel, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -278,7 +278,7 @@ function renderDynamicPluginSettingsHtml(
 ): string {
   const locale = activeLocale() ?? currentLocale();
   const resolve = manifestWordResolver(plugin.localePacks, locale);
-  const resolveEntryText = (ref: SettingsDeclaration["entries"][number]["title"], fallback: string): string => {
+  const resolveEntryText = (ref: TextRef, fallback: string): string => {
     if ("literal" in ref) return ref.literal;
     if (ref.key.startsWith("common.") || ref.key.startsWith("workbench.")) {
       return readWorkbenchText(ref.key, locale, ref.args);

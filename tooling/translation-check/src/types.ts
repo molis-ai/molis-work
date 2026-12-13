@@ -1,6 +1,6 @@
 export interface TranslationSnapshot { readonly files: readonly string[]; read(file: string): string | null }
 /** A `t` / `say` call whose key the scanner resolved. */
-export interface TranslationCall { readonly file: string; readonly line: number; readonly key: string; readonly callee: string; readonly embedded: boolean }
+export interface TranslationCall { readonly file: string; readonly line: number; readonly key: string; readonly inferred: boolean; readonly callee: string; readonly embedded: boolean }
 /** A call whose key is chosen at run time; `prefix` is what the scanner could still read of it. */
 export interface DynamicTranslationCall { readonly file: string; readonly line: number; readonly callee: string; readonly prefix?: string; readonly embedded: boolean }
 export interface TranslationFileScan {

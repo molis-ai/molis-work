@@ -1,27 +1,10 @@
 import { actionRefusalText } from "./action-availability.js";
 import { listArg, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SCENE_MISMATCH_KEYS, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { renderCallRow, type CallRowView } from "./call-row.js";
-
-const MISMATCH = {
-  judgment_missing: "common.scene-mismatch.judgment_missing",
-  judgment_deleted: "common.scene-mismatch.judgment_deleted",
-  judgment_provider_changed: "common.scene-mismatch.judgment_provider_changed",
-  not_judgment: "common.scene-mismatch.not_judgment",
-  other_scene: "common.scene-mismatch.other_scene",
-  subject_kinds: "common.scene-mismatch.subject_kinds",
-  input_type: "common.scene-mismatch.input_type",
-  result_type: "common.scene-mismatch.result_type",
-  input_schema: "common.scene-mismatch.input_schema",
-  result_schema: "common.scene-mismatch.result_schema",
-  choices_undeclared: "common.scene-mismatch.choices_undeclared",
-  choice_missing: "common.scene-mismatch.choice_missing",
-  choice_unavailable: "common.scene-mismatch.choice_unavailable",
-  choice_subjects: "common.scene-mismatch.choice_subjects",
-} as const;
 
 /**
  * The two settings pages drawn from the action directory: 设置 › 能力包 › 全部能力 (`library`) and 设置 › 诊断 › 调用记录 (`history`).
@@ -88,7 +71,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     const available = [
       ...action.action.audiences.filter(audience => AUDIENCE[audience]).map(audience => `<li><strong>${uiText(AUDIENCE[audience]!)}</strong></li>`),
       ...(model.offered_in ?? []).map(offer => `<li><strong>${uiText("workbench.capabilities.home-item")} · ${e(offer.title)}</strong><span>${e(offer.provider)}</span></li>`),
-      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${scene.mismatch ? e(uiText.text(MISMATCH[scene.mismatch.code], { choice: scene.mismatch.choice ?? "" })) : !scene.availability.available ? e(actionRefusalText(scene.availability, uiText.text)) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
+      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${scene.mismatch ? e(uiText.text(SCENE_MISMATCH_KEYS[scene.mismatch.code], { choice: scene.mismatch.choice ?? "" })) : !scene.availability.available ? e(actionRefusalText(scene.availability, uiText.text)) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
     ];
     const used = [
       ...(model.usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong><span>${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${!usage.availability.available ? ` · ${e(actionRefusalText(usage.availability, uiText.text))}` : ""}</span></li>`),

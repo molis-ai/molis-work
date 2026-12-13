@@ -231,8 +231,8 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       }
       const requestKey = fetchPath || section;
       // The same page is still loading (the cover was closed and opened again meanwhile): it is the place shown, so the cover says so.
-      if (loading?.key === requestKey) { host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : "")); return; }
-      const request = { key: requestKey };
+      if (loading?.path === requestKey) { host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : "")); return; }
+      const request = { path: requestKey };
       loading = request;
       host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : ""));
       const status = document.createElement("p");

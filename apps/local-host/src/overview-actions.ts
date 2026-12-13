@@ -7,7 +7,6 @@ import { activePermissionService } from "./permission-host.js";
 
 /** Where the overview read looks: the Home and its partitions now, with Personal Space cross-space permissions read live on every call. */
 export interface OverviewReadPorts {
-  delivered?(caller: ActionCallContext, rows: OverviewReadResult["items"]): void;
   source(): HomeOverviewSource | undefined;
   partitions(): Promise<readonly HomeOverviewPartition[]>;
   /** Optional fallback when no Home `UnifiedPermissionService` is registered (unit tests). */

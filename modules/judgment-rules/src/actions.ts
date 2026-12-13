@@ -102,9 +102,10 @@ export interface FunctionsActionPorts {
   /**
    * Whether this caller may change or delete the saved rule `id` (its content or samples). Answered by the Host's one permission
    * service (`asset:edit:judgment-rule:<id>`), never decided here: the person may, anyone else only on a grant. A rule is created
-   * under `functions:manage` alone; trying a rule out changes nothing in it and is not asked.
+   * under `functions:manage` alone; trying a rule out changes nothing in it and is not asked. The answer is a check the request holds
+   * until its write: it is false from the moment the permission is withdrawn, and granting it again serves only a new request (C-09).
    */
-  mayEdit(id: string, caller: ActionCallContext): boolean;
+  holdEdit(id: string, caller: ActionCallContext): () => boolean;
   read<T>(operation: (service: FunctionsService) => T): T;
   run<T>(operation: (service: FunctionsService) => Promise<T>): Promise<T>;
 }
@@ -115,14 +116,14 @@ const credentialAvailability = (ports: Pick<FunctionsActionPorts, "credentialAva
 export function functionsActionProvider(ports: FunctionsActionPorts): ActionProviderRegistration {
   return { provider, definitions: [...Object.values(functionsActions), ...Object.values(functionAuthoringActions)], handlers: [
     ...functionAuthoringHandlers(ports),
-    bindActionHandler(functionsActions.connectionUsages, input => {
+    bindActionHandler(functionsActions.connectionUsages, (input, caller) => {
       const connection = ports.connectionStatus?.();
       if (!connection || connection.connection_id !== input.connection_id) return { usages: [] };
-      return { usages: ports.read(service => service.summaries()).map(record => ({ usage_id: record.function_key, title: record.name,
+      return { usages: ports.read(service => service.summaries(caller.project_id ?? undefined)).map(record => ({ usage_id: record.function_key, title: record.name,
         detail: `判断模型：${record.model}`, enabled: connection.available,
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     }),
-    bindActionHandler(functionsActions.list, () => ports.read(service => ({ functions: service.summaries() }))),
+    bindActionHandler(functionsActions.list, (_input, caller) => ports.read(service => ({ functions: service.summaries(caller.project_id ?? undefined) }))),
     bindActionHandler(functionsActions.describe, (input, caller) => ports.read(service => ({ function: service.describe(input.function_key, caller.project_id ?? undefined) }))),
     bindActionHandler(functionsActions.invoke, (args, caller) => {
       return ports.run(service => service.invoke(args.function_key, args.input, { project_id: caller.project_id ?? undefined,

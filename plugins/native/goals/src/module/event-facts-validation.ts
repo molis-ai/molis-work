@@ -84,9 +84,6 @@ export function normalizeTypeDefinition(
   }
   const name = assertConfigText(requiredText(input.name, "goals.event_config.type_name_required", "事件类型名称不能为空").trim(), "事件类型名称");
   const purpose = assertConfigText(requiredText(input.purpose, "goals.event_config.type_purpose_required", "事件类型用途不能为空").trim(), "事件类型用途");
-  if (input.fields.length === 0) {
-    throw goalErrors["goals.event_config.fields_required"]("事件类型至少需要一个字段");
-  }
   const fields = input.fields.map((field, index) => normalizeField(field, index));
   const seen = new Set<string>();
   for (const field of fields) {

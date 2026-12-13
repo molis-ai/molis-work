@@ -290,7 +290,7 @@ test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the
     body: JSON.stringify({ mode: "bind", slot_id: service, record_key: source.source_id, connection_id: connection.connection_id }) });
   assert.equal(picked.status, 200, await picked.clone().text());
   assert.equal((await picked.json()).connection.connection_id, connection.connection_id);
-  const pulled = await client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id, idempotency_key: "external-source" });
+  const pulled = await client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id });
   assert.equal(pulled.run.outcome, "completed");
   assert.ok((await client.invoke(owner, feedQueryActions.snapshot, {})).items.some(item => item.source_id === source.source_id && item.title === accountName));
 

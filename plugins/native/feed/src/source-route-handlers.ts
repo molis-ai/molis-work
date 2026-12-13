@@ -3,7 +3,6 @@ import { requireParam } from "./route-input.js";
 import type { FeedPluginRouteHandler } from "./routes.js";
 import type { FeedRouteHandlerPorts } from "./route-handler-ports.js";
 import { feedSourceActions } from "./source-actions.js";
-import { registerInput } from "./action-schema.js";
 
 const SOURCE_ACTIONS = new Set(["pause", "resume", "sync", "disconnect"]);
 
@@ -11,9 +10,7 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
   return {
     // Source routes translate the URLs; every caller manages sources through the same registered Feed actions.
     "feed.sources.create": async ({ request }) => {
-      const fields = Object.keys(registerInput.properties);
-      const result = await options.actions.invoke(feedSourceActions.register,
-        Object.fromEntries(fields.flatMap(key => typeof request.body[key] === "string" ? [[key, request.body[key]]] : [])));
+      const result = await options.actions.invoke(feedSourceActions.register, request.body);
       return { status: result.registered ? 201 : 200, body: result };
     },
     "feed.sources.add-account": async ({ request }) => {
@@ -33,12 +30,8 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
       return { status: 200, body: result };
     },
     "feed.sources.schedule": async ({ params, request }) => {
-      const { mode, enabled, interval_minutes } = request.body;
-      const schedule = mode === "manual" ? { mode } as const
-        : mode === "interval" && typeof enabled === "boolean" && Number.isInteger(interval_minutes)
-          ? { mode, enabled, interval_minutes: Number(interval_minutes) } as const : null;
-      if (!schedule) throw feedErrors.request_invalid("拉取计划参数无效");
-      const result = await options.actions.invoke(feedSourceActions.schedule, { source_id: requireParam(params.source_id, "Feed 来源不存在"), ...schedule });
+      const input: Record<string, unknown> = { ...request.body, source_id: requireParam(params.source_id, "Feed 来源不存在") };
+      const result = await options.actions.invoke(feedSourceActions.schedule, input);
       return { status: 200, body: result };
     },
     "feed.sources.action": async ({ params, request }) => {
@@ -48,7 +41,6 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
       const result = action === "pause" || action === "resume" ? await options.actions.invoke(feedSourceActions.enabled, { source_id: sourceId, enabled: action === "resume" })
         : action === "disconnect" ? await options.actions.invoke(feedSourceActions.disconnect, { source_id: sourceId })
         : await options.actions.invoke(feedSourceActions.sync, { source_id: sourceId,
-          ...(typeof request.body.idempotency_key === "string" ? { idempotency_key: request.body.idempotency_key } : {}),
           ...(request.body.mode === "rebuild_cursor" ? { mode: "rebuild_cursor" as const } : {}) });
       return { status: 200, body: result };
     },

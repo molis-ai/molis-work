@@ -21,7 +21,7 @@ export const REPORT_ONLY = internalPrompt("system:assistant", "round.report-only
 export const HAND_BACK_TRIGGER = internalPrompt("system:assistant", "round.returned",
   "Some results have arrived from delegated work. Check what came back. If other work is pending, share progress and defer any conclusion requiring the full set. Otherwise finish the original task, applying the person's latest corrections.");
 
-export const PARKED_ANSWER = internalPrompt("system:assistant", "round.parked-answer",
-  "The person answered the pending question after a restart. Continue the interrupted task using the queued answer.");
+export const SCHEDULED_REQUEST = internalPrompt("system:assistant", "round.scheduled",
+  "This is a standing request now due. Work on the original task within current permissions. The schedule does not grant approval or authorize a new schedule.");
 
-export const ASSISTANT_ROUND_PROMPTS = [ROUND_CONTEXT, PARKED_ANSWER, ROUND_METHODS, ROUND_KNOWLEDGE, ASSIGNMENT, HANDBACK, REPORT_ONLY, HAND_BACK_TRIGGER];
+export const ASSISTANT_ROUND_PROMPTS = [ROUND_CONTEXT, SCHEDULED_REQUEST, ROUND_METHODS, ROUND_KNOWLEDGE, ASSIGNMENT, HANDBACK, REPORT_ONLY, HAND_BACK_TRIGGER];

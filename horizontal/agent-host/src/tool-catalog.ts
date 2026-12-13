@@ -1,6 +1,6 @@
 import { BUSINESS_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./adapters/prologue-action-gateway.js";
+import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
 import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
 
@@ -20,6 +20,7 @@ export interface AgentToolEntry {
   unasked?: true;
   /** Works on the task board (reads or reports a step, waits, hands work out): a round holding it is told how the board is used (`taskboard-prompt.ts`). */
   board?: true;
+  /** A short catalog summary. Tools sent to a model have their own registered descriptions. */
   description: string;
 }
 
@@ -76,8 +77,8 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   host(SUBMIT_RESULT_TOOL, "role-result", false, "Submit this round's result using its role's schema."),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
-  host(GATEWAY_TOOLS.change, "gateway", true, "Run a capability that changes data; the person reviews it first."),
-  host(GATEWAY_TOOLS.direct, "gateway", true, "Run a reversible change the person lets run without asking."),
+  host(GATEWAY_TOOLS.change, "gateway", true, "Request a data change. Current permissions determine whether it needs confirmation."),
+  host(GATEWAY_TOOLS.direct, "gateway", true, "Make a reversible change within the current permissions."),
   host(GATEWAY_TOOLS.suggest, "gateway", false, "Offer the person a ready-to-run action as a button; nothing runs until they click it."),
   host(DELEGATION_TOOLS.start, "gateway", true, "Hand a sub-task to a separate work.", { board: true }),
   host(DELEGATION_TOOLS.check, "gateway", false, "Check a delegated work.", { board: true }),

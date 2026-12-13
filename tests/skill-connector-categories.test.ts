@@ -1,11 +1,13 @@
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { DatabaseSync } from "node:sqlite";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { AssistantStore, homePrompts, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -103,8 +105,9 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
   } finally { await h.close(); }
 });
 
-test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the work's selected account", { timeout: 120_000 }, async t => {
-  const f = await openTestHome(t), project = await f.createProject("Account choice");
+for (const delivery of ["opening", "supplement", "after-run"] as const) test(`SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the work's selected account (${delivery})`, { timeout: 120_000 }, async t => {
+  let f = await openTestHome(t);
+  const project = await f.createProject("Account choice");
   const prefix = "/projects/" + project.project_id + "/api";
   const bundle = contentBundle(packageAuthor(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] });
   const preview = await f.web.post<{ preview_id: string }>(prefix + "/plugin-trust/install/preview", { bundle });
@@ -128,7 +131,13 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     return { name: "ask-user", input: { why: "选择工作账号", questions: [{ id, type: "choice", prompt: "本次用哪个项目账号？",
       options: order.map(row => ({ label: row.name })) }] } };
   };
-  const model = await connectorAssistantModel(t, f.home, (body, turn) => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  const previous = delivery === "after-run" ? 1 : 0;
+  const model = await connectorAssistantModel(t, f.home, async (body, received) => {
+    const turn = received - previous;
+    if (!turn) return "收到。";
+    if (delivery === "supplement" && turn === 1) await release.promise;
     if (turn === 1 || turn === 7) return discover;
     if (turn === 2 || turn === 4) return read(other.record.connection_id);
     if (turn === 3) return ask(body);
@@ -147,8 +156,9 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     actualReads.push(new Headers(init?.headers).get("authorization") ?? "");
     return Response.json({ data: { viewer: { id: "team-b", name: "Beta" }, issues: { nodes: [{ id: "b1", identifier: "B-1", title: "Fixture schedule" }] } } });
   });
-  const send = (request_id: string, work_id?: string) => f.web.post<{ work: { work_id: string } }>(prefix + "/assistant/send", {
-    request_id, ...(work_id ? { work_id } : {}), text: "用周报技能读取本周事项",
+  const send = (request_id: string, work_id?: string, later = false) => f.web.post<AssistantSendResult>(prefix + "/assistant/send", {
+    request_id, ...(work_id ? { work_id } : {}), ...(later ? { delivery: "after-run" } : {}),
+    text: request_id === "withdraw" ? "DROPPED-SKILL-REQUEST" : "用周报技能读取本周事项",
     materials: [{ material_id: request_id, kind: "method", title: skill.name, explicit: true, method: { kind: "skill", ref: skill.ref } }],
   });
   const view = (id: string) => f.web.get<AssistantWorkView>(prefix + "/assistant/works/" + id);
@@ -158,11 +168,51 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     assert.ok(!["completed", "failed", "stopped"].includes(work.work.state), `expected an account question before ${work.work.state}; model calls ${model.requests.length}`);
     return round && { round, question: round.awaiting_input[0]! };
   }, "the original account question");
-  const before = await send("account-choice-first");
+  const uses = (prompt: typeof MATERIALS_NOTICE) => homePrompts(f.home).uses(`${prompt.owner_id}/${prompt.prompt_id}`).filter(row => row.caller.startsWith("agent:"));
+  const plain = (request_id: string, work_id?: string) => f.web.post<AssistantSendResult>(prefix + "/assistant/send",
+    { request_id, work_id, text: "先看计划" });
+  let before = delivery === "opening" ? await send("account-choice-first") : await plain("account-initial");
+  let priorCalls: string[] = [];
+  if (delivery === "after-run") {
+    const work_id = before.work.work_id;
+    await untilSetup(async () => (await view(work_id)).work.state === "completed" || undefined, "the earlier round");
+    priorCalls = uses(SKILL_BINDINGS).map(row => row.call_id);
+    const priorMaterials = uses(MATERIALS_NOTICE);
+    assert.equal((await send("withdraw", work_id, true)).outcome, "queued");
+    const [dropped] = (await view(work_id)).queued_inputs!;
+    await f.web.post(prefix + "/assistant/works/" + work_id + "/control", { kind: "withdraw", run_id: before.run_id, input_id: dropped!.input_id });
+    assert.deepEqual((await view(work_id)).queued_inputs, []);
+    assert.equal((await send("account-choice-first", work_id, true)).outcome, "queued");
+    assert.deepEqual(uses(SKILL_BINDINGS).map(row => row.call_id), priorCalls);
+    assert.deepEqual(uses(MATERIALS_NOTICE), priorMaterials);
+    await f.close();
+    await f.host.close();
+    f = await openTestHome(t, { homeDirectory: f.home });
+    before = await plain("account-continue", work_id);
+  }
+  if (delivery === "supplement") {
+    try {
+      await untilSetup(async () => model.requests[0], "the initial model call before a Skill is named");
+      const receipt = await send("account-choice-first", before.work.work_id);
+      assert.equal(receipt.work.work_id, before.work.work_id);
+      assert.doesNotMatch(JSON.stringify(model.requests[0]?.messages), /Team A|Team B/u);
+      assert.deepEqual(actualReads, []);
+    } finally { release.resolve(); }
+  }
   const id = before.work.work_id, first = { id, ...await waiting(id) };
+  const requests = (at: number) => model.requests[previous + at];
+  assert.doesNotMatch(JSON.stringify(model.requests), /DROPPED-SKILL-REQUEST/u);
   assert.deepEqual(actualReads, [], "the Agent Host did not dispatch against a default or guessed account");
-  assert.match(JSON.stringify(model.requests[0]?.messages), /Team A.*Team B|Team B.*Team A/u);
-  assert.doesNotMatch(JSON.stringify(model.requests[0]?.system), /Team A|Team B|fixture-linear-/u);
+  assert.match(JSON.stringify(requests(delivery === "supplement" ? 1 : 0)?.messages), /Team A.*Team B|Team B.*Team A/u);
+  assert.equal(first.round.run_id, before.run_id);
+  const receipt = uses(SKILL_BINDINGS).filter(row => !priorCalls.includes(row.call_id));
+  assert.equal(receipt.length, 1, "consuming the binding instructions is recorded once for the active round");
+  if (delivery !== "opening") {
+    const messages = JSON.stringify(requests(delivery === "supplement" ? 1 : 0)?.messages);
+    assert.ok(messages.includes(MATERIALS_NOTICE.body));
+    assert.ok(uses(MATERIALS_NOTICE).some(row => row.call_id === receipt[0]!.call_id), "evidence and the account rule share a dispatch");
+  }
+  assert.doesNotMatch(JSON.stringify(requests(0)?.system), /Team A|Team B|fixture-linear-/u);
   assert.ok(!JSON.stringify(model.requests).includes("fixture-linear-"));
   const detail = first.question.questions?.[0];
   assert.ok(detail);
@@ -182,10 +232,10 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     pending_revision: first.question.pending_revision, values: { [`q${detail.index}`]: String(chosen.index) } });
   const complete = (total: number) => untilSetup(async () => {
     const work = await view(id);
-    return work.work.state === "completed" && work.rounds.length === total ? work : undefined;
+    return work.work.state === "completed" && work.rounds.length === previous + total ? work : undefined;
   }, "the work completes");
   await complete(1);
-  assert.equal(toolField(model.requests[5]?.messages, "account_label"), beta.record.display_name);
+  assert.equal(toolField(requests(5)?.messages, "account_label"), beta.record.display_name);
   assert.ok(actualReads.length > 0 && actualReads.every(key => key === "fixture-linear-1"), "only the selected account reached Linear");
   const initialReads = actualReads.length;
   await send("account-choice-existing", id);

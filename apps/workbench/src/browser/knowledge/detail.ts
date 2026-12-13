@@ -19,7 +19,7 @@ const shown = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string
 const suggested = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string | null => {
   const value = card.suggestion?.[field];
   if (value === undefined) return null;
-  return Array.isArray(value) ? value.join(", ") : value;
+  return Array.isArray(value) ? globalThis.format.list.text(value) : value;
 };
 // Keywords are edited as text and read back by `keywordsOf`: a data separator, the same in every language, not a formatted list.
 const keywordsOf = (text: string): string[] => text.split(/[,，、;；\n]/u).map(word => word.trim()).filter(Boolean);

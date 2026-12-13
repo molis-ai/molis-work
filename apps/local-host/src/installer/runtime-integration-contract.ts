@@ -81,6 +81,8 @@ export interface RuntimeIntegrationServiceOptions {
   homeDirectory?: string;
   /** User home containing Runtime configuration. Defaults to os.homedir(). */
   userHomeDirectory?: string;
+  /** Runtime config roots. An explicit user home is isolated from the host's environment by default. */
+  configEnvironment?: NodeJS.ProcessEnv;
   /** Executable lookup path. Defaults to process.env.PATH. */
   pathEnvironment?: string;
   /** Deterministic executable paths for hosts and tests. null means not installed. */
@@ -121,8 +123,8 @@ export interface RuntimeAdapter {
   id: SupportedRuntimeId;
   displayName: string;
   executableNames: readonly string[];
-  detectionPaths(userHome: string): readonly string[];
-  configPath(userHome: string): string;
+  readonly detectionPaths: readonly string[];
+  readonly configPath: string;
   desiredConnection(artifacts: InstalledArtifacts, molisWorkHome: string): DesiredConnection;
   inspectConfig(contents: string | null, desired: DesiredConnection): ConfigInspection;
   connectConfig(contents: string | null, desired: DesiredConnection): string;

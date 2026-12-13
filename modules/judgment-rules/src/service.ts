@@ -31,7 +31,7 @@ export interface FunctionsServiceOptions {
   readonly credential: () => string | null;
   readonly provider?: TypeSafeProvider;
   /** The same effective definition the host offers in this project's action directory. */
-  readonly projectRule?: (record: JudgmentRuleRecord, projectId: string) => JudgmentRuleRecord;
+  readonly projectRules?: (projectId: string) => (record: JudgmentRuleRecord) => JudgmentRuleRecord | null;
 }
 
 const missingProvider: TypeSafeProvider = {
@@ -64,28 +64,46 @@ export class FunctionsService {
     this.store.seedDeclared(rules, sceneMap);
   }
 
-  list(): JudgmentRuleRecord[] {
-    return this.store.list();
+  /** A library row owns the samples and mappings. A trial belongs only to the wording and choices that ran. */
+  private view(projectId?: string) {
+    const project = projectId && this.options.projectRules?.(projectId);
+    return (stored: JudgmentRuleRecord) => {
+      const row = project && stored.declared_by ? project(stored) : stored;
+      return row?.last_preview && row.last_preview.config_hash !== row.config_hash ? { ...row, last_preview: null } : row;
+    };
   }
 
-  /** The record under a function key; null when there is none. */
+  list(projectId?: string): JudgmentRuleRecord[] {
+    const view = this.view(projectId);
+    return this.store.list().map(view).filter(row => row !== null);
+  }
+
+  /** The record under a function key in this caller's partition. */
   getByKey(functionKey: string, projectId?: string): JudgmentRuleRecord | null {
     const record = this.store.getByKey(functionKey);
-    return record && projectId && this.options.projectRule ? this.options.projectRule(record, projectId) : record;
+    return record && this.view(projectId)(record);
   }
 
   /** The rules in effect: every saved rule that says what it decides (`isReadyToEvaluate`). */
-  summaries(): JudgmentRuleSummary[] {
-    return this.list().filter(isReadyToEvaluate).map((record) => ({ function_key: record.function_key, name: record.name, primitive: record.primitive, model: record.model }));
+  summaries(projectId?: string): JudgmentRuleSummary[] {
+    return this.list(projectId).filter(isReadyToEvaluate).map((record) => ({ function_key: record.function_key, name: record.name, primitive: record.primitive, model: record.model }));
   }
 
-  get(id: string): JudgmentRuleRecord {
-    return this.store.require(id);
+  private active(record: JudgmentRuleRecord, projectId?: string): JudgmentRuleRecord {
+    const rule = this.view(projectId)(record);
+    if (!rule) throw functionsErrors.provider_failed("这个项目的场景指令不可用");
+    return rule;
+  }
+
+  get(id: string, projectId?: string): JudgmentRuleRecord {
+    return this.active(this.store.require(id), projectId);
   }
 
   private effectiveRule(functionKey: string, projectId?: string): JudgmentRuleRecord {
-    const record = this.getByKey(functionKey, projectId);
-    if (!record || !isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
+    const stored = this.store.getByKey(functionKey);
+    if (!stored) throw functionsErrors.not_found("函数不存在");
+    const record = this.active(stored, projectId);
+    if (!isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
     return record;
   }
 
@@ -135,12 +153,12 @@ export class FunctionsService {
     return this.store.update(id, patch, check);
   }
 
-  addSample(id: string, input: SampleInput): JudgmentRuleRecord {
-    return this.store.addSample(id, input);
+  addSample(id: string, input: SampleInput, projectId?: string): JudgmentRuleRecord {
+    return this.store.addSample(id, input, row => this.active(row, projectId));
   }
 
-  removeSample(id: string, sampleId: string): JudgmentRuleRecord {
-    return this.store.removeSample(id, sampleId);
+  removeSample(id: string, sampleId: string, projectId?: string): JudgmentRuleRecord {
+    return this.store.removeSample(id, sampleId, row => this.active(row, projectId));
   }
 
   delete(id: string): JudgmentRuleRecord {
@@ -148,7 +166,8 @@ export class FunctionsService {
   }
 
   async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>, projectId?: string): Promise<JudgmentRuleRecord> {
-    const current = this.store.require(id);
+    const stored = this.store.require(id);
+    const current = this.active(stored, projectId);
     const result = await this.evaluate(current, input, signal, projectId);
     const preview: JudgmentRulePreviewRecord = {
       input: input.trim(),
@@ -166,7 +185,8 @@ export class FunctionsService {
     };
     await beforeSave?.();
     signal?.throwIfAborted();
-    return this.store.savePreview(id, preview);
+    result.assertCurrent?.();
+    return this.active(this.store.savePreview(id, preview, stored.config_hash), projectId);
   }
 
   async invoke(functionKey: string, input: string, context: { config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean;
@@ -187,6 +207,7 @@ export class FunctionsService {
     const action = outcome === "ok" && outputKey ? current.action_map?.[outputKey] : undefined;
     await context.before_result?.(current);
     context.signal?.throwIfAborted();
+    result.assertCurrent?.();
     if (context.record_history !== false) this.store.recordJudgment({
       function_key: current.function_key, function_config_hash: current.config_hash,
       subject: { kind: "mcp_invoke", id: current.function_key, ...(context.project_id ? { project_id: context.project_id } : {}) },
@@ -236,7 +257,7 @@ export class FunctionsService {
     return this.store.latestJudgment(kind, id, projectId, sceneId);
   }
 
-  private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal, projectId?: string): Promise<TypeSafeEvaluateResult> {
+  private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal, projectId?: string) {
     signal?.throwIfAborted();
     const state = input.trim();
     if (!state) throw functionsErrors.invalid("试跑输入不能为空");

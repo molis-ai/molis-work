@@ -146,7 +146,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
       const left = { ...drafts.get(draftKey(card)) };
       for (const key of [...Object.keys(change), ...(change.adopt as KnowledgeEditableField[] | undefined) ?? []]) {
         const field = key as KnowledgeEditableField;
-        if (allowUndo && left[field] === submitted?.[field]) delete left[field];
+        if (left[field] === submitted?.[field]) delete left[field];
       }
       if (Object.keys(left).length) drafts.set(draftKey(card), left); else drafts.delete(draftKey(card));
       host.replaced(saved);

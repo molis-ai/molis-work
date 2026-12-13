@@ -241,6 +241,23 @@ export function manifestFor(projectPluginId: ProjectPluginId): PluginManifest | 
   return entryFor(projectPluginId)?.manifest;
 }
 
+function declaredSitesFor(entry: PluginDirectory[number], builtinManifest: PluginManifest | undefined): readonly string[] {
+  const runtimeSites = (entry as { readonly browser_sites?: unknown; readonly sites?: unknown }).browser_sites
+    ?? (entry as { readonly sites?: unknown }).sites;
+  if (Array.isArray(runtimeSites)) {
+    const clean: string[] = [];
+    for (const item of runtimeSites) {
+      if (typeof item !== "string") continue;
+      try {
+        const parsed = new URL(item);
+        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === item && !clean.includes(item)) clean.push(item);
+      } catch { /* ignore malformed origin */ }
+    }
+    return clean;
+  }
+  return builtinManifest ? browserSiteDeclarations(builtinManifest) : [];
+}
+
 /**
  * The market's cards, drawn from the page's directory (W5-02 B1).
  */
@@ -262,7 +279,7 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
       glyph: nav.icon ?? listed.ui.icon ?? "package",
       ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
       copy: listed.summary,
-      sites: builtinManifest ? browserSiteDeclarations(builtinManifest) : [],
+      sites: declaredSitesFor(listed, builtinManifest),
     }];
   });
 }

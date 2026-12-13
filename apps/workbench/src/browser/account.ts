@@ -235,7 +235,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       const external=(globalThis as typeof globalThis & { molisWorkOpenExternalUrl?: (url: string) => Promise<void> }).molisWorkOpenExternalUrl;
       if(busy)return;cancel();const own=generation;
       const popup=external?null:window.open('about:blank','_blank');if(popup)popup.opener=null;
-      if(!external&&!popup){message.textContent=readText("workbench.account.allow-sign-window-open-try-again");return;}
+      if(!external&&!popup){message.dataset.error='';message.textContent=readText("workbench.account.allow-sign-window-open-try-again");return;}
       providerWindow=popup;
       await perform(async()=>{try {
         transaction=await request('/auth/transactions',{purpose:'LOGIN',method:provider});if(own!==generation){cancel();return;}
@@ -247,9 +247,9 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
           const status=await request('/auth/transactions/'+transaction!.handle);
           if(own!==generation)return;
           if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED'&&!(entry&&account.state==='OFFLINE_CACHED'))throw Error('Session missing');providerWindow?.close();providerWindow=null;await showAccount(account);return;}
-          if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode=availableMode();draw();message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
+          if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode=availableMode();draw();message.dataset.error='';message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
           providerTimer=setTimeout(()=>void poll(),1000);
-        }catch(error){if(own===generation){cancel();mode=availableMode();draw();fail(error);}}};
+        }catch(error){if(own===generation){cancel();mode=availableMode();draw();message.dataset.error='';fail(error);}}};
         providerTimer=setTimeout(()=>void poll(),750);
       }catch(error){cancel();mode=availableMode();draw();throw error;}});
     }
@@ -257,7 +257,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
     async function finish() { let result=await submitStep({step:'COMPLETE'});if(result.account)await showAccount(result.account as Extract<AccountView, {state: "AUTHENTICATED" | "OFFLINE_CACHED"}>);else {mode='reset-ready';draw();} }
     form.onsubmit = (event: SubmitEvent) => {event.preventDefault();const values=new FormData(form), own=generation;void perform(async()=>{
       const password=String(values.get('password')||'');
-      if(values.has('confirm')&&password!==values.get('confirm')) {message.textContent=readText("workbench.account.passwords-do-not-match");return;}
+      if(values.has('confirm')&&password!==values.get('confirm')) {message.dataset.error='';message.textContent=readText("workbench.account.passwords-do-not-match");return;}
       if(mode==='reset-ready') {await request('/password/reset',{resetHandle:transaction!.handle,newPassword:password});transaction=null;mode=availableMode();draw();message.textContent=readText("workbench.account.password-reset-please-sign-again");return;}
       if(['login','phone','signup'].includes(mode)) {
         if(!challenge){address=String(values.get('address')||'').trim();if(/^1[3-9][0-9]{9}$/.test(address))address='+86'+address;}
@@ -273,7 +273,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       address=String(values.get('address')||'').trim();
       const result=await submitStep({step:'REQUEST_CHALLENGE',address});if(own!==generation)return;challenge=result.challengeHandle;retryAt=Date.now()+result.retryAfterSeconds*1000;draw();
     });};
-    function switchMode(next: string) { cancel(); mode=next; address='';retryAt=0;message.textContent='';draw(); }
+    function switchMode(next: string) { cancel(); mode=next; address='';retryAt=0;message.textContent='';delete message.dataset.error;draw(); }
     function decorateMethod(target: HTMLButtonElement, name: string, shortName?: string) {
       const logo = mark(name);
       if (!logo) return;
@@ -335,7 +335,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       }
       const available = (await request<LoginCapabilities>('/auth/capabilities')).methods;
       if (!isOpen()) return;
-      if (entry && !available.length) throw Error('No available sign-in methods');
+      if (entry && !available.length) throw Object.assign(Error('No available sign-in methods'), { code: 'account.invalid_configuration' });
       methods = available;
       const methodByMode: Record<string, LoginCapabilities["methods"][number]> = { login: 'ACCOUNT_PASSWORD', signup: 'EMAIL_CODE', phone: 'PHONE_OTP' };
       buttons.forEach(([b,m]) => b.hidden = !available.includes(methodByMode[m]!));

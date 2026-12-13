@@ -148,3 +148,25 @@ test("P1-10 pluginMarketCards builds from runtime directory so external plugins 
   const html = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, directory);
   assert.match(html, new RegExp(`data-market-plugin="${externalUuid}"`), "rendered market includes external plugin card");
 });
+
+test("pluginMarketCards reads runtime browser_sites declarations from directory entries and rejects non-origin values", () => {
+  const externalUuid = "e2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
+  const directory = [
+    ...builtinPluginDirectory(),
+    {
+      plugin_id: externalUuid,
+      name: "Browser Helper",
+      summary: "Assists with approved web apps",
+      browser_sites: ["https://shop.example.com", "http://localhost:8080", "https://shop.example.com", "https://bad.example.com/path", "javascript:alert(1)"],
+      ui: {
+        icon: "globe",
+        views: [{ view_id: "main", slot: "stage" as const, title: "Browser Helper", icon: "globe" }],
+      },
+    },
+  ];
+  const card = pluginMarketCards(directory).find(entry => entry.id === externalUuid);
+  assert.ok(card);
+  assert.deepEqual(card.sites, ["https://shop.example.com", "http://localhost:8080"]);
+  const html = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, directory);
+  assert.match(html, /data-market-sites[\s\S]*https:\/\/shop\.example\.com[\s\S]*http:\/\/localhost:8080/);
+});

@@ -20,7 +20,7 @@ const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode
 const base = { kind: "query" as const, effect: "read" as const, scope: "project" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, subject_kinds: ["text", "artifact"] };
 const define = <O>() => <const S extends ActionSchema>(name: string, metadata: Omit<ActionMetadata, "input_schema" | "output_schema">, input: S, output: ActionSchema) =>
   createActionDefinition<InferActionInput<S>, O>(`diff.${name}`, "query", { ...metadata, input_schema: input, output_schema: output });
-const stateInput = object({ reference: ARTIFACT_REFERENCE_SCHEMA, change_index: { ...count, description: "看编码会话的一轮变更时，第几个文件（从 0 数）；别的固定差异没有这一项" } }, []);
+const stateInput = object({ reference: ARTIFACT_REFERENCE_SCHEMA, change_index: { ...count, description: "For a coding round, choose the file by zero-based index. The default is the first file. Omit for other kinds of saved diff." } }, []);
 /** `html` is the comparison drawn for a page, in the page's language; a model or a workflow reads `view` alone. */
 interface DiffState { view: DiffView; html?: string }
 export const diffActions = {

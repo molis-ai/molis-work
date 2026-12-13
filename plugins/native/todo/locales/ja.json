@@ -110,7 +110,7 @@
     "todo.link.remove": "関連付けを解除",
     "todo.link.title": "関連付け",
     "todo.link.work": "アシスタントの作業",
-    "todo.material.title": "ToDo 「{title}」",
+    "todo.material.title": "ToDo「{title}」",
     "todo.material.waiting": "{who}（{what}）",
     "todo.meta.follow-up": "{waiting} · {day}にフォローアップ",
     "todo.meta.waiting": "相手待ち",

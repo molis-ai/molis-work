@@ -57,8 +57,11 @@ function speak(text: string, options?: AnnounceOptions): void {
     const words = queued(node) ?? [];
     node.removeAttribute(QUEUED);
     if (node.isConnected) {
-      // Several announcements at once are read one sentence per line.
-      node.textContent = words.join("\n");
+      node.replaceChildren(...words.map(text => {
+        const line = document.createElement("div");
+        line.textContent = text;
+        return line;
+      }));
       return;
     }
     // The page has replaced its body since: the words go ahead of whatever the region it has now is waiting to say.

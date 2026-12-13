@@ -3,6 +3,12 @@
   "owner": "b1f17fcb-e49d-4073-a765-274619d52eba",
   "locale": "en",
   "messages": {
+    "hubspot.contact.search": "Search contacts",
+    "hubspot.contact.search.description": "Search HubSpot contacts by first name, last name, or email.",
+    "hubspot.company.search": "Search companies",
+    "hubspot.company.search.description": "Search HubSpot companies by name or domain.",
+    "hubspot.deal.search": "Search deals",
+    "hubspot.deal.search.description": "Search HubSpot deals by name.",
     "hubspot.contact.read": "Read a contact",
     "hubspot.contact.read.description": "Read one HubSpot contact by ID.",
     "hubspot.contact.create": "Create a contact",

@@ -39,12 +39,13 @@ const read = serviceAction("x.post.read", {
   return whole(data.data);
 });
 
-const send = { method: "POST", path: "/2/tweets", definite_failures: {} } as const;
+const send = { method: "POST", path: "/2/tweets",
+  definite_failures: { "400": "invalid", "401": "reauth_required", "403": "forbidden", "429": "rate_limited" } } as const;
 const additional_scopes = ["tweet.write"];
 const publish = serviceAction("x.post.publish", {
   title: "Post or reply on X", description: "Publish text on X or reply to the specified post.",
   title_text: { key: "x.post.publish" }, description_text: { key: "x.post.publish.description" },
-  account: { ...account, scopes: [...account.scopes, ...additional_scopes], send }, effect: "external_send",
+  account: { ...account, methods: ["oauth", "token"], scopes: [...account.scopes, ...additional_scopes], send }, effect: "external_send",
   input: objectSchema({ text: str, reply: { ...objectSchema({ in_reply_to_tweet_id: id }), additionalProperties: false } }, ["text"]),
   output: objectSchema({ id: str }),
 }, async (input, { request }) => {

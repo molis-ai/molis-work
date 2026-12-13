@@ -221,16 +221,20 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
         .run(record.candidate_id, record.actor_id, record.state, JSON.stringify(record));
     }),
     dropCandidate: candidateId => { db.prepare("DELETE FROM memory_candidates WHERE candidate_id=?").run(candidateId); },
-    changes: (actorId, limit, filter) => {
-      const scopes = filter ? JSON.stringify(filter.scopes.map(where => [where.scope, where.owner])) : null;
-      const work = filter?.work_id ?? null;
-      const ids = filter?.identities ? JSON.stringify(filter.identities) : null;
-      return db.prepare(`SELECT body FROM memory_changes WHERE actor_id=?
-        AND (? IS NULL OR json_array(json_extract(body,'$.scope'),json_extract(body,'$.owner')) IN (SELECT value FROM json_each(?)))
-        AND (? IS NULL OR json_extract(body,'$.work.work_id') = ?)
-        AND (? IS NULL OR json_array(json_extract(body,'$.scope'),json_extract(body,'$.owner'),memory_id) IN (SELECT value FROM json_each(?)))
-        ORDER BY at DESC, rowid DESC LIMIT ?`).all(actorId, scopes, scopes, work, work, ids, ids, limit)
-        .map(row => visibleChange(JSON.parse(String(row.body)) as MemoryChangeRecord));
+    changes(actorId, limit, filter) {
+      const work = filter?.work_id;
+      const select = db.prepare(`SELECT body FROM memory_changes WHERE actor_id=?
+        ${work === undefined ? "" : "AND json_extract(body, '$.work.work_id')=?"} ORDER BY at DESC, rowid DESC`);
+      // One SQLite cursor, stopped as soon as this visible page is full. Forgetting uses -1 for all records.
+      const result: MemoryChangeRecord[] = [];
+      if (limit === 0) return result;
+      for (const row of select.iterate(actorId, ...(work === undefined ? [] : [work]))) {
+        const change = JSON.parse(String(row.body)) as MemoryChangeRecord;
+        if (filter && !filter.include(change)) continue;
+        result.push(visibleChange(change));
+        if (result.length === limit) break;
+      }
+      return result;
     },
     changesOf: memoryId => db.prepare("SELECT body FROM memory_changes WHERE memory_id=? ORDER BY at DESC, rowid DESC").all(memoryId)
       .map(row => visibleChange(JSON.parse(String(row.body)) as MemoryChangeRecord)),

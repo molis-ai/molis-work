@@ -15,9 +15,6 @@ import type { ImportFile } from "./context-onboarding-store.js";
  * receipts apart and date what happened by the record, not by today.
  */
 
-/** Page size for listing only. A history page can end inside one entry. */
-const SESSIONS_PER_PAGE = 40;
-
 /** The file name a session is read under; `sessionKeyOf` reads it back so adoption can keep one material per session. */
 export const sessionFilePath = (session_key: string) => `sessions/${session_key}.md`;
 export function sessionKeyOf(path: string): string | null {
@@ -82,14 +79,16 @@ export function sessionReadRefusal(error: unknown): string | undefined {
  * The project's sessions as this round's files, newest first; one that cannot be read is skipped with its reason. When none can be read
  * (the permit is off, nothing is filed to the project) the answer is why, for the round to say; the round's other sources still go on.
  */
-export async function readOnboardingSessions(client: BoundActionClient, signal?: AbortSignal): Promise<{ name: string; locator: string; files: ImportFile[]; titles: Record<string, string>; notice?: string } | { refused: string }> {
+export async function readOnboardingSessions(client: BoundActionClient, signal?: AbortSignal,
+  stage?: (bytes: Buffer) => Promise<string>): Promise<{ name: string; locator: string; files: ImportFile[]; titles: Record<string, string>; notice?: string } | { refused: string }> {
   const rows: (ExternalSessionRow | ExternalSessionRowSummary)[] = [];
   const listed = new Set<string>(), cursors = new Set<string>();
   let cursor: string | null = null;
   try {
     do {
       signal?.throwIfAborted();
-      const page: ExternalSessionListOutput = await client.invoke(sessionsActions.list, { view: "project", limit: Math.min(EXTERNAL_SESSION_LIST_MAX, SESSIONS_PER_PAGE), ...(cursor ? { cursor } : {}) });
+      const page: ExternalSessionListOutput = await client.invoke(sessionsActions.list, { view: "project", limit: EXTERNAL_SESSION_LIST_MAX, ...(cursor ? { cursor } : {}) });
+      signal?.throwIfAborted();
       for (const row of page.sessions) {
         if (listed.has(row.session_key)) continue;
         listed.add(row.session_key);
@@ -132,8 +131,11 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
         continue;
       }
     }
-    if (pages.length) files.push({ path, bytes: Buffer.from(sessionMarkdown(row, joinParts(pages.reverse().flat()), partial, Boolean(before))) });
-    else files.push({ path, reason: partial ? "读取中断，没有读到这个会话的内容" : "这个会话没有读到内容" });
+    if (pages.length) {
+      // A journey stages each transcript as it arrives so the whole project's history need not fit in RAM.
+      const bytes = Buffer.from(sessionMarkdown(row, joinParts(pages.reverse().flat()), partial, Boolean(before)));
+      files.push(stage ? { path, staged: await stage(bytes) } : { path, bytes });
+    } else files.push({ path, reason: partial ? "读取中断，没有读到这个会话的内容" : "这个会话没有读到内容" });
     if (notice) break;
   }
   return { name: "外部会话", locator: "sessions", files, titles, notice };

@@ -7,20 +7,23 @@ import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // person can correct; a failed organizing keeps what was read; importing the same sessions again records them once.
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
   selectContextSources, sessionKeyOf, startContextJourney, updateContextDraft, waitContextJourney, withContextJourneys,
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { decideContextSecret, reopenContextJourney, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";
+import { CONTEXT_ONBOARDING_HOME_STORE } from "../apps/local-host/dist/context-onboarding-store.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -29,14 +32,19 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
   ({ position, role, at, text, truncated: false, ...(step ? { step } : {}) });
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
-function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number; onHistory?: () => void } = {}): BoundActionClient {
+function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number;
+  authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; onList?: () => void; onHistory?: () => void } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
-    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; limit?: number; cursor?: string; from?: { before: string } }) => {
+    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
       if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
-      if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) return { scope_revision: "permit-1", revision: "scope-1" };
+      if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
+        assert.ok(input.session_keys && input.session_keys.length <= EXTERNAL_SESSION_LIST_MAX);
+        return { scope_revision: options.scope?.(input.session_keys) ?? "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
+      }
       if (definition.capability_id === sessionsActions.list.capability_id) {
-        const start = Number(input.cursor ?? 0), end = start + (input.limit ?? 40);
+        options.onList?.();
+        const start = Number(input.cursor ?? 0), end = start + input.limit!;
         return { sessions: sessions.slice(start, end).map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
           title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
           attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } })),
@@ -98,18 +106,18 @@ test("SRB-09 an interrupted session without available entries is accounted for",
 });
 
 test("SRB-09 the last session and the beginning of a long message survive both paging boundaries", async () => {
-  const sessions = Array.from({ length: 41 }, (_, i) => ({ ...DB_SESSION, key: "session-" + i }));
+  const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, (_, i) => ({ ...DB_SESSION, key: "session-" + i }));
   const pieces = ["消息开头", "消息中间", "消息结尾"];
   const parts = pieces.map((text, index) => ({ ...entry("first#" + index, "you", null, text), part: { of: "first", index, count: pieces.length } }));
   const receipt = "文".repeat(6000) + "🙂最后一行";
-  sessions[40] = { key: "session-40", title: "长".repeat(200) + "标题末尾", entries: [
-    ...parts, ...Array.from({ length: 398 }, (_, i) => entry("line-" + i, "tool", null, "ok")), entry("last", "tool", null, receipt),
+  sessions[EXTERNAL_SESSION_LIST_MAX] = { key: "session-last", title: "长".repeat(200) + "标题末尾", entries: [
+    ...parts, ...Array.from({ length: 400 }, (_, i) => entry("line-" + i, "tool", null, "ok")), entry("last", "tool", null, receipt),
   ] };
   const read = await readOnboardingSessions(sessionsClient(sessions));
   assert.ok(!("refused" in read));
   assert.deepEqual(read.files.map(file => file.path), sessions.map(session => "sessions/" + session.key + ".md"));
-  const text = read.files[40]!.bytes!.toString("utf8");
-  assert.ok(text.includes(sessions[40]!.title!));
+  const text = read.files.at(-1)!.bytes!.toString("utf8");
+  assert.ok(text.includes(sessions.at(-1)!.title!));
   assert.equal(text.split(pieces.join("")).length, 2);
   assert.ok(text.indexOf(receipt) > text.indexOf(pieces.join("")));
   assert.doesNotMatch(text, /只读到一部分|更早的记录没有读进来/);
@@ -128,6 +136,148 @@ test("SRB-09 each filed session is one material: the person's words, the tool's 
   assert.match(text, /「你」是本人说的，「工具」是工具的回复，「工具步骤」是工具执行的回执。时间是当时发生的时间/);
   assert.doesNotMatch(text, /只读到一部分/);
   assert.match(read.files[1]!.bytes!.toString("utf8"), /这次只读到一部分/, "a partial read says so, never passes for the whole");
+});
+
+test("onboarding reads the last session page and rechecks its authority before sending anything", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, (_, i) => ({
+    key: "sess-" + i, title: "Work " + i, entries: [entry("1", "you", null, "Decision number " + i)],
+  }));
+  const reads: string[] = [];
+  let lastChecks = 0, modelCalls = 0;
+  const client = sessionsClient(sessions, { reads, authorize(keys) {
+    if (keys.includes(sessions.at(-1)!.key) && ++lastChecks > 1) return "changed";
+    return "authorized";
+  } });
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => client,
+    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("App", "Review", ["S1"]); } }) });
+  const failed = await waitContextJourney(dir, id);
+  assert.deepEqual(reads, sessions.map(session => session.key));
+  assert.deepEqual(failed.sources.find(source => source.kind === "sessions")?.references?.map(ref => ref.session_key), reads);
+  assert.ok(lastChecks > 1);
+  assert.equal(failed.phase, "failed");
+  assert.equal(modelCalls, 0);
+  // On a cached retry even the first authorization must not combine pages from different scopes.
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
+    sessions: async () => sessionsClient(sessions, { reads, scope: keys => keys.includes(sessions.at(-1)!.key) ? "changed" : "permit-1" }),
+    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("App", "Review", ["S1"]); } }) });
+  assert.equal((await waitContextJourney(dir, id)).phase, "failed");
+  assert.equal(modelCalls, 0);
+  const checked = new Set<string>();
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
+    sessions: async () => sessionsClient(sessions, { reads, authorize(keys) { for (const key of keys) checked.add(key); return "restored"; } }),
+    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) });
+  const review = await waitContextJourney(dir, id);
+  assert.equal(review.phase, "review", review.error ?? "");
+  assert.deepEqual([...checked], sessions.map(session => session.key));
+  assert.equal(reads.length, sessions.length, "reuses the already staged sources after reauthorization");
+});
+
+test("resuming a partial session read follows today's order and refreshes changed transcripts", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const session = (key: string, text: string): Session => ({ key, title: key, entries: [entry("1", "you", null, text)] });
+  const first = session("sess-a", "First decision"), second = session("sess-b", "Old decision"), third = session("sess-c", "Last decision");
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([first, second, third]),
+    model: async () => ({ completeText: async () => { throw new Error("model unavailable"); } }) });
+  const failed = await waitContextJourney(dir, id);
+  const kept = failed.sources.find(source => source.kind === "sessions")!.references!;
+  // Persist the same checkpoint a stop after two documents leaves on disk.
+  withContextJourneys(dir, store => {
+    const journey = store.get(id), source = journey.sources.find(one => one.kind === "sessions")!;
+    source.reading = { total: 3, done: 2, references: kept.slice(0, 2), issues: [], held_secrets: [] };
+    source.references = undefined;
+    store.save(journey);
+  });
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
+    sessions: async () => sessionsClient([third, session("sess-b", "Revised decision"), first]),
+    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) });
+  const review = await waitContextJourney(dir, id);
+  assert.equal(review.phase, "review", review.error ?? "");
+  const refs = review.sources.find(source => source.kind === "sessions")!.references!;
+  assert.deepEqual(refs.map(ref => ref.session_key), ["sess-c", "sess-b", "sess-a"]);
+  assert.notEqual(refs[1]!.original.sha256, kept[1]!.original.sha256);
+  assert.equal(refs[2]!.original.sha256, kept[0]!.original.sha256);
+});
+
+for (const kind of ["files", "texts"]) test("reopening during a session write leaves no new " + kind + " in staging", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const kept = await stageContextFile(dir, id, "existing.md", Buffer.from("Previous material"));
+  const folder = join(dir, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys", id, kind);
+  const write = fs.writeFile;
+  let reopened = false;
+  // Change the selection after real I/O, while the writer still holds only its temporary file.
+  const writing = t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+    await write(...args);
+    if (!reopened && typeof args[0] === "string" && args[0].startsWith(folder + "/")) {
+      reopenContextJourney(dir, id);
+      reopened = true;
+    }
+  });
+  syncBuiltinESMExports();
+  try {
+    startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION]) });
+    const round = await waitContextJourney(dir, id);
+    assert.ok(reopened);
+    assert.equal(round.phase, "selecting");
+    assert.equal(round.sources.find(source => source.kind === "sessions")?.references, undefined);
+    assert.deepEqual(await fs.readdir(folder), kind === "files" ? [kept.staged] : []);
+  } finally {
+    writing.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("a session held for a decision rejoins the same permission check after stripping", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const held = { key: "sess-config", title: "Config", entries: [entry("1", "you", null, "Example settings\nAPI_KEY=[REDACTED]")] };
+  const checked = new Set<string>();
+  const ports = { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION, held], {
+    authorize(keys) { for (const key of keys) checked.add(key); return "allowed"; },
+  }), model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) };
+  startContextJourney(dir, id, ports);
+  const initial = await waitContextJourney(dir, id);
+  const material = initial.sources.find(source => source.kind === "sessions")?.held_secrets?.[0];
+  assert.ok(material);
+  assert.deepEqual([...checked], [DB_SESSION.key]);
+  checked.clear();
+  await decideContextSecret(dir, id, { key: material.key, decision: "strip" }, ports, {
+    beforeEffect: async () => {}, assertCurrent: () => {},
+  });
+  const resumed = await waitContextJourney(dir, id);
+  assert.equal(resumed.phase, "review", resumed.error ?? "");
+  assert.deepEqual([...checked], [DB_SESSION.key, held.key]);
+  assert.deepEqual(resumed.summary?.references.map(ref => [ref.session_key, ref.secret_mode]), [
+    [DB_SESSION.key, undefined], [held.key, "strip"],
+  ]);
+});
+
+test("a history interruption preserves the first session and retries the complete current list", async t => {
+  const dir = await home(t), id = existingRound(dir), reads: string[] = [];
+  const sessions = ["a", "b", "c"].map(key => ({ key, title: key, entries: [entry("1", "you", null, "Decision " + key)] }));
+  const ports = { withCatalog: withMolisWorkProjectCatalog,
+    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) };
+  startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions, { reads, stopAfter: 1 }) });
+  const failed = await waitContextJourney(dir, id);
+  assert.equal(failed.phase, "failed");
+  assert.deepEqual(failed.sources.find(s => s.kind === "sessions")?.references?.map(r => r.session_key), ["a"]);
+  startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions, { off: true }) });
+  const stillOff = await waitContextJourney(dir, id);
+  assert.equal(stillOff.phase, "failed");
+  assert.deepEqual(stillOff.sources.find(s => s.kind === "sessions")?.references?.map(r => r.session_key), ["a"]);
+  startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions) });
+  const complete = await waitContextJourney(dir, id);
+  assert.equal(complete.phase, "review", complete.error ?? "");
+  assert.deepEqual(complete.summary?.references.map(ref => ref.session_key), ["a", "b", "c"]);
+});
+
+test("onboarding cancellation between session list pages stops before reading any history", async () => {
+  const controller = new AbortController(), reads: string[] = [];
+  let lists = 0;
+  const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, () => DB_SESSION);
+  const client = sessionsClient(sessions, { reads, onList() { lists++; controller.abort(); } });
+  await assert.rejects(readOnboardingSessions(client, controller.signal), { name: "AbortError" });
+  assert.equal(lists, 1);
+  assert.deepEqual(reads, []);
 });
 
 test("decision 91: what the person said in a session goes into the material whole", async () => {
@@ -292,6 +442,7 @@ test("SRB-09 the reader is the project's AI: refused on a real Host while the pe
   assert.equal(listed.unfiled_count, null, "and is told nothing that is the person's alone");
   const authorized = await ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] });
   const revoked = await person.invoke(sessionsActions.projectAiReadSet, { allowed: false });
+  assert.equal(revoked.allowed, false);
   await assert.rejects(ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] }), { code: "sessions.project_ai_read_off" });
   await person.invoke(sessionsActions.projectAiReadSet, { allowed: true });
   assert.notEqual((await ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] })).revision, authorized.revision);

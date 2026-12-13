@@ -16,7 +16,7 @@ import {
   defaultShelfHotKeys,
   parseSettingsWriteBody,
 } from "@molis-ai/molis-work-module-shelf";
-import { MolisWorkLocalHost, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, MolisWorkLocalHost, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import {
   SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_SETTINGS_UI_CONTRIBUTION_ID,
@@ -157,13 +157,21 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
   assert.equal(fixture.runtimeQuery.mock.callCount(), 1);
 });
 
-test("FIX-4 runtime failure on a dependent page remains a visible HTTP action error", { timeout: 20_000 }, async t => {
-  const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); });
-  const response = await fixture.get(builtinPluginUuid("coding"));
+async function assertSettingsFailure(t: TestContext, get: () => Promise<Response>) {
+  const entries: HostLogEntry[] = [];
+  t.after(captureHostLog(entries));
+  const response = await get();
   assert.equal(response.status, 500);
   const body = await response.json() as { error: string; code: string; diagnostic_id: string };
-  assert.deepEqual({ error: body.error, code: body.code }, { error: "runtime directory unavailable", code: "actions.execution_failed" });
+  assert.deepEqual({ error: body.error, code: body.code }, { error: pageText("zh")("common.error.internal"), code: "actions.execution_failed" });
   assert.ok(body.diagnostic_id, "the existing HTTP error chain supplies a diagnostic id");
+  const diagnostic = entries.find(item => item.call_id === body.diagnostic_id && item.area === "web" && item.event === "request_failed");
+  assert.deepEqual(diagnostic?.error, { name: "ActionError", code: body.code });
+}
+
+test("FIX-4 runtime failure on a dependent page remains a visible HTTP action error", { timeout: 20_000 }, async t => {
+  const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); });
+  await assertSettingsFailure(t, () => fixture.get(builtinPluginUuid("coding")));
   assert.equal(fixture.readyQuery.mock.callCount(), 1);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
 });
@@ -173,11 +181,7 @@ test("FIX-4 a settings data action's own failure is still visible without a runt
   const client = fixture.host.homeActionClient();
   t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable"); });
   t.mock.method(fixture.host, "homeActionClient", () => client);
-  const response = await fixture.get(SHELF_PLUGIN_ID);
-  assert.equal(response.status, 500);
-  const body = await response.json() as { error: string; code: string; diagnostic_id: string };
-  assert.deepEqual({ error: body.error, code: body.code }, { error: "settings data unavailable", code: "actions.execution_failed" });
-  assert.ok(body.diagnostic_id, "data-action failures keep the existing diagnostic id too");
+  await assertSettingsFailure(t, () => fixture.get(SHELF_PLUGIN_ID));
   assert.equal(fixture.readyQuery.mock.callCount(), 0);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
 });

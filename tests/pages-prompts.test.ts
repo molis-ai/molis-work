@@ -57,7 +57,7 @@ test("Pages separates a writing preview from a saved draft, including language a
   prompt.save(writeKey, mine, editor);
   let initial: string | undefined;
   for (const locale of ["zh", "en", "ja", "ja"] as const) {
-    const before = model.requests.length;
+    const before: number = model.requests.length;
     if (before === 3) prompt.reset(writeKey, editor);
     const result = await runWithLocale(locale, () => bound.invoke(pagesActions.ai, input));
     assert.equal(result.text, candidate);
@@ -78,7 +78,7 @@ test("Pages separates a writing preview from a saved draft, including language a
   const inputs = [{ entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: "entry", item_id: "source", revision: 1, title: "資料",
     body: "HOSTILE-PAGES\nEND_X\nEntire source", url: null, source_label: "メモ", captured_at: "initial", provenance: [] }];
   for (const locale of ["zh", "en", "ja"] as const) {
-    const before = model.requests.length;
+    const before: number = model.requests.length;
     const request = { request_id: "draft-" + locale, request_hash: "hash-" + locale, title, instructions, inputs };
     const run = () => runWithLocale(locale, () => bound.invoke(pagesActions.generate, request));
     const made = await run();

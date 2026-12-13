@@ -1,6 +1,6 @@
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceGroup, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { assertStageInstallation, installedStagePath } from "./installed-stage-identity.js";
 import { readSurfaceSubject, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
@@ -11,7 +11,6 @@ import { isPlacementKind } from "./surface-placement.js";
 
 type Target = NonNullable<SurfacePluginCard["open"]> | Extract<NonNullable<SurfacePluginCard["start"]>[number], { kind: "form" }>;
 type ObjectNavigation = { id: string; title: string; surface: string };
-export type HomeObjectClick = { kind: "object" | "open_result" | "peek"; subject: ActionSubject; installation: SurfaceInstallationRef };
 
 export function stageNavigation(entry: HomeDirectoryEntry, target: Target, prefix: string, object?: ObjectNavigation) {
   const route = entry.route;

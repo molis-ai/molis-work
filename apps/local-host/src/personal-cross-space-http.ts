@@ -25,14 +25,6 @@ export interface PersonalCrossSpaceSettings {
   readonly projects: PersonalCrossSpaceProject[];
 }
 
-export interface PersonalCrossSpaceUpdate {
-  readonly enabled?: boolean;
-  readonly all_projects?: boolean;
-  readonly project_ids?: readonly string[];
-  readonly project_id?: string;
-  readonly project_enabled?: boolean;
-}
-
 const personCaller = (): PermissionCaller => ({ principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID });
 const personReadCaller = (): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID, permissions: [],

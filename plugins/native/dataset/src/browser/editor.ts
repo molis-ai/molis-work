@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { itemsForSave, mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { DatasetEditedCell } from "../contract.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
@@ -34,23 +34,18 @@ const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCe
  * cell the person changed after sending stays theirs; a column or row they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Dataset => {
-  const gone = <I extends { readonly id: string }>(sentItems: readonly I[], nowItems: readonly I[]) => {
-    const nowIds = new Set(nowItems.map(item => item.id));
-    return new Set(sentItems.filter(item => !nowIds.has(item.id)).map(item => item.id));
-  };
-  const goneColumns = gone(sent.columns, now.columns), goneRows = gone(sent.rows, now.rows);
-  const columns = mergeUnseenItems({
-    server: saved.columns.filter(column => !goneColumns.has(column.id)), body: now.columns, readVersion: read.version,
+  const columns = itemsAfterSave(sent.columns, {
+    server: saved.columns, body: now.columns, readVersion: read.version,
     edited: new Set(editedIds({ columns: sent.columns, rows: [] }, { columns: now.columns, rows: [] })), same: sameColumn, bothChanged: "mine",
-  }).items.map((column, index) => ({ ...column, order: index + 1 }));
+  }).map((column, index) => ({ ...column, order: index + 1 }));
   // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
   const sentRows = new Map(sent.rows.map(row => [row.id, row]));
   const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
-  const rows = mergeUnseenItems({
-    server: saved.rows.filter(row => !goneRows.has(row.id)), body: now.rows, readVersion: read.version,
+  const rows = itemsAfterSave(sent.rows, {
+    server: saved.rows, body: now.rows, readVersion: read.version,
     edited: new Set([...editedIds({ columns: [], rows: sent.rows }, now), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
     bothChanged: (theirs, mine) => ({ ...mine, cells: { ...theirs.cells, ...typed(mine) } }),
-  }).items;
+  });
   return {
     ...saved, columns, rows,
     title: now.title !== sent.title ? now.title : saved.title,

@@ -471,7 +471,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由统一权限服务按实际操作决定授权或确认。
 
 <a id="skill-frontmatter"></a>
-### SKILL.md 文件头（127-2 与 70-10 的交接）
+### SKILL.md 文件头
 
 以 [SDK 读取器](../../packages/plugin-sdk/src/skill-frontmatter.ts) 的 `skillDeclarationFromFrontmatter` 和 `skillFromFolder` 为准。文件头由两行 `---` 包围，每个字段占一行，列表写作 `[a, b]`。字段名用下划线。正文、引用和附件各只有一份。官方文件头里的模型文案和正文用英文，导入时保持作者原文。
 

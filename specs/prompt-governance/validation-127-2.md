@@ -15,7 +15,7 @@
 在这次 2a 检出中，`builtinRegistrations()` 给出 35 项，实际内置定义（含 Shelf）给出 56 项，按主人和 ID 合计 91 个键。21 个定义中有 14 个带 Prompt。数字是此次运行观察值，后续新增、退役会变化。按 127-1 之前的原文和决定复核了 Coding 的工具与恢复、Todo 的拆分与不确定项、建插件的交付合同及两种工作角色的职责。划选问句与 kernel 中重复的默认文字一起在 2c 处理。
 
 - `plugins/content` 的规划包与设计包实际打出了 37 和 5 份英文文件，另有 4 份按需读的资料。`contentDraftFromFolder → skillFromFolder → parsePluginManifest → readPackagedSkills → SkillCatalog → agent round` 只保留一份原稿。模型目录读声明，界面读语言包。Coding 的四个方法及原生方法走同一英文正文约定。第三方与本人原稿不翻译。
-- 给 70-10 的[文件头表](../../docs/platform/PLUGIN-DEVELOPMENT.md#skill-frontmatter)逐键对应 `packages/plugin-sdk/src/skill-frontmatter.ts`。62-0 仍负责上游窗口 B 的 YAML、内联与事件。公开 API 变更包括移除多语正文接口、`skills.catalog.list` 的 `view`、`agent.work_policies` 和正文展示函数。按[包边界规范](../../docs/system/PACKAGE-BOUNDARIES.md)第 113 批已退役 API 快照。
+- 原 70-10 移至后续 [130-1](../post-anticorruption-roadmap/reference/batches/130.md#batch-130-item-1)，排期暂停。交接的[文件头表](../../docs/platform/PLUGIN-DEVELOPMENT.md#skill-frontmatter)逐键对应 `packages/plugin-sdk/src/skill-frontmatter.ts`。62-0 仍负责上游窗口 B 的 YAML、内联与事件。公开 API 变更包括移除多语正文接口、`skills.catalog.list` 的 `view`、`agent.work_policies` 和正文展示函数。按[包边界规范](../../docs/system/PACKAGE-BOUNDARIES.md)第 113 批已退役 API 快照。
 - 两边从 `system:agent-host/work.*` 按独立键读取五段策略。每次角色组装使用生效版，子任务在自己的 Dynamic 尾部请求回复语言。等待规则只在 `system:agent-host/taskboard`。没有给任何角色增加 board-wait 权限，也没有改 SDK 唤醒调度。
 - BL-1002 的保存与模型预算分开。保留 UTF-8、单文件与包体物理限制，撤权和空白拒绝仍生效。模型放不下的角色、方法与指导通过本会话 `read-role-prompt` 读原文，按实际观察预算分段。目录中自主挑选技能仍受 D-15 当轮预算约束，超额明确返回 `over_limit`，用户点名不扣这笔额度。
 

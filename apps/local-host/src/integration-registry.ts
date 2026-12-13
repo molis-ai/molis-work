@@ -30,6 +30,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
   IntegrationDeclarations,
+  acceptsAccounts,
   assertConnectorText,
   hasIntegrationDeclarations,
   type ConnectorWordReader,
@@ -234,8 +235,9 @@ export class IntegrationRegistry {
 
   /** A service preview uses the source brought by its owner, never a different consumer of that service. */
   accountSource(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
-    const owner = this.connectionService(serviceId)?.owner;
-    return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === owner && entry.declaration.service_id === serviceId)?.declaration;
+    const service = this.connectionService(serviceId);
+    if (!service || !acceptsAccounts(service)) return;
+    return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === service.owner && entry.declaration.service_id === serviceId)?.declaration;
   }
 
   webSearchProviders(partitionId = PERSONAL_SPACE_PROJECT_ID): RegisteredWebSearch[] {

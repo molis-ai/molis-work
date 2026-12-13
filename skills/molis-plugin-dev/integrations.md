@@ -20,7 +20,7 @@
 
 ## Sources without an account
 
-Declare your own service with `auth_kind: "none"`, `auth: { methods: [] }` and the HTTPS origins used by fixed destinations. Reference it from a `source` integration. For example, [the probe](../../examples/probe-plugin/src/service.ts) accepts a typed URL and offers a ready-made list.
+Declare your own service with `auth_kind: "none"` and `auth: { methods: [] }`. Reference it from a `source` integration. A source that only reads local results needs no `setup`. For Host HTTPS requests and Git reads, declare `setup` and list the origins of fixed destinations on the service. For example, [the probe](../../examples/probe-plugin/src/service.ts) accepts a typed URL and offers a ready-made list.
 
 ```ts
 setup: {

@@ -14,7 +14,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { registerHostCode, closeHomeExtensionHost, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { registerHostCode, closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
@@ -244,6 +244,32 @@ test("RAC-488 Feed uses the registered integration of an account source", () => 
   assert.equal(integrationKeyOf({ sync_kind: "connector", kind: "ext-service", definition_id: "ext-feed" }), "ext-feed");
   assert.equal(integrationKeyOf({ sync_kind: "public_source", kind: "rss", definition_id: "public-feed" }), null);
   assert.equal(integrationKeyOf({ sync_kind: "manual", kind: "manual", definition_id: null }), null);
+});
+
+test("a local source can poll without setup but has no account slot or Host transport", async t => {
+  const home = mkdtempSync(join(tmpdir(), "local-source-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const registry = new IntegrationRegistry();
+  const local = service("notes", { auth_kind: "none", auth: { methods: [] } });
+  const source = { integration_id: "local-notes", service_id: local.service_id, kind: "source" } as const;
+  const plugin = fixturePlugin("89bed334-1f48-4197-ae50-29db5cfac552", [local], [source]);
+  await startFixture(registry, plugin);
+  const bound = await registry.bind(source.integration_id, "source", binding("note", { connection_id: null, credential_ref: null }));
+  const result = await bound.connector_driver.poll({ cursor: null }, connectorControl());
+  assert.ok(result.ok);
+  assert.deepEqual(result.cursor_after, { source: "note" });
+
+  const port = createConnectorSourcePort({ home, registry: async () => registry });
+  assert.equal(registry.hasSource(local.service_id), false);
+  assert.equal(registry.accountSource(local.service_id), undefined);
+  assert.equal((await port.accounts([local.service_id])).notes?.pullable, false);
+  assert.deepEqual(await port.catalog(), []);
+  await assert.rejects(port.open(local.service_id, source.integration_id), { code: "connector.source_pull.integration_unavailable" });
+  await assert.rejects(port.configure({ integration_id: source.integration_id, values: { url: "https://example.org" } }, () => {}),
+    { code: "host.source.unavailable" });
+
+  assert.throws(() => parsePluginManifest({ ...plugin.manifest, connection_services: [{ ...local, origins: ["https://example.org"] }] }),
+    { code: "plugin.declaration_invalid" });
 });
 
 test("RAC-488 a plugin nothing names is registered and bound the way the built-in ones are", async () => {

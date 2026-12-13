@@ -1,4 +1,4 @@
-import { catalogLabel } from "../integration-declarations.js";
+import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -819,7 +819,7 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
   const { home } = options;
   const requireSource = (registry: IntegrationRegistry, integration_id: string, service_id: string) => {
     const entry = registry.integration(integration_id);
-    if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id) {
+    if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id || !registry.hasSource(service_id)) {
       throw connectorSourcePullErrors.integration_unavailable(`集成 ${integration_id} 不是连接槽所用服务 ${service_id} 的账号来源`);
     }
   };
@@ -828,7 +828,7 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
       const registry = await options.registry();
       return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation } }) => {
         const service = registry.connectionService(service_id);
-        if (!service) return [];
+        if (!service || !setup && !acceptsAccounts(service)) return [];
         const { word } = service;
         return [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category, presentation,
           title: word(title ?? service.declaration.title),
@@ -949,7 +949,8 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
         : new Set<string>();
       return Object.fromEntries(service_ids.map(id => {
         const service = registry.connectionService(id);
-        return [id, { bound: bound.has(id), pullable: pullable.has(id), title: service ? service.word(service.declaration.title) : id }];
+        const available = !!service && acceptsAccounts(service) && pullable.has(id);
+        return [id, { bound: available && bound.has(id), pullable: available, title: service ? service.word(service.declaration.title) : id }];
       }));
     },
   };

@@ -80,7 +80,10 @@ export function integrationDeclarationProblems(manifest: { permissions?: unknown
             || !validSetup(integration.setup, service.origins ?? [], word)) problems.push("setup 必须声明无账号来源的字段、预设和请求地址");
           const permission = isRecord(integration.setup) && isRecord(integration.setup.target) && integration.setup.target.transport === "git" ? "sources:read_repository" : "sources:pull_public_feed";
           if (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission)) problems.push("来源须声明 " + permission);
-        } else if (integration.kind === "source" && service?.auth_kind === "none" && service.auth?.methods?.length === 0) problems.push("无账号来源必须声明 setup");
+        } else if (integration.kind === "source" && service?.auth_kind === "none" && service.auth?.methods?.length === 0
+          && (service.origins !== undefined || service.tenant !== undefined || integration.read_methods !== undefined)) {
+          problems.push("由宿主代发请求的无账号来源必须声明 setup");
+        }
       }
     }
   }

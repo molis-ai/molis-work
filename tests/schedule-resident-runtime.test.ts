@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+import { scriptRssNetwork } from "./fixtures/source-network.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -151,15 +152,18 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(database);
   const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 240_000));
-  const source = (await sources.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+  const preset = listTestFeedSourceCatalog()[0]!;
+  const source = (await sources.register({ kind: "configured", integration_id: "custom-rss", preset_id: preset.id, values: {} })).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>();
-  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
-    init?.signal?.addEventListener("abort", () => aborted.resolve(), { once: true });
+  const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Signals</title><link>https://example.com/</link>
+<item><guid>https://example.com/posts/one</guid><title>One update</title><link>https://example.com/posts/one</link><description>Summary.</description></item></channel></rss>`;
+  scriptRssNetwork(t, new Map([[preset.feed_url, rss]]), [], async (url, _headers, signal) => {
+    assert.equal(url, preset.feed_url);
+    assert.ok(signal);
+    signal.addEventListener("abort", () => aborted.resolve(), { once: true });
     entered.resolve(); await release.promise;
-    return new Response(`<?xml version="1.0"?><rss version="2.0"><channel><title>Signals</title><link>https://example.com/</link>
-<item><guid>https://example.com/posts/one</guid><title>One update</title><link>https://example.com/posts/one</link><description>Summary.</description></item></channel></rss>`,
-    { headers: { "content-type": "application/rss+xml" } });
+    return { status: 200, body: rss };
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };

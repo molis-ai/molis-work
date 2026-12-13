@@ -131,7 +131,9 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 ## 提供无需账号的来源
 
-在 `connection_services` 声明自己的服务，写 `auth_kind: "none"` 和 `auth: { methods: [] }`。在 `integrations` 的 `kind: "source"` 条目上引用它的 `service_id`，用 `setup.fields` 声明输入，用 `setup.presets` 提供可直接选择的条目。Feed 从 `services.sourcePull.connector.catalog()` 取得文字与表单，保存用户原文和 `configure` 返回的规范值。提供方用 `pollingSource({ manifest, normalize, createProvider })` 实现读取，`normalize` 只处理输入格式。
+在 `connection_services` 声明自己的服务，写 `auth_kind: "none"` 和 `auth: { methods: [] }`。在 `integrations` 的 `kind: "source"` 条目上引用它的 `service_id`。只读本地结果的来源不需要 `setup`，见[样例插件](../../examples/plugin-sample/manifest.json)。
+
+需要宿主代发 HTTPS 请求或读取 Git 仓库时，必须声明 `setup`。用 `setup.fields` 声明输入，可用 `setup.presets` 提供预设。Feed 从 `services.sourcePull.connector.catalog()` 取得文字与表单，保存用户原文和 `configure` 返回的规范值。提供方用 `pollingSource({ manifest, normalize, createProvider })` 实现读取，`normalize` 只处理输入格式。
 
 - HTTPS 来源声明 `sources:pull_public_feed`。`setup.target` 的 `transport` 为 `https`，手填地址用 `url_field`，固定地址用 `url_template`。预设与模板的源站必须列在服务的 `origins`。在 `sync` 里调用一次 `control.request(validators?)`，只能传 `etag` 与 `last_modified`。把下次请求需要的状态放进游标。返回 `304` 时保留游标，成功返回空列表。
 - Git 来源声明 `sources:read_repository`。`target` 写 `transport: "git"`、`origin` 和 `repository_field`。安装页告知用户插件能读取其输入的仓库，含本机 Git 有权访问的私有仓库。`await control.snapshot()` 返回当前提交号 `revision` 与 `readText(path)`。Host 运行本机 Git，插件只读这个提交内的普通文件。

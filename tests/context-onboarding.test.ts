@@ -413,6 +413,7 @@ test('failed source read retains input and retry stages exactly one immutable sn
 
 test('Gmail reads only chosen account/time with real MIME body parsing; network requests stay on Gmail',async t=>{
   const dir=await home(t);
+  await startService(dir, "gmail");
   await runWithMolisWorkHome(dir,async()=>{
     const connection=withConnectorConnections(dir,s=>s.createToken({serviceId:'gmail',displayName:'Fixture account',token:'fixture-token',accountLabel:'fixture@example.com'}));
     const calls:string[]=[];

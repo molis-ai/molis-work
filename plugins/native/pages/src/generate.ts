@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -52,10 +51,11 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   let result: PluginModelResult;
   try {
     if (!complete) throw pagesErrors.unavailable("尚未配置写作模型，材料已保留。请配置模型后重试。");
-    const prompt = { prompt_id: "pages.generate-from-materials", data: [
-      `标题：${request.title}\n用户要求：${request.instructions}`,
-      fencedMaterials(request.inputs, randomBytes(8).toString("hex")),
-    ].join("\n\n") };
+    const prompt: PromptCall = {
+      prompt_id: "pages.generate-from-materials",
+      data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
+      materials: { source: "pages.generate-from-materials", title: request.title, inputs: request.inputs },
+    };
     signal?.throwIfAborted();
     result = await complete(prompt);
     signal?.throwIfAborted();

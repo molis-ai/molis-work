@@ -1,3 +1,4 @@
+import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_REQUIREMENTS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { arraySchema as array, objectSchema as object, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./ai.js";
@@ -8,12 +9,12 @@ export const id = { type: "string", minLength: 1, pattern: "\\S" } as const;
 export const version = { type: "integer", minimum: 1 } as const;
 export const body = object({ type: { const: "doc" }, content: array({}), room_checkpoint: { type: "string", maxLength: 160 } }, ["type"]);
 export const goalId = { type: "string", maxLength: 80 } as const;
-export const markdownInput = { type: "string", minLength: 1, description: "Markdown 原文。转换器一次最多读取 1,000,000 个 Unicode 字符" } as const;
+export const markdownInput = { type: "string", minLength: 1, description: "Markdown source. The converter reads up to 1,000,000 Unicode characters in one pass." } as const;
 // What an agent or a workflow writes: Markdown that Pages converts, or a body in Pages' own structure (checked before saving).
 const writeFields = { title: text,
-  body: { ...body, description: "Pages 自己的文档结构（ProseMirror JSON，节点名用 Pages 的：paragraph、heading、bullet_list、ordered_list、list_item、table、table_row、table_header、table_cell 等）；由助理或流程写正文时优先用 markdown" },
+  body: { ...body, description: "Native Pages document in ProseMirror JSON. Use Pages nodes such as paragraph, heading, bullet_list, ordered_list, list_item, table, table_row, table_header and table_cell. Prefer markdown for assistant and workflow input." },
   folder_id: text, starred: { type: "boolean" }, goal_id: goalId,
-  markdown: { ...markdownInput, description: `${markdownInput.description}。支持标题、列表、表格、引用和代码块。与 body 只给一个` } } as const;
+  markdown: { ...markdownInput, description: `${markdownInput.description} Supports headings, lists, tables, quotes and code blocks. Provide either this field or body.` } } as const;
 export const createInput = object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []);
 export type PagesCreate = InferActionInput<typeof createInput>;
 export type NewDocument = Omit<PagesCreate, "request_id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
@@ -42,7 +43,11 @@ export const importDocumentsInput = object({ ...requestIdentity, documents: { ..
 export type PagesImportDocuments = InferActionInput<typeof importDocumentsInput>;
 
 export const snapshot = object({ entry_plugin_uuid: { type: "string", pattern: UUID_PATTERN }, entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
-export const generateInput = object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: text, instructions: { type: "string", minLength: 1, pattern: "\\S" } });
+export const generateInput = {
+  ...object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: text,
+    instructions: text, mode: DOCUMENT_GENERATION_MODE }, ["request_id", "request_hash", "inputs", "title", "instructions"]),
+  anyOf: DOCUMENT_GENERATION_REQUIREMENTS,
+} as const;
 export type PagesGenerate = InferActionInput<typeof generateInput>;
 
 export const aiInput = object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" },
@@ -57,8 +62,8 @@ export const appendCommentInput = object({ page_id: commentId, thread_id: commen
 export type AppendPagesComment = InferActionInput<typeof appendCommentInput>;
 
 const position = { type: "integer", minimum: 0 } as const;
-const landingFields = { id, expected_version: { type: "integer", minimum: 1, description: "落点所属的文档版本；文档在此之后被改过时，文字改放到文末，不覆盖别人的改动" }, anchor: position, head: position,
-  text: { type: "string", minLength: 1, description: "要放进文档的纯文字，一行一段" } } as const;
+const landingFields = { id, expected_version: { type: "integer", minimum: 1, description: "Version at the landing point. If the document has since changed, append the text at the end to preserve other edits." }, anchor: position, head: position,
+  text: { type: "string", minLength: 1, description: "Plain text to insert, one paragraph per line." } } as const;
 /** Only for a quote: what the text came from, written under it. */
 const source = object({ title: { type: "string", minLength: 1 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
 export const landingInput = object(landingFields);

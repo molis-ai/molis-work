@@ -182,7 +182,7 @@ test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, ge
   await f.service.invoke(f.caller, offer.action, offer.input);
   await f.service.invoke(f.caller, offer.action, offer.input);
   assert.equal(calls, 1);
-  assert.match(prompt, /END_A/); assert.match(prompt, /END_B/); assert.doesNotMatch(JSON.parse(prompt).data, /"truncated"/);
+  assert.match(prompt, /END_A/); assert.match(prompt, /END_B/); assert.doesNotMatch(prompt, /"truncated"/);
   const generated = f.pages.list().find(record => record.id !== a.id && record.id !== b.id)!;
   const text = (await f.bound.invoke(pagesContentActions.read, { item_id: generated.id })).body;
   assert.doesNotMatch(text, /已截断的节选/);

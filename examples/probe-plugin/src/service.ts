@@ -12,6 +12,9 @@ export const service = {
     capabilities: [{ label: { key: "probe.read" }, fulfillment: "live" }],
   }],
   integrations: [
+    { integration_id: "probe-document", service_id: "probe", kind: "document_import", document_source: "probe-doc", connection_methods: ["token"] },
+    { integration_id: "probe-mail", service_id: "probe", kind: "recent_mail" },
+    { integration_id: "probe-page", kind: "site_reader", hosts: ["probe.example.org"] },
     { integration_id: "probe-notes", service_id: "probe-public", kind: "source",
       setup: { fields: [{ key: "address", label: { key: "probe.address" }, editable: true }],
         presets: [{ id: "notes", label: { key: "probe.public" }, values: { address: "https://probe.example.org/notes" } }],
@@ -23,6 +26,20 @@ export const service = {
 
 export function serviceCalls(manifest: PluginManifest): PluginContribution {
   return {
+    documents: { "probe-document": { async read({ url }, control) {
+      const response = await control.account!.request({ url: "https://probe.example.org/document" });
+      return { title: "Note", content: response.body, source_url: url, source_id: "note", format: "text", warnings: [] };
+    } } },
+    recent_mail: { "probe-mail": { async read({ days }, control) {
+      const response = await control.account!.request({ url: "https://probe.example.org/mail?days=" + days });
+      return [{ path: "message.md", text: response.body }];
+    } } },
+    site_readers: { "probe-page": { async read(source, page, ports) {
+      const more = await ports.fetch("https://probe.example.org/more");
+      const decode = new TextDecoder();
+      return { source_url: source, status: page.status, provider: "probe", extractor: "probe", text: decode.decode(page.data) + decode.decode(more.data),
+        coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+    } } },
     sources: {
       "probe-notes": pollingSource({ manifest, createProvider: () => ({
         type: "notes",

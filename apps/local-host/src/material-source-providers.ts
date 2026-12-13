@@ -1,6 +1,5 @@
-import { materialSiteFor } from "./builtin-drivers.js";
-import type { MaterialSiteDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { DEFAULT_SOURCE_BYTES, decodeMaterialHTMLEntities, fetchMaterialPublicBytes, materialHTMLArticle, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
+import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 import { extractHomeMaterial } from "./material-home.js";
 import { extractUploadedMaterial, type UploadedMaterial, type MaterialUploadOptions } from "./material-upload.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,8 +14,9 @@ export interface MaterialSourceOptions extends MaterialUploadOptions {
   allowed_hosts?: readonly string[];
   /** URL supplied by the Host after checking the direct caller and gesture. */
   pastedLink?: string;
+  home?: string;
+  partitionId?: string;
   /** Dependency seams for offline parser/adapter regressions; HTTP routes never bind these fields. */
-  siteFor?: (url: URL) => MaterialSiteDriver | undefined;
   fetch?: (url: string, options?: MaterialPublicFetchOptions) => Promise<MaterialPublicResponse>;
   extractMaterial?: (upload: MaterialUpload, options?: MaterialUploadOptions) => Promise<UploadedMaterial>;
 }
@@ -30,11 +30,6 @@ function acceptLanguageHeader(tag: string): string {
 }
 function pageHeaders(locale: string): Record<string, string> {
   return { "accept-language": acceptLanguageHeader(locale), accept: "text/html,application/xhtml+xml,text/markdown,text/plain,application/json,application/pdf,*/*;q=0.8" };
-}
-function publicHttps(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  // A value that is not a public https address is not an address to fetch.
-  try { const url = validateMaterialPublicURL(value.startsWith("//") ? `https:${value}` : value); return url.protocol === "https:" ? url.href : null; } catch { return null; }
 }
 function checkAborted(options: MaterialSourceOptions): void { if (options.signal?.aborted) throw materialSourceErrors.cancelled("来源提取已取消"); }
 function isSourceControlFailure(error: unknown): boolean {
@@ -50,10 +45,6 @@ function isSourceControlFailure(error: unknown): boolean {
     || code === "material.source.domain_not_allowed"
     || code === "material.source.cancelled";
 }
-function rethrowSourceControlFailure(error: unknown, options: MaterialSourceOptions): void {
-  checkAborted(options);
-  if (isSourceControlFailure(error)) throw error;
-}
 function coverage(issues: string[], sufficient: boolean): UploadedMaterial["coverage"] { return { status: !sufficient ? "insufficient" : issues.length ? "partial" : "sufficient", processed_pages: 1, total_pages: 1, issues }; }
 function fetcher(options: MaterialSourceOptions) {
   return async (url: string, request: MaterialPublicFetchOptions) => {
@@ -64,27 +55,54 @@ function fetcher(options: MaterialSourceOptions) {
 export async function readMaterialSource(source: string, options: MaterialSourceOptions = {}): Promise<MaterialSourceContent> {
   checkAborted(options);
   const url = validateMaterialPublicURL(source, options.pastedLink === source);
-  const driver = (options.siteFor ?? materialSiteFor)(url);
-  const fetch = fetcher(options);
   const locale = sourceLocale();
-  const headers = { ...pageHeaders(locale), ...driver?.headers };
-  const response = await fetch(source, { maxBytes: DEFAULT_SOURCE_BYTES, headers, signal: options.signal, pastedLink: options.pastedLink });
-  if (driver) {
-    const material = await driver.read(source, response, {
-      locale: webLanguage(locale)?.intl ?? locale,
-      fetch: (target, request) => fetch(target, { maxBytes: request.maxBytes ?? DEFAULT_SOURCE_BYTES,
-        headers: { ...headers, ...request.headers }, signal: options.signal }),
-      extract: material => (options.extractMaterial ?? extractUploadedMaterial)({
-        file_name: material.file_name, data_base64: Buffer.from(material.bytes).toString("base64"),
-      }, options),
-      publicHttps, decodeEntities: decodeMaterialHTMLEntities,
-      text: (key, args) => readWorkbenchText(key, locale, args),
-      errorMessage: error => localizeWebErrorMessage(error, "common.error.internal"),
-      checkAborted: () => checkAborted(options),
-      rethrowControlFailure: error => rethrowSourceControlFailure(error, options),
-    });
-    checkAborted(options);
-    return material;
+  const headers = pageHeaders(locale);
+  const response = await fetcher(options)(source, { maxBytes: DEFAULT_SOURCE_BYTES, headers, signal: options.signal, pastedLink: options.pastedLink });
+  checkAborted(options);
+  const registry = options.home && !response.privateAddress ? await homeIntegrationRegistry(options.home) : undefined;
+  const site = registry?.siteReader(url.hostname, options.partitionId);
+  if (site) {
+    // The first Host refusal ends this read, even if the worker catches it or keeps a port.
+    const stop = new AbortController();
+    const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+    const current = () => { checkAborted(options); signal.throwIfAborted(); site.current(); };
+    const beforeEffect = async () => {
+      try { current(); await options.beforeEffect?.(); current(); }
+      catch (error) { stop.abort(error); throw error; }
+    };
+    async function effect<T>(run: () => Promise<T>) {
+      await beforeEffect();
+      try { const value = await run(); current(); return value; }
+      catch (error) {
+        if (isSourceControlFailure(error)) stop.abort(error);
+        current();
+        if (error instanceof ActionError) throw error;
+        throw new Error(localizeWebErrorMessage(error, "common.error.internal"));
+      }
+    }
+    try {
+      await beforeEffect();
+      const material = await site.reader.read(source, response, {
+        locale: webLanguage(locale)?.intl ?? locale, signal,
+        fetch: (target, request) => effect(() => (options.fetch ?? fetchMaterialPublicBytes)(target, {
+          maxBytes: request?.maxBytes ?? DEFAULT_SOURCE_BYTES, headers: { ...headers, ...request?.headers },
+          allowedHosts: options.allowed_hosts, signal, beforeDispatch: beforeEffect,
+        })),
+        extract: material => effect(() => {
+          site.current("materials:read");
+          return (options.extractMaterial ?? extractUploadedMaterial)({
+            file_name: material.file_name, data_base64: Buffer.from(material.bytes).toString("base64"),
+          }, { signal, beforeEffect: async () => { await beforeEffect(); site.current("materials:read"); } });
+        }),
+        text: (key, args) => readWorkbenchText(key, locale, args),
+      });
+      await beforeEffect();
+      if (material && typeof material.text === "string" && material.coverage) return material;
+    } catch (error) {
+      current();
+      if (error instanceof ActionError && error.code.startsWith("material.source.")) throw error;
+      // An unavailable reader leaves the already fetched article to the ordinary parser.
+    } finally { stop.abort(); }
   }
   const material = { source_url: source, status: response.status, provider: "article" };
   const mime = response.type.split(";", 1)[0]!.trim().toLowerCase();

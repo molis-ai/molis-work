@@ -89,7 +89,16 @@ async function serviceCalls(registry, partition) {
   const poll = await source.connector_driver.poll({ cursor: null, intent: {} }, control);
   const provider = registry.webSearchProviders(partition).find(item => item.id === "probe");
   const search = await (await provider.resolve()).search({ query: "notes", count: 1 }, control);
-  return { owner: registry.connectionService("probe")?.owner, cursor: poll.cursor_after, title: search.results[0].title };
+  const account = { async request({ url }) { return { status: 200, body: new URL(url).pathname + new URL(url).search, authenticated: true, headers: {} }; } };
+  const url = "https://probe.example.org/note";
+  const document = await registry.accountRead("documents", "probe-document", partition).reader.read({ url }, { ...control, account });
+  const messages = await registry.accountRead("recent_mail", "probe-mail", partition).reader.read({ days: 7 }, { ...control, account });
+  const response = (final_url, text) => ({ final_url, data: new TextEncoder().encode(text), status: 200, type: "text/plain" });
+  const page = await registry.siteReader("probe.example.org", partition).reader.read(url, response(url, "Note"), {
+    signal: control.signal, async fetch(target) { return response(target, new URL(target).pathname); },
+  });
+  return { owner: registry.connectionService("probe")?.owner, cursor: poll.cursor_after, title: search.results[0].title,
+    document: document.content, mail: messages[0].text, page: page.text };
 }
 
 async function walk() {

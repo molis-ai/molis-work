@@ -1,6 +1,10 @@
 import { pageText } from "./fixtures/page-text.js";
-import { integrationDriverDirectory } from "../apps/local-host/src/builtin-drivers.js";
-import { runWithLocale } from "../apps/local-host/src/web-locale.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { startFixture, startService } from "./fixtures/integration-plugins.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";
@@ -11,24 +15,36 @@ import { isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platfor
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import { gzipSync, brotliCompressSync, deflateSync } from "node:zlib";
-import { readMaterialSource, type MaterialSourceOptions } from "../apps/local-host/src/material-source-providers.js";
-import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/src/material-source-reader.js";
+import { readMaterialSource as readSource, type MaterialSourceOptions } from "../apps/local-host/dist/material-source-providers.js";
+import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/dist/material-source-reader.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { type UploadedMaterial } from "../apps/local-host/src/material-upload.js";
+import { type UploadedMaterial } from "../apps/local-host/dist/material-upload.js";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
+const home = mkdtempSync(join(tmpdir(), "material-reader-"));
+test.before(async () => { await startService(home, "rss"); });
+test.after(() => rmSync(home, { recursive: true, force: true }));
+const readMaterialSource = (url: string, options?: MaterialSourceOptions) => readSource(url, { home, ...options });
 const page = (url: string, body: string, type = "text/html"): MaterialPublicResponse => ({ data: Buffer.from(body), type, final_url: url, status: 200 });
 const material = (text: string): UploadedMaterial => ({ text, file_name: "source.png", extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
 const noteHTML = (id: string, note: Record<string, unknown>) => `<script>window.__INITIAL_STATE__=${JSON.stringify({ note: { noteDetailMap: { [id]: { note } } } })};</script>`;
 
 test("a new integration's declared site reader handles its own page through the public material transport", async () => {
   const source = "https://archive.example/story", body = "A new site's material";
-  const directory = integrationDriverDirectory([{ material_sites: { archive: {
-    matches: url => url.origin === new URL(source).origin,
-    read: async (url, page) => ({ source_url: url, provider: "archive", extractor: "story", text: new TextDecoder().decode(page.data),
-      coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }),
-  } } }]);
-  const result = await readMaterialSource(source, { siteFor: directory.materialSiteFor, fetch: async target => page(target, body, "application/example") });
+  const registry = await homeIntegrationRegistry(home);
+  await startFixture(registry, {
+    manifest: {
+      plugin_uuid: "1cecb0f9-a415-4279-af08-53354c613512", name: "Archive", publisher: { publisher_id: "io.example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [{ permission: "materials:fetch", reason: "Read a story" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      integrations: [{ integration_id: "archive", kind: "site_reader", hosts: ["archive.example"] }],
+    },
+    async start() { return { site_readers: { archive: {
+      read: async (url, page) => ({ source_url: url, provider: "archive", extractor: "story", text: new TextDecoder().decode(page.data),
+        coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }),
+    } } }; },
+  });
+  const result = await readMaterialSource(source, { fetch: async target => page(target, body, "application/example") });
   assert.equal(result.provider, "archive");
   assert.equal(result.text, body);
   assert.equal(result.source_url, source);

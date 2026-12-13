@@ -47,7 +47,9 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       source.error = sessions?.notice;
       const titles: Record<string, string> = sessions?.titles ?? {};
       const input = sessions ?? await (ports.readSource ?? readContextSource)(home, source, signal);
+      const current = "current" in input ? input.current : undefined;
       signal.throwIfAborted();
+      current?.();
       const reusedByPath = new Map((source.reused_references ?? []).map(r => [r.path, r]));
       const reading = source.reading?.total === input.files.length
         ? source.reading
@@ -55,6 +57,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       const counted = Boolean(source.files?.length);
       const sizeOf = async (file: ImportFile) => { if (counted) return stagedSize(file); const size = file.bytes?.length ?? 0; bytes.total += size; return size; };
       for (const file of input.files.slice(0, reading.done)) bytes.done += await sizeOf(file);
+      current?.();
       source.reading = reading; save();
       // The checkpoint is written every 100 files or every second, whichever comes first: the row holds every reference so far, so a
       // write per file would cost the square of the file count. A restart reads those few files again, which staging makes cheap.
@@ -68,6 +71,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
         if (canReuse && prevRef) {
           reading.references.push(prevRef);
         } else {
+          current?.();
           const read = await prepareContextDocument(home, journey.id, source.kind, file, signal, journey.secret_decisions);
           const session = source.kind === "sessions" ? sessionKeyOf(file.path) : null;
           if ("reference" in read && session) Object.assign(read.reference, { session_key: session, title: titles[file.path] ?? read.reference.title });
@@ -75,9 +79,10 @@ export async function readContextMaterials(home: string, journey: ContextJourney
           else if ("secret_hold" in read) (reading.held_secrets ??= []).push(read.secret_hold);
           else if ("issue" in read) reading.issues.push(read.issue);
         }
-        bytes.done += await sizeOf(file); reading.done++;
+        bytes.done += await sizeOf(file); current?.(); reading.done++;
         if (reading.done % 100 === 0 || Date.now() - saved >= 1000) { save(); saved = Date.now(); }
       }
+      current?.();
       source.references = source === sessionSource && source.error && !reading.references.length ? undefined : reading.references;
       source.issues = reading.issues;
       source.skipped = reading.issues.length;
@@ -91,6 +96,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       assertCurrent();
       // The disk is full: the whole round stops at this file, and 继续整理 goes on from it.
       if (diskFull(error)) throw new Error("磁盘空间不足，已读取的材料仍在。腾出空间后点「继续整理」，会从这份文件接着读。");
+      if (source.kind === "mail") source.reading = undefined;
       source.error = sessionReadRefusal(error) ?? (error instanceof Error ? error.message : "读取失败，请重试");
     }
     save();

@@ -19,7 +19,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const project = await home.createProject("Catalog consumers", ["feed", "inbox"].map(builtinPluginUuid));
   const client = typedActionClient(home.host.actionClient(project.reference));
   const service = "team-notebook", document = "notebook-page";
-  const base = integrationPackage(undefined, { serviceId: service }).payload.manifest;
+  const base = integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest;
   // A single installation supplies more services than fit on the old Feed options list.
   const otherServiceIds = Array.from({ length: 70 }, (_, index) => `notebook-${index}`);
   const manifest = { ...base, connection_services: [
@@ -61,7 +61,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const path = `/projects/${project.project_id}/api/artifacts/import`;
   const { offered } = await home.web.get<{ offered: ArtifactDocumentSourceOffer[] }>(path + "/sources");
   assert.deepEqual(offered.find(row => row.source === document), { source: document, service_id: service, plugin_id: manifest.plugin_uuid, label_ref: offer!.label_ref });
-  // This fixture declares an import but supplies no Host document reader. The request reaches driver selection.
+  // A reader returning no document cannot cause the Host to save one.
   await assert.rejects(home.web.post(path, { source: document, url: "https://example.com/page" }), { code: "artifacts.document.driver_unavailable" });
   await assert.rejects(home.web.post(path, { source: "undeclared", url: "https://example.com/page" }), { code: "artifacts.document.source_invalid" });
 

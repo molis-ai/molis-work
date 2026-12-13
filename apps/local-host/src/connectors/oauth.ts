@@ -20,7 +20,6 @@ import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDecla
 import { listArg, NO_FAVICON_LINK, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
-import { builtinMailboxDrivers, mailboxDriver } from "../builtin-drivers.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
 import { HomeServices } from "./service-records.js";
 import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
@@ -903,9 +902,18 @@ export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork 
 // ---------------------------------------------------------------------------
 
 /** User-facing expiry notice naming whichever mailbox provider the journey selected. */
-export function expiredMailOAuthMessage(journey: Pick<ContextJourney, "sources">): string {
+export function selectedMailbox(home: string, source?: ContextJourney["sources"][number]) {
+  const boxes = syncIntegrationRegistry(home)?.mailboxes() ?? [];
+  if (source?.service_id) return boxes.find(box => box.service_id === source.service_id);
+  const rows = withConnectorConnections(home, store => store.list(), true) ?? [];
+  const matches = boxes.filter(box => rows.some(row => row.service_id === box.service_id
+    && (source?.connection_id ? row.connection_id === source.connection_id : row.enabled && !row.disconnected_at)));
+  return matches.length === 1 ? matches[0] : !source?.connection_id && boxes.length === 1 ? boxes[0] : undefined;
+}
+
+export function expiredMailOAuthMessage(home: string, journey: Pick<ContextJourney, "sources">): string {
   const mailSource = journey.sources.find(source => source.kind === "mail");
-  const driver = (mailSource?.service_id ? mailboxDriver(mailSource.service_id) : undefined) ?? builtinMailboxDrivers()[0];
+  const driver = selectedMailbox(home, mailSource);
   const account = driver?.account_title ?? "邮箱账号";
   const title = driver?.title ?? "邮箱";
   return `${account} 授权已过期，已选材料仍在。请重新连接，或跳过 ${title}。`;
@@ -984,7 +992,7 @@ export function expiredOAuthReturn(home: string, state: string): OAuthReturn | u
     if (!journey || (journey.oauth_expires_at ?? 0) > Date.now()) return undefined;
     journey.auto_start = false;
     journey.oauth_status = "failed";
-    journey.error = expiredMailOAuthMessage(journey);
+    journey.error = expiredMailOAuthMessage(home, journey);
     store.save(journey);
     return { onboarding: { id: journey.id } };
   });

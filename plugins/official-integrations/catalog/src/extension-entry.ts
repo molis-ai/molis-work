@@ -8,6 +8,9 @@ import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { gmailRecentMail } from "./services/gmail/recent-mail.js";
+import { catalogDocuments } from "./document-import.js";
+import { siteReaders } from "./material-sites/index.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
@@ -120,7 +123,7 @@ const UUID_TO_CATALOG_ID = new Map<string, string>(
 export function createOfficialIntegration(pluginUuid: string, manifest: PluginManifest): PluginDefinition {
   if (pluginUuid === RSS_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
-      return { sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { site_readers: siteReaders, sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     } });
   }
 
@@ -147,6 +150,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     return definePlugin({ manifest, async start() {
       return {
         accounts: { gmail: gmailAccountReader },
+        recent_mail: { "gmail-recent": gmailRecentMail },
         presentSource: presentGmail,
         sources: { gmail: pollingSource({
           manifest,
@@ -174,6 +178,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     const web_search = catalogWebSearchDrivers(connectorId);
     return {
       accounts: catalogAccounts(connectorId, manifest),
+      documents: catalogDocuments(manifest),
       ...(web_search ? { web_search } : {}),
       ...(source ? { sources: { [source.integration_id]: pollingSource({
         manifest,

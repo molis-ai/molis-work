@@ -1,5 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MaterialSiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 
 export const siteErrors = defineErrorCodes("material.source", {
@@ -20,7 +20,7 @@ export function firstString(value: Record<string, unknown>, keys: string[]): str
 export function domain(host: string, base: string): boolean { return host === base || host.endsWith(`.${base}`); }
 export function safeReferer(value: string): string { const url = new URL(value); url.search = ""; url.hash = ""; return url.href; }
 
-export function pageHtml(response: MaterialSiteResponse): string {
+export function pageHtml(response: SiteResponse): string {
   if (!/text\/html|application\/xhtml\+xml/iu.test(response.type)) throw materialSourceErrors.unsupported("来源没有返回公开网页");
   return new TextDecoder().decode(response.data);
 }
@@ -45,4 +45,10 @@ export function materialSourceEmbeddedJSON(html: string, name: string): unknown 
   }
   // A page whose embedded state does not parse has no state to read; the caller tries the page's other representations.
   try { return JSON.parse(sanitized); } catch { return null; }
+}
+
+export function publicHttps(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const url = URL.parse(value.startsWith("//") ? "https:" + value : value);
+  return url?.protocol === "https:" && !url.username && !url.password ? url.href : null;
 }

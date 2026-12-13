@@ -2,11 +2,11 @@ import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
-import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -395,53 +395,4 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
     oauth.onApi(null);
     assert.equal(oauth.sent.filter(call => call.grant === "refresh_token").length, 1);
   });
-});
-
-test("44C-2 PSD-08 the Host does not start on two integrations that declare the same service's driver or two of a single driver", () => {
-  const documents: DocumentDriver = { read: async () => { throw new Error("not read"); }, refused: () => false };
-  const mailbox: MailboxDriver = { service: "mail-a", title: "Mail", account_title: "Mail account", origin: "https://mail.example.com/", readRecent: async () => [] };
-  const declared: ReadonlyArray<readonly [IntegrationDrivers, RegExp]> = [
-    [{ documents }, /two integrations declare the document driver/u],
-    [{ mailbox }, /two integrations declare the mailbox driver/u],
-  ];
-  for (const [driver, refused] of declared) {
-    assert.doesNotThrow(() => integrationDriverDirectory([{ ...driver }, {}]), "one declaration is taken as it is");
-    assert.throws(() => integrationDriverDirectory([{ ...driver }, { ...driver }]), refused);
-  }
-  const other = integrationDriverDirectory([]);
-  assert.throws(() => other.mailbox(), /no integration declares a mailbox driver/u);
-  // Disjoint document_source drivers coexist and resolve by source; a duplicate document_source throws.
-  const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
-    manifest: {
-      plugin_uuid: pluginId,
-      name: pluginId,
-      publisher: { publisher_id: "test" },
-      entrypoints: [{ deployment: "local", entrypoint: "./e.mjs" }],
-      permissions: [],
-      capabilities: { provides: [] },
-      artifacts: { produces: [], consumes: [] },
-      ui: { contributions: [] },
-      integrations: [{ integration_id: source, kind: "document_import", service_id: source, document_source: source }],
-    },
-    start: async () => ({}),
-  });
-  const docA: DocumentDriver = { read: async () => { throw new Error("a"); }, refused: () => false };
-  const docB: DocumentDriver = { read: async () => { throw new Error("b"); }, refused: () => false };
-  const multiDocs = integrationDriverDirectory([
-    { integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
-    { integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-b")], documents: docB },
-  ]);
-  assert.equal(multiDocs.documentDriver("source-a"), docA);
-  assert.equal(multiDocs.documentDriver("source-b"), docB);
-  assert.equal(multiDocs.documentDriver("source-c"), undefined);
-  assert.throws(() => integrationDriverDirectory([
-    { integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
-    { integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-a")], documents: docB },
-  ]), /two integrations declare the document driver of source-a/u);
-  const mailB: MailboxDriver = { service: "mail-b", title: "Mail B", account_title: "Mail B account", origin: "https://mail-b.example.com/", readRecent: async () => [] };
-  const multiMail = integrationDriverDirectory([{ mailbox: mailB }, { mailbox }]);
-  assert.deepEqual(multiMail.mailboxes().map(driver => driver.service), ["mail-b", "mail-a"], "mailboxes stand in the order they are declared");
-  assert.equal(multiMail.mailboxDriver("mail-a"), mailbox);
-  assert.equal(multiMail.mailboxDriver("mail-b"), mailB);
-  assert.equal(multiMail.mailboxDriver("mail-c"), undefined);
 });

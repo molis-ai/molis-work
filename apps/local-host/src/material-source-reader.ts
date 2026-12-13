@@ -1,8 +1,9 @@
+import { decodeMaterialHTMLEntities } from "@molis-ai/molis-work-plugin-sdk";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
-import type { MaterialSiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
@@ -26,7 +27,7 @@ export interface MaterialPublicFetchOptions {
   /** Exact URL offered by the trusted Host entry, never a plugin option. */
   pastedLink?: string;
 }
-export interface MaterialPublicResponse extends MaterialSiteResponse { data: Buffer }
+export interface MaterialPublicResponse extends SiteResponse { data: Buffer; privateAddress?: boolean }
 export function validateMaterialPublicURL(value: string, pasted = false): URL {
   let url: URL; try { url = new URL(value); } catch { throw materialSourceErrors.invalid_url("来源网址无效"); }
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!pasted && url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("只支持没有登录凭证的公开网页来源");
@@ -123,7 +124,7 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
       if (explicitDocument ? status < 200 || status >= 300 : status !== 200) { response.destroy(); reject(([401, 403, 412, 429].includes(status) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)(`来源返回 ${status}；原链接保留，可以粘贴原文或上传文件继续整理`, { status }, { key: "common.error.material-source-status", args: { status } })); return; }
       const declared = Number(response.headers["content-length"]);
       if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); reject(materialSourceErrors.too_large(`来源超过 ${Math.round(maxBytes / 1024 / 1024)} MB 读取限制`)); return; }
-      void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => resolve({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
+      void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => resolve({ data, ...pasted && isPersonalNetworkAddress(address.address) ? { privateAddress: true } : {}, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
     });
     // No wall clock (decision 88 D8): a remote that never answers is stopped by the caller's signal, which also ends the body read.
     req.on("error", (error: NodeJS.ErrnoException) => {
@@ -133,10 +134,6 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
     });
     req.end();
   });
-}
-export function decodeMaterialHTMLEntities(source: string): string {
-  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-  return source.replace(/&(#(?:x[\da-f]+|\d+)|nbsp|amp|lt|gt|quot|apos);/giu, (whole, token: string) => { if (!token.startsWith("#")) return named[token.toLowerCase()] ?? whole; const code = token[1]?.toLowerCase() === "x" ? parseInt(token.slice(2), 16) : Number(token.slice(1)); return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : ""; });
 }
 export function materialHTMLArticle(html: string): { text: string; title?: string } {
   const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/iu)?.[1];

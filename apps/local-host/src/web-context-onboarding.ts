@@ -1,4 +1,4 @@
-import { builtinMailboxDrivers } from "./builtin-drivers.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { sendLocalWebJson as json } from "./web-http.js";
@@ -31,18 +31,15 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
     try {
       if (req.method === "GET" && url.pathname === prefix) {
         const model = await onboardingTextModel(home, ports.model);
-        const mailboxes = await Promise.all(builtinMailboxDrivers().map(async driver => ({
-          service_id: driver.service,
+        const mailboxes = await Promise.all((await homeIntegrationRegistry(home)).mailboxes().map(async driver => ({
+          service_id: driver.service_id,
           title: driver.title,
           account_title: driver.account_title,
-          configured: await connectorLoginReady(home, driver.service),
-          connections: listConnectorConnectionViews(home, driver.service).filter(row => row.auth_method === "oauth" || row.auth_method === "token"),
+          configured: await connectorLoginReady(home, driver.service_id),
+          connections: listConnectorConnectionViews(home, driver.service_id).filter(row => row.auth_method === "oauth" || row.auth_method === "token"),
         })));
-        const primaryMailbox = mailboxes[0] ?? null;
         json(res, 200, {
           mailboxes,
-          mailbox: primaryMailbox ? { service_id: primaryMailbox.service_id, title: primaryMailbox.title, account_title: primaryMailbox.account_title, configured: primaryMailbox.configured } : null,
-          connections: primaryMailbox?.connections ?? [],
           model: model.runtimeLabel ?? null,
           ai_available: Boolean(model.completeText),
           resume: withContextJourneys(home, store => store.latestIncomplete(url.searchParams.get("project"))),

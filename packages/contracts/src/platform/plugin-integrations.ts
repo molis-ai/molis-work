@@ -48,7 +48,7 @@ export interface IntegrationConnectionGuide {
  * What an integration does with a service's account: a Feed pulls from it, the 成果库 imports a document through it, or the platform's
  * web search (`web_search.query@1`, specs/assistant-service-connections §13.7) asks it when the person made it the default source.
  */
-export const INTEGRATION_KINDS = ["source", "document_import", "web_search"] as const;
+export const INTEGRATION_KINDS = ["source", "document_import", "web_search", "recent_mail", "site_reader"] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
 /**
@@ -413,13 +413,9 @@ export interface SourceSetup<Word = PluginConnectionWord> {
     | { readonly transport: "git"; readonly origin: string; readonly repository_field: string };
 }
 
-/** One thing the plugin does with a service. */
-export interface PluginIntegrationDeclaration {
-  /** Unique across the Home's registry. */
+/** A site reader claims public hostnames. Document and mail readers use a service of their own. */
+export type PluginIntegrationDeclaration = {
   readonly integration_id: string;
-  readonly kind: IntegrationKind;
-  /** Sources and web searches reference a Home service by ID. A document import uses a service declared in this Manifest. */
-  readonly service_id: string;
   /** Only `document_import`: the name of the document source it reads, such as `google-docs`. */
   readonly document_source?: string;
   readonly setup?: SourceSetup;
@@ -435,7 +431,10 @@ export interface PluginIntegrationDeclaration {
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
   /** Only `web_search`: maximum query length in Unicode code points. */
   readonly max_query_characters?: number;
-}
+} & (
+  | { readonly kind: "site_reader"; readonly hosts: readonly string[]; readonly service_id?: never }
+  | { readonly kind: Exclude<IntegrationKind, "site_reader">; readonly service_id: string; readonly hosts?: never }
+);
 
 /**
  * How a source's account reads after a pull, as its plugin says: the label shown for the source, and any other fields the

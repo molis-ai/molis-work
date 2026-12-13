@@ -1,3 +1,4 @@
+import { catalogDocuments } from "./document-import.js";
 import { catalogAccounts } from "./extension-entry.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import type {
@@ -209,6 +210,7 @@ export function createCatalogIntegrationPlugin(input: {
       const web_search = catalogWebSearchDrivers(input.connectorId);
       return {
         accounts: catalogAccounts(input.connectorId, manifest),
+        documents: catalogDocuments(manifest),
         ...(web_search ? { web_search } : {}),
         ...(source ? { sources: { [source.integration_id]: pollingSource({
           manifest, now: input.now,
@@ -235,7 +237,7 @@ export { CatalogLiveError } from "./http.js";
 export type { CatalogFetch } from "./types.js";
 export { readExternalDocument, externalDocumentErrors } from "./document-import.js";
 export type { CatalogWebResult } from "./types.js";
-export type { ExternalDocument, ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
+export type { ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
 
 // The services that came into the catalog's package (D5-07): GitHub, Gmail with its search scopes, and RSS.
 export * from "./services/github/index.js";

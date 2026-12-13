@@ -114,6 +114,9 @@ export interface PluginContribution {
   sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
   web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
+  documents?: Readonly<Record<string, import("./integration-drivers.js").DocumentReader>>;
+  recent_mail?: Readonly<Record<string, import("./integration-drivers.js").RecentMailReader>>;
+  site_readers?: Readonly<Record<string, import("./integration-drivers.js").SiteReader>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
   /** Resolved by the executor. Partition libraries always use the Host's declared adapter. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];

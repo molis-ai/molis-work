@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +13,7 @@ import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-do
 
 test("document import reads only the selected account, preserves provenance and blocks revoked reads", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-document-account-"));
-  await startService(home, "notion");
+  await startService(home, "notion", "board");
   const db = openTestSqlite(":memory:");
   db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('board');");
   createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
@@ -23,14 +24,15 @@ test("document import reads only the selected account, preserves provenance and 
   let revokeAtMetadata = false;
   let beforeSave: (() => void | Promise<void>) | undefined;
   const guardedPorts = { ...ports, beforeSave: () => beforeSave?.() };
-  t.mock.method(globalThis, "fetch", async (url: unknown, init?: RequestInit) => {
+  let reflect = false;
+  oauthNetwork(t, async (url, init) => {
     const auth = new Headers(init?.headers).get("authorization")!; calls.push(auth);
     if (!String(url).endsWith("/markdown")) {
       if (revokeAtMetadata) revoke?.();
       return Response.json({ object: "page", properties: {} });
     }
     revoke?.();
-    return Response.json({ object: "page_markdown", markdown: `Read via ${auth}`, truncated: false, unknown_block_ids: [] });
+    return Response.json({ object: "page_markdown", markdown: reflect ? auth : "Selected account document", truncated: false, unknown_block_ids: [] });
   });
   try {
     await runWithMolisWorkHome(home, async () => {
@@ -46,6 +48,11 @@ test("document import reads only the selected account, preserves provenance and 
       const saved = artifacts.query.getArtifactVersion("board", imported)!;
       assert.equal(saved.metadata.connection_id, b!.connection_id);
       const before = artifacts.query.listArtifacts("board");
+      reflect = true;
+      await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports),
+        error => !String(error).includes("fixture-account-b"));
+      assert.deepEqual(artifacts.query.listArtifacts("board"), before);
+      reflect = false;
       revoke = () => withConnectorConnections(home, store => { store.disconnect(b!.connection_id); });
       await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports), /读取期间连接/u);
       assert.deepEqual(artifacts.query.listArtifacts("board"), before);
@@ -72,4 +79,44 @@ test("document import reads only the selected account, preserves provenance and 
       assert.deepEqual(artifacts.query.listArtifacts("board"), before);
     });
   } finally { db.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("an OAuth document retries the entire read once on a structured refusal and never saves a second refusal", async t => {
+  const { startApiOAuth, completeApiOAuth } = await import("@molis-ai/molis-work-app-local-host");
+  const home = mkdtempSync(join(tmpdir(), "notion-doc-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "notion");
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('personal');");
+  createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
+  const artifacts = new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: () => 1, eventCursor: () => 1 });
+  const ports = { projectId: "personal", actorId: "fixture", ownerActorId: "fixture", routePrefix: "", artifacts };
+  const origin = "http://127.0.0.1:19358";
+  let issued = 0, alwaysRefuse = false;
+  const reads: string[] = [];
+  oauthNetwork(t, (url, init) => {
+    if (url.endsWith("/oauth/token")) {
+      issued++;
+      return Response.json({ access_token: `access-${issued}`, refresh_token: `refresh-${issued}`, workspace_id: "ws", workspace_name: "Acme", bot_id: "bot" });
+    }
+    if (url.endsWith("/users/me")) return Response.json({ object: "user", id: "bot", type: "bot", bot: { workspace_name: "Acme" } });
+    reads.push(new Headers(init.headers).get("authorization")!);
+    if (!url.endsWith("/markdown")) return Response.json({ object: "page", properties: {} });
+    if (alwaysRefuse || issued === 1) return Response.json({}, { status: 401 });
+    return Response.json({ object: "page_markdown", markdown: "Workspace notes", truncated: false, unknown_block_ids: [] });
+  });
+  await runWithMolisWorkHome(home, async () => {
+    const login = await startApiOAuth(home, { serviceId: "notion", origin, displayName: "Acme", clientId: "app", clientSecret: "app-secret" });
+    await completeApiOAuth(home, { origin, callback: "http://localhost:19358/api/settings/connectors/notion/oauth/callback",
+      state: new URL(login.authorization_url).searchParams.get("state")!, code: "approved" });
+    const input = { source: "notion", url: "https://notion.so/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
+    await importLocalArtifactDocument(input, ports);
+    assert.deepEqual(reads, ["Bearer access-1", "Bearer access-1", "Bearer access-2", "Bearer access-2"]);
+    const before = artifacts.query.listArtifacts("personal");
+    alwaysRefuse = true;
+    await assert.rejects(importLocalArtifactDocument(input, ports), { code: "catalog_integration.needs_auth" });
+    assert.equal(issued, 3);
+    assert.deepEqual(artifacts.query.listArtifacts("personal"), before);
+  });
 });

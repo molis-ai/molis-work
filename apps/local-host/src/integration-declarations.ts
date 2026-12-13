@@ -114,8 +114,13 @@ export function catalogLabel(service: RegisteredConnectionService, title = servi
   return { plugin_id: service.owner, label_ref: "key" in ref ? { ...ref, fallback: service.word(title) } : ref };
 }
 
-export interface RegisteredIntegration {
-  readonly declaration: PluginIntegrationDeclaration;
+/** Wildcards include subdomains, never the name itself. Two wildcard suffixes may overlap. */
+export function matchesSite(pattern: string, hostname: string): boolean {
+  return pattern === hostname || pattern.startsWith("*.") && hostname.endsWith(pattern.slice(1));
+}
+
+export interface RegisteredIntegration<K extends IntegrationKind = IntegrationKind> {
+  readonly declaration: PluginIntegrationDeclaration & { readonly kind: K };
   readonly limits?: PluginManifest["limits"];
   readonly plugin_id: string;
 }
@@ -155,9 +160,23 @@ export class IntegrationDeclarations {
     // service); one Manifest writing it twice is the same collision one step earlier.
     const documentSources = new Map<string, string>();
     const searchServices = new Set<string>();
+    const mailServices = new Set<string>();
+    const sites = this.listIntegrations("site_reader").filter(entry => entry.plugin_id !== manifest.plugin_uuid)
+      .flatMap(entry => entry.declaration.hosts.map(host => ({ host, owner: entry.plugin_id })));
     for (const integration of manifest.integrations ?? []) {
       const holder = this.integrations.get(integration.integration_id);
       if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("集成", integration.integration_id, holder.plugin_id);
+      if (integration.kind === "site_reader") {
+        for (const host of integration.hosts) {
+          const held = sites.find(site => matchesSite(site.host, host) || matchesSite(host, site.host));
+          if (held) throw conflict("网站读取", host, held.owner);
+          sites.push({ host, owner: manifest.plugin_uuid });
+        }
+      }
+      if (integration.kind === "recent_mail") {
+        if (mailServices.has(integration.service_id)) throw conflict("最近邮件", integration.service_id, manifest.plugin_uuid);
+        mailServices.add(integration.service_id);
+      }
       // The saved web search source is an account of one service, so it must have one search driver.
       if (integration.kind === "web_search") {
         if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`服务 ${integration.service_id} 在同一个 Manifest 里声明了两个网页搜索集成`);
@@ -251,8 +270,8 @@ export class IntegrationDeclarations {
     return this.presentations.get(id);
   }
 
-  listIntegrations(kind?: IntegrationKind): readonly RegisteredIntegration[] {
-    return [...this.integrations.values()].filter(entry => kind === undefined || entry.declaration.kind === kind);
+  listIntegrations<K extends IntegrationKind = IntegrationKind>(kind?: K): readonly RegisteredIntegration<K>[] {
+    return [...this.integrations.values()].filter((entry): entry is RegisteredIntegration<K> => kind === undefined || entry.declaration.kind === kind);
   }
 }
 

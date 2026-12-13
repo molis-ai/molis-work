@@ -1,3 +1,4 @@
+import { siteReaders } from "../../material-sites/index.js";
 import { providerLocale } from "../../provider-locale.js";
 import type {
   PluginDefinition,
@@ -24,6 +25,8 @@ export const rssIntegrationManifest = {
     capabilities: [{ label: { key: "rss.directory.summary" }, fulfillment: "live" }],
   }],
   integrations: [
+    { integration_id: "bilibili", kind: "site_reader", hosts: ["b23.tv", "bilibili.com", "*.bilibili.com"] },
+    { integration_id: "xiaohongshu", kind: "site_reader", hosts: ["xiaohongshu.com", "*.xiaohongshu.com"] },
     { integration_id: "custom-rss", kind: "source", service_id: "rss", title: { key: "rss.source.title" }, presentation: "rss-http",
       setup: { fields: [{ key: "feed_url", label: { key: "rss.source.address" }, editable: true }], presets, target: { transport: "https", url_field: "feed_url" } } },
     { integration_id: "youtube-channel", kind: "source", service_id: "rss", title: { key: "rss.channel.title" },
@@ -35,6 +38,8 @@ export const rssIntegrationManifest = {
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
+    { permission: "materials:fetch", reason: "读取公开视频字幕和笔记中的图片", reason_text: { key: "rss.permission.pages.reason" } },
+    { permission: "materials:read", reason: "从公开笔记中的图片提取文字", reason_text: { key: "rss.permission.images.reason" } },
     { permission: "sources:pull_public_feed", reason: "读取你选择的公开 RSS 订阅地址", reason_text: { key: "rss.permission.network.reason" } },
   ],
   capabilities: {
@@ -48,7 +53,7 @@ export function createRssIntegrationPlugin() {
   const definition: PluginDefinition = definePlugin({
     manifest: rssIntegrationManifest,
     async start() {
-      return { sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     },
   });
   return {

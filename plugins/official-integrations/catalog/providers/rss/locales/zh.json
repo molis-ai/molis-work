@@ -5,6 +5,8 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "读取你订阅的公开 RSS 与 Atom 源更新。",
+    "rss.permission.pages.reason": "读取公开视频字幕和笔记中的图片",
+    "rss.permission.images.reason": "从公开笔记中的图片提取文字",
     "rss.permission.network.reason": "读取你选择的公开 RSS 订阅地址",
     "rss.limitation.solidot": "中文科技资讯公开 RSS",
     "rss.limitation.ithome": "中文科技资讯公开 RSS",

@@ -415,12 +415,14 @@ test('Gmail reads only chosen account/time with real MIME body parsing; network 
   const dir=await home(t);
   await runWithMolisWorkHome(dir,async()=>{
     const connection=withConnectorConnections(dir,s=>s.createToken({serviceId:'gmail',displayName:'Fixture account',token:'fixture-token',accountLabel:'fixture@example.com'}));
+    await startService(dir, 'gmail');
     const calls:string[]=[];
-    const result=await readOnboardingMail(dir,{kind:'mail',service_id:'gmail',selected:true,connection_id:connection.connection_id,days:7},async(input,init)=>{
-      const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal((init!.headers as Record<string,string>).Authorization,'Bearer fixture-token');
+    oauthNetwork(t,async(input,init)=>{
+      const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal(new Headers(init.headers).get('authorization'),'Bearer fixture-token');
       if(url.pathname.endsWith('/messages')){assert.equal(url.searchParams.get('q'),'newer_than:7d -in:spam -in:trash');assert.equal(url.searchParams.get('maxResults'),'20');return Response.json({messages:[{id:'abc123'}]});}
       assert.equal(url.searchParams.get('format'),'full');return Response.json({payload:{mimeType:'multipart/mixed',headers:[{name:'Subject',value:'Launch details'}],parts:[{mimeType:'text/plain',body:{data:Buffer.from('Real full body content').toString('base64url')}},{mimeType:'text/plain',filename:'secret.txt',body:{data:Buffer.from('Attachment excluded').toString('base64url')}}]}});
     });
+    const result=await readOnboardingMail(dir,{kind:'mail',service_id:'gmail',selected:true,connection_id:connection.connection_id,days:7});
     assert.equal(calls.length,2);const body=result.files[0]!.bytes!.toString();assert.match(body,/Real full body content/);assert.doesNotMatch(body,/Attachment excluded/);
   });
 });
@@ -460,8 +462,6 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
       if (mode === "disconnect") { entered.resolve(); await release.promise; }
       return Response.json({ payload: { mimeType: "text/plain", body: { data: Buffer.from("Selected account mail").toString("base64url") } } });
     };
-    t.mock.method(globalThis, "fetch", transport);
-    // The generic flow's authorization and renewal leave by `sendPublicHttps` (W5-11 slice 4); the Gmail reads use `transport`.
     oauthNetwork(t, asOAuthAnswer(transport));
     const authorize = async (account: string) => {
       const begun = await served.web.post<{ authorization_url: string; connection_id: string }>("/api/settings/connectors/methods/oauth/start",
@@ -475,20 +475,20 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
     if (mode === "expired") runWithMolisWorkHome(dir, () => createFileSecretStore().put(b.expires_ref!, "1"));
     const source = { kind: "mail" as const, service_id: "gmail", selected: true, connection_id: b.connection_id, days: 7 as const };
     if (mode === "disconnect") {
-      const pending = readOnboardingMail(dir, source, transport);
+      const pending = readOnboardingMail(dir, source);
       await entered.promise;
       withConnectorConnections(dir, store => store.disconnect(b.connection_id));
       release.resolve();
       await assert.rejects(pending, /连接已改变|断开/);
       assert.equal(gmail.length, 2, "the second message was never requested");
-      await assert.rejects(readOnboardingMail(dir, source, transport), /连接|断开/);
+      await assert.rejects(readOnboardingMail(dir, source), /连接|断开/);
       assert.equal(gmail.length, 2);
     } else if (mode === "401-repeated") {
-      await assert.rejects(readOnboardingMail(dir, source, transport), /无读取权限/);
+      await assert.rejects(readOnboardingMail(dir, source), /无读取权限/);
       assert.deepEqual(refreshes, ["b"]);
       assert.equal(gmail.length, 2, "a second 401 is surfaced rather than refreshed again");
     } else {
-      const read = await readOnboardingMail(dir, source, transport);
+      const read = await readOnboardingMail(dir, source);
       assert.equal(read.name, "Gmail · b@example.test");
       assert.match(read.files[0]!.bytes!.toString(), /Selected account mail/);
       assert.deepEqual(refreshes, ["b"]);

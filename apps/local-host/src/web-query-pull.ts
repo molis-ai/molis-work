@@ -65,7 +65,7 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
   for (const result of found.results.slice(0, request.read_pages)) {
     let page: MaterialSourceContent;
     try {
-      page = await readMaterialSource(result.url, { signal: run.signal, beforeEffect: () => run.beforeEffect() });
+      page = await readMaterialSource(result.url, { home, partitionId: ports.partitionId, signal: run.signal, beforeEffect: () => run.beforeEffect() });
     } catch (error) {
       run.current(); run.signal.throwIfAborted();
       if (!pageRefusal(error)) throw error;

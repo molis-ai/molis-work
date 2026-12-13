@@ -369,7 +369,9 @@ function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<P
   return { url, method: toGet ? 'GET' : hop.method, headers, ...(toGet || hop.body === undefined ? {} : { body: hop.body }) };
 }
 
-export async function sendPublicHttps(request: PublicHttpsRequest): Promise<PublicHttpsResponse> {
+// L5-16: the Host chooses the buffer for the operation. Slots and OAuth retain the S-57 ceiling.
+export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "document_import" | "recent_mail"): Promise<PublicHttpsResponse> {
+  const limit = reader === "document_import" ? 2 * 1024 * 1024 : reader === "recent_mail" ? 3 * 4_000_000 : MAX_BODY;
   const { url, method, body, signal, failure } = request;
   const outcome = new Outcome();
   const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail, outcome.of(reason));
@@ -390,7 +392,11 @@ export async function sendPublicHttps(request: PublicHttpsRequest): Promise<Publ
   try {
     const response = await follow({ url, method, headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
     const encoding = String(response.headers['content-encoding'] ?? '');
-    const data = await Promise.race([readEncodedBody(response, encoding, MAX_BODY, {
+    if (reader && Number(response.headers['content-length']) > limit) {
+      response.destroy();
+      throw problem('too_large', 'Response exceeds the reader limit');
+    }
+    const data = await Promise.race([readEncodedBody(response, encoding, limit, {
       tooLarge: decoded => problem('too_large', decoded ? '网站返回的内容解压后太大（超过 1MB）' : '网站返回的内容太大（超过 1MB）'),
       unsupported: name => problem('read', `网站返回的内容用了读不了的压缩格式（${name}）`),
       invalid: message => problem('read', '网站返回的压缩内容解不开：' + message),
@@ -400,7 +406,9 @@ export async function sendPublicHttps(request: PublicHttpsRequest): Promise<Publ
     // What comes back is the decoded text: the headers that described the encoded bytes no longer do.
     const { 'content-encoding': _encoding, 'content-length': _length, ...decodedHeaders } = response.headers;
     const encoded = encoding.trim() !== '' && encoding.trim().toLowerCase() !== 'identity';
-    return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: data.toString('utf8') };
+    const text = reader === "document_import" ? new TextDecoder("utf-8", { fatal: true }).decode(data) : data.toString('utf8');
+    if (reader === "recent_mail" && text.length > 4_000_000) throw problem('too_large', 'Response exceeds the reader limit');
+    return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: text };
   } finally { signal.removeEventListener('abort', abort); }
 }
 

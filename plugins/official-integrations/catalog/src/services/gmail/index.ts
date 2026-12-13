@@ -1,3 +1,4 @@
+import { gmailRecentMail } from "./recent-mail.js";
 import { gmailAccountReader } from "../../extension-entry.js";
 import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
@@ -71,7 +72,8 @@ export const gmailIntegrationManifest = {
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
   }],
-  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail" }],
+  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail" },
+    { integration_id: "gmail-recent", kind: "recent_mail", service_id: "gmail" }],
 } as const satisfies PluginManifest;
 
 export function createGmailIntegrationPlugin(input: {
@@ -85,6 +87,7 @@ export function createGmailIntegrationPlugin(input: {
     async start(context) {
       return {
         accounts: { gmail: gmailAccountReader },
+        recent_mail: { "gmail-recent": gmailRecentMail },
         presentSource: gmailSourcePresentation,
         sources: { gmail: pollingSource({
           manifest, now: input.now,

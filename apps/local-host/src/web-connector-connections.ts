@@ -158,8 +158,6 @@ export async function handleConnectorConnectionsHttp(
       sendJson(response, actionHttpStatus(unchecked), { error: CANDIDATE_FAILURES[unchecked.code], code: unchecked.code, saved: false, ...(retry_at ? { details: { retry_at } } : {}) });
       return true;
     }
-    const known = (error instanceof ActionError && ["connector.connection.invalid","connector.connection.not_found","connector.connection.service_mismatch","connector.connection.disconnected"].includes(error.code));
-    if (!known) throw error;
     respondLocalWebRefusal({ respond: (status, body) =>
       writeLocalJson(response, body.code === "connector.connection.not_found" ? 404 : status, body) }, error);
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }

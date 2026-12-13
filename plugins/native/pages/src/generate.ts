@@ -3,7 +3,7 @@ import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-p
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PagesStores } from "./store.js";
 import { pagesErrors } from "./error.js";
@@ -12,6 +12,8 @@ import { pagesNodeJSON } from "./schema.js";
 
 /** One of the appendix's words in the asker's language; where no language is in scope, the key, which names it in every language. */
 const appendixWord = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
+
+const emptyDraft = () => readPagesText("pages.generate.empty-result", "模型返回的文稿是空的");
 
 function isConfigurationChanged(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "actions.configuration_changed";
@@ -40,6 +42,10 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
       throw error;
     }
     await refusedEnds();
+    // Prologue may reject blank text before complete() returns. Keep the same coded error, receipt and guard.
+    if (error instanceof ActionError && error.code === "plugin.model_failed" && error.details?.reason === "agent.inference.empty") {
+      error.message = emptyDraft();
+    }
     try {
       await stores.write(caller, store => store.failGeneration(request, error instanceof Error ? error.message : "生成失败"));
     } catch (writeError) {
@@ -62,7 +68,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     signal?.throwIfAborted();
     const output = result.text.trim();
     // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
-    if (!output) throw pagesErrors.invalid(readPagesText("pages.generate.empty-result", "模型返回的文稿是空的"));
+    if (!output) throw pagesErrors.invalid(emptyDraft());
     // The appendix after the model's text is Pages' own words, in the language of the person who asked; the materials' titles, labels and
     // bodies are put in as they are (decision 91).
     const appendix = request.inputs.map((item, index) => {

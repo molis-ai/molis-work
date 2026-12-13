@@ -28,7 +28,7 @@ function alertActionsSection(say: Say): string {
   const keepAsNew = (): MwButtonOptions => ({ label: say("workbench.catalog-keep-edits.save-as-new-note") });
   const stack = (body: string) => `<div class="mw-keep-stack">${body}</div>`;
   const replay = (attr: string, label: string) => renderButton({ label: say(label), variant: "secondary", attrs: { [attr]: "" } });
-  return section("alert-actions", say("workbench.catalog-keep-edits.alert-actions"), `<div class="mw-catalog__specimens">
+  return section("alert-actions", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-keep-edits.something-to-deal-with-one-primary-button"), stack(renderAlert({ tone: "warning", title: say("workbench.catalog-keep-edits.note-changed-elsewhere"), body: say("workbench.catalog-keep-edits.not-saved-yet"), actions: [load()] })))}
     ${specimen(say("workbench.catalog-keep-edits.two-ways-out-the-primary-comes-last"), stack(renderAlert({ tone: "warning", title: say("workbench.catalog-keep-edits.note-changed-again"), body: say("workbench.catalog-keep-edits.someone-may-still-be-editing"), actions: [keepAsNew(), load()] })))}
     ${specimen(say("workbench.catalog-keep-edits.a-spinner-only-when-it-is-slow"), stack(renderAlert({ tone: "warning", title: say("workbench.catalog-keep-edits.note-changed-elsewhere"), body: say("workbench.catalog-keep-edits.not-saved-yet"), actions: [{ ...load(), loading: true }] })))}
@@ -59,7 +59,7 @@ function keptSection(say: Say): string {
   });
   const swapping = (value: string, kept: string, options: { long?: boolean; swapped?: boolean } = {}) => `<div class="mw-keep-stack" data-keep-pair><div data-keep-box>${field(value)}</div>${row(kept, options)}</div>`;
   const fields = ["workbench.catalog-keep-edits.field-body", "workbench.catalog-keep-edits.field-title", "workbench.catalog-keep-edits.field-tags"];
-  return section("kept", say("workbench.catalog-keep-edits.kept-value"), `<div class="mw-catalog__specimens">
+  return section("kept", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-keep-edits.changed-on-both-sides-yours-sits-under"), swapping(LATEST_KEPT, SHORT_KEPT))}
     ${specimen(say("workbench.catalog-keep-edits.once-put-back-the-same-slot-holds"), swapping(SHORT_KEPT, LATEST_KEPT, { swapped: true }))}
     ${specimen(say("workbench.catalog-keep-edits.you-had-cleared-this-field"), `<div class="mw-keep-stack">${field(LATEST_KEPT)}${renderKept({ who: yours, text: "", blankText: say("workbench.catalog-keep-edits.cleared-field"), action: { label: put, attrs: { "aria-label": putName } } })}</div>`)}
@@ -71,21 +71,21 @@ function keptSection(say: Say): string {
 function stepDotSection(say: Say): string {
   const dot = () => renderStepDot({ label: say("workbench.catalog-keep-edits.step-has-changes") });
   const steps = (names: readonly string[], current: number, dotted: readonly number[]) => `<nav class="functions-steps" aria-label="${say("workbench.catalog-keep-edits.note-steps")}" data-keep-steps>${names.map((name, index) => `<button type="button"${index === current ? ' aria-current="step"' : ""}><span>${index + 1}${dotted.includes(index) ? dot() : ""}</span>${name}</button>`).join("")}</nav>`;
-  return section("step-dot", say("workbench.catalog-keep-edits.step-dot"), `<div class="mw-catalog__specimens">
+  return section("step-dot", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-keep-edits.a-change-on-another-step-the-dot"), `<div class="mw-keep-stack">${steps([say("workbench.catalog-keep-edits.step-title"), say("workbench.catalog-keep-edits.step-body"), say("workbench.catalog-keep-edits.step-share")], 0, [2])}</div>`)}
     ${specimen(say("workbench.catalog-keep-edits.on-two-steps"), `<div class="mw-keep-stack">${steps([say("workbench.catalog-keep-edits.step-title"), say("workbench.catalog-keep-edits.step-body"), say("workbench.catalog-keep-edits.step-share")], 2, [0, 1])}</div>`)}
     ${specimen(say("workbench.catalog-keep-edits.most-crowded-long-step-names"), `<div class="mw-keep-stack">${steps([say("workbench.catalog-keep-edits.first-name-the-note-and-pick-a-folder"), say("workbench.catalog-keep-edits.then-write-the-body-and-add-tags"), say("workbench.catalog-keep-edits.finally-read-it-through-and-share")], 1, [0, 2])}</div>`)}
   </div>`);
 }
 
-function fieldWashSection(say: Say): string {
+export function fieldWashSection(say: Say): string {
   const field = (value: string) => renderField({ label: say("workbench.catalog-keep-edits.field-body"), control: renderTextarea({ rows: 5, value: say(value) }) });
-  return section("field-wash", say("workbench.catalog-keep-edits.field-arrival"), `<div class="mw-catalog__specimens">
+  return section("field-wash", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-keep-edits.held-at-its-brightest-frame"), `<div class="mw-keep-stack"><div data-craft-new="field" data-keep-wash-hold>${field(LATEST_KEPT)}</div></div>`)}
     ${specimen(say("workbench.catalog-keep-edits.the-real-thing-one-faint-glow"), `<div class="mw-keep-stack"><div data-keep-wash>${field(LONG_KEPT)}</div><div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-keep-edits.glow-again"), variant: "secondary", attrs: { "data-keep-replay-wash": "" } })}</div></div>`)}
   </div>`);
 }
 
 export function keepEditsSections(say: Say): string {
-  return alertActionsSection(say) + keptSection(say) + stepDotSection(say) + fieldWashSection(say);
+  return alertActionsSection(say) + keptSection(say) + stepDotSection(say);
 }

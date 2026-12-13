@@ -77,7 +77,7 @@ def read_batch(path, reviewed_ids, stages, sha):
     intro = re.search(r'^## 给人讲清楚\s*\n(.*?)(?=^## |\Z)', text, re.S | re.M)
     if not intro:
         raise ValueError(f'{b} 缺少「给人讲清楚」')
-    intro, sep, ask = intro[1].strip().replace('\n', ' ').partition('需要你做的')
+    intro, _, historical_ask = intro[1].strip().replace('\n', ' ').partition('需要你做的')
     common = COMMON.search(text)
     common_text = common[1].strip() if common else ''
     # Include applicability qualifiers in the review guard (some common conditions only apply to step 2+).
@@ -114,15 +114,20 @@ def read_batch(path, reviewed_ids, stages, sha):
     if not items or len({item['id'] for item in items}) != len(items):
         raise ValueError(f'{b} 的交付项缺失或编号重复')
     section = re.search(r'^## 交付与前置\s*\n(.*?)(?=^## |\Z)',text,re.S|re.M)
-    # The two aggregate gates put additional scheduling rules in bullets outside 该项前置.
-    # Keep these separate from descriptions and PR history.
+    # Gate review covers all prose in this section. Only the named metadata fields,
+    # delivery table (reviewed separately) and empty link anchors sit outside it.
+    metadata = {'阶段／类型', '需求来源', 'UI 要求', '粒度', 'Decision 86 预评估摘要'}
     gate_notes = []
-    for bullet in re.split(r'^- ',section[1] if section else '',flags=re.M)[1:]:
-        bullet = re.split(r'^\|',bullet,maxsplit=1,flags=re.M)[0]
-        if re.search('前置|等待|改指|不等|依赖|关口|全部|收齐',bullet):
-            gate_notes.append(re.sub(r'[\s*`]','',bullet))
+    for line in section[1].splitlines() if section else ():
+        line = line.strip()
+        if not line or line.startswith('|') or re.fullmatch(r'<a id="[^"]+"></a>', line):
+            continue
+        field = re.match(r'^- \*\*([^*]+)\*\*', line)
+        if field and field[1] in metadata:
+            continue
+        gate_notes.append(re.sub(r'[\s*`]','',line.removeprefix('- ')))
     return dict(title=clean(head[2]), stage=stage, intro=clean(intro), _gate=fingerprint('\n'.join(gate_notes)),
-                ask=clean(ask.lstrip('：: ')), items=items, _common=common_text, _common_source=common_source,
+                historicalAsk=clean(historical_ask.lstrip('：: ')), items=items, _common=common_text, _common_source=common_source,
                 url=f'https://github.com/molis-ai/molis-work/blob/{sha}/specs/post-anticorruption-roadmap/reference/batches/{path.name}')
 
 

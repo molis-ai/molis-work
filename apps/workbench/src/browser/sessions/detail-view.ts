@@ -139,6 +139,7 @@ export function populateAttributionDialog(
   select.innerHTML = [
     ...projects.map((proj) => `<option value="${escapeHtml(proj.project_id)}"${proj.project_id === currentId ? " selected" : ""}>${escapeHtml(proj.display_name)}</option>`),
     `<option value="__unfiled__"${currentId === "__unfiled__" ? " selected" : ""}>${uiText("workbench.sessions.leave-unfiled-option")}</option>`,
+    row.attribution_revision > 0 ? `<option value="__undo__">${uiText("workbench.sessions.undo-attribution")}</option>` : "",
     `<option value="__clear__">${uiText("workbench.sessions.reset-auto-option")}</option>`,
   ].join("");
 }

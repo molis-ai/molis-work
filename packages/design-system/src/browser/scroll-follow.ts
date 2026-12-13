@@ -66,6 +66,8 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
   // Focus moving between controls after pointerdown is not the window losing focus.
   addEventListener("blur", releaseHold, { signal });
   scroller.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || (event.target instanceof HTMLElement &&
+      (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=textbox]")))) return;
     if (["PageUp", "ArrowUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) leave();
     else if (["PageDown", "ArrowDown", "End", " "].includes(event.key)) input();
   }, { signal });

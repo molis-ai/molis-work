@@ -98,7 +98,8 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
   };
   const instant = (value: unknown, field: string, required = false): string | null => {
     if ((value === undefined || value === null) && !required) return null;
-    if (typeof value !== "string" || !OVERVIEW_INSTANT.test(value) || Number.isNaN(Date.parse(value))) return fail(`总览行的 ${field} 要是带时区的时刻（ISO 8601）`);
+    if (typeof value !== "string" || !OVERVIEW_INSTANT.test(value) || Number.isNaN(Date.parse(value))
+      || new Date(value.slice(0, 10) + "T00:00:00Z").toISOString().slice(0, 10) !== value.slice(0, 10)) return fail(`总览行的 ${field} 要是带时区的时刻（ISO 8601）`);
     return value;
   };
   const base: Record<string, PluginSqlValue> = {

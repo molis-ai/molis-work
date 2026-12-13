@@ -210,6 +210,13 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
       });
       assert.equal(edited.config.feed_url, "https://feeds.example.com/next.xml");
       assert.deepEqual(edited.cursor, {}, "editing the feed URL clears validators tied to the old address");
+      const scheduled = service.configureSchedule(edited.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
+      const again = { kind: "custom_rss" as const, feed_url: "https://feeds.example.com/first.xml" };
+      const separate = service.register(again).source;
+      assert.notEqual(separate.source_id, edited.source_id);
+      assert.equal(service.register(again).source.source_id, separate.source_id);
+      const retained = service.feed.sources.get(DEMO_PROJECT_ID, edited.source_id);
+      assert.deepEqual([retained.config, retained.schedule], [edited.config, scheduled.schedule]);
       assert.throws(
         () => service.update(custom.source_id, { feed_url: catalog.feed_url }),
         (error: unknown) => error instanceof ActionError && error.code === "feed.source_use_catalog",

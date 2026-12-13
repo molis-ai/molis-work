@@ -109,8 +109,8 @@ function codePoints(text: string): number {
 }
 
 /** What the model reads: the declared categories' placeholders filled with the accounts they use now (ASC-38～40). */
-function modelBody(skill: CatalogSkill, caller: ActionCallContext): string {
-  return resolveCategoryPlaceholders(skill.body, skill.declaration.connector_categories ?? [], skill.category_accounts ?? new Map(), caller.locale);
+function modelBody(skill: CatalogSkill): string {
+  return resolveCategoryPlaceholders(skill.body, skill.declaration.connector_categories ?? [], skill.category_accounts ?? new Map());
 }
 
 /** Rounds whose own picks the catalog still counts: more than any Home runs at once; the oldest leaves first. */
@@ -206,7 +206,7 @@ export class SkillCatalog {
       const results: SkillBodyReadResult[] = refs.map(ref => {
         const key = settingKey(ref.install_id, ref.skill_id), skill = byKey.get(key);
         const refused = this.refusal(skill, ref, caller, settings.get(key));
-        const body = refused ? undefined : modelBody(skill!, caller);
+        const body = refused ? undefined : modelBody(skill!);
         const reason = refused ?? this.roundPick(skill!, ref, caller, body!);
         const detail = reason === "connection_missing" && skill && !skill.availability.available ? skill.availability.detail : undefined;
         return reason ? { ref, ok: false as const, reason, ...(detail ? { detail } : {}) } : { ref, ok: true as const, name: skill!.declaration.name, body: body! };
@@ -245,7 +245,7 @@ export class SkillCatalog {
       // A resource is its Skill's: reading one is choosing that Skill, so it counts as the body does — but only once the
       // resource itself is known to be readable and unchanged. A refused read never takes one of the round's choices or
       // writes a use (S-skill-catalog).
-      const chosen = this.roundPick(skill!, ref, caller, modelBody(skill!, caller));
+      const chosen = this.roundPick(skill!, ref, caller, modelBody(skill!));
       if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", { reason: chosen });
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
       return { ref, ...resource, encoding, content: bytes.toString(encoding) };

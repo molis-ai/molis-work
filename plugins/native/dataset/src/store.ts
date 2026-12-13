@@ -71,8 +71,8 @@ export class DatasetStore {
     const rows = this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
       created_at, updated_at, version,
       json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
-      FROM datasets ${after ? "WHERE datetime(updated_at) < datetime(?) OR (datetime(updated_at) = datetime(?) AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
-      ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE, id LIMIT ?`,
+      FROM datasets ${after ? "WHERE updated_at < ? OR (updated_at = ? AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
+      ORDER BY updated_at DESC, title COLLATE NOCASE, id LIMIT ?`,
       after ? [after[0]!, after[0]!, after[1]!, after[2]!, size + 1] : [size + 1]).map(({ column_count, row_count, ...row }) => {
       const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
       return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
@@ -190,7 +190,8 @@ export class DatasetStore {
   /** A CSV delivery with a stable source updates its bound table in the current project. */
   receiveCsv(requestId: string, title: string, csv: string, sourceKey?: string): DatasetRecord {
     return this.once("receive:" + requestId, () => {
-      const parsed = parseCsv(csv);
+      const table = sourceKey && csv.trimStart().startsWith("{") ? parseFormTable(csv) : null;
+      const parsed = table ?? parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("收到的内容不是带表头的 CSV");
       if (!sourceKey) {
         const created = this.create({ title });
@@ -202,7 +203,7 @@ export class DatasetStore {
       const existing = binding
         ? this.get(String(binding.dataset_id))
         : this.create({ title });
-      const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed);
+      const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed, table !== null);
       const dataset = rows.length === existing.rows.length && columns.length === existing.columns.length
         ? existing
         : this.update(existing.id, { columns, rows });
@@ -213,6 +214,10 @@ export class DatasetStore {
         [sourceKey, dataset.id, now, now]);
       return dataset;
     });
+  }
+
+  createOnce(title: string, requestId?: string): DatasetRecord {
+    return requestId ? this.once("create:" + requestId, () => this.create({ title })) : this.create({ title });
   }
 
   /** Start a new editable table. Column positions, including duplicate names, decide where each cell goes. */
@@ -337,29 +342,42 @@ export class DatasetStore {
 }
 
 
-function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns: DatasetColumn[]; rows: DatasetRow[] }) {
+/** Typed Form conversion preserves the question as asked, including two distinct questions with identical labels. */
+function parseFormTable(body: string) {
+  let table: { format?: unknown; keys?: unknown; header?: unknown; rows?: unknown };
+  try { table = JSON.parse(body); } catch { throw datasetErrors.invalid("答卷表格格式有误"); }
+  const { format, keys, header, rows } = table;
+  const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(cell => typeof cell === "string");
+  if (format !== "form-results" || !strings(keys) || keys[0] !== "request_id" || new Set(keys).size !== keys.length
+    || !strings(header) || keys.length !== header.length || !Array.isArray(rows)
+    || !rows.every(row => strings(row) && row.length === keys.length)) throw datasetErrors.invalid("答卷表格格式有误");
+  return rowsFromTable(header, rows, keys.map(key => "form-" + createHash("sha256").update(key).digest("hex")));
+}
+
+function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns: DatasetColumn[]; rows: DatasetRow[] }, keyed: boolean) {
   const columns = [...existing.columns];
-  const existingByName = new Map<string, DatasetColumn[]>();
+  const identity = (column: DatasetColumn) => keyed ? column.id : column.name.trim();
+  const existingByKey = new Map<string, DatasetColumn[]>();
   for (const column of existing.columns) {
-    const name = column.name.trim();
-    const matches = existingByName.get(name);
+    const name = identity(column);
+    const matches = existingByKey.get(name);
     if (matches) matches.push(column);
-    else existingByName.set(name, [column]);
+    else existingByKey.set(name, [column]);
   }
-  const isRequestId = (column: DatasetColumn) => column.name.trim().toLowerCase() === "request_id";
+  const isRequestId = (column: DatasetColumn) => keyed ? column.id === parsed.columns[0]?.id : column.name.trim().toLowerCase() === "request_id";
   const incomingKey = parsed.columns.find(isRequestId);
   const existingKey = existing.columns.find(isRequestId);
   const targetByIncomingId = new Map<string, string>();
   for (const incoming of parsed.columns) {
-    const matches = existingByName.get(incoming.name.trim());
+    const matches = existingByKey.get(identity(incoming));
     const match = incoming === incomingKey && existingKey ? existingKey : matches?.find(column => column !== existingKey);
     if (match) {
-      const matchList = existingByName.get(match.name.trim());
+      const matchList = existingByKey.get(identity(match));
       if (matchList) matchList.splice(matchList.indexOf(match), 1);
       targetByIncomingId.set(incoming.id, match.id);
       continue;
     }
-    const id = crypto.randomUUID();
+    const id = keyed ? incoming.id : crypto.randomUUID();
     targetByIncomingId.set(incoming.id, id);
     columns.push({ ...incoming, id, order: columns.length + 1 });
   }
@@ -381,14 +399,18 @@ export function parseCsv(text: string): { columns: DatasetColumn[]; rows: Datase
   // Spreadsheet exports (ours included) start with a byte-order mark; it is not part of the first column's name.
   const lines = csvRecords(text.replace(/^\ufeff/u, ""));
   if (lines.length === 0) return { columns: [], rows: [] };
-  const headers = lines[0]!;
+  if (lines.some(row => row.length > lines[0]!.length)) throw datasetErrors.invalid("CSV 数据列数超过表头");
+  return rowsFromTable(lines[0]!, lines.slice(1));
+}
+
+function rowsFromTable(headers: string[], data: string[][], ids?: string[]) {
   const columns = headers.map((name, index) => ({
-    id: `col-${index + 1}`,
+    id: ids?.[index] ?? `col-${index + 1}`,
     name: name.trim() || `列 ${index + 1}`,
     type: "text" as DatasetColumnType,
     order: index + 1,
   }));
-  const rows = lines.slice(1).map((cells) => {
+  const rows = data.map((cells) => {
     return {
       id: crypto.randomUUID(),
       cells: Object.fromEntries(columns.map((column, index) => [column.id, cells[index] ?? ""])),
@@ -439,13 +461,15 @@ export function readFixedDataset(value: unknown): FixedDataset {
   return { title: value.title, description: value.description, columns: value.columns, rows: value.rows };
 }
 
-export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n"): string {
-  const header = content.columns.map(column => csvEscape(column.name)).join(",");
-  return [header, ...content.rows.map(row => row.map(csvEscape).join(","))].join(newline);
+export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n", spreadsheet = false): string {
+  // C-05: only a downloaded spreadsheet can interpret data as a formula. Keep published data unmodified.
+  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet && /^[=+\-@]/u.test(cell) ? "'" + cell : cell);
+  const header = content.columns.map(column => escape(column.name)).join(",");
+  return [header, ...content.rows.map(row => row.map(escape).join(","))].join(newline);
 }
 
-export function toCsv(record: DatasetRecord): string {
-  return fixedDatasetCsv(fixedDatasetContent(record), "\n");
+export function toCsv(record: DatasetRecord, spreadsheet = false): string {
+  return fixedDatasetCsv(fixedDatasetContent(record), "\n", spreadsheet);
 }
 
 function csvEscape(value: string): string {
@@ -543,7 +567,11 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
     const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = new Map<string, string[]>();
-    for (const cell of editedCells ?? []) cellsOf.set(cell.row_id, [...cellsOf.get(cell.row_id) ?? [], cell.column_id]);
+    for (const cell of editedCells ?? []) {
+      const columns = cellsOf.get(cell.row_id);
+      if (columns) columns.push(cell.column_id);
+      else cellsOf.set(cell.row_id, [cell.column_id]);
+    }
     const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
       const changed = cellsOf.get(mine.id);
       const own = changed ? Object.fromEntries(changed.filter(key => key in mine.cells).map(key => [key, mine.cells[key]!])) : mine.cells;

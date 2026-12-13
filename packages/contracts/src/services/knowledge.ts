@@ -226,6 +226,8 @@ export interface KnowledgeCardRecord extends KnowledgeCardFields {
   /** Material revision and the revision organized from (null before first organizing); adopted sources use content-v1. Opaque old relations require explicit re-organizing. */
   revision: string;
   organized_revision: string | null;
+  /** True when a paid reply was preserved verbatim rather than returned as a structured card. */
+  unstructured_reply?: boolean;
   state: KnowledgeCardState;
   outline: KnowledgeSectionNote[];
   edited: KnowledgeEditableField[];
@@ -259,8 +261,6 @@ export interface KnowledgeReadReceipt {
   call_id: string | null;
   runtime_session_id: string | null;
 }
-/** How long and how many receipts a project keeps. */
-export const KNOWLEDGE_RECEIPT_DAYS = 30;
 
 /** The service's own records, kept in the Home's `knowledge` store. Implemented by `@molis-ai/molis-work-storage`. */
 export interface KnowledgeCardStorePort {
@@ -397,7 +397,7 @@ export const knowledgeActions = {
 };
 
 const cardRecord = { type: "object", properties: { project_id: text, subject: ACTION_SUBJECT_SCHEMA, source_key: text, provider_id: text, plugin_id: text, plugin_title: text,
-  content_policy: { enum: ["context", "summary"] }, revision: text, organized_revision: nullableText, state: { enum: [...KNOWLEDGE_CARD_STATES] }, title: text, brief: text, keywords,
+  content_policy: { enum: ["context", "summary"] }, revision: text, organized_revision: nullableText, unstructured_reply: { type: "boolean" }, state: { enum: [...KNOWLEDGE_CARD_STATES] }, title: text, brief: text, keywords,
   outline: { type: "array", items: { type: "object", properties: { anchor: text, title: text, summary: text }, required: ["anchor", "title", "summary"] } },
   edited: { type: "array", items: { enum: ["title", "brief", "keywords"] } },
   suggestion: { anyOf: [{ type: "null" }, { type: "object", properties: { title: text, brief: text, keywords } }] },
@@ -436,7 +436,7 @@ export const knowledgeManageActions = {
     input_schema: inputSchemaFor<KnowledgeOrganizeRequest>()({ type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, confirm_over_quota: { type: "boolean" } } }),
     output_schema: { type: "object", properties: { queued: count, quota }, required: ["queued", "quota"] } } } as ActionDefinition<KnowledgeOrganizeRequest, KnowledgeOrganizeResponse>,
   receipts: { capability_id: "knowledge.receipts", operation: "query", action: { ...manage, kind: "query" as const, effect: "read" as const,
-    title: "资料的使用记录", description: "列出当前项目里资料原文最近被谁、在哪一轮读过（最新在前），或某一份资料的记录；保留 30 天。",
+    title: "资料的使用记录", description: "列出当前项目里资料原文最近被谁、在哪一轮读过（最新在前），或某一份资料的记录。项目删除时一并清理。",
     input_schema: inputSchemaFor<KnowledgeReceiptsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, limit: { type: "integer", minimum: 1 }, offset: count } }),
     output_schema: { type: "object", properties: { receipts: { type: "array", items: receipt }, total: count }, required: ["receipts", "total"] } } } as ActionDefinition<KnowledgeReceiptsRequest, KnowledgeReceiptsResponse>,
 };

@@ -40,7 +40,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
       // Body reading yields. Recheck expiration before any domain operation.
       requireSession(current);
       const get = request.method === "GET";
-      const mutation = <T>(operation: () => T, authorize?: () => void): T => writes.mutate(current, parts.join("/"), body, operation, authorize);
+      const mutation = <T>(operation: (unchanged: () => void) => T, authorize?: () => void): T => writes.mutate(current, parts.join("/"), body, operation, authorize);
       let result: unknown;
       if (parts.length === 1 && parts[0] === "session") {
         if (current.member_id) identity.requireMember(current);
@@ -84,7 +84,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           else if (parts.length === 3 && parts[2] === 'search' && get) result = reads.searchMessages(roomId,url.searchParams.get('q') ?? '',
             integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", SEARCH_PAGE_SIZE)!);
           else if (parts.length === 3 && parts[2] === 'read') result = get ? reads.readPositions(roomId,member.id)
-            : mutation(() => writes.markRead(roomId,member.id,textInput(body.message_id,'消息',100)));
+            : mutation(unchanged => writes.markRead(roomId,member.id,textInput(body.message_id,'消息',100), unchanged));
           else if (parts.length === 3 && parts[2] === "invite" && get) result = invites.state(roomId, member.id);
           else if (parts.length === 4 && parts[2] === "invite" && parts[3] === "rotate" && !get) {
             invites.state(roomId, member.id);

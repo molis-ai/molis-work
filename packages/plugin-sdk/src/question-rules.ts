@@ -1,4 +1,4 @@
-import { AGENT_QUESTION_TYPES, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
 /**
  * The rules a question set and its answer follow, for a plugin that asks without an Agent run (specs/ai-interaction-experience
@@ -11,7 +11,7 @@ type Flaw = AgentQuestionProblemReason | undefined;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // The offset may be left out: a browser's `datetime-local` gives a local wall-clock moment without one.
 const DATETIME = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
-const ID = /^[a-z][a-z0-9_]{0,31}$/;
+const ID = new RegExp(AGENT_QUESTION_ID_PATTERN);
 
 function realDate(text: string): boolean {
   const match = DATE.exec(text);

@@ -98,7 +98,7 @@ export function bindImport(page: PagesPage) {
     state.busy = true; state.files = []; documents.replaceChildren(); preview.hidden = true;
     message(uiText.text("pages.import.reading")); sync();
     try {
-      if (files.length > 100 || files.reduce((size, file) => size + file.size, 0) > 10 * 1024 * 1024) {
+      if (files.reduce((size, file) => size + file.size, 0) > 10 * 1024 * 1024) {
         throw new Error(uiText.text("pages.import.too-many"));
       }
       const parsed = [];

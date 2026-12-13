@@ -90,7 +90,8 @@ test("APR-07/08/11: the protected Coding route saves a future exact command and 
 });
 
 test("Coding protected HTTP keeps the exact original separately from the assembled task and restores it from the existing attempt", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已读。")), id = await session(f);
+  // Complete background extraction with a valid empty response before reopening the same test Home.
+  const f = await codingProductHost(t, () => cogniaModelResponse("已读。"), { memoryExtractAside: true }), id = await session(f);
   const task = "  本项目统一用 pnpm。\r\n只解释这个约定。  ", inputId = randomUUID(), before = Date.now();
   const view = await completed(f, await start(f, id, task, { original_input: { input_id: inputId, text: task } }));
   assert.deepEqual(view.original_input?.ref, { session_id: view.ref.session_id, input_id: inputId, version: 1 });
@@ -103,7 +104,7 @@ test("Coding protected HTTP keeps the exact original separately from the assembl
   assert.equal(timeline.status, 200, JSON.stringify(timeline.body));
   assert.deepEqual(timeline.body.runs.find(run => run.ref.run_id === view.ref.run_id)?.original_input, view.original_input,
     "the production readSession/readRun Action schemas retain the canonical original in the HTTP timeline");
-  await f.host.close();
+  await f.close();
   const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
   try {
     const service = ensureSystemAgentService(reopened, f.home); await service.ready;

@@ -176,6 +176,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     return ids.length;
   };
 
+  db.exec("CREATE INDEX IF NOT EXISTS search_sources_provider ON search_sources (provider_id, project_id); CREATE INDEX IF NOT EXISTS search_sources_project ON search_sources (project_id)");
   // FTS relevance is query-dependent. Rank compact keys once for each query and its readable sources;
   // a continuation seeks the ordering index and reads document bodies only as it advances. No cursor pins a DB handle.
   db.exec(`CREATE TEMP TABLE search_order (
@@ -194,7 +195,13 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
   const scratchPages = () => Number(db.prepare("PRAGMA temp.page_count").get()!.page_count) - Number(db.prepare("PRAGMA temp.freelist_count").get()!.freelist_count);
 
   return {
-    sources: () => (prepareFtsStatement(db, "SELECT * FROM search_sources ORDER BY source_key").all() as Row[]).map(fromSource),
+    sources: (filter = {}) => {
+      const conditions: string[] = [], values: (string | null)[] = [];
+      if (filter.project_id !== undefined) { conditions.push("project_id IS ?"); values.push(filter.project_id); }
+      if (filter.provider_id !== undefined) { conditions.push("provider_id = ?"); values.push(filter.provider_id); }
+      const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
+      return (prepareFtsStatement(db, "SELECT * FROM search_sources" + where + " ORDER BY source_key").all(...values) as Row[]).map(fromSource);
+    },
     source: key => { const row = prepareFtsStatement(db, "SELECT * FROM search_sources WHERE source_key = ?").get(key) as Row | undefined; return row ? fromSource(row) : null; },
     saveSource: record => {
       prepareFtsStatement(db, `INSERT INTO search_sources (source_key, project_id, provider_id, capability_id, plugin_id, title, collection_revision, state, error, synced_at, checked_at)
@@ -205,12 +212,13 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     },
     removeSource: key => transaction(() => { const removed = dropDocuments("source_key = ?", key); prepareFtsStatement(db, "DELETE FROM search_sources WHERE source_key = ?").run(key); return removed; }),
     removeProject: projectId => transaction(() => { const removed = dropDocuments("project_id = ?", projectId); prepareFtsStatement(db, "DELETE FROM search_sources WHERE project_id = ?").run(projectId); return removed; }),
-    revisions: key => new Map((prepareFtsStatement(db, "SELECT kind, object_id, revision FROM search_documents WHERE source_key = ?").all(key) as Row[])
-      .map(row => [`${str(row.kind)}\u0000${str(row.object_id)}`, str(row.revision)])),
+    revisions: key => new Map((prepareFtsStatement(db, "SELECT kind, object_id, revision, content_policy FROM search_documents WHERE source_key = ?").all(key) as Row[])
+      .map(row => [`${str(row.kind)}\u0000${str(row.object_id)}`, row.content_policy === "pending" ? null : str(row.revision)])),
     count: key => Number((prepareFtsStatement(db, "SELECT COUNT(*) AS n FROM search_documents WHERE source_key = ?").get(key) as Row).n),
     upsert: documents => transaction(() => {
       for (const document of documents) {
         const { title, summary, content } = document;
+        const policy = document.context_pending ? "pending" : document.content_policy;
         const foldedTitle = foldSearchText(title);
         const foldedText = [foldedTitle, foldSearchText(summary), foldSearchText(content)].join("\n");
         const openJson = document.open ? JSON.stringify(document.open) : null;
@@ -218,11 +226,11 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
         let docId: number;
         if (existing) {
           docId = Number(existing.doc_id);
-          updateDocument.run(document.project_id, document.revision, title, foldedTitle, foldedText, summary, content, document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated), docId);
+          updateDocument.run(document.project_id, document.revision, title, foldedTitle, foldedText, summary, content, document.updated_at, openJson, policy, Number(!!document.content_truncated), docId);
           deleteFts.run(docId);
         } else {
           docId = Number(insertDocument.run(document.source_key, document.kind, document.object_id, document.project_id, document.revision, title, foldedTitle, foldedText, summary, content,
-            document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated)).lastInsertRowid);
+            document.updated_at, openJson, policy, Number(!!document.content_truncated)).lastInsertRowid);
         }
         insertFts.run(docId, searchTokens(title), searchTokens(`${summary}\n${content}`));
       }
@@ -276,7 +284,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
               -coalesce(julianday(d.updated_at), 0), d.title, d.doc_id, d.source_key, d.kind, d.object_id, d.revision
             FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
             WHERE search_fts MATCH ?3 AND EXISTS (SELECT 1 FROM json_each(?4) a
-              WHERE d.source_key = json_extract(a.value, '$.source_key') AND (d.content_policy = 'summary'
+              WHERE d.source_key = json_extract(a.value, '$.source_key') AND (d.content_policy IN ('summary', 'pending')
                 OR d.kind IN (SELECT value FROM json_each(a.value, '$.readable_kinds'))))
               AND (?5 = '[]' OR d.kind IN (SELECT value FROM json_each(?5)))
               AND NOT EXISTS (SELECT 1 FROM json_each(?2) WHERE instr(d.folded_text, value) = 0)`)

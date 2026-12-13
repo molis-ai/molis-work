@@ -562,6 +562,21 @@ function chipList(ids,empty){
   return w;
 }
 const sorted=s=>[...s].sort((a,b)=>D.order[a]-D.order[b]);
+function renderOwnerAction(box,b){
+  const action=b.ownerAction;
+  if(action){
+    const labels={pending:'待负责人处理',approved:'已批准',waived:'本人验收已豁免'};
+    const a=el('div',action.status==='pending'?'callout warn':'callout'),source=el('a',null,'查看依据 ↗');
+    source.href=action.url;source.target='_blank';source.rel='noopener';
+    a.append(el('b',null,labels[action.status]),action.summary,' ',source);
+    box.append(a);
+  }
+  if(b.historicalAsk){
+    const history=el('details','d-fold');
+    history.append(el('summary',null,action?'原始请求（历史）':'原始请求（现状请核对批次文件）'),el('p',null,b.historicalAsk));
+    box.append(history);
+  }
+}
 function renderDetail(id){
   const b=byId[id],box=$('inner'),st=stateOf(id);box.replaceChildren();
   const h=el('div','d-head');const left=el('span');left.textContent=`第 ${id} 批 · ${stName[b.stage]}`;
@@ -602,8 +617,8 @@ function renderDetail(id){
   u.append(el('h4','u',id===D.final?'要先完成':`要先完成（上游共 ${nu} 批）`),id===D.final?el('div','none','除服务端批外的其余全部批次'):chipList(sorted(up[id]),'没有前置'));
   d.append(el('h4','d',`它放行（下游共 ${nd} 批）`),chipList(sorted(down[id]),id===D.final?'这是整条路线的最后一批':'没有批次必须等它'));
   ch.append(u,d);box.append(ch);
-  if(b.cond.length||b.ask){const l=el('ul');b.cond.forEach(t=>l.append(el('li',null,t)));const c=sec('开工条件',l);
-    if(b.ask){const a=el('div','callout warn');a.append(el('b',null,'需要负责人做的'),b.ask);c.append(a)}}
+  if(b.cond.length){const l=el('ul');b.cond.forEach(t=>l.append(el('li',null,t)));sec('开工条件',l)}
+  renderOwnerAction(box,b);
   if(b.soft.length){const f=el('details','d-fold'),l=el('ul');f.append(el('summary',null,`不挡开工，但要知道（${b.soft.length}）`));b.soft.forEach(k=>{const li=el('li');li.append(el('b',null,k.id+' '),byId[k.id].title+'：'+KIND[k.k]);l.append(li)});f.append(l);box.append(f)}
   const links=el('div','links');[['批次文件',b.url],['按批号查 PR',REPO+'/pulls?q='+encodeURIComponent('is:pr '+b.id+' in:title')],['Goal Prompt',b.url+'#goal-prompt']].forEach(([t,u])=>{const a=el('a',null,t+' ↗');a.href=u;a.target='_blank';a.rel='noopener';links.append(a)});box.append(links);
   box.scrollTop=0;

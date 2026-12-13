@@ -1,3 +1,4 @@
+import { skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_EXCERPT_CHARS, skillCatalogActions, type SkillUnavailableReason } from "@molis-ai/molis-work-contracts/services/skills";
@@ -38,8 +39,8 @@ export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "in
 export async function codingSkillChoices(a: CodingActivation, actions: PluginActionClient): Promise<CodingSkillChoice[]> {
   const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({
     ref,
-    name: tryUiText(`coding.skill.${skill.skill_id}.name`) ?? skill.name,
-    description: tryUiText(`coding.skill.${skill.skill_id}.description`) ?? skill.summary,
+    name: tryUiText(skillDisplayKey("coding", skill.skill_id, "name")) ?? skill.name,
+    description: tryUiText(skillDisplayKey("coding", skill.skill_id, "description")) ?? skill.summary,
     excerpt: [...skill.body].slice(0, SKILL_EXCERPT_CHARS).join(""),
     available: true,
     assistant_only: false,

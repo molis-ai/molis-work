@@ -238,13 +238,12 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
 function answerOf(output: string | undefined): string {
   let parsed: { kind?: unknown; value?: unknown; picked?: unknown };
   try { parsed = JSON.parse(output ?? ""); } catch { return ""; }
-  const semicolon = readWorkbenchText("common.punctuation.semicolon");
-  const text = parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean") ? String(parsed.value)
-    : parsed.kind === "questionnaire" && Array.isArray(parsed.picked) ? parsed.picked.map(pick => {
-      const one = pick as { labels?: unknown; other?: unknown };
-      return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
-    }).filter(Boolean).join(semicolon) : "";
-  return text;
+  if (parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return String(parsed.value);
+  if (parsed.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return "";
+  return parsed.picked.map(pick => {
+    const one = pick as { labels?: unknown; other?: unknown };
+    return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
+  }).filter(Boolean).join("\n");
 }
 
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {

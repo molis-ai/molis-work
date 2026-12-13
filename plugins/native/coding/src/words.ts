@@ -8,7 +8,7 @@ export type CodingText = (key: string, values?: Values) => string;
 
 /** Use the calling activation's SDK context; nested field labels are read in the same language. */
 const resolveValues = (values: Values) =>
-  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([name, value]) => [name, typeof value === "object" && "key" in value ? say.text({ owner: CODING_PLUGIN_ID, key: value.key }) : value]));
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([name, value]) => [name, typeof value === "object" && "key" in value ? say.text({ ...value, owner: CODING_PLUGIN_ID }) : value]));
 
 export const codingText: CodingText = (key, values = {}) => t.text(key, resolveValues(values));
 
@@ -27,12 +27,15 @@ export const codingFailure = (key: string, values?: Values): Error => codingErro
 /** A route's error in its caller's language, when Coding worded it from a key; any other error passes as it is, and a throw that is not an error becomes Coding's plain failure. */
 export function codingErrorIn(error: unknown): unknown {
   if (!(error instanceof Error)) return codingFailure("coding.server.failed");
-  const reported = error as Error & { codingKey?: string; codingValues?: Values };
-  if (reported.codingKey) error.message = say.text({ owner: CODING_PLUGIN_ID, key: reported.codingKey, args: textArgs(resolveValues(reported.codingValues ?? {})) });
+  const reported = error as Error & { codingWord?: { key: string; values?: Values } };
+  if (reported.codingWord) {
+    const { values, ...word } = reported.codingWord;
+    error.message = say.text({ ...word, owner: CODING_PLUGIN_ID, args: textArgs(resolveValues(values ?? {})) });
+  }
   return error;
 }
 
 /** Error worded from a Coding key when a UI text context is active, with a fallback outside a request/page context. */
 export function codingLocalFailure(key: string, fallback: string, values?: Record<string, string | number>): Error {
-  return Object.assign(new Error(tryUiText(key, values) ?? fallback), { codingKey: key, ...(values ? { codingValues: values } : {}) });
+  return Object.assign(new Error(tryUiText(key, values) ?? fallback), { codingWord: { key, values } });
 }

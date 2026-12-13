@@ -98,8 +98,8 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
 });
 
 // No 'rejected' case: dispatching opens no review to reject (upstream #168: orchestration tools are reads).
-for (const outcome of ['cancelled','failed','refused','cancel-before-send','unknown-role'] as const) test(`packed SDK child ${outcome}: no success substitution or uncontrolled provider continuation`,{timeout:30_000},async t=>{
-  const root=await mkdtemp(join(tmpdir(),'molis-child-control-'));let parentCalls=0,childCalls=0;const childEntered=Promise.withResolvers<void>();
+for (const outcome of ['cancelled','failed','refused','cancel-before-send','unknown-role','admission-denied'] as const) test(`packed SDK child ${outcome}: no success substitution or uncontrolled provider continuation`,{timeout:30_000},async t=>{
+  const root=await mkdtemp(join(tmpdir(),'molis-child-control-'));let parentCalls=0,childCalls=0;let refused=false, afterRefusal='';const childEntered=Promise.withResolvers<void>();
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
     const child=body.messages.some((message:any)=>message.role==='user'&&(typeof message.content==='string'?message.content.startsWith('CONTROL_CHILD'):Array.isArray(message.content)&&message.content.some((block:any)=>block.type==='text'&&block.text.startsWith('CONTROL_CHILD'))));
@@ -109,6 +109,7 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     if(parentCalls===1){let character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];assert.ok(character);
       if(outcome==='unknown-role')character=JSON.stringify(body.system).match(/molis-role-[a-z0-9-]+/)?.[0]+'@8';
       return response('',{name:'dispatch-subagent',input:{instruction:'CONTROL_CHILD inspect only',tools:['read','search','context-remaining'],character,idempotencyKey:'child-control',maxTurns:2}});}
+    afterRefusal = JSON.stringify(body.messages);
     return response('Observed child outcome, no acceptance claim.');
   });
   const queue=new AgentReviewQueue({ permissions: testPermissionService() });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
@@ -122,6 +123,10 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Inspect through a child.'},{
       manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],
       beforeDispatch: async () => {
+        if (outcome === 'admission-denied' && parentCalls === 1 && !refused) {
+          refused = true;
+          return () => { throw Object.assign(new Error("拒绝派发 /private/operator-file"), { code: "PRIVATE_REASON" }); };
+        }
         if (adapter.activeRunCount() < 2) return;
         if (outcome === 'cancel-before-send') { atFence = true; await release.promise; }
         return () => { if (outcome === 'refused') throw new Error('revoked before child dispatch'); };
@@ -141,7 +146,16 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     const children=await adapter.subagents!.list(handle.ref);
-    if(outcome==='unknown-role'){assert.equal(childCalls,0);assert.ok(children.every(child=>child.state!=='completed'));}
+    if (outcome === 'admission-denied') {
+      assert.equal(refused, true);
+      assert.equal(childCalls, 0);
+      assert.equal(parentCalls, 2);
+      assert.ok(children.every(child => child.state !== "completed"));
+      assert.doesNotMatch(afterRefusal, /PRIVATE_REASON|拒绝派发|operator-file/);
+      assert.match(afterRefusal, /TASKBOARD_DISPATCH_REFUSED.*agent\.dispatch_refused.*authority/);
+      assert.deepEqual(uses.filter(key => key === "system:agent-host/tool.child.dispatch"), ["system:agent-host/tool.child.dispatch"]);
+    }
+    else if(outcome==='unknown-role'){assert.equal(childCalls,0);assert.ok(children.every(child=>child.state!=='completed'));}
     else if (outcome === 'refused' || outcome === 'cancel-before-send') {
       assert.equal(childCalls, 0);
       assert.deepEqual(children.map(child => child.state), [outcome === 'refused' ? 'failed' : 'cancelled']);

@@ -1,11 +1,10 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
+import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
@@ -15,7 +14,6 @@ import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js"
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
 
 /** The project settings page each path opens; `/settings` alone opens 常规. */
 export const PROJECT_SETTINGS_SECTIONS = new Map(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(({ id }) => [`/settings/${id}` as string, id] as const)).set("/settings", "general");
@@ -28,11 +26,9 @@ export type SetProjectPluginFromWeb = (projectId: string, input: SetProjectPlugi
 const acceptsSetProjectPlugin = compileActionSchema(projectPluginActions.set.action.input_schema);
 const isSetProjectPluginInput = (value: unknown): value is SetProjectPluginInput => acceptsSetProjectPlugin(value);
 
-function projectSettingsFailure(error: unknown) {
-  const failure = localizeActionErrorResponse(error);
-  return failure.body.code === "host.team_sync_read_only"
-    ? { ...failure, body: { ...failure.body, code: "TEAM_SYNC_READ_ONLY" } }
-    : failure;
+function sendProjectSettingsFailure(response: ServerResponse, error: unknown) {
+  respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status,
+    body.code === "host.team_sync_read_only" ? { ...body, code: "TEAM_SYNC_READ_ONLY" } : body) }, error);
 }
 
 async function renameProjectFromHttp(request: IncomingMessage, response: ServerResponse, projectId: string, homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner): Promise<void> {
@@ -61,8 +57,7 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
       sendJson(response, 200, { project: settingsProject(project) });
     });
   } catch (error) {
-    const failure = projectSettingsFailure(error);
-    sendJson(response, failure.status, failure.body);
+    sendProjectSettingsFailure(response, error);
   }
 }
 
@@ -102,9 +97,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
           });
         });
       } catch (error) {
-        const failure = error instanceof ActionError ? projectSettingsFailure(error)
-          : { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } };
-        sendJson(response, failure.status, failure.body);
+        sendProjectSettingsFailure(response, error);
       }
       return true;
     }
@@ -134,8 +127,10 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
       }));
     });
     const unavailable = projects.find(project => "unavailable" in project)?.unavailable;
-    const failure = unavailable ? actionErrorResponse(new ActionError("actions.execution_failed", unavailable, { kind: "unavailable" })) : null;
-    sendJson(response, failure?.status ?? 200, { projects, ...failure?.body });
+    if (unavailable) {
+      respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, { projects, ...body }) },
+        new ActionError("actions.execution_failed", unavailable, { kind: "unavailable" }));
+    } else sendJson(response, 200, { projects });
     return true;
   }
   const pluginMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/plugins$/);
@@ -160,8 +155,7 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     const membership = await setProjectPlugin(projectId, candidate, abort.signal, sessionCurrent);
     sendJson(response, 200, { project_id: projectId, ...membership });
   } catch (error) {
-    const failure = localizeActionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   } finally { response.off("close", disconnected); }
   return true;
 }

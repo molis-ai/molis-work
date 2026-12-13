@@ -56,7 +56,7 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
     ] };
   } };
   let release = () => {};
-  return { id, definition, pick, reader, seen, held, picking: (result: ComposerPickOutput) => { picked = result; }, off: () => { available = false; }, on: () => { available = true; }, reading: (can: boolean) => { readable = can; },
+  return { id, definition, pick, reader, seen, held, notes, picking: (result: ComposerPickOutput) => { picked = result; }, off: () => { available = false; }, on: () => { available = true; }, reading: (can: boolean) => { readable = can; },
     /** Picks wait until `release()` (or their abort) from now on. */
     hold: () => { gate = new Promise((resolve) => { release = () => { gate = null; resolve(); }; }); }, release: () => release() };
 }

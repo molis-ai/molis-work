@@ -3,6 +3,7 @@ import { SURFACE_TOOLS } from "../tool-catalog.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceDriver, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { SelectPrompt } from "../model-dispatch.js";
 import { SURFACE_BUSY, SURFACE_READONLY } from "../surface-prompts.js";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { agentErrors } from "../errors.js";
@@ -81,7 +82,7 @@ export interface PrologueSurfaces {
    * only looks; a browser page another live session holds is not shared, and the round is told so rather than silently
    * getting nothing. The desktop is one per computer; whether another work holds it is decided by its own readiness.
    */
-  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly control: ReviewDecisionControl; readonly goal?: string; readonly projectId?: string | null }): Promise<SurfaceAttachment>;
+  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly control: ReviewDecisionControl; readonly goal?: string; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt }): Promise<SurfaceAttachment>;
   /** Capture the SDK's original plan and its exact attached driver once for this card. */
   review(runId: string, sessionRefId: string, effect: ExactRef<"effect">,
     subject: { readonly surface: "browser" | "desktop"; readonly scope: string; readonly action: string }): SurfaceReviewTarget;
@@ -190,12 +191,12 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
   const rounds = new Set<SurfaceRound>(), browserOwners = new Map<HostSurfaceDriver, SurfaceBinding>();
   let closed = false;
   const requireOpen = () => { if (closed) throw agentErrors.review_not_permitted("界面控制正在关闭"); };
-  const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string) => {
+  const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string, selectPrompt?: SelectPrompt) => {
     round.assertCurrent();
     let binding: SurfaceBinding | undefined;
     binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, round, readText, () => {
       if (binding && browserOwners.get(driver) === binding) browserOwners.delete(driver);
-    });
+    }, selectPrompt);
     round.bindings.push(binding);
     if (driver.kind === "browser") browserOwners.set(driver, binding);
     return binding;
@@ -217,13 +218,13 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         const browser = await ports.driverFor(owner); round.assertCurrent();
         // Temporary authority loss (including a stop save that may fail) does not transfer this lease.
         const held = !!(browser && browserOwners.get(browser)?.held());
-        const browserBinding = browser && !held ? attachDriver(round, browser, session.ref, sessionId) : undefined;
+        const browserBinding = browser && !held ? attachDriver(round, browser, session.ref, sessionId, options.selectPrompt) : undefined;
         const readObservation = browserBinding?.driver.readObservationText;
         const readObservationText: SurfaceAttachment["readObservationText"] = browserBinding && readObservation
           ? (id, offset, length) => browserBinding.checked(() => readObservation(id, offset, length, browserBinding.context))
           : undefined;
         const desktop = ports.desktop?.(); round.assertCurrent();
-        const desk = desktop ? attachDriver(round, desktop, session.ref, sessionId) : undefined;
+        const desk = desktop ? attachDriver(round, desktop, session.ref, sessionId, options.selectPrompt) : undefined;
         if (desk) desk.driver.describeRound?.(desk.context, { run_id: null, project_id: options.projectId ?? null, goal: options.goal ?? "" });
         round.assertCurrent();
         const present = round.bindings.map(binding => binding.driver.kind);

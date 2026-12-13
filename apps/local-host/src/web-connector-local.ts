@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { submitLocalMcpSetup } from "./connectors/cli.js";
 import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
@@ -13,6 +12,6 @@ export async function handleConnectorLocalHttp(request: IncomingMessage, respons
     const body = await readLocalWebBody(request);
     if (typeof body.setup_id !== "string" || !body.environment || typeof body.environment !== "object" || Array.isArray(body.environment) || Object.keys(body).some(key => !["setup_id", "environment"].includes(key))) throw connectorErrors["connector.mcp.configuration"]("请从本次接入页面提交凭据");
     sendLocalWebJson(response, 200, await submitLocalMcpSetup(home, body.setup_id, body.environment as Record<string, string>, remember, { beforeEffect }));
-  } catch (error) { const result = actionErrorResponse(error); sendLocalWebJson(response, result.status, result.body); }
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 }

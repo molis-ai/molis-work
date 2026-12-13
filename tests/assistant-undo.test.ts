@@ -43,6 +43,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 
 const noteSchema = { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] };
 // Saving a note says how it is taken back: remove the note its output names.
+const noteAction = { capability_id: "fixture.notes.add", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
 const add: ActionDefinition = { capability_id: "fixture.notes.add", operation: "command", action: {
   title: "Add a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: noteSchema, output_schema: { type: "object", properties: { note: { type: "object", properties: { id: { type: "string" } } } } },
@@ -124,7 +125,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
     await until(async () => { const v = await service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
-    assert.deepEqual(roundMaterial(requests.at(-1)!, "undone"), [{ title: "Notes · Add a note", undone_at: undone.undoable![0]!.undone_at }],
+    assert.deepEqual(roundMaterial(requests.at(-1)!, "undone"), [{ action: noteAction, undone_at: undone.undoable![0]!.undone_at }],
       "the next round sees the actual reversal and its time");
 
     // Set to confirm each time: the same change is no longer marked, the direct route is refused and the ordinary one asks.
@@ -205,7 +206,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     const { node_id } = await works.follow({ taskboard_id, key: `${workId}.research`, job_id: "job-1", title: "Research · Start research", deadline_ms: 3_600_000, every: { first_ms: 60_000, max_ms: 60_000 },
       query: { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
     await works.end({ taskboard_id, node_id, note: "不再跟进" });
-    f.store.saveUnsettled("web-user", { change_id: "chg-1", work_id: workId, title: "Notes · Add a note", started_at: at, state: "completed", settled_at: at });
+    f.store.saveUnsettled("web-user", { change_id: "chg-1", work_id: workId, action: noteAction, title: "メモを追加", started_at: at, state: "completed", settled_at: at });
     const untold = () => ({ undos: f.store.undos("web-user", workId).filter(undo => undo.state === "undone" && !undo.told).length, unsettled: f.store.unsettled("web-user", workId, true).length });
     assert.deepEqual(untold(), { undos: 1, unsettled: 1 });
 
@@ -221,9 +222,11 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
     const beforeRetry = f.requests.at(-1)!;
     const reversal = f.store.undos("web-user", workId)[0]!;
-    assert.deepEqual(roundMaterial(beforeRetry, "undone"), [{ title: "Notes · Add a note", undone_at: reversal.undone_at }]);
-    assert.deepEqual(roundMaterial(beforeRetry, "jobs"), [{ title: "Research · Start research", job_id: "job-1", state: "unchecked" }]);
-    assert.deepEqual(roundMaterial(beforeRetry, "unsettled"), [{ title: "Notes · Add a note", state: "completed" }]);
+    assert.deepEqual(roundMaterial(beforeRetry, "undone"), [{ action: noteAction, undone_at: reversal.undone_at }]);
+    assert.deepEqual(roundMaterial(beforeRetry, "jobs"), [
+      { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, job_id: "job-1", state: "unchecked" },
+    ]);
+    assert.deepEqual(roundMaterial(beforeRetry, "unsettled"), [{ action: noteAction, state: "completed" }]);
     // ADH-12: the data says what happened; what follows from it (not redoing, not re-sending) is the role's, said once.
     const round = roundParts(f.requests.at(-1)!);
     assert.doesNotMatch(round.data, /除非用户再次要求|不要重新做|不要再次提交|Do not redo a change|never resubmit it/);

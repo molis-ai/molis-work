@@ -2,8 +2,10 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, bindActionHandler, assertWorkEventWindow, withinWorkEventWindow, ACTION_REFERENCE_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, OPEN_TARGET_SCHEMA,
   type ActionCallContext, type ActionDefinition, type InferActionInput, type ActionHandlerBinding, type ActionReference, type ActionView, type WorkEventView, type WorkEventWindow, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
+import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog } from "./host-log.js";
+import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { matchingActions, type HostActionClient } from "./local-host-types.js";
 
 export type { WorkEventView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -66,21 +68,22 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     };
     // The registrants are asked by the mainline service's one gatherer (specs/work-line §5): once each, in parallel, each bounded.
     for (const { view: source, events: said, failure } of await gatherWorkEvents(caller, client, window, sources, display?.slice)) {
-      if (failure?.kind === "unavailable") {
-        if (pinned) throw new ActionError(failure.code, failure.reason);
+      if (!source.availability.available) {
+        const refusal = refusalFromAvailability(source.availability);
+        if (pinned) throw refusal;
         // A source behind a plugin this project reaches that cannot answer (turned off, or refused by policy) is shown; one it does
         // not reach is not installed here and has nothing to report. Without the judgement, the old rule still turns off silently.
         const pluginId = source.provider.plugin_id;
         // Main already showed every unavailable source but `plugin_disabled`; the judgement only decides that ambiguous code.
         const judged = projectPlugins && caller.project_id && pluginId !== undefined ? await reachesOf(pluginId) : undefined;
-        if (failure.code !== "actions.plugin_disabled" || judged === true) {
-          issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: failure.reason }));
+        if (refusal.code !== "actions.plugin_disabled" || judged === true) {
+          issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: localizeWebErrorMessage(refusal, "common.error.unavailable") }));
           reported.add(sourceKey(source));
         }
-      } else if (failure) {
+      } else if (failure?.kind === "failed") {
         if (pinned) throw failure.error;
         issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title,
-          value: failure.error instanceof ActionError ? failure.error.message : uiText.text("workbench.home-event-actions.could-not-read-items") }));
+          value: failure.error instanceof ActionError ? localizeWebErrorMessage(failure.error, "common.error.unavailable") : uiText.text("workbench.home-event-actions.could-not-read-items") }));
         reported.add(sourceKey(source));
       } else events.push(...(said ?? []).map(event => ({ ...event, recent: !!event.event_kind && source.action.recent_event_kinds?.includes(event.event_kind) === true
         && withinWorkEventWindow(event.occurred_at, window) && Date.parse(event.occurred_at) <= Date.parse(window.now), suggested_behavior_ids: [] })));

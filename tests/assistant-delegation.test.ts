@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
@@ -21,7 +22,7 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -130,16 +131,21 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const parentTools: string[][] = [], childTools: string[][] = [];
+  const answer = "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。";
   let parentStep = 0;
   const parentScript = [
     () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: INTERVIEW }] } }),
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
-    (body: any) => { assert.match(JSON.stringify(body.messages), /对账/, "the parent reads back the child's reply"); return reply(undefined, "子任务已整理出三条要点。"); },
+    (body: any) => {
+      assert.ok(JSON.stringify(body.messages).includes(answer), "the parent receives the child's complete reply after compaction");
+      return reply(undefined, "子任务已整理出三条要点。"); },
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const selection = compactionAnswer(body, answer);
+    if (selection !== undefined) return reply(undefined, selection);
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
-    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return reply(undefined, "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return reply(undefined, answer); }
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
@@ -344,7 +350,8 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   const parentScript = [
     () => reply({ name: "delegate-work", input: { title: "起草结论", brief: "起草一段结论。", acceptance: "一段话，不超过三句" } }),
     () => reply(undefined, "已交给子任务，它还在做。"),
-    // After the take-back: a follow-up to it is refused, then the round does the part itself.
+    // After the take-back the status is read and a subsequent write is independently refused.
+    () => reply({ name: "check-delegated-work", input: { work_ids: [childId] } }),
     () => reply({ name: "follow-up-delegated-work", input: { work_id: childId, text: "再改改" } }),
     () => reply(undefined, "这部分我自己写完了。"),
   ];
@@ -360,7 +367,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     parentBodies.push(text);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-takeback-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -389,7 +396,13 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     assert.match(roundParts(told).role, /Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions\./);
     assert.match(roundParts(told).role, /Do not hand out again work that is already done, or that the person took back\./);
     const last = parentBodies.at(-1)!;
-    assert.match(last, /用户已把这个子任务收回到这项工作/, "the follow-up was refused");
+    const register = homePrompts(home);
+    const notice = register.inForce("system:agent-host", "tool.feedback.delegate-taken-back");
+    const responses = parentBodies.slice(-2).map(body => JSON.stringify(JSON.parse(body).messages.at(-1)));
+    assert.ok(responses[0]!.includes("taken_back") && responses[0]!.includes(notice.body), "the status tool explains the state");
+    assert.ok(responses[1]!.includes("assistant.invalid") && responses[1]!.includes(notice.body), "the follow-up was refused");
+    assert.doesNotMatch(last, /用户已把这个子任务收回到这项工作|用户把这个子任务收回到这项工作/);
+    assert.equal(register.uses("system:agent-host/tool.feedback.delegate-taken-back").length, 1, "one use in the receiving round");
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);
     // WG-03: on the graph the person ended what of the part was not done, as theirs; nothing was handed to the delegating
     // work's session, whose rounds still stand on its own root.
@@ -417,7 +430,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
     partBeforeStart: undefined as (() => Promise<void>) | undefined };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const openHost = async () => {
-    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+    const host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: QUESTION_CARD_TYPES,
       modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
     host.register(adapter); return { host, adapter };
@@ -794,14 +807,29 @@ test("a long child report reaches the parent with a readable reference bound to 
     const range = { work_id: child.work_id, request_id, run_id: continued.run_id!, offset: 0 };
     const marker = truncateForModel(report, TEXT_READ_UNITS, `check-delegated-work ${JSON.stringify({ report: range })}`);
     const before = f.parentBodies.length;
-    script[before] = () => reply({ name: "check-delegated-work", input: { report: { ...range, offset: report.length - "原稿の終わり".length } } });
+    const requestReport = (report: typeof range) => () => reply({ name: "check-delegated-work", input: { report } });
+    script[before] = requestReport({ ...range, run_id: binding.run.run_id });
+    script[before + 1] = requestReport({ ...range, request_id: "long-report-parent" });
+    script[before + 2] = requestReport({ ...range, offset: report.length + 1 });
+    script[before + 3] = requestReport({ ...range, offset: report.length - "原稿の終わり".length });
     await f.service.send({ work_id: root.work_id, text: "核对更新", request_id: "long-report-read" }, { project_ref: f.project });
-    await until(() => f.parentBodies.length >= before + 2, "the parent reads the tail through the report tool");
+    await until(() => f.parentBodies.length >= before + 5, "the parent reads the tail through the report tool");
     const first = roundParts(f.parentBodies[before]!).data;
     assert.ok(notices.some(notice => notice.includes(marker)));
     assert.ok(first.includes(range.run_id) && first.includes("追加説明"));
     assert.ok(!first.includes("原稿の終わり"));
-    assert.ok(roundParts(f.parentBodies[before + 1]!).data.includes("原稿の終わり"));
+    const registry = homePrompts(f.home);
+    for (const [index, code, id] of [
+      [1, "assistant.not_found", "no-report"], [2, "assistant.scope", "delegate-scope"], [3, "assistant.invalid", "report-range"],
+    ] as const) {
+      const result = JSON.stringify(JSON.parse(f.parentBodies[before + index]!).messages.at(-1));
+      const prompt = registry.inForce("system:agent-host", `tool.feedback.${id}`);
+      assert.ok(result.includes(code), code);
+      assert.ok(result.includes(prompt.body), id);
+      assert.ok(!result.includes("原稿の終わり"));
+      assert.equal(registry.uses(`system:agent-host/tool.feedback.${id}`).length, 1);
+    }
+    assert.ok(roundParts(f.parentBodies[before + 4]!).data.includes("原稿の終わり"));
     const read = f.service.delegation(root)!.readReport!;
     let whole = "", offset: number | null = 0;
     do {

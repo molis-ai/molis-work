@@ -19,6 +19,25 @@ const response = (text: string) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
+test("a successful retry cannot erase a loopback assertion from the first model request", async () => {
+  const cleanup: Array<() => unknown> = [];
+  const original = new assert.AssertionError({ message: "the first wire request was wrong" });
+  let sent = 0;
+  const url = await loopbackModel({ after: fn => cleanup.push(fn) }, async () => {
+    if (++sent === 1) throw original;
+    return new Response("accepted");
+  });
+  try {
+    const first = await fetch(url);
+    await first.text();
+    assert.equal(first.status, 500);
+    assert.equal(await (await fetch(url)).text(), "accepted");
+    assert.equal(sent, 2);
+  } finally {
+    await assert.rejects(async () => { for (const close of cleanup) await close(); }, error => error === original);
+  }
+});
+
 test("a model call whose connection drops before any response is sent again, and the round goes on (the person chose retrying)", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-model-retry-")); await writeFile(join(root, "README.md"), "x\n");
   let calls = 0;

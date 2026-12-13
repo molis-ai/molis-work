@@ -10,14 +10,14 @@ import { withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from 
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { requireSynchronous, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantUnsettledChange, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
 import { replyLanguage } from "../reply-language.js";
 import { runBackgroundWork } from "../web-locale.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { agentActions } from "./assistant-directory.js";
 import { ExecutorSessions } from "./assistant-executor-session.js";
 import { identity } from "./assistant-relations.js";
-import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
+import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assertStoredCharacter } from "./assistant-characters.js";
@@ -270,7 +270,7 @@ export class AssistantDispatch {
           if (response?.accepted !== false) intent?.handed?.();
         }
         if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "执行方没有接受这份答案" : "执行方没有接受这条补充");
-        handoff?.accepted();
+        handoff?.accepted(latest.ref.run_id);
         return response.receipt;
       };
       const outcome = await this.inputs.deliver(latest, text, materials, context, {
@@ -290,7 +290,7 @@ export class AssistantDispatch {
     assertCurrent();
     intent?.handed?.();
     const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
-    handoff?.accepted();
+    handoff?.accepted(runId);
     // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
     assertCurrent();
     if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
@@ -301,7 +301,7 @@ export class AssistantDispatch {
   async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
     this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     let accepted = false;
-    const handoff: MethodHandoff = { assertCurrent: () => { if (!accepted) sourceHandoff?.assertCurrent(); }, accepted: () => { if (!accepted) { accepted = true; sourceHandoff?.accepted(); } } };
+    const handoff: MethodHandoff = { assertCurrent: () => { if (!accepted) sourceHandoff?.assertCurrent(); }, accepted: runId => { if (!accepted) { accepted = true; sourceHandoff?.accepted(runId); } } };
     const replyLocale = intent?.reply_locale ?? this.ports.lastLocale?.();
     if (work.executor.kind === "plugin") {
       const execute = () => this.executorDispatch(work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
@@ -383,7 +383,7 @@ export class AssistantDispatch {
           assertCurrent();
           intent?.handed?.();
           const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent);
-          handoff.accepted(); return receipt;
+          handoff.accepted(latest.ref.run_id); return receipt;
         },
         // A round under way cannot be shown a picture any more, and words kept for the next turn of an ended one cannot carry it
         // either (they are queued text): the picture goes only with a new turn, and the words say which case this is.
@@ -443,7 +443,7 @@ export class AssistantDispatch {
           { ...authority, ...(delegation ? { delegation } : {}),
             round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
-        handoff.accepted(); return started;
+        handoff.accepted(started.ref.run_id); return started;
       });
     } catch (error) {
       if (!dispatchHanded) prepared?.knowledgeDispatch?.dispose();
@@ -508,8 +508,8 @@ export class AssistantDispatch {
    * A change still running at its owner when its round stopped or ran out of time. Nothing is re-sent: the Host waits
    * for the owner's answer and keeps it, so the person sees what really happened and the next round is told.
    */
-  trackUnsettled(work: StoredWork, title: string, call: Promise<unknown>): void {
-    const change: AssistantUnsettledChange = { change_id: `chg-${randomUUID()}`, work_id: work.work_id, title, started_at: this.now().toISOString(), state: "pending" };
+  trackUnsettled(work: StoredWork, view: Omit<ActionView, "availability">, call: Promise<unknown>): void {
+    const change = { change_id: `chg-${randomUUID()}`, work_id: work.work_id, ...changeIdentity(view), started_at: this.now().toISOString(), state: "pending" as const };
     this.store.saveUnsettled(this.actorId, change);
     void call.then(() => ({ state: "completed" as const }), (error: unknown) => {
       // Refused at its own check before any effect (the stop reached it first): it did not happen.

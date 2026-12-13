@@ -2,11 +2,12 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkEventsAction } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, installHostUiText, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -28,10 +29,11 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions), handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations" }) });
   const query = defineWorkEventsAction("unknown.notes.events", ["unknown-note"], "笔记事项", ["notes:read"], ["saved"]);
   let events = [original]; let duringRead: (() => void) | undefined;
+  let availability: ActionAvailability = { available: true };
   const plugin = definePlugin({ manifest: { plugin_uuid: NOTES_PLUGIN_ID, name: "Notes",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
-    async start() { return { actions: [{ ...query, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: NOTES_PLUGIN_ID, title: "我的笔记", icon: "note" }, events }; } }] }; } });
+    async start() { return { actions: [{ ...query, availability: () => availability, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: NOTES_PLUGIN_ID, title: "我的笔记", icon: "note" }, events }; } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
   const install = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:read"] }).install;
@@ -45,6 +47,20 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     events = [original]; assert.equal(row.source.provider_id, install.plugin_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
     const request = { window, source: row.source, event_id: row.event_id, target: row.open };
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
+    const { messages } = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
+    const code = "actions.connection_required", reason = "插件内部的连接诊断";
+    duringRead = () => { throw new ActionError(code, reason); };
+    const connectionIssue = ["笔记事项：" + messages["common.error.connection-required"]];
+    assert.deepEqual((await read()).issues, connectionIssue);
+    duringRead = undefined;
+    availability = { available: false, code, reason, text_key: "common.error.forbidden" };
+    assert.deepEqual((await read()).issues, ["笔记事项：" + messages["common.error.forbidden"]]);
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code, text_key: availability.text_key });
+    availability = { available: false, code, reason, text_key: "workbench.mainline.error.item-missing" };
+    assert.deepEqual((await read()).issues, connectionIssue);
+    availability = { available: false, code, reason };
+    assert.deepEqual((await read()).issues, connectionIssue);
+    availability = { available: true };
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });
     events = [{ ...original, open: { ...original.open!, id: "moved" } }];
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed" });

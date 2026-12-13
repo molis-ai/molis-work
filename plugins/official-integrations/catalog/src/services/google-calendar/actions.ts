@@ -18,7 +18,7 @@ function details({ id, status, summary, description, location, start, end }: Inf
 }
 
 const list = serviceAction("google-calendar.event.list", {
-  title: "List events", description: "List events in the primary Google calendar between two timestamps with offsets.",
+  title: "List Google Calendar events", description: "List events in the primary Google calendar between two timestamps with offsets.",
   title_text: { key: "google-calendar.event.list" }, description_text: { key: "google-calendar.event.list.description" },
   account: read, effect: "read", input: objectSchema({ timeMin: timestamp, timeMax: timestamp, cursor }, ["timeMin", "timeMax"]),
   output: objectSchema({ items: arraySchema(event), next_cursor: cursor }),
@@ -32,7 +32,7 @@ const list = serviceAction("google-calendar.event.list", {
 });
 
 const get = serviceAction("google-calendar.event.read", {
-  title: "Read an event", description: "Read an event by ID in the primary Google calendar.",
+  title: "Read a Google Calendar event", description: "Read an event by ID in the primary Google calendar.",
   title_text: { key: "google-calendar.event.read" }, description_text: { key: "google-calendar.event.read.description" },
   account: read, effect: "read", input: objectSchema({ eventId: str }), output: event,
 }, async ({ eventId }, { request, refuse }) => {
@@ -45,7 +45,7 @@ const send = { method: "POST", path } as const;
 const time = { ...objectSchema({ dateTime: timestamp }), additionalProperties: false };
 const receipt = objectSchema({ id: str, htmlLink: str });
 const create = serviceAction("google-calendar.event.create", {
-  title: "Create an event", description: "Add an event to the primary Google calendar. Include a UTC offset in each time.",
+  title: "Create a Google Calendar event", description: "Add an event to the primary Google calendar. Include a UTC offset in each time.",
   title_text: { key: "google-calendar.event.create" }, description_text: { key: "google-calendar.event.create.description" },
   account: { ...account, scopes, send }, effect: "external_send",
   input: objectSchema({ summary: str, start: time, end: time, location: str, description: str }, ["summary", "start", "end"]), output: receipt,

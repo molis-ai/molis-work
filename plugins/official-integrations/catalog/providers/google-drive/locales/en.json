@@ -3,7 +3,7 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "en",
   "messages": {
-    "google-drive.file.search": "Search Drive files",
+    "google-drive.file.search": "Search Google Drive files",
     "google-drive.file.search.description": "Search Google Drive file names and contents, excluding folders and trash.",
     "google-drive.connection.auth-help": "Use drive.metadata.readonly to list files. Importing Google Docs content requires drive.readonly or drive.file.",
     "google-drive.connection.inbound": "Project sources can read Drive files",

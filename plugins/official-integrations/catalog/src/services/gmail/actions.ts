@@ -8,7 +8,7 @@ const text = { type: "string" } as const;
 const cursor = { type: ["string", "null"] } as const;
 const ref = objectSchema({ id: str, threadId: str });
 const search = serviceAction("gmail.message.search", {
-  title: "Search mail", description: "Find message and thread IDs using a Gmail search query.",
+  title: "Search Gmail", description: "Find message and thread IDs using a Gmail search query.",
   title_text: { key: "gmail.message.search" }, description_text: { key: "gmail.message.search.description" },
   account, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(ref), next_cursor: cursor }),
@@ -25,7 +25,7 @@ const search = serviceAction("gmail.message.search", {
 const payload = objectSchema({ headers: arraySchema(objectSchema({ name: str, value: text })), mimeType: str,
   body: objectSchema({ data: text }, []), parts: arraySchema(objectSchema({})) }, ["headers", "mimeType"]);
 const thread = serviceAction("gmail.thread.read", {
-  title: "Read a thread", description: "Read the messages in a Gmail thread without attachments.",
+  title: "Read a Gmail thread", description: "Read the messages in a Gmail thread without attachments.",
   title_text: { key: "gmail.thread.read" }, description_text: { key: "gmail.thread.read.description" },
   account, effect: "read", input: objectSchema({ threadId: str }),
   output: objectSchema({ messages: arraySchema(objectSchema({ id: str, from: text, subject: text, date: text, body: text })) }),

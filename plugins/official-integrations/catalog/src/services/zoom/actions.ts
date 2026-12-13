@@ -9,7 +9,7 @@ const path = "/v2/users/me/meetings";
 const meetings = "meeting:read:list_meetings", files = "cloud_recording:read:list_recording_files", write = "meeting:write:meeting";
 const meeting = objectSchema({ id, topic: str, start_time: str }, ["id", "topic"]);
 const list = serviceAction("zoom.meeting.list", {
-  title: "List meetings", description: "List meetings scheduled by the selected Zoom account.",
+  title: "List Zoom meetings", description: "List meetings scheduled by the selected Zoom account.",
   title_text: { key: "zoom.meeting.list" }, description_text: { key: "zoom.meeting.list.description" },
   account: { ...account, scopes: [meetings] }, effect: "read",
   input: objectSchema({ type: { type: "string", enum: ["scheduled", "live", "upcoming", "previous_meetings"] }, cursor }, ["type"]),
@@ -26,7 +26,7 @@ const list = serviceAction("zoom.meeting.list", {
 
 const file = objectSchema({ id: str, file_type: str, status: str });
 const recordings = serviceAction("zoom.recording.list", {
-  title: "List recordings and captions", description: "Check recording, transcript and caption files for a Zoom meeting without downloading them.",
+  title: "List Zoom recordings and captions", description: "Check recording, transcript and caption files for a Zoom meeting without downloading them.",
   title_text: { key: "zoom.recording.list" }, description_text: { key: "zoom.recording.list.description" },
   account: { ...account, scopes: [files] }, effect: "read", input: objectSchema({ meetingId: id }),
   output: objectSchema({ items: arraySchema(file) }),
@@ -39,7 +39,7 @@ const recordings = serviceAction("zoom.recording.list", {
 const send = { method: "POST", path } as const;
 const receipt = objectSchema({ id, join_url: str });
 const create = serviceAction("zoom.meeting.create", {
-  title: "Schedule a meeting", description: "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
+  title: "Schedule a Zoom meeting", description: "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
   title_text: { key: "zoom.meeting.create" }, description_text: { key: "zoom.meeting.create.description" },
   account: { ...account, scopes: [write], send }, effect: "external_send",
   input: objectSchema({ topic: str, start_time: { ...str, format: "date-time" }, duration: { type: "integer", minimum: 1 }, agenda: str },

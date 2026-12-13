@@ -6,7 +6,7 @@ const cursor = { type: ["string", "null"] } as const;
 const file = objectSchema({ id: str, name: str, mimeType: str });
 const response = objectSchema({ files: arraySchema(file), nextPageToken: str, incompleteSearch: { type: "boolean" } }, ["files", "incompleteSearch"]);
 const search = serviceAction("google-drive.file.search", {
-  title: "Search Drive files", description: "Search Google Drive file names and contents, excluding folders and trash.",
+  title: "Search Google Drive files", description: "Search Google Drive file names and contents, excluding folders and trash.",
   title_text: { key: "google-drive.file.search" }, description_text: { key: "google-drive.file.search.description" },
   account: { service_id: "google-drive", methods: ["oauth", "token"], scopes: ["https://www.googleapis.com/auth/drive.readonly"] }, effect: "read",
   input: objectSchema({ query: str, cursor }, ["query"]),

@@ -3,9 +3,9 @@
   "owner": "141b6974-4801-4c93-a485-4b4349aa2342",
   "locale": "ja",
   "messages": {
-    "gmail.message.search": "メールを検索",
+    "gmail.message.search": "Gmail のメールを検索",
     "gmail.message.search.description": "Gmail の検索条件でメール ID とスレッド ID を調べます。",
-    "gmail.thread.read": "スレッドを読む",
+    "gmail.thread.read": "Gmail のスレッドを読む",
     "gmail.thread.read.description": "スレッド ID を指定して Gmail の本文を読みます。添付ファイルは含みません。",
     "gmail.connection.inbound": "Feed でメールを読み取り専用取得",
     "gmail.connection.outbound": "現在は受信の読み取り専用で、メールの送信は行いません。",

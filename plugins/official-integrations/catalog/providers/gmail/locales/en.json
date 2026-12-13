@@ -3,9 +3,9 @@
   "owner": "141b6974-4801-4c93-a485-4b4349aa2342",
   "locale": "en",
   "messages": {
-    "gmail.message.search": "Search mail",
+    "gmail.message.search": "Search Gmail",
     "gmail.message.search.description": "Find message and thread IDs using a Gmail search query.",
-    "gmail.thread.read": "Read a thread",
+    "gmail.thread.read": "Read a Gmail thread",
     "gmail.thread.read.description": "Read the messages in a Gmail thread without attachments.",
     "gmail.connection.inbound": "Feed reads mail without modifying it",
     "gmail.connection.outbound": "Read-only for now — receives mail without sending.",

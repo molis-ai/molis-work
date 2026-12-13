@@ -10,7 +10,7 @@ const timestamp = { ...str, format: "date-time" } as const;
 const cursor = { type: ["string", "null"] } as const;
 const message = objectSchema({ id: str, conversationId: str, subject: text, receivedDateTime: str });
 const search = serviceAction("outlook.message.search", {
-  title: "Search mail", description: "Search Outlook mail and return message and conversation IDs. Microsoft returns up to 1,000 matches.",
+  title: "Search Outlook mail", description: "Search Outlook mail and return message and conversation IDs. Microsoft returns up to 1,000 matches.",
   title_text: { key: "outlook.message.search" }, description_text: { key: "outlook.message.search.description" },
   account: mail, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
@@ -26,7 +26,7 @@ const address = objectSchema({ address: str });
 const letter = objectSchema({ id: str, subject: text, receivedDateTime: str, from: objectSchema({ emailAddress: address }),
   body: objectSchema({ content: text }) }, ["id", "subject", "receivedDateTime", "body"]);
 const thread = serviceAction("outlook.thread.read", {
-  title: "Read a conversation", description: "Read Outlook messages by conversation ID without attachments.",
+  title: "Read an Outlook conversation", description: "Read Outlook messages by conversation ID without attachments.",
   title_text: { key: "outlook.thread.read" }, description_text: { key: "outlook.thread.read.description" },
   account: mail, effect: "read", input: objectSchema({ conversationId: str, cursor }, ["conversationId"]),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, subject: text, receivedDateTime: str, from: text, body: text })), next_cursor: cursor }),
@@ -41,7 +41,7 @@ const thread = serviceAction("outlook.thread.read", {
 const time = objectSchema({ dateTime: str, timeZone: str });
 const event = objectSchema({ id: str, subject: text, start: time, end: time });
 const list = serviceAction("outlook.event.list", {
-  title: "List events", description: "List Outlook events in the default calendar between two timestamps with offsets.",
+  title: "List Outlook events", description: "List Outlook events in the default calendar between two timestamps with offsets.",
   title_text: { key: "outlook.event.list" }, description_text: { key: "outlook.event.list.description" },
   account: { ...account, scopes: ["Calendars.ReadBasic"] }, effect: "read",
   input: objectSchema({ startDateTime: timestamp, endDateTime: timestamp, cursor }, ["startDateTime", "endDateTime"]),
@@ -58,7 +58,7 @@ const draftSend = { method: "POST", path: "/v1.0/me/messages" } as const;
 const recipient = { ...objectSchema({ emailAddress: { ...address, additionalProperties: false } }), additionalProperties: false };
 const body = { ...objectSchema({ contentType: { type: "string", const: "Text" }, content: text }), additionalProperties: false };
 const draft = serviceAction("outlook.draft.create", {
-  title: "Save a draft", description: "Save a plain text message to Outlook Drafts without sending it.",
+  title: "Save an Outlook draft", description: "Save a plain text message to Outlook Drafts without sending it.",
   title_text: { key: "outlook.draft.create" }, description_text: { key: "outlook.draft.create.description" },
   account: { ...account, scopes: ["Mail.ReadWrite"], send: draftSend }, effect: "external_send",
   input: objectSchema({ subject: text, body, toRecipients: arraySchema(recipient) }, ["body"]), output: receipt,
@@ -70,7 +70,7 @@ const draft = serviceAction("outlook.draft.create", {
 const eventSend = { method: "POST", path: "/v1.0/me/events" } as const;
 const eventTime = { ...time, additionalProperties: false };
 const create = serviceAction("outlook.event.create", {
-  title: "Create an event", description: "Add an event to the default Outlook calendar with a start and end time and time zone.",
+  title: "Create an Outlook event", description: "Add an event to the default Outlook calendar with a start and end time and time zone.",
   title_text: { key: "outlook.event.create" }, description_text: { key: "outlook.event.create.description" },
   account: { ...account, scopes: ["Calendars.ReadWrite"], send: eventSend }, effect: "external_send",
   input: objectSchema({ subject: str, start: eventTime, end: eventTime, body }, ["subject", "start", "end"]), output: receipt,

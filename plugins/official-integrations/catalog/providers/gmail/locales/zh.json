@@ -3,9 +3,9 @@
   "owner": "141b6974-4801-4c93-a485-4b4349aa2342",
   "locale": "zh",
   "messages": {
-    "gmail.message.search": "搜索邮件",
+    "gmail.message.search": "搜索 Gmail 邮件",
     "gmail.message.search.description": "用 Gmail 搜索条件查找邮件 ID 和会话 ID。",
-    "gmail.thread.read": "读取邮件会话",
+    "gmail.thread.read": "读取 Gmail 会话",
     "gmail.thread.read.description": "按会话 ID 读取 Gmail 邮件正文，不含附件。",
     "gmail.connection.inbound": "Feed 只读收信",
     "gmail.connection.outbound": "目前只支持收信，不会发送邮件。",

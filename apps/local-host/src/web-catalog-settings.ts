@@ -15,7 +15,6 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { SettingsPageContext, SettingsPageModel, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { capabilitiesView } from "./web-capabilities.js";
@@ -25,7 +24,7 @@ import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendPageActionError } from "./web-http.js";
 import { escapeHtml, pluginTextOwner, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
@@ -414,7 +413,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const result = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.writeAction, writeInput);
       sendJson(response, 200, result);
     } catch (error) {
-      sendJson(response, actionHttpStatus(error), actionErrorBody(error));
+      sendPageActionError(response, error);
     }
     return true;
   }

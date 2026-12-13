@@ -8,6 +8,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -16,7 +17,7 @@ import { judgmentRecommendationKeys, subjectOfferChoiceKey } from "@molis-ai/mol
 import {
   defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
-  LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
+  ActionError, LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -65,6 +66,43 @@ test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes
     "「挂到…」 not only for Goals");
   const blank = action("notes.create").intake;
   assert.ok(blank && "start" in blank && blank.start && blank.accepts?.length === 0, "a blank starting point");
+});
+
+test("a settings refusal uses only the actual plugin's words or the shared words for its kind", { timeout: 60_000 }, async t => {
+  const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
+  const own = "notes.error.result-missing";
+  let key: string | undefined;
+  const definition: PluginDefinition = { ...sample, async start(context) {
+    const contribution = await sample.start(context);
+    return { ...contribution, actions: contribution.actions?.map(action => action.capability_id !== id("settings.write") ? action : {
+      ...action, handle() {
+        throw new ActionError("notes.setting_invalid", "Only the project layer is kept", {
+          kind: "invalid", details: { layer: "project" }, ...(key ? { text_key: key } : {}),
+        });
+      },
+    }) };
+  } };
+  const fixture = { definition, localePacks: () => pluginLocaleReader(sample.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8")) };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
+  const project = await f.project("Settings words");
+  const page = await f.request(`/settings/${PLUGIN}?project=${project.project_id}`);
+  const installation = settingsInstallation(await page.text());
+  for (const locale of ["zh", "en", "ja"]) {
+    const words = (path: URL) => JSON.parse(readFileSync(path, "utf8")).messages as Record<string, string>;
+    const specific = words(new URL(`locales/${locale}.json`, SAMPLE))[own];
+    const shared = words(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url))["common.error.invalid"];
+    assert.ok(specific && shared && specific !== shared);
+    for (key of [own, "workbench.mainline.error.item-missing", undefined]) {
+      const response = await f.request("/api/settings/plugin-entries/write", { method: "POST", headers: { cookie: `molis_work_locale=${locale}` },
+        body: { ...installation, plugin_id: PLUGIN, project_id: project.project_id, key: "greeting", layer: "project", change: { set: "Hi" },
+          expected_revision: "0", request_id: `${locale}-${key}` } });
+      const body = await response.json() as { code: string; error: string; text_key?: string; call_id: string; details: unknown };
+      assert.deepEqual([response.status, body.code, body.details], [400, "notes.setting_invalid", { layer: "project" }]);
+      assert.ok(body.call_id);
+      assert.equal(body.text_key, key === own ? own : undefined);
+      assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
+    }
+  }
 });
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {

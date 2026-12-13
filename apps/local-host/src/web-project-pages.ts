@@ -7,7 +7,6 @@ import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui"
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
-import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionError, type BoundActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -17,7 +16,7 @@ import { lookingForArea, type MolisWorkWebView, type WebViewOptions } from "./we
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { installedStageSection, renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebJson as sendJson, sendPageActionError } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureProjectPlugins } from "./project-plugins.js";
 import { projectHomeStageLocation, renderProjectRuntimeStages, stageErrorsOf, type RuntimeStageOwner, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
@@ -187,7 +186,7 @@ export function createLocalProjectPagesHttp(ports: {
       let guidance;
       if (open === "guidance") {
         try { guidance = await actions.invoke(pinnedProjectGuidanceRead, {}); }
-        catch (error) { sendJson(response, actionHttpStatus(error), actionErrorBody(error)); return true; }
+        catch (error) { sendPageActionError(response, error); return true; }
       }
       const html = renderMolisWorkProjectSettingsHub(
         { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } },
@@ -221,7 +220,7 @@ export function createLocalProjectPagesHttp(ports: {
     }
     const stageError = stageErrorsOf(view)?.[match.plugin_id];
     if (stageError) {
-      sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
+      sendPageActionError(response, stageError);
       return true;
     }
     const rawStage = view.stage_data?.[match.plugin_id];
@@ -268,7 +267,7 @@ export function createLocalProjectPagesHttp(ports: {
       }
       const stageError = stageErrorsOf(view)?.[match.plugin_id];
       if (stageError) {
-        sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
+        sendPageActionError(response, stageError);
         return true;
       }
       const routeError = asStagePayload(view.stage_data?.[match.plugin_id])?.route_error;

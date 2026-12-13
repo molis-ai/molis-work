@@ -301,7 +301,11 @@ export class AssistantDispatch {
     assertStoredCharacter(work.character);
     // A report is the first round of the conversation opened for it: one with a round already (someone has spoken in it since) is
     // theirs, and the report waits for a conversation of its own.
-    if (intent?.report_only && this.store.rounds(work.work_id, 1).length) throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
+    const assertFreshReport = (hasRun = false) => {
+      if (intent?.report_only && (hasRun || this.store.rounds(work.work_id, 1).length))
+        throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
+    };
+    assertFreshReport();
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const assertLifetime = intent?.delivery === "after-run" ? undefined : await holdAssistantWorkLifetime(host, work);
@@ -321,6 +325,7 @@ export class AssistantDispatch {
       if (!stillHeld(current) || current.session_id !== work.session_id) throw assistantErrors.state("原工作的执行归属已经变化，不能继续批准");
     };
     const assertStartCurrent = () => {
+      assertFreshReport();
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
       assertLifetime?.();
       assertDispatchCurrent();
@@ -344,13 +349,17 @@ export class AssistantDispatch {
       // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
       // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
       // That rare case is refused below and leaves the empty session behind.
-      if (stillHeld(this.store.get(this.actorId, work.work_id))) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      const current = this.store.get(this.actorId, work.work_id);
+      if (stillHeld(current) && !current.session_id) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
       assertStartCurrent();
       // Action ownership includes the newly created session, also on the very first round.
       base = await roundAuthority(); authority = startAuthority();
     }
     assertSendCurrent(stillCurrent);
-    const session = await reportTurn(adapter, sessionRef(work), await adapter.readSession(sessionRef(work)), runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
+    const snapshot = await adapter.readSession(sessionRef(work));
+    // A report may never stop, supplement, or append to a conversation another sender has since taken.
+    assertFreshReport(Boolean(snapshot.latest_run));
+    const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
     if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;

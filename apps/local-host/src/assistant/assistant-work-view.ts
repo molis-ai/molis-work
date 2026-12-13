@@ -1,3 +1,5 @@
+import { readWorkbenchText } from "../ui-error-words.js";
+import { REPORT_SURFACE } from "./assistant-task-reports.js";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
@@ -31,8 +33,10 @@ type OptionalOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[key
  * Both halves name every field the contract has, so a field the contract gains and this leaves out does not compile.
  */
 export function workView(work: StoredWork, state: AssistantWorkState, delegated_by: AssistantWork["delegated_by"]): AssistantWork {
+  const origin = work.origin?.surface === REPORT_SURFACE && !work.origin.plugin_id
+    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") } : work.origin;
   const view: AssistantWork = {
-    work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin: work.origin, state,
+    work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin, state,
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,
   };
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {

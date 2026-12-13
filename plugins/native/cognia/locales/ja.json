@@ -214,7 +214,7 @@
     "cognia.cap.material-get.title": "Cognia の資料を読み取る",
     "cognia.cap.material-search.description": "取り込み済みの資料をキーワードで検索します。各ページに該当する資料の保存版と本文の冒頭 600 文字が表示されます。",
     "cognia.cap.material-search.title": "Cognia の資料を検索",
-    "cognia.cap.material-update.description": "最後に保存した内容が最新版になります。取り消すときのために直前の版も残ります。再度取り込んでも、この端末での編集内容は維持されます。",
+    "cognia.cap.material-update.description": "資料を編集して新しいバージョンとして保存します。取り込んだ資料を編集すると「この端末で編集済み」になり、再度取り込んでもあなたの版が残ります。後から保存した内容が反映され、以前のバージョンも残ります。",
     "cognia.cap.material-update.title": "Cognia の資料を編集",
     "cognia.cap.search-entries.description": "検索インデックスの作成と更新のため、検索対象となる Cognia の資料をバージョン順にページ単位で一覧表示します。データは変更しません。",
     "cognia.cap.search-entries.title": "検索対象の Cognia 資料一覧",

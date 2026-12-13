@@ -57,7 +57,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;
-    await invoke("lingguang.update", { id: before.id, title: "改过的标题", expected_updated_at: before.updated_at });
+    await invoke("lingguang.update", { id: before.id, title: "改过的标题" });
     await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), /别处修改/u);
     const edited = (await listed()).items.find(item => item.id === before.id);
     assert.equal(edited?.title, "改过的标题", "still there, as edited");

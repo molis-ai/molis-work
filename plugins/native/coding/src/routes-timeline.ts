@@ -45,12 +45,12 @@ function stepAmendment(value: unknown): AgentStepAmendment {
   };
   switch (entry.kind) {
     case "skip": {
-      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "用户跳过";
-      return { kind: "skip", node: id("node"), reason };
+      const reason = optionalWords("reason", "coding.field.skip-reason");
+      return { kind: "skip", node: id("node"), ...(reason ? { reason } : {}) };
     }
     case "remove-scope": {
-      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "移出本轮范围";
-      return { kind: "remove-scope", node: id("node"), reason };
+      const reason = optionalWords("reason", "coding.field.skip-reason");
+      return { kind: "remove-scope", node: id("node"), ...(reason ? { reason } : {}) };
     }
     case "estimate": {
       const points = entry.story_points === null ? null : entry.story_points;

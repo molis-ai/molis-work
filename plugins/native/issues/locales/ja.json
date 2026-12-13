@@ -40,7 +40,6 @@
     "issues.editor.leave-ok": "変更を破棄",
     "issues.editor.leave-text": "変更はまだ保存されていません。",
     "issues.editor.leave-title": "変更を破棄しますか？",
-    "issues.editor.merged": "この Issue は別の場所で更新されました。あなたの変更を重ね合わせてありますので、確認して保存してください。",
     "issues.editor.need-title-type": "タイトルを入力し、種類を選んでから保存してください。",
     "issues.editor.redo": "もう一度整理",
     "issues.editor.save": "保存",

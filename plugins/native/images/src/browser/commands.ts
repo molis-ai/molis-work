@@ -69,12 +69,22 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
 }
 
 async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string) {
-  const field = page.field<HTMLTextAreaElement>("copy-text");
+  const submitted = page.s.copyDraft!;
+  const { field } = submitted, prompt = field.value;
   const context = page.projectId();
   await whileBusy(page, target, async () => {
     field.readOnly = true;
     try {
-      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt: field.value });
+      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt });
+      // A refresh or a return to this copy can replace its editor during restoration.
+      // Wait for that editor's existing read so clearing also updates the baseline of the next edit.
+      const current = () => page.s.copyDraft?.key === submitted.key ? page.s.copyDraft : submitted;
+      let editor;
+      do {
+        editor = current();
+        await editor.restored;
+      } while (editor !== current());
+      if (editor.field.value === prompt) await editor.form.clear();
       if (!page.life.alive || page.projectId() !== context) return;
       rememberJob(page, job);
       if (page.s.jobId === id) page.say(uiText.text("images.status.saved"));

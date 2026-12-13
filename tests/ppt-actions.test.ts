@@ -295,9 +295,9 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.equal(outlined.presentation.title, "周会纪要");
   assert.deepEqual(outlined.presentation.slides.map(slide => slide.title), ["进展"]);
   assert.deepEqual(outlined.presentation.slides[0]!.bullets, ["上线灰度"]);
-  await assert.rejects(both.invoke(actions.outline, { id: presentation.id }), { code: "ppt.invalid" });
-  await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_id: page.id }), { code: "ppt.invalid" });
-  await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "ppt.invalid" });
+  await assert.rejects(both.invoke(actions.outline, { id: presentation.id }), { code: "actions.input_invalid" });
+  await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_id: page.id }), { code: "actions.input_invalid" });
+  await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "actions.input_invalid" });
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
   const unreadable = await pptOnly.invoke(actions.outlinePages, {});

@@ -389,7 +389,7 @@ function render(state: Plans) {
   drawRevisions(state);
   for (const run of planners.filter(one => one.ref.run_id !== plan?.source.run_id)) {
     region.append(button(state, uiText.text("coding.plan.turn-proposal", { number: runs.indexOf(run) + 1 }), () => action(state, async id => {
-      const data = await api<{ plan: PlanDraft }>(path(state), "POST", { run_id: run.ref.run_id, expected_revision: plan?.revision ?? state.revision });
+      const data = await api<{ plan: PlanDraft }>(path(state), "POST", { run_id: run.ref.run_id });
       if (id === current()) {
         state.plan = data.plan;
         edit(state);
@@ -414,7 +414,7 @@ async function save(state: Plans, event: Event) {
   const submit = q<HTMLButtonElement>("[data-coding-plan-save]");
   submit.disabled = true;
   try {
-    const data = await api<{ plan: PlanDraft }>("/sessions/" + encodeURIComponent(draft.id) + "/plan", "POST", { expected_revision: draft.revision, content: values(draft) });
+    const data = await api<{ plan: PlanDraft }>("/sessions/" + encodeURIComponent(draft.id) + "/plan", "POST", { content: values(draft) });
     try { sessionStorage.removeItem(storedKey(draft.id)); } catch { /* storage closed: nothing was kept */ }
     if (draft.id === current()) {
       state.plan = data.plan;

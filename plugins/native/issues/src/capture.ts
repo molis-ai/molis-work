@@ -1,5 +1,4 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IssueCapture, IssueDraft } from "./action-schema.js";
 import { validateIssueImages } from "./images.js";
@@ -24,7 +23,7 @@ export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
   constructor(private readonly store: IssueStore) {}
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
-    if (!isUuid(input.draft_id) || !input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
+    if (!input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
     if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw issueError("actions.input_invalid", "issues.error.page-invalid");
     validateIssueImages(input.images ?? []);
     await caller.beforeEffect();

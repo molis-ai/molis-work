@@ -38,7 +38,7 @@ export const cogniaActions = {
   updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "Rename an import source. The built-in manual and knowledge sources cannot be renamed.", "local_write", objectSchema({ id: s.id, name: { ...s.text, minLength: 1 } }), objectSchema({ source: s.source })),
   deleteSource: define<{ deleted: true }>()("source.delete", "删除导入来源", "Delete an import source, its current materials and pending previews. Preserve fixed versions used by citations.", "destructive", objectSchema({ id: s.id }), s.deleted),
   createMaterial: define<{ material: Material }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", s.createMaterialInput, objectSchema({ material: s.material })),
-  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version for undo. The last write wins even with a stale or omitted etag. Reimport preserves local edits.", "local_write", s.updateMaterialInput, objectSchema({ material: s.material, previous: s.material })),
+  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version for undo. The last write wins. Reimport preserves local edits.", "local_write", s.updateMaterialInput, objectSchema({ material: s.material, previous: s.material })),
   deleteMaterial: define<{ deleted: true }>()("material.delete", "删除当前资料", "Delete a current material. Existing references to fixed versions remain valid.", "destructive", objectSchema({ id: s.id }), s.deleted),
   preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "Validate uploaded Base64 files and save an import preview. The locator identifies the source and cannot grant access to a local path.", "local_write", s.previewInput, objectSchema({ preview: s.preview })),
   scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "Read files under a folder grant using a relative path. Skip symlinks, hidden entries and unsupported files, observing file and batch size limits.", "query", objectSchema({ grant_id: { ...s.id, maxLength: 200 }, path: { ...s.id, maxLength: 2000 } }, ["grant_id", "path"]), objectSchema({ locator: s.text, name: s.text, files: s.files }), ["directory:read"], true, undefined, undefined, ["user"]),
@@ -88,7 +88,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.createMaterial, (input, caller) => ports.write(caller, store => ({ material: store.createMaterial(input) }))),
     bindActionHandler(cogniaActions.updateMaterial, (input, caller) => ports.write(caller, store => {
       const previous = store.read(input.id);
-      const material = store.updateMaterial(input.id, input, input.etag);
+      const material = store.updateMaterial(input.id, input);
       return { material, previous };
     })),
     bindActionHandler(cogniaActions.deleteMaterial, (input, caller) => ports.write(caller, store => { store.deleteMaterial(input.id); return { deleted: true }; })),

@@ -115,7 +115,7 @@ export const workflowsActions = {
   create: define<{ workflow: Workflow }>()("create", "新建工作流程", "Create a workflow from the selected steps and handoff modes. Save the chosen provider and action references. Each run checks availability and permissions again.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow }>()("update", "修改工作流程",
-    "Update a workflow's title or chain. Supply the revision you read to reject an update if the workflow has changed.", "local_write", updateInput,
+    "Update the workflow title or steps. The last save wins.", "local_write", updateInput,
     object({ workflow }), write, workflowWrite),
   delete: define<{ ok: true }>()("delete", "删除工作流程", "Remove a workflow from the list and retain its run history.", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
@@ -279,7 +279,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.update, async (input, content, caller, reach) => {
       const chainValue = input.chain === undefined ? undefined : await validChain(content, input.chain, reach);
-      return { workflow: await commit(caller, store => store.update(input.id, { revision: input.revision, title: input.title, chain: chainValue })) };
+      return { workflow: await commit(caller, store => store.update(input.id, { title: input.title, chain: chainValue })) };
     }),
     bind(workflowsActions.delete, async (input, _content, caller) => {
       await commit(caller, store => store.delete(input.id));

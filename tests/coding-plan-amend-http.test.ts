@@ -73,7 +73,7 @@ test("plan changes are checked, applied through the Host's revise action, and to
     const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 6 });
     assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");
     assert.deepEqual(requestData(steers.at(-1)!, "plan_amendment").amendment, { kind: "skip", node: "step-2" });
-    assert.deepEqual(amendments[4], { amendment: { kind: "skip", node: "step-2", reason: "用户跳过" }, version: 6 });
+    assert.deepEqual(amendments[4], { amendment: { kind: "skip", node: "step-2" }, version: 6 });
     // Optional notes still reject wrong types without changing the board.
     assert.equal((await post({ amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: 3 }, expected_version: 6 })).status, 400);
     assert.equal((await post({ amendment: { kind: "unblock", node: "step-1", note: [] }, expected_version: 6 })).status, 400);

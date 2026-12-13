@@ -321,7 +321,7 @@
     "workflows.actions.create.title": "Create workflow",
     "workflows.actions.create.description": "Create a workflow from the selected steps and handoff modes. Save the chosen providers and actions, then check access again when the workflow runs.",
     "workflows.actions.update.title": "Update workflow",
-    "workflows.actions.update.description": "Saves changes to the workflow title or steps. Including the version you read prevents overwriting newer edits.",
+    "workflows.actions.update.description": "Saves changes to a workflow’s title or steps. The last save wins.",
     "workflows.actions.delete.title": "Delete workflow",
     "workflows.actions.delete.description": "Removes a workflow from the list while keeping its past run history.",
     "workflows.actions.stations-items.title": "List starting items",

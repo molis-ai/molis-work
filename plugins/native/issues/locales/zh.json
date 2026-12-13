@@ -40,7 +40,6 @@
     "issues.editor.leave-ok": "放弃修改",
     "issues.editor.leave-text": "修改还没有保存。",
     "issues.editor.leave-title": "放弃这次修改？",
-    "issues.editor.merged": "这条 Issue 刚在别处更新过，已合并你的修改，核对后再保存。",
     "issues.editor.need-title-type": "写个标题并选一个类型再保存。",
     "issues.editor.redo": "重新整理",
     "issues.editor.save": "保存",

@@ -56,9 +56,9 @@ const FEED: OwnerCodes = { prefix: "feed", status: {
   item_not_found: 404, source_not_found: 404, out_rule_not_found: 404,
   revision_conflict: 409, source_paused: 409, source_use_catalog: 409,
   invalid_transition: 400, request_invalid: 400, out_rule_invalid: 400,
-  source_connection_changed: 400, source_sync_interrupted: 400, source_idempotency_required: 400, source_idempotency_conflict: 400,
+  source_connection_changed: 400, source_sync_interrupted: 400, source_idempotency_conflict: 400,
   source_not_syncable: 400, source_invalid_state: 400, source_query_invalid: 400, source_invalid_configuration: 400, source_definition_unavailable: 400,
-  source_invalid_schedule: 400, source_configuration_changed: 400, source_changed: 400, source_wrong_sync_kind: 400,
+  source_configuration_changed: 400, source_changed: 400, source_wrong_sync_kind: 400,
   connector_wrong_sync_kind: 400, connector_needs_auth: 400, connector_failed: 400,
 } };
 const INBOX: OwnerCodes = { prefix: "inbox", status: { entry_not_found: 404, invalid: 400, revision_conflict: 409 } };

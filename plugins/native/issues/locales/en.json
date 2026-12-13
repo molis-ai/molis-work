@@ -40,7 +40,6 @@
     "issues.editor.leave-ok": "Discard changes",
     "issues.editor.leave-text": "Your changes aren’t saved yet.",
     "issues.editor.leave-title": "Discard these changes?",
-    "issues.editor.merged": "This issue was just updated elsewhere. Your changes are merged on top — review them and save again.",
     "issues.editor.need-title-type": "Add a title and choose a type to save.",
     "issues.editor.redo": "Organize again",
     "issues.editor.save": "Save",

@@ -221,7 +221,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(progressPreview.current.state.agreement.outcome.length, 21_000);
 
     assert.equal(progressPreview.current.goal.goal_id, "original");
-    const progressInput = (view: any) => ({ expected_goal_cursor: view.current.state.goal_event_cursor, summary: "已完成只读评审，数量边界仍待用户确认。",
+    const progressInput = (view: any) => ({ based_on_cursor: view.current.state.goal_event_cursor, summary: "已完成只读评审，数量边界仍待用户确认。",
       next_step: "由用户阅读固定报告后决定下一步。", goal_id: "next", actor_id: "intruder", source: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
     await note("original", "after-progress-preview");
     // D6: recording progress after an unrelated Goal note succeeds LWW (returns previous_cursor) instead of blocking with stale_goal.

@@ -280,7 +280,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
         const { goal_id, binding_id, expected_old_digest, observed_new_digest, decision, note } = input;
         const { binding } = find(goal_id, binding_id, expected_old_digest);
         const target = proof.review.target;
-        if (!observed_new_digest || target.subject.kind !== "goal" || target.subject.id !== goal_id
+        if (target.subject.kind !== "goal" || target.subject.id !== goal_id
           || target.version !== sourceReviewVersion(binding, observed_new_digest)) throw stale();
         if (!inputs.acknowledgeSourceChange) throw new ActionError("actions.unavailable", "当前无法保存来源复核结果");
         const nextDigest = decision === "adopt_latest" ? observed_new_digest : null;

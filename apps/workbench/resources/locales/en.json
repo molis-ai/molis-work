@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.contextual.find.title": "Find in project",
+    "workbench.contextual.find.hint": "Find other occurrences of this word in the project and personal materials.",
     "workbench.assistant-parked-answer.resume": "The question from before the restart was answered. Resuming the original task.",
     "workbench.assistant-notice.report-origin": "Background task report",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "List reminder rules",

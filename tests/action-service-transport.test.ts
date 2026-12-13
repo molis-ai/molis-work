@@ -434,8 +434,8 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
   assert.deepEqual(sent.at(-1), { url: "https://api.notion.com/v1/pages", body: JSON.stringify(create), version: "2026-12-01" });
 });
 
-test("the same upgraded account runs a fixed GraphQL read without approving an ordinary JSON POST", async t => {
-  const { home, token, call, agent, view, host } = await setup(t);
+test("the same upgraded account requires the exact JSON POST but runs a fixed GraphQL read without review", async t => {
+  const { home, token, call, agent, person, view, host } = await setup(t);
   const connectionId = token("linear");
   withConnectorProtocols(home, store => store.save({ connectionId, protocol: "token", serviceId: "linear", grantedScopes: ["issues:create"] }));
   const task = { id: "1", identifier: "A-1", title: "Plan", url: "https://example.org/task" };
@@ -449,6 +449,11 @@ test("the same upgraded account runs a fixed GraphQL read without approving an o
   const authority = resolveActionAccount(home, agent, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => authority.dispose?.());
   assert.throws(() => authority.open!({ ...agent, assert_authority_current: authority.assertCurrent }), { code: "service.forbidden" });
+  const direct = resolveActionAccount(home, person, definition, ref, input, host.permissions?.service, () => undefined);
+  t.after(() => direct.dispose?.());
+  const port = direct.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: direct.assertCurrent });
+  await assert.rejects(port.request("/search", { method: "POST", headers: json,
+    body: JSON.stringify({ limit: 10, term: "other" }) }), { code: "service.forbidden" });
   assert.deepEqual(sent, []);
   assert.deepEqual(await call("linear.task.read", { id: task.identifier }, agent), task);
   assert.deepEqual(sent, ["https://api.linear.app/graphql"]);

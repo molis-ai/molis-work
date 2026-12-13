@@ -133,7 +133,8 @@ export async function resolveApiConnection(home: string, id: string, control: Co
 type AccountTarget = { kind: "candidate"; token: string; scopes?: string[] } | { kind: "saved"; connection: ConnectorConnectionRecord };
 interface AccountAction {
   readonly declaration: ActionAccount;
-  onDispatch(): void;
+  /** A confirmed request may be dispatched just once, even if the provider returns 401. */
+  onDelivery?(): void;
   readonly upload?: Uint8Array;
   scopeRefused?(): never;
   readonly material?: (bytes: Buffer) => Promise<unknown>;
@@ -233,7 +234,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
         // Only GET/HEAD actions may follow. Identity checks and declared POSTs stay at their exact destination.
         const redirect = action && read ? followWithin(service, pinned, url, "Service action", checkRead) : undefined;
-        if (delivery) action.onDispatch();
+        action?.onDelivery?.();
         const reply = await sendOnce({ ...dispatch, url, signal }, headers, redirect, {}, secrets, reader, action);
         if (identity && exchange?.as_query && reply.status === 200) {
           let result;
@@ -251,7 +252,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const connectionId = connection!.connection_id;
       const first = await sendWith(access ?? await resolveApiConnection(home, connectionId, control, id));
       // A document restarts the entire read on a structured refusal. Mail retries one request in the whole call.
-      if (delivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
+      if (action?.onDelivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
       refreshed = reader === "recent_mail";
       const next = await resolveApiConnection(home, connectionId, control, id, "if_available");
       if (!next) return first;

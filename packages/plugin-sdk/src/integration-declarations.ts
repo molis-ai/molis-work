@@ -45,20 +45,21 @@ const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length"
 const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 
-function actionHeader(service: PluginConnectionServiceDeclaration) {
+function actionHeader(credential: unknown) {
   const reserved = new Set([...CREDENTIAL_HEADERS, ...TRANSPORT_HEADERS, ...METHOD_OVERRIDE_HEADERS,
     "x-original-url", "x-rewrite-url", "forwarded", "content-encoding",
     "set-cookie", "x-api-key", "x-auth-token", "x-access-token", "proxy-authenticate", "www-authenticate", "link", "location", "content-type"]);
-  for (const scheme of Object.values(service.request_credential ?? {})) {
-    if (typeof scheme === "object" && typeof scheme?.header === "string") reserved.add(scheme.header.toLowerCase());
+  for (const scheme of Object.values(isRecord(credential) ? credential : {})) {
+    if (isRecord(scheme) && typeof scheme.header === "string") reserved.add(scheme.header.toLowerCase());
   }
   return (key: unknown) => typeof key === "string" && HEADER_NAME.test(key.toLowerCase()) &&
     !reserved.has(key.toLowerCase()) && !key.toLowerCase().startsWith("x-forwarded-");
 }
 
 function validActionTransport(account: ActionAccount, service: PluginConnectionServiceDeclaration) {
-  const header = actionHeader(service);
-  const parameter = (name: string) => service.parameter_headers?.some(key => key.toLowerCase() === name.toLowerCase());
+  const header = actionHeader(service.request_credential);
+  const parameter = (name: string) => Array.isArray(service.parameter_headers) &&
+    service.parameter_headers.some(key => typeof key === "string" && key.toLowerCase() === name.toLowerCase());
   const { headers, cursor, response, response_header } = account;
   if (headers !== undefined && (!isRecord(headers) || !Object.entries(headers).every(([key, value]) =>
     header(key) && !parameter(key) && typeof value === "string" && !HEADER_VALUE_INVALID.test(value)))) return false;
@@ -228,8 +229,8 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   if (value.tenant !== undefined) problems.push(...tenantProblems(id, value.tenant, value.origins));
   if (value.request_credential !== undefined) problems.push(...requestCredentialProblems(id, value.request_credential));
   if (value.parameter_headers !== undefined && (!Array.isArray(value.parameter_headers) ||
-    !value.parameter_headers.every(actionHeader(value as unknown as PluginConnectionServiceDeclaration))))
-    problems.push('Invalid parameter headers for ' + id);
+    !value.parameter_headers.every(actionHeader(value.request_credential))))
+    problems.push("Invalid parameter headers for " + id);
   if (value.refresh !== undefined && value.refresh !== "host" && value.refresh !== "none") {
     problems.push(`连接服务 ${id} 的 refresh 只能是 host 或 none`);
   }

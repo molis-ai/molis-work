@@ -181,7 +181,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const page = pageCursor(["text"], pageCaller({ ...caller, current_action }), [row.connection_id, canonicalJsonText(query)]);
   const position = () => page.decode(cursor as string | null)?.[0] ?? null;
   const jsonPost = post && post.graphql === undefined ? post : undefined;
-  const confirmedPost = first.upgraded && jsonPost;
+  const confirmedPost = first.upgraded ? jsonPost : undefined;
   const nextPath = jsonPost?.cursor_path && position() ? jsonPost.cursor_path : undefined;
   const path = send?.path ?? nextPath ?? post?.path;
   const target = path ? actionTarget(path, fields, origin, id) : undefined;
@@ -300,7 +300,8 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
           try {
             const answer = await actionAccountRequest(home, service.declaration, row, first.profile, control,
               { url: url.href, method, headers: { ...headers, ...reviewedHeaders }, body },
-              { declaration: use, upload, onDispatch() { dispatched = Boolean(send); },
+              { declaration: use, upload,
+                ...(selection.delivery && { onDelivery() { dispatched = Boolean(send); } }),
                 ...(send && first.unknownScopes ? { scopeRefused } : {}),
                 ...(typeof format === "object" ? {
                   material: (bytes: Buffer) => keepServiceMaterial(home, materialOwner(caller), format.material, bytes, control),

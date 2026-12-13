@@ -323,7 +323,7 @@ test("Gmail encodes only reviewed plain fields and preserves the original reply 
 });
 
 test("Dropbox search paginates separately and file arguments travel beside the selected bytes", async t => {
-  const { home, owner, call, answer, sent, grant, importFile } = await worker(t, "dropbox");
+  const { home, owner, call, answer, sent, grant, importFile, host, person, catalog, project } = await worker(t, "dropbox");
   const query = "進捗 & notes", path = "/Projects/進捗 📄.txt";
   const item = { id: "id:xyz", name: "進捗 📄.txt" };
   const match = (kind: string) => ({ metadata: { ".tag": "metadata", metadata: { ...item, ".tag": kind } } });
@@ -357,4 +357,12 @@ test("Dropbox search paginates separately and file arguments travel beside the s
   assert.equal(sent[3]!.type, "application/octet-stream");
   answer({}, 409);
   await assert.rejects(call("dropbox.file.upload", { path, file }), { code: "service.invalid" });
+  const agent: ActionCallContext = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" }, audience: "agent" };
+  const view = catalog.find(item => item.capability_id === "dropbox.file.search")!;
+  const input = { query };
+  const approval = host.prepareActionReview(agent, view, input, project.reference);
+  const before = sent.length;
+  answer({}, 401);
+  await assert.rejects(call(view.capability_id, input, { ...agent, reviewed_account: approval.reviewedAccount }), { code: "service.reauth_required" });
+  assert.deepEqual(sent.slice(before).map(item => item.url.href), ["https://api.dropboxapi.com/2/files/search_v2"]);
 });

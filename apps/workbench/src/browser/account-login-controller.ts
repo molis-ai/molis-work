@@ -1,4 +1,5 @@
 import { openAccountManagement } from "./account-management.js";
+import { accountReloadHref } from "./account-desktop-nav.js";
 import { openAccountTenants } from "./account-tenants.js";
 import type { AccountView, LoginCapabilities } from "@molis-ai/molis-work-contracts/services/account";
 import {
@@ -243,9 +244,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
         opening.setAttribute("role", "status");
         form.append(opening);
         // D6-01: no address in the page carries a desktop flag; the native reload adds it while navigating.
-        const next = new URL("/", location.origin);
-        if (document.body.dataset.nativeDesktop === "true" || new URLSearchParams(location.search).get("desktop") === "1") next.searchParams.set("desktop", "1");
-        location.replace(next.href);
+        location.replace(accountReloadHref(location.origin, location.search, document.documentElement.dataset.nativeDesktop === "true"));
         return;
       }
       const status = node("main", readText("workbench.account.opening-workbench"), "arrival-stage");

@@ -1,4 +1,5 @@
 import type { AccountIdentity } from '../account-identity.js';
+import { syncDetailsHref } from './account-desktop-nav.js';
 
 const uiText = globalThis.t;
 
@@ -88,11 +89,8 @@ function createAccountMenu() {
   }
   // The menu's sync row says what the dot on the avatar says, in words, and goes to the details (sync-indicator.ts paints it).
   // Its address is set here, not in the markup: the settings page lists its own /settings links, and this is not one of them.
-  // D6-01: the page carries no desktop address; a native reload adds the flag here, at runtime.
-  const syncHref = new URL('/settings/sync', location.origin);
-  if (document.body.dataset.nativeDesktop === 'true') syncHref.searchParams.set('desktop', '1');
   const syncRow = requiredElement(menu, '.mw-account-sync'), syncDot = document.querySelector<HTMLElement>('[data-sync-indicator]');
-  syncRow.setAttribute('href', syncHref.pathname + syncHref.search);
+  syncRow.setAttribute('href', syncDetailsHref(location.origin, document.documentElement.dataset.nativeDesktop === 'true'));
   if (syncDot?.dataset.syncPhase) {
     syncRow.hidden = syncDot.hidden; syncRow.dataset.syncPhase = syncDot.dataset.syncPhase; syncRow.title = syncDot.title;
     requiredElement(syncRow, '[data-sync-indicator-label]').textContent = syncDot.querySelector('[data-sync-indicator-label]')?.textContent ?? '';

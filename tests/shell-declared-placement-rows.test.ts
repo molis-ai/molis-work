@@ -121,14 +121,15 @@ test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed
 test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real page, remains absent when unshown, and stays escaped", t => {
   // Today's other creates all belong to the creating plugins. Give a project plugin a legal create declaration so that
   // the page's wrong empty fallback cannot pass just because their declarations hide the difference.
-  const goals = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
+  // The shipped declaration is frozen and shared, so the test ships a changed copy and puts the original back.
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as typeof PLATFORM_PLUGIN_REGISTRATIONS[number][];
+  const index = registrations.findIndex(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
+  const goals = registrations[index];
   assert.ok(goals);
-  const original = Object.getOwnPropertyDescriptor(goals.manifest.ui, "views");
-  assert.ok(original);
   const views = goals.manifest.ui.views!.map(view => view.slot === "navigator"
     ? { ...view, creates: { station: "default-goal", title: '默认 "</button><script>&' } } : view);
-  Object.defineProperty(goals.manifest.ui, "views", { ...original, value: views });
-  t.after(() => Object.defineProperty(goals.manifest.ui, "views", original));
+  registrations[index] = { ...goals, manifest: { ...goals.manifest, ui: { ...goals.manifest.ui, views } } };
+  t.after(() => { registrations[index] = goals; });
 
   withView((view, goalId) => {
     const defaults = { ...view };

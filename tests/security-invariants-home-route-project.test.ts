@@ -26,10 +26,11 @@ test("S-31 W5-01-STREAM-01 a partition route keeps the Host-issued project's ide
   // Give the real Home action a streamed route for this test. Its owner, SQL and Host-issued project control stay unchanged. The route
   // is declared in the Host's catalog before it hands the definition over: the platform runs on the frozen copy it
   // takes then, so a route changed on the running instance would never be read.
-  const issuesManifest = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === ISSUES_PLUGIN_ID)!.manifest;
-  const declared = issuesManifest.routes!.find(candidate => candidate.route_id === "issues.create")!, originalStream = declared.stream;
-  declared.stream = "ndjson";
-  t.after(() => { if (originalStream === undefined) delete declared.stream; else declared.stream = originalStream; });
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as typeof PLATFORM_PLUGIN_REGISTRATIONS[number][];
+  const index = registrations.findIndex(entry => entry.manifest.plugin_uuid === ISSUES_PLUGIN_ID), issues = registrations[index]!;
+  const routes = issues.manifest.routes!.map(route => route.route_id === "issues.create" ? { ...route, stream: "ndjson" as const } : route);
+  registrations[index] = { ...issues, manifest: { ...issues.manifest, routes } };
+  t.after(() => { registrations[index] = issues; });
   const { home, host, request, project } = await serveHomeRuntime(t), current = await project("Stream into this project", [builtinPluginUuid("issues")]);
   // The partition's instance starts when its route is first asked for.
   assert.equal((await request(`/projects/${current.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/list`)).status, 200);

@@ -2,13 +2,13 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { createPluginProject, packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { createPluginProject, packPluginProject, runPluginCli, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -261,4 +261,95 @@ test("create escapes --name markup, packs bundled index.mjs + prompts + skills, 
   }
   assert.equal(after.delivered_count, 1, "DueTimer woke installed external plugin in ExtensionHost and fired onDue");
   assert.equal(after.last_entry_key, "due-e2e-1");
+});
+
+test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* & out-of-root transitive/symlink imports, and surfaces advisories in dev", async t => {
+  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../tooling/plugin-cli/package.json", import.meta.url)), "utf8")) as {
+    dependencies?: Record<string, string>;
+  };
+  assert.ok(pkg.dependencies?.esbuild, "tooling/plugin-cli must declare esbuild as a runtime dependency");
+
+  const work = mkdtempSync(join(tmpdir(), "molis-plugin-cli-containment-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const pluginDir = join(work, "plugin");
+  mkdirSync(pluginDir, { recursive: true });
+  writeFileSync(join(work, "outside.mjs"), "export const secret = 'outside-plugin-root';\n");
+  const baseManifest = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] };
+  writeFileSync(join(pluginDir, "manifest.json"), JSON.stringify(baseManifest));
+
+  // 1. Private @molis-ai/* packages outside contracts/plugin-sdk are rejected.
+  writeFileSync(join(pluginDir, "index.mjs"), 'import "@molis-ai/molis-work-storage"; export default {};\n');
+  await assert.rejects(
+    () => packPluginProject(pluginDir, join(work, "private-pkg.bundle.json")),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /禁止引入非公开平台包|@molis-ai\/molis-work-storage/.test(error.message),
+  );
+
+  // 2. Transitive relative import escaping plugin root is rejected.
+  writeFileSync(join(pluginDir, "helper.mjs"), 'export { secret } from "../../outside.mjs";\n');
+  writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "./helper.mjs"; export default { secret };\n');
+  await assert.rejects(
+    () => packPluginProject(pluginDir, join(work, "transitive-escape.bundle.json")),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
+  );
+
+  // 3. Symlink inside plugin dir pointing outside plugin root is rejected.
+  symlinkSync(join(work, "outside.mjs"), join(pluginDir, "linked.mjs"));
+  writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "./linked.mjs"; export default { secret };\n');
+  await assert.rejects(
+    () => packPluginProject(pluginDir, join(work, "symlink-escape.bundle.json")),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
+  );
+
+  // 4. Allowed public SDK + local file inside plugin root still bundles cleanly.
+  rmSync(join(pluginDir, "linked.mjs"));
+  writeFileSync(join(pluginDir, "helper.mjs"), "export const label = 'local-ok';\n");
+  writeFileSync(join(pluginDir, "index.mjs"), 'import { definePlugin } from "@molis-ai/molis-work-plugin-sdk"; import { label } from "./helper.mjs"; export default definePlugin({ manifest: {}, start: () => ({ label }) });\n');
+  const cleanBundle = await packPluginProject(pluginDir, join(work, "clean.bundle.json"));
+  assert.ok(cleanBundle.payload.files.some(file => file.path === "index.mjs"));
+
+  // 5. `plugin dev` surfaces SDK advisories in JSON stdout just like `pack`.
+  const advisoryManifest = {
+    ...baseManifest,
+    prompts: [{ prompt_id: "reviewer", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Reviewer" } }],
+    agent: { roles: [{ role_id: "reviewer", name: "Reviewer", grants: "all" }] },
+  };
+  mkdirSync(join(pluginDir, "prompts"), { recursive: true });
+  writeFileSync(join(pluginDir, "prompts/reviewer.md"), "Review carefully.\n");
+  writeFileSync(join(pluginDir, "manifest.json"), JSON.stringify(advisoryManifest));
+  const out: string[] = [], err: string[] = [];
+  const code = await runPluginCli(
+    ["dev", pluginDir],
+    { stdout: text => out.push(text), stderr: text => err.push(text) },
+    {
+      runDevelopment: async () => ({
+        installation: {
+          install_id: baseManifest.plugin_uuid,
+          installation_generation: "dev-1",
+          plugin_id: baseManifest.plugin_uuid,
+          publisher_id: "local.author",
+          manifest_digest: "dev",
+          deployment: "local",
+          selected_entrypoint: "./index.mjs",
+          grants: [],
+          execution: "sandbox",
+          state: "running",
+          recovery_count: 0,
+          last_error_code: null,
+          installed_at: new Date(0).toISOString(),
+          updated_at: new Date(0).toISOString(),
+          uninstalled_at: null,
+          retain_private_data: true,
+        },
+        health: { ok: true, status: "healthy", checked_at: new Date(0).toISOString() },
+        poll: { ok: true, emitted_artifacts: 0, polled_at: new Date(0).toISOString() },
+        artifacts: [],
+        rendered_ui: [],
+      }),
+      install: async () => ({}),
+    },
+  );
+  assert.equal(code, 0, err.join(""));
+  const devJson = JSON.parse(out.join("")) as { health: { ok: boolean }; advisories?: Array<{ code: string; file: string; path?: string }> };
+  assert.equal(devJson.health.ok, true);
+  assert.deepEqual(devJson.advisories, [{ code: "unknown-agent-field", file: "manifest.json", path: "agent.roles[0].grants" }]);
 });

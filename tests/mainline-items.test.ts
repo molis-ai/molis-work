@@ -522,3 +522,40 @@ test("MLC-16 deleting a project clears every person's mainline rows in that proj
   }
   assert.equal(withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => writer.isTransaction), false, "the purge's transaction ended");
 });
+
+test("P1-15 holdsCandidates preserves user mainline ordering, marks current from actual holds (not mainline.current), and paginates stably", { timeout: 60_000 }, async t => {
+  const { me, notes } = await rigged(t);
+  notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
+  const a = (await me.invoke(mainlineItemActions.create, { name: "甲" })).item.item_id;
+  const b = (await me.invoke(mainlineItemActions.create, { name: "乙" })).item.item_id;
+  const c = (await me.invoke(mainlineItemActions.create, { name: "丙" })).item.item_id;
+  const d = (await me.invoke(mainlineItemActions.create, { name: "丁", group_id: "next" })).item.item_id;
+  // Arrange user's custom mainline order: now=[c(pinned), b, a], next=[d], and switch focus to `a` (mainline.current !== held).
+  await me.invoke(mainlineItemActions.move, { item_id: c, group_id: "now", index: 0, pinned: true });
+  await me.invoke(mainlineItemActions.move, { item_id: b, group_id: "now", index: 0 });
+  await me.invoke(mainlineItemActions.switch, { item_id: a });
+  // Only `d` (in next) and `b` (in now) actually hold N1.
+  await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: d } });
+  await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: b } });
+
+  const all = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 10 });
+  assert.deepEqual(
+    all.items.map(row => [row.subject.id, row.current]),
+    [[b, true], [d, true], [c, false], [a, false]],
+    "currently holding items come first in mainline order, followed by remaining open items in mainline order; mainline.current is not confused with held",
+  );
+  assert.equal(all.next_cursor, null);
+
+  // Cursor pagination across pages preserves exact mainline order and survives deletion of the anchor item.
+  const page1 = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 2 });
+  assert.deepEqual(page1.items.map(row => [row.subject.id, row.current]), [[b, true], [d, true]]);
+  assert.ok(page1.next_cursor);
+  const page2 = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 2, cursor: page1.next_cursor });
+  assert.deepEqual(page2.items.map(row => [row.subject.id, row.current]), [[c, false], [a, false]]);
+  assert.equal(page2.next_cursor, null);
+
+  // Remove the anchor item `d` before requesting page 2: cursor recovers cleanly without duplicating or failing.
+  await me.invoke(mainlineItemActions.remove, { item_id: d });
+  const afterDelete = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 10, cursor: page1.next_cursor });
+  assert.deepEqual(afterDelete.items.map(row => [row.subject.id, row.current]), [[c, false], [a, false]]);
+});

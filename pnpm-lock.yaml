@@ -1462,6 +1462,9 @@ importers:
       '@molis-ai/molis-work-translation-check':
         specifier: workspace:*
         version: link:../translation-check
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
 
   tooling/translation-check:
     dependencies:

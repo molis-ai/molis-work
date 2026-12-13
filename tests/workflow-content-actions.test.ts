@@ -8,6 +8,9 @@ import { DatabaseSync } from "node:sqlite";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime, MemoryPluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type ActionCallContext, type ActionDefinition, type BoundActionClient, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createWorkflowContentPorts, createWorkflowsActionHandlers, manualLink, workflowsActions as w, workflowsManifest, WORKFLOWS_ACTION_PERMISSIONS, type Workflow, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -276,4 +279,134 @@ test("N34-VS-02 a newer workflow role retains the independently declared output 
     assert.ok(inspectActionDeclarations([{ ...read, action: { ...read.action, output_type: "molis.workflow.content.read.output.v2" } }], undefined)
       .some(problem => problem.includes("没有兑现工作流内容协议")));
   } finally { Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: previous }); }
+});
+
+test("P1-01 129-5 workflows accept UUID stations, propagate plugin_uuid on step items, and embed views by plugin_uuid", async () => {
+  const PLUGIN_UUID = "ea45cdae-7498-4460-a999-81e0c3d1b998";
+  await fixture(async ({ ports, actions, db }) => {
+    const stations = await ports.stations();
+    assert.equal(stations.length, 1);
+    assert.equal(stations[0]!.plugin, "unknown-drafts");
+    assert.equal(stations[0]!.plugin_uuid, PLUGIN_UUID);
+
+    // 1. Short content-station id still resolves and stamps plugin_uuid onto created/received step items.
+    const shortFlow = (await actions.invoke(w.create, { title: "短名站", chain: chain() })).workflow as Workflow;
+    const shortRun = (await actions.invoke(w.start, { id: shortFlow.workflow_id, title: "首稿" })).instance as WorkflowInstance;
+    assert.equal(shortRun.steps[0]!.item?.plugin_uuid, PLUGIN_UUID);
+    db.prepare("UPDATE drafts SET body = ? WHERE id = ?").run("内容", shortRun.steps[0]!.item!.item_id);
+    const shortDone = (await actions.invoke(w.continue, { id: shortRun.instance_id, updated_at: shortRun.updated_at })).instance as WorkflowInstance;
+    assert.equal(shortDone.steps[1]!.item?.plugin_uuid, PLUGIN_UUID);
+
+    // 2. UUID station identifier is accepted in create, stationItems, start, and continue (no short-name-only regex rejection).
+    const uuidFlow = (await actions.invoke(w.create, {
+      title: "UUID 站",
+      chain: { stations: [{ plugin: PLUGIN_UUID }, { plugin: PLUGIN_UUID }], links: [{ ...manualLink(), kind: "function", body_template: "接力：{body}", title_template: "二稿：{title}" }] },
+    })).workflow as Workflow;
+    assert.equal(uuidFlow.stations[0]!.plugin, PLUGIN_UUID);
+    const listedByUuid = await actions.invoke(w.stationItems, { plugin: PLUGIN_UUID });
+    assert.ok(listedByUuid.items.length >= 2);
+    const uuidRun = (await actions.invoke(w.start, { id: uuidFlow.workflow_id, item_id: listedByUuid.items[0]!.item_id })).instance as WorkflowInstance;
+    assert.equal(uuidRun.steps[0]!.item?.plugin_uuid, PLUGIN_UUID);
+    const uuidDone = (await actions.invoke(w.continue, { id: uuidRun.instance_id, updated_at: uuidRun.updated_at })).instance as WorkflowInstance;
+    assert.equal(uuidDone.status, "done");
+    assert.equal(uuidDone.steps[1]!.item?.plugin_uuid, PLUGIN_UUID);
+  });
+
+  // 3. Browser drawRun/syncFrame embeds content stations using plugin_uuid instead of the short station name.
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../plugins/native/workflows/src/browser/run.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "WorkflowRun",
+  }).outputFiles[0]!.text;
+  const ctx: Record<string, unknown> = {
+    t: { text: (k: string) => k },
+    navigator: { platform: "MacIntel", userAgent: "" },
+    window: { matchMedia: () => ({ matches: true }) },
+    HTMLElement: class {},
+    document: {
+      activeElement: null,
+      createElement: () => ({ className: "", style: { cssText: "" }, isConnected: true, textContent: "", setAttribute() {}, append() {} }),
+    },
+    URLSearchParams,
+  };
+  ctx.globalThis = ctx;
+  runInNewContext(bundled, ctx);
+  const { drawRun } = ctx.WorkflowRun as { drawRun(page: unknown): void };
+
+  const embeds: Array<{ surface: string; itemId: string }> = [];
+  const makeNode = () => ({
+    innerHTML: "",
+    textContent: "",
+    className: "",
+    dataset: {} as Record<string, string>,
+    firstElementChild: null,
+    classList: { add() {}, remove() {} },
+    contains: () => false,
+    querySelector: () => null,
+    replaceChildren() {},
+  });
+  const makePage = (step: Record<string, unknown>, stations: Array<Record<string, unknown>>, boundProvider?: string) => {
+    const slots: Record<string, ReturnType<typeof makeNode>> = {
+      "[data-wf-run-bar]": makeNode(),
+      "[data-wf-vchain]": makeNode(),
+      "[data-wf-stage-head]": makeNode(),
+      "[data-wf-handoff]": makeNode(),
+      "[data-wf-frame-slot]": makeNode(),
+    };
+    const article = {
+      dataset: { id: "ins-1" },
+      querySelector: (sel: string) => slots[sel] ?? null,
+    };
+    return {
+      ui: {
+        instance: {
+          instance_id: "ins-1",
+          status: "active",
+          current: 0,
+          title: "Run",
+          chain: { stations: [{ plugin: String(step.plugin), ...(boundProvider ? { content: { provider_id: boundProvider } } : {}) }], links: [] },
+          steps: [step],
+        },
+        step: 0,
+        stations,
+        instanceWorkflowTitle: "WF",
+        busy: null,
+      },
+      lastRun: { id: "ins-1", steps: null, links: null },
+      view: {
+        querySelector: (sel: string) => (sel === ".wf-run" ? article : null),
+      },
+      host: {
+        view: {
+          embed(_slot: unknown, opts: { surface: string; itemId: string }) {
+            embeds.push({ surface: opts.surface, itemId: opts.itemId });
+            return { ready: Promise.resolve() };
+          },
+        },
+      },
+    };
+  };
+
+  drawRun(makePage(
+    { plugin: "unknown-drafts", status: "current", item: { plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, item_id: "d-1", title: "Draft" } },
+    [{ plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, label: "Drafts", icon: "file-text" }],
+  ));
+  drawRun(makePage(
+    { plugin: "unknown-drafts", status: "current", item: { plugin: "unknown-drafts", item_id: "d-2", title: "Draft without item uuid" } },
+    [{ plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, label: "Drafts", icon: "file-text" }],
+  ));
+  drawRun(makePage(
+    { plugin: "unknown-drafts", status: "current", item: { plugin: "unknown-drafts", item_id: "d-3", title: "Draft with bound provider uuid" } },
+    [{ plugin: "unknown-drafts", label: "Drafts", icon: "file-text" }],
+    PLUGIN_UUID,
+  ));
+  drawRun(makePage(
+    { plugin: "artifacts", status: "current", item: { plugin: "artifacts", item_id: "a-1", title: "Artifact" } },
+    [{ plugin: "artifacts", label: "Artifacts", icon: "file-text" }],
+  ));
+  assert.deepEqual(embeds, [
+    { surface: PLUGIN_UUID, itemId: "d-1" },
+    { surface: PLUGIN_UUID, itemId: "d-2" },
+    { surface: PLUGIN_UUID, itemId: "d-3" },
+    { surface: "artifacts", itemId: "a-1" },
+  ]);
 });

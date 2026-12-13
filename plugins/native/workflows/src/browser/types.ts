@@ -38,6 +38,7 @@ export type RunSummary = Omit<Run, "steps"> & { readonly steps: readonly Workflo
 /** A plugin the chain can use, as the Host lists it. */
 export interface StationInfo {
   readonly plugin: string;
+  readonly plugin_uuid?: string;
   readonly label: string;
   readonly icon: string;
   readonly supported: boolean;

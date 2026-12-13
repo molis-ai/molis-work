@@ -1179,7 +1179,7 @@ test("X1-03 each session shares one channel without publishing its name and stop
     return { win, subscribe };
   }
   const a = open("a".repeat(32) + "b".repeat(32)), b = open("c".repeat(32) + "d".repeat(32));
-  const seen: number[] = [], same = { frame: (event: ShellEventFrame) => seen.push(event.seq) };
+  const seen: Array<[string, number]> = [], same = { frame: (event: ShellEventFrame) => seen.push([event.kind, event.seq]) };
   const one = a.subscribe(same), two = a.subscribe({ frame: () => {} }), peer = b.subscribe({ frame: () => {} });
   assert.equal(channelNames.length, 2);
   assert.notEqual(channelNames[0], channelNames[1]);
@@ -1189,7 +1189,7 @@ test("X1-03 each session shares one channel without publishing its name and stop
   send(1); a.win.dispatchEvent(new Event("pagehide")); send(2);
   a.win.dispatchEvent(new Event("pageshow")); send(3);
   one.close(); two.close(); send(4); peer.close();
-  assert.deepEqual(seen, [1, 3]);
+  assert.deepEqual(seen, [["attention", 1], ["reset", 3], ["attention", 3]], "dropped seq 2 during pagehide triggers reset before seq 3; seq 4 after close is dropped");
   // X1-13: a follower may receive its first live frame after the Host that rendered its DOM has restarted.
   const follower = open("c".repeat(64), "00000000-0000-4000-8000-000000000001:40");
   const kinds: string[] = [];
@@ -1995,4 +1995,295 @@ test("P1-10 a framed page's oversized assistant context and storage writes are k
   const off = plain(writes.writeFrameStorage(() => { throw new Error("SecurityError"); }, "p:", { type: "storage", area: "localStorage", key: "k", value: "v" }));
   assert.equal(off?.code, "workbench.frame_storage_write_failed", "storage turned off is answered too");
   assert.equal(off?.current, null);
+});
+
+test("P1-15 shell-event-stream recomputes followerGap on bfcache pageshow and detects follower sequence gaps without false resets on server-filtered skips", async () => {
+  const script = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell",
+  }).outputFiles[0]!.text;
+  const boot = "3f7d8a8c-c685-47a4-8830-558ed41f9f95";
+  const session = "e".repeat(64);
+  const key = JSON.stringify(["molis-work-events", session.slice(0, 32), "/api/events"]);
+  const storage = new Map<string, string>([[key, `${boot}:10`]]);
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), {
+    hidden: false,
+    body: { dataset: {} },
+    querySelector: (selector: string) => selector.includes("event-cursor") ? { content: `${boot}:10` }
+      : selector.includes("page-session") ? { content: `proof.account.${session}` } : null,
+  });
+  let channel: { onmessage?: (e: { data: unknown }) => void } | undefined;
+  class Channel {
+    onmessage?: (e: { data: unknown }) => void;
+    constructor() { channel = this; }
+    postMessage() {}
+    close() {}
+  }
+  const subscribe: (reader: { frame(event: ShellEventFrame): void; visible?(): boolean }, fromRenderedPage?: boolean) => { close(): void } =
+    runInNewContext(script + "; Shell.subscribeShellEvents", {
+      document: doc, window: win, AbortController, AbortSignal, clearTimeout, setTimeout,
+      BroadcastChannel: Channel,
+      localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } },
+      navigator: {
+        locks: {
+          async request(_k: string, opts: { ifAvailable?: boolean }, cb: (lock: unknown) => Promise<void>) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            // Another tab holds the leader lock.
+            if (opts?.ifAvailable) await cb(null);
+          },
+        },
+      },
+    });
+  const frames: Array<[string, number]> = [];
+  const sub = subscribe({ visible: () => true, frame: event => frames.push([event.kind, event.seq]) });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(frames, [], "no initial gap when cursor matches localStorage");
+
+  // 1. Leader skips seq 11 (e.g. unreadable partition) and sends seq 12 with prev === boot:10: no false reset!
+  channel!.onmessage!({ data: { id: `${boot}:12`, prev: `${boot}:10`, frame: { kind: "attention", partition_id: null, seq: 12 } } });
+  assert.deepEqual(frames, [["attention", 12]], "matching prev cursor prevents false reset on server-filtered seq skip");
+
+  // 2. Follower enters bfcache (pagehide); while suspended, leader advances localStorage to boot:15.
+  win.dispatchEvent(new Event("pagehide"));
+  storage.set(key, `${boot}:15`);
+  const showEvent = Object.assign(new Event("pageshow"), { persisted: true });
+  win.dispatchEvent(showEvent);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(frames, [["attention", 12], ["reset", 15]], "bfcache pageshow recomputes followerGap and emits reset even before any new frame arrives");
+
+  // 3. Subsequent frame matching the updated cursor (prev: boot:15) does not trigger a duplicate reset.
+  channel!.onmessage!({ data: { id: `${boot}:16`, prev: `${boot}:15`, frame: { kind: "attention", partition_id: null, seq: 16 } } });
+  assert.deepEqual(frames, [["attention", 12], ["reset", 15], ["attention", 16]]);
+
+  // 4. Genuine missed BroadcastChannel frame (prev: boot:17 when follower is at boot:16) emits reset.
+  channel!.onmessage!({ data: { id: `${boot}:18`, prev: `${boot}:17`, frame: { kind: "attention", partition_id: null, seq: 18 } } });
+  assert.deepEqual(frames, [["attention", 12], ["reset", 15], ["attention", 16], ["reset", 18], ["attention", 18]]);
+  sub.close();
+});
+
+test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async () => {
+  const parentScript = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker",
+  }).outputFiles[0]!.text;
+  const { MiniNode, body } = createMiniDom();
+  const docListeners = new Map<string, Set<(event: Record<string, unknown>) => void>>();
+  const fakeDoc = {
+    body,
+    activeElement: null as unknown,
+    createElement: (tag: string) => new MiniNode(tag),
+    addEventListener: (name: string, fn: (event: Record<string, unknown>) => void) => {
+      let set = docListeners.get(name);
+      if (!set) { set = new Set(); docListeners.set(name, set); }
+      set.add(fn);
+    },
+    removeEventListener: (name: string, fn: (event: Record<string, unknown>) => void) => { docListeners.get(name)?.delete(fn); },
+    dispatch: (name: string, event: Record<string, unknown>) => {
+      for (const fn of [...(docListeners.get(name) ?? [])]) fn({ preventDefault() {}, ...event });
+    },
+  };
+  let failPick = false;
+  const zhText = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const parentGlobal: Record<string, unknown> = {
+    window: { innerWidth: 1280, innerHeight: 800 },
+    t: { text: zhText },
+    document: fakeDoc,
+    setTimeout, clearTimeout,
+    AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math,
+    molisWorkRequest: async (url: string) => {
+      if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
+      if (url.endsWith("/api/composer/sources")) return { sources: [{ capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" }] };
+      if (url.endsWith("/api/composer/pick")) {
+        if (failPick) throw new Error("offline");
+        return { items: [{ title: "Alpha", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } }] };
+      }
+      throw new Error("unexpected " + url);
+    },
+  };
+  parentGlobal.window = parentGlobal;
+  parentGlobal.globalThis = parentGlobal;
+  const { pageComposerSourcePicker } = runInNewContext(parentScript + "; ComposerSourcePicker", parentGlobal) as {
+    pageComposerSourcePicker: (...args: unknown[]) => (msg: unknown) => void;
+  };
+  const posted: unknown[] = [];
+  let frameFocused = 0, windowFocused = 0;
+  const frame = {
+    hidden: false,
+    isConnected: true,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 400, height: 300 }),
+    focus: () => { frameFocused++; },
+    contentWindow: { focus: () => { windowFocused++; } },
+  };
+  fakeDoc.activeElement = frame;
+  const disposers: Array<() => void> = [];
+  const handler = pageComposerSourcePicker(
+    { postMessage: (msg: unknown) => posted.push(msg) },
+    { alive: true, visible: true, signal: new AbortController().signal, assertCurrent() {}, own: (fn: () => void) => disposers.push(fn), whenVisible: () => {} },
+    frame,
+    { plugin_id: "frame-uuid" },
+    "page-1",
+    (p: string) => "/projects/p1" + p,
+    () => true,
+    () => true,
+    { debounceMs: 0 },
+  );
+  const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setTimeout(resolve, 5)); };
+  try {
+    // 1. Open WITHOUT custom labels -> localized zh fallbacks & accessible back button label.
+    handler({ type: "composer-picker-open", call: 1, mode: "sources", layer: "ai", credential: "g1" });
+    await tick();
+    const overlay = body.querySelector("[data-composer-frame-picker]");
+    assert.ok(overlay);
+    assert.equal(overlay.getAttribute("aria-label"), zhText("workbench.picker.add"), "dialog title fallback is localized");
+    const sourceBtn = overlay.querySelector("[data-composer-picker-source]");
+    assert.ok(sourceBtn);
+    sourceBtn.dispatchEvent({ type: "click" });
+    await tick();
+    const backBtn = overlay.querySelector("[data-composer-picker-back]");
+    assert.ok(backBtn);
+    assert.equal(backBtn.getAttribute("aria-label"), zhText("common.control.back"), "back button has accessible aria-label");
+    assert.equal(backBtn.getAttribute("title"), zhText("common.control.back"));
+
+    // 2. IME composition Enter and Escape are ignored (picker stays open, nothing selected).
+    const input = overlay.querySelector("[data-composer-picker-query]")!;
+    input.dispatchEvent({ type: "keydown", key: "Enter", isComposing: true, preventDefault() {} });
+    input.dispatchEvent({ type: "keydown", key: "Enter", keyCode: 229, preventDefault() {} });
+    fakeDoc.dispatch("keydown", { key: "Escape", isComposing: true });
+    fakeDoc.dispatch("keydown", { key: "Escape", keyCode: 229 });
+    await tick();
+    assert.equal(posted.length, 0, "IME Enter/Escape must not select or close picker");
+    assert.ok(body.querySelector("[data-composer-frame-picker]"), "picker remains mounted during IME composition");
+
+    // 3. Localized unavailable fallback when pick query fails (no hardcoded English 'Unavailable').
+    failPick = true;
+    input.value = "err";
+    input.dispatchEvent({ type: "input" });
+    await tick();
+    assert.equal(overlay.querySelector("[role='status']")?.textContent, zhText("common.error.unavailable"));
+    failPick = false;
+
+    // 4. Genuine Escape closes picker and restores focus across the frame boundary.
+    fakeDoc.dispatch("keydown", { key: "Escape", isComposing: false });
+    await tick();
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
+    assert.equal(frameFocused, 1, "parent restores focus to frame on Escape");
+    assert.equal(windowFocused, 1, "parent focuses frame contentWindow on Escape");
+    assert.deepEqual(JSON.parse(JSON.stringify(posted.at(-1))), { type: "composer-picker-done", call: 1, picked: null });
+
+    // 5. Clicking outside dismisses without yanking focus back to frame.
+    const focusBeforeOutside = frameFocused;
+    handler({ type: "composer-picker-open", call: 2, mode: "sources", layer: "ai", credential: "g2" });
+    await tick();
+    assert.ok(body.querySelector("[data-composer-frame-picker]"));
+    fakeDoc.dispatch("pointerdown", { target: body });
+    await tick();
+    assert.equal(frameFocused, focusBeforeOutside, "outside click does not steal focus back to frame");
+  } finally {
+    for (const fn of disposers) fn();
+  }
+});
+
+test("P2 team-space-switcher uses SDK locale number formatting, platform/loopback URL checks, and survives malformed console URLs", async () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/team-space-switcher.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "TeamSwitcher",
+  }).outputFiles[0]!.text;
+  const { MiniNode, document, body } = createMiniDom();
+  class FakeOption extends MiniNode {
+    constructor(readonly label: string, value: string) { super("option"); this.textContent = label; this.value = value; }
+  }
+  const origCreate = document.createElement;
+  document.createElement = (tag: string) => {
+    const node = origCreate(tag) as InstanceType<typeof MiniNode> & { open?: boolean; add?: (opt: FakeOption) => void; href?: string; target?: string; rel?: string };
+    if (tag === "dialog") {
+      node.showModal = () => { node.open = true; node.modalOpen = true; };
+      node.close = () => { node.open = false; node.modalOpen = false; node.dispatchEvent({ type: "close" }); };
+    }
+    if (tag === "select") {
+      node.add = (opt: FakeOption) => { node.append(opt); };
+    }
+    return node;
+  };
+  const docWithEvents = document as typeof document & { addEventListener?: () => void; hidden?: boolean };
+  docWithEvents.addEventListener = () => {};
+  docWithEvents.hidden = false;
+  const formattedNumbers: number[] = [];
+  let statusUrls: { authConsoleUrl: string; billingConsoleUrl: string } = {
+    authConsoleUrl: "://malformed-url",
+    billingConsoleUrl: "http://localhost:8787/billing",
+  };
+  const win: Record<string, unknown> = {
+    document: docWithEvents,
+    addEventListener: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    Option: FakeOption,
+    URL,
+    AbortController,
+    t: {
+      text: (key: string, args?: Record<string, string>) =>
+        key === "workbench.spaces.bytes" ? `${args?.used}/${args?.limit}` : key,
+    },
+    format: {
+      number: (value: number) => {
+        formattedNumbers.push(value);
+        return `FMT(${value})`;
+      },
+    },
+    molisWorkRequest: async (url: string) => {
+      if (url === "/api/spaces?view=teams") {
+        return {
+          current: { kind: "team", teamId: "team-1" },
+          teams: [{ space: { kind: "team", teamId: "team-1" }, name: "Alpha" }],
+          unavailable: false,
+          seatUnconfirmed: false,
+          status: {
+            role: "OWNER",
+            planCode: "PRO",
+            active: true,
+            seatAssigned: false,
+            readOnly: false,
+            usedBytes: 123456,
+            limitBytes: 987654,
+            creditBalance: 4200,
+            authConsoleUrl: statusUrls.authConsoleUrl,
+            billingConsoleUrl: statusUrls.billingConsoleUrl,
+          },
+        };
+      }
+      return { enabled: false, entries: [] };
+    },
+  };
+  win.window = win;
+  win.globalThis = win;
+  runInNewContext(bundled, win);
+  const { openTeamSpaceSwitcher } = win.TeamSwitcher as { openTeamSpaceSwitcher(select: (id: string | null) => Promise<void>): Promise<void> };
+  await openTeamSpaceSwitcher(async () => {});
+  const dialog = body.querySelector("dialog");
+  assert.ok(dialog);
+  assert.deepEqual(formattedNumbers, [123456, 987654, 4200], "usedBytes, limitBytes, and creditBalance use globalThis.format.number");
+  const dds = dialog.querySelectorAll("dd").map(el => el.textContent);
+  assert.ok(dds.includes("FMT(123456)/FMT(987654)"), `formatted storage bytes present: ${JSON.stringify(dds)}`);
+  assert.ok(dds.includes("FMT(4200)"), `formatted credits present: ${JSON.stringify(dds)}`);
+  const links = dialog.querySelectorAll("a") as Array<InstanceType<typeof MiniNode> & { href?: string }>;
+  assert.deepEqual(links.map(a => a.href), ["http://localhost:8787/billing"], "malformed URL skipped safely and localhost loopback URL accepted via platform/loopback");
+  assert.ok(dialog.querySelectorAll("button").some(btn => btn.textContent === "workbench.spaces.switch"), "apply button rendered despite malformed authConsoleUrl");
+  dialog.close();
+
+  // Also verify non-loopback HTTP and javascript: URLs are rejected while https: and [::1] loopback are accepted.
+  statusUrls = { authConsoleUrl: "http://127.0.0.2:8787/evil", billingConsoleUrl: "javascript:alert(1)" };
+  await openTeamSpaceSwitcher(async () => {});
+  const dialog2 = body.querySelector("dialog")!;
+  assert.deepEqual((dialog2.querySelectorAll("a") as Array<InstanceType<typeof MiniNode> & { href?: string }>).map(a => a.href), []);
+  dialog2.close();
+
+  statusUrls = { authConsoleUrl: "https://auth.example.com/console", billingConsoleUrl: "http://[::1]:8787/billing" };
+  await openTeamSpaceSwitcher(async () => {});
+  const dialog3 = body.querySelector("dialog")!;
+  assert.deepEqual(
+    (dialog3.querySelectorAll("a") as Array<InstanceType<typeof MiniNode> & { href?: string }>).map(a => a.href),
+    ["https://auth.example.com/console", "http://[::1]:8787/billing"],
+  );
+  dialog3.close();
 });

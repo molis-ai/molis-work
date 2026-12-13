@@ -20,6 +20,7 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { capabilitiesView } from "./web-capabilities.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -414,6 +415,131 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   return true;
 }
 
+function settingsMcpConnections(homeDirectory: string) {
+  return {
+    mcp_connections: listConnectorConnectionViews(homeDirectory)
+      .filter(item => item.state === "connected" && (item.service_id === "mcp-bearer" || (item.auth_method === "mcp" && item.agent_available !== false)))
+      .map(item => ({ connection_id: item.connection_id, display_name: item.display_name, ...(item.mcp_endpoint ? { mcp_endpoint: item.mcp_endpoint } : {}) })),
+  };
+}
+
+interface InactiveExternalSettingsPlugin {
+  readonly plugin_id: string;
+  readonly section_id: string;
+  readonly label: string;
+  readonly isHomeScoped: boolean;
+  readonly record: PluginInstanceRecord | null;
+  readonly supervisorState: { readonly status: string; readonly code: string | null; readonly message: string | null } | null;
+  readonly recoveryError: string | null;
+  readonly navItem: DynamicPluginSettingsNavItem;
+}
+
+async function findInactiveExternalSettingsPlugin(
+  homeDirectory: string,
+  localHost: MolisWorkLocalHost,
+  composition: CatalogRequestContext["composition"],
+  contextProject: WebSettingsProject | null,
+  slug: string,
+): Promise<InactiveExternalSettingsPlugin | null> {
+  const locale = activeLocale() ?? currentLocale();
+  const packages = new PluginPackageStore(homeDirectory);
+  const declarations = installedPluginDeclarations(homeDirectory);
+  const projectParticipation = contextProject ? await composition.withCatalog({ homeDirectory }, catalog => {
+    const shown = new Set(catalog.projectPluginMembershipWithRevision(contextProject.project_id).plugins);
+    const disabled = new Set(catalog.disabledPartitionPlugins(contextProject.project_id));
+    const removed = new Set(declarations
+      .filter(entry => entry.source === "installed" && entry.manifest && catalog.wasProjectPluginRemoved(contextProject.project_id, entry.manifest.plugin_uuid))
+      .map(entry => entry.manifest!.plugin_uuid));
+    return { shown, disabled, removed };
+  }).catch(() => null) : null;
+  for (const entry of declarations) {
+    if (entry.source !== "installed" || !entry.manifest || entry.record?.state === "uninstalled" || hostSurfaceByManifestId(entry.plugin_id)) continue;
+    const { manifest } = entry;
+    const isHomeScoped = manifest.runtime?.scope === "home";
+    if (!isHomeScoped && !contextProject) continue;
+    let localePacks: PluginLocaleReader | null = null;
+    if (entry.record && hasStoredPackage(entry.record)) {
+      try { localePacks = packages.installedDeclaration(entry.record)?.localePacks ?? null; }
+      catch { localePacks = null; }
+    }
+    const resolve = manifestWordResolver(localePacks, locale);
+    const scope: "home" | "project" = isHomeScoped ? "home" : "project";
+    const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });
+    let matched: { section_id: string; label: string; navItem: DynamicPluginSettingsNavItem } | null = null;
+    if (settingsViews.length > 0) {
+      const view = settingsViews.find(item => item.section_id === slug)
+        ?? (manifest.plugin_uuid === slug ? settingsViews[0] : undefined);
+      if (view) {
+        matched = {
+          section_id: view.section_id,
+          label: view.label,
+          navItem: {
+            kind: "view",
+            section_id: view.section_id,
+            plugin_id: manifest.plugin_uuid,
+            label: view.label,
+            icon: view.icon,
+            ...(view.order !== undefined ? { order: view.order } : {}),
+            address: view.address,
+          },
+        };
+      }
+    } else if (manifest.settings_entries?.entries.length) {
+      const sectionId = entry.record ? `${manifest.plugin_uuid}~${scope}~${entry.record.install_id}` : manifest.plugin_uuid;
+      if (manifest.plugin_uuid === slug || sectionId === slug) {
+        const name = manifest.name_text !== undefined
+          ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve)
+          : manifest.name;
+        const navLabel = name + " · " + readText(scope === "home" ? "workbench.settings-assistant.personal" : "workbench.settings-assistant.current-project");
+        matched = {
+          section_id: sectionId,
+          label: name,
+          navItem: { kind: "entries", section_id: sectionId, plugin_id: manifest.plugin_uuid, label: navLabel },
+        };
+      }
+    }
+    if (!matched) continue;
+    const runtimeStatus = contextProject ? await localHost.withProject(
+      molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }),
+      async runtime => {
+        const installed = currentInstalledPluginHost(runtime.store, runtime.project_id);
+        const recoveryError = installed?.recoveryErrors.get(manifest.plugin_uuid) ?? null;
+        let projectRecord: PluginInstanceRecord | null = null;
+        let supervisorState: { readonly status: string; readonly code: string | null; readonly message: string | null } | null = null;
+        for (const platform of await projectPlatforms(runtime.store, runtime.project_id)) {
+          projectRecord ??= platform.runtime.list().find(row => row.plugin_id === manifest.plugin_uuid) ?? null;
+          supervisorState ??= platform.supervisor.state(manifest.plugin_uuid);
+        }
+        return { projectRecord, supervisorState, recoveryError };
+      },
+    ).catch(() => null) : null;
+    if (!isHomeScoped) {
+      // S-94: a project-scoped external plugin never leaks into another project where it has neither partition membership/history nor local runtime status.
+      // Note: `platform.runtime.list()` reads Home-wide package installations, so `projectRecord` alone does not prove membership in `contextProject`.
+      if (runtimeStatus?.projectRecord?.state === "uninstalled") continue;
+      const inThisProject = Boolean(
+        runtimeStatus?.recoveryError
+        || runtimeStatus?.supervisorState
+        || projectParticipation?.shown.has(manifest.plugin_uuid)
+        || projectParticipation?.disabled.has(manifest.plugin_uuid)
+        || projectParticipation?.removed.has(manifest.plugin_uuid),
+      );
+      if (!inThisProject) continue;
+    }
+    return {
+      plugin_id: manifest.plugin_uuid,
+      section_id: matched.section_id,
+      label: matched.label,
+      isHomeScoped,
+      record: runtimeStatus?.projectRecord ?? entry.record ?? null,
+      supervisorState: runtimeStatus?.supervisorState ?? null,
+      recoveryError: runtimeStatus?.recoveryError ?? null,
+      navItem: matched.navItem,
+    };
+  }
+  return null;
+}
+
 /** One route for every plugin's settings page (built-in UI contributions AND dynamically discovered `settings_entries` plugins). */
 export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
   const { request, response, url, serverOptions, localHost, composition } = ctx;
@@ -484,9 +610,16 @@ async function readPluginSettingsPage(ctx: CatalogRequestContext, pluginSettings
   const matching = dynamicPlugins.filter(item => item.section_id === pluginSettingsSlug || item.plugin_id === pluginSettingsSlug);
   if (!pluginSettings && matching.length > 1) { sendJson(response, 409, { error: "请从设置菜单选择要打开的插件安装" }); return true; }
   const dynamicTarget = pluginSettings ? undefined : matching[0];
-  if (!pluginSettings && !dynamicTarget) return false;
   const effectiveContextProject = discoveryProject ?? contextProject;
+  const inactiveExternal = !pluginSettings && !dynamicTarget && serverOptions.homeDirectory
+    ? await findInactiveExternalSettingsPlugin(serverOptions.homeDirectory, localHost, composition, effectiveContextProject, pluginSettingsSlug)
+    : null;
+  if (!pluginSettings && !dynamicTarget && !inactiveExternal) return false;
   const membership = await pluginMembership(composition, serverOptions.homeDirectory, effectiveContextProject?.project_id ?? null);
+  const dynamicNavItems = dynamicPlugins.map(toDynamicSettingsNavItem);
+  if (inactiveExternal && !dynamicNavItems.some(item => item.section_id === inactiveExternal.navItem.section_id)) {
+    dynamicNavItems.push(inactiveExternal.navItem);
+  }
   let plugin_settings_html: string;
   let sectionId: string;
   if (pluginSettings) {
@@ -506,11 +639,7 @@ async function readPluginSettingsPage(ctx: CatalogRequestContext, pluginSettings
     const data = dataAction
       ? await bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS).invoke(dataAction, {})
       : (!disabledInProject && pluginSettings.settings_runtimes && serverOptions.homeDirectory
-        ? {
-          mcp_connections: listConnectorConnectionViews(serverOptions.homeDirectory)
-            .filter(item => item.state === "connected" && (item.service_id === "mcp-bearer" || (item.auth_method === "mcp" && item.agent_available !== false)))
-            .map(item => ({ connection_id: item.connection_id, display_name: item.display_name, ...(item.mcp_endpoint ? { mcp_endpoint: item.mcp_endpoint } : {}) })),
-        }
+        ? settingsMcpConnections(serverOptions.homeDirectory)
         : undefined);
     const model: SettingsPageModel = { context, data, primitives: { escape: escapeHtml, text: readText } };
     const rawHtml = renderPluginSettingsContribution(pluginSettings.contribution_id, model);
@@ -547,6 +676,57 @@ async function readPluginSettingsPage(ctx: CatalogRequestContext, pluginSettings
       : "";
     plugin_settings_html = framed + disabledCard;
     sectionId = pluginSettings.section_id;
+  } else if (inactiveExternal) {
+    const { plugin_id: pluginId, label, isHomeScoped, record, supervisorState, recoveryError } = inactiveExternal;
+    const isFailed = record?.state === "crashed" || record?.state === "quarantined"
+      || supervisorState?.status === "failed" || supervisorState?.status === "blocked" || Boolean(recoveryError);
+    const disabledInProject = !isFailed && !isHomeScoped && Boolean(effectiveContextProject && membership.plugins && !membership.plugins.includes(pluginId));
+    if (disabledInProject && effectiveContextProject) {
+      plugin_settings_html = renderSettingsSection({
+        attrs: {
+          "data-settings-plugin-disabled": true,
+          "data-plugin-id": pluginId,
+          "data-project-id": effectiveContextProject.project_id,
+          "data-expected-revision": membership.revision ?? "",
+        },
+        body: `<div class="mw-settings-section__block">
+          <p class="mw-settings-section__note" role="status" data-settings-plugin-enable-status>${escapeHtml(readText("workbench.settings.plugin-not-enabled", { name: label }))}</p>
+          <button type="button" class="mw-btn mw-btn--secondary" data-settings-plugin-enable>${escapeHtml(readText("workbench.settings.plugin-enable", { name: label }))}</button>
+        </div>`,
+      });
+    } else {
+      const statusAttr = isFailed
+        ? (supervisorState?.status === "blocked" || record?.state === "quarantined" ? "blocked" : "failed")
+        : "disabled";
+      const statusLabel = statusAttr === "blocked"
+        ? readText("workbench.unavailable-plugin-stage.blocked")
+        : statusAttr === "failed"
+          ? readText("workbench.unavailable-plugin-stage.failed-start")
+          : null;
+      const errorCode = supervisorState?.code ?? recoveryError ?? record?.last_error_code ?? null;
+      const statusDetail = statusLabel
+        ? `<p class="mw-settings-section__note" data-project-plugin-status>${escapeHtml(readText("workbench.unavailable-plugin-stage.status-status", { status: statusLabel }))}${errorCode ? ` <code>${escapeHtml(errorCode)}</code>` : ""}</p>`
+        : "";
+      const note = statusAttr === "disabled" && effectiveContextProject
+        ? readText("workbench.settings.plugin-not-enabled", { name: label })
+        : readText("workbench.unavailable-plugin-stage.check-plugin-status-then-reopen");
+      const pluginsHref = effectiveContextProject
+        ? `/settings/plugins?project=${encodeURIComponent(effectiveContextProject.project_id)}`
+        : "/settings/plugins";
+      plugin_settings_html = renderSettingsSection({
+        title: readText("workbench.unavailable-plugin-stage.plugin-unavailable", { plugin: label }),
+        attrs: {
+          "data-settings-plugin-status": statusAttr,
+          "data-plugin-id": pluginId,
+        },
+        body: `<div class="mw-settings-section__block" role="${isFailed ? "alert" : "status"}">
+          <p class="mw-settings-section__note">${escapeHtml(note)}</p>
+          ${statusDetail}
+          <a class="mw-btn mw-btn--secondary" href="${escapeHtml(pluginsHref)}">${escapeHtml(readText("workbench.unavailable-plugin-stage.view-plugin-status"))}</a>
+        </div>`,
+      });
+    }
+    sectionId = inactiveExternal.section_id;
   } else if (dynamicTarget!.kind === "view") {
     const target = dynamicTarget!;
     const projectRef = target.scope === "project" && effectiveContextProject
@@ -559,7 +739,9 @@ async function readPluginSettingsPage(ctx: CatalogRequestContext, pluginSettings
     };
     const data = target.dataAction
       ? await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.dataAction, {})
-      : undefined;
+      : (target.view.settings_runtimes && serverOptions.homeDirectory
+        ? settingsMcpConnections(serverOptions.homeDirectory)
+        : undefined);
     target.assertCurrent();
     const liveContribution = target.platform.supervisor.contribution(target.plugin_id);
     const liveView = liveContribution?.views?.find(item => item.descriptor.contribution_id === target.view.contribution_id);
@@ -610,7 +792,7 @@ async function readPluginSettingsPage(ctx: CatalogRequestContext, pluginSettings
   response.end(renderMolisWorkSettings({
     section: sectionId,
     plugin_settings_html,
-    ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
+    ...(dynamicNavItems.length ? { dynamic_plugin_settings: dynamicNavItems } : {}),
     context_project: effectiveContextProject,
     enabled_plugins: membership.plugins,
     shown_plugins: membership.shown,

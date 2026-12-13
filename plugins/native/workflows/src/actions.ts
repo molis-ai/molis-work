@@ -5,6 +5,7 @@ import { objectSchema as object, createActionDefinition, type ActionShape } from
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
@@ -44,6 +45,8 @@ function undoErrorText(error: unknown): OwnedTextRef {
 /** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
 export interface WorkflowStationInfo {
   readonly plugin: string;
+  /** The owning plugin's `plugin_uuid`, when a plugin provides this station (absent for system stations such as `artifacts`). */
+  readonly plugin_uuid?: string;
   readonly label: string;
   readonly icon: string;
   readonly supported: boolean;
@@ -134,7 +137,7 @@ export const workflowsActions = {
   delete: define<{ ok: true }>()("delete", "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
   stationItems: define<Page<WorkflowStartItem> & { can_start_blank: boolean }>()("stations.items", "起点可选内容",
-    "按游标分页列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" }, ...pageFields }, ["plugin"]),
+    "按游标分页列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: `${UUID_PATTERN}|^[a-z][a-z0-9-]{1,40}$` }, ...pageFields }, ["plugin"]),
     object({ items: { type: "array" }, next_cursor: pageFields.cursor, can_start_blank: { type: "boolean" } }), read),
   start: define<{ instance: WorkflowInstance }>()("instances.start", "开始一次运行",
     "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: text }, ["id"]),
@@ -300,7 +303,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       return { ok: true as const };
     }),
     bind(workflowsActions.stationItems, async (input, content, caller) => {
-      const info = (await content.stations()).find(station => station.plugin === input.plugin);
+      const info = (await content.stations()).find(station => station.plugin === input.plugin || station.plugin_uuid === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
       const items = await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!);
       return { ...choicePage(items, input, item => [item.title, item.item_id], ITEM_KEY_TYPES), can_start_blank: info.can_start_blank };
@@ -313,9 +316,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const itemId = input.item_id?.trim();
       let item: WorkflowStepItem;
       if (itemId) {
-        item = { plugin: first.plugin, item_id: itemId, title: (await content.read({ plugin: first.plugin, item_id: itemId, title: "" }, first.content)).title };
+        const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
+        item = { plugin: first.plugin, ...(info?.plugin_uuid ? { plugin_uuid: info.plugin_uuid } : {}), item_id: itemId, title: (await content.read({ plugin: first.plugin, item_id: itemId, title: "" }, first.content)).title };
       } else {
-        const info = (await content.stations()).find(station => station.plugin === first.plugin);
+        const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
         if (!info?.can_start_blank) throw workflowsErrors.invalid(`请先在 ${info?.label ?? first.plugin} 里选一条内容`);
         await caller.beforeEffect();
         item = await content.createBlank(first.plugin, input.title?.trim() ?? "", first.content);

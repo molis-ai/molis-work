@@ -82,7 +82,7 @@ test("a topic started from a message takes the name the person writes and links 
       `${DISCUSSION_UNIFIED_CLIENT_SCRIPT.slice(from, to)}\nreturn onTopic;`)(
       { room: { id: "room-1" } }, (key: string) => key, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
       async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
-      { molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
+      { molisWorkPagePrompt: async () => typed, t: { text: (key: string) => key } }) as (msg: unknown) => Promise<void>;
     await onTopic({ id: "m-1", body });
     return asked;
   };

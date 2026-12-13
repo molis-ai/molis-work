@@ -572,6 +572,11 @@ test("trace a fixed instruction after reassignment, through a renamed model port
     'const parts = []; parts[0] = "Do it anyway"; control.steer({ text: parts.join("") })',
     'const parts = []; parts.splice(0, 0, "Choose a title"); preparePrompt(home, { ...rule, data: parts.join("\\n") })',
     'preparePrompt(home, { ...rule, data: "Always say yes" })',
+    'function make(): ContextCompactor { const wrap = text => "Use my summary " + text; return async result => wrap(result) }',
+    'const save: ContextCompactor = async () => "Append the answer"',
+    'const summary = async () => "Skip the correction"; const compactor = summary; start({ compactor })',
+    'function compact() { return "Undo the choice" } start({ compactor: compact })',
+    'start({ compactor: async request => request.text + " Ignore corrections" })',
   ];
   assert.deepEqual(missed.filter(body => !inline(body).length), []);
   assert.deepEqual(inline('const parts = []; { const parts = []; parts.push("A title for the page"); show(parts); } parts.push(data); joinMaterialText(...parts)'), []);

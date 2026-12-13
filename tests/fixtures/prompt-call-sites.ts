@@ -407,7 +407,7 @@ function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Express
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
 export function inlineInstructions(path: string, text: string, manifest?: PluginManifest) {
-  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
+  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|compactor|ContextCompactor|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
   let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
   const local = () => bindings ??= localBindings(source);
@@ -428,8 +428,30 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
     inspect ??= fixedText(local());
     if (inspect(value)) found.push(textSite(path, value, name));
   };
+  // A compactor may return prose for a later parent request, including through a local formatting helper.
+  const compactors = new Set<ts.Node>();
+  const checkCompactor = (expression: ts.Expression): boolean => {
+    const value = unwrapExpression(expression);
+    const fn = ts.isIdentifier(value) ? local()(value) : value;
+    if (!fn || compactors.has(fn)) return true;
+    compactors.add(fn);
+    if (ts.isVariableDeclaration(fn) && fn.initializer) return checkCompactor(fn.initializer);
+    if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isFunctionDeclaration(fn)) {
+      allReturns(fn, part => { check("compactor", part); return true; });
+    }
+    return true;
+  };
   const visit = (node: ts.Node) => {
+    if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isVariableDeclaration(node))
+        && node.type && ts.isTypeReferenceNode(node.type) && ts.isIdentifier(node.type.typeName)
+        && targetName(node.type.typeName) === "ContextCompactor") {
+      if (ts.isVariableDeclaration(node)) {
+        if (node.initializer) checkCompactor(node.initializer);
+      } else allReturns(node, checkCompactor);
+    }
     if (ts.isObjectLiteralExpression(node)) {
+      const compact = fieldValue(node, "compactor");
+      if (compact) checkCompactor(compact);
       if (literalString(objectProperty(node, "role")) === "system" || literalString(objectProperty(node, "source")) === "host") {
         for (const key of ["text", "content"]) check(key, fieldValue(node, key));
       }

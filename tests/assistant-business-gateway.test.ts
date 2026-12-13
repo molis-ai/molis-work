@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -1653,6 +1653,31 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
   await assert.rejects(prologueActionGateway({ client: { discover: async () => [view], check: fits, invoke: owner, offer: owner }, operate: true } as never)
     .executors["suggest-action"]!({ args: { title: "记下", summary: "记一条笔记", ...reference, input: { text: "x" } } } as never),
     (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`));
+});
+
+test("late refusals keep keyed diagnostics out of both the gateway and a frozen action", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const provider = { kind: "system" as const, provider_id: "system.tasks", title: "Tasks" };
+  const view = { capability_id: "tasks.read", operation: "query", provider, availability: { available: true },
+    action: { ...write.action, effect: "read", description: "List the current tasks.", input_schema: { type: "object", properties: {} } } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: provider.provider_id, input: {} };
+  for (const diagnostic of ["LOG_ONLY_73 掉线", "LOG_ONLY_73 does not match", "LOG_ONLY_73 接続待ち"]) {
+    const original = actionErrorFromAvailability({ available: false, code: "actions.connection_required", text_key: "workbench.tasks.connection-required",
+      reason: diagnostic, text_args: { connection: "private account" } });
+    const fail = async () => { throw original; };
+    const client = { discover: async () => [view], invoke: fail };
+    const problem = await gatewayProblem({ client: { ...client, check: fail }, operate: true }, "read-capability", args);
+    const gateway = prologueActionGateway({ client, operate: true });
+    const direct = prologueActionTools({ client, tools: [view] });
+    const errors = [problem?.why];
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args } as never),
+      () => direct.executors[direct.names[0]!]!({ args: {} } as never),
+    ]) await assert.rejects(async () => call(), (error: Error) => { errors.push(error.message); return true; });
+    assert.deepEqual(errors, Array(3).fill(original.code));
+    assert.equal(original.message, diagnostic);
+    assert.equal(original.text_args?.connection, "private account");
+  }
 });
 
 test("system directory, blocked action and round report use the same model contract in all three languages", async () => {

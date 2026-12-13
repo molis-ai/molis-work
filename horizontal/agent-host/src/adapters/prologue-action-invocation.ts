@@ -20,6 +20,11 @@ export interface ActionToolExecution {
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
+/** The SDK receives the refusal code. Keyed diagnostic text and interpolation arguments stay at the UI/log boundary. */
+export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key">): string {
+  return error.text_key || error.code === error.message ? error.code : `${error.code}: ${error.message}`;
+}
+
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
   run: (execution: ActionToolExecution) => Promise<string>): Promise<string> {
@@ -69,14 +74,15 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   } catch (error) {
     const code = (error as { code?: unknown })?.code;
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${error.message}`);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", modelActionFailure(error));
     }
     if (write && (signal.aborted || code === "actions.timeout")) {
       if (write.result) write.review?.keepLateResult?.(write.result);
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.name}" was sent but did not finish (it was stopped or reached its declared time limit); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
     }
-    if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.message);
+    if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : error.message);
     if (signal.aborted) throw createPrologueError("CANCELLED", "The action was cancelled.");
+    if (error instanceof ActionError && error.text_key) throw new ActionError(error.code, error.code, { kind: error.kind });
     throw error;
   } finally {
     lifetime.dispose();

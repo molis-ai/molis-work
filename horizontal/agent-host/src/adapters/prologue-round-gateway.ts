@@ -1,4 +1,4 @@
-import { roundReadResults } from "./prologue-action-invocation.js";
+import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
@@ -130,7 +130,7 @@ export function roundGateway(
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
             ...(error instanceof ActionError ? { code: error.code } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
-          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "The original review authorization could not be verified." };
+          return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : error instanceof Error ? error.message : "The original review authorization could not be verified." };
         }
       } });
     }

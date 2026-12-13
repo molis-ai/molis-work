@@ -17,7 +17,7 @@ import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { runActionTool, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
+import { modelActionFailure, runActionTool, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
@@ -171,12 +171,14 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
   return { capability_id: args.capability_id as string, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
 }
 
+const fieldPlacement = (names: readonly string[]) => `${names.join(", ")} written beside the capability's identity, not inside input`;
+
 /**
  * What a gateway call gives the capability: its `input` as written. Fields written beside the identity are not read
  * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
  */
 function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", `${args.beside.join(", ")} written beside the capability's identity, not inside input`,
+  if (args.beside.length) throw new ActionError("actions.input_invalid", fieldPlacement(args.beside),
     { text_key: "common.error.invalid" });
   return capabilityInput(view, args.input);
 }
@@ -201,8 +203,9 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   const code = (error as { code?: string })?.code;
   // 词表：必要兜底（决定 90）；只认第三方校验器只给文字的报错（如 MCP 或外装插件的 "input schema" / "does not match"）。
   // Molis 自己的拒绝都带 `actions.input_invalid` 码，从不按自家中文原句认。
-  if (code !== "actions.input_invalid" && !/input schema|does not match/i.test(message)) return error;
+  if (code !== undefined ? code !== "actions.input_invalid" : !/input schema|does not match/i.test(message)) return error;
   if (error instanceof ActionError && await fits()) {
+    if (error.text_key) return error;
     return new ActionError(error.code, `${cutCharacters(message, 600)} (The input matches this capability's contract; its owner refused it for this reason.)`);
   }
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
@@ -221,7 +224,7 @@ function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
         // The runtime carries only its own code; the Host's is stored first so the step never has to be read back from these words.
         if (!missing) await refused?.(call.callId, error.code).catch(() => undefined);
-        throw createPrologueError(missing ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+        throw createPrologueError(missing ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", modelActionFailure(error));
       }
       throw error;
     } finally { reviews?.release(call.callId); }
@@ -674,7 +677,7 @@ const INVALID_INPUT = "Invalid input, not a permission problem; nothing ran. ";
 /** A refusal as the hook gives it to the runtime: its platform code first, then its words, so the step keeps the code it failed with. */
 /** A gateway refusal: its code as a field, and the words the model reads (code first). */
 export interface GatewayRefusal { code: string; why: string }
-const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: `${code}: ${message}` });
+const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: modelActionFailure({ code, message }) });
 
 /**
  * Why a gateway call cannot go ahead, checked before any review: the capability is gone, switched off, unavailable,
@@ -707,13 +710,13 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   catch (error) {
     if (error instanceof ActionError && error.code !== "actions.input_invalid") {
       if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
-      return refusal(error.code, error.message);
+      return { code: error.code, why: modelActionFailure(error) };
     }
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = cutCharacters(JSON.stringify(sent) ?? "undefined", 160);
     // Misplaced fields are not part of input. Reporting the substituted empty object here is misleading.
-    const placement = parsed.beside.length && error instanceof ActionError ? error.message + "." : undefined;
+    const placement = parsed.beside.length ? fieldPlacement(parsed.beside) + "." : undefined;
     // The value at the place the contract names: the excerpt alone may stop before it, and the model then blames the transport.
     const at = error instanceof ActionError && error.code === "actions.input_invalid" ? error.details?.instance_path : undefined;
     const found = typeof at === "string" && at.startsWith("/") ? at.split("/").slice(1).reduce<unknown>((inner, segment) => {

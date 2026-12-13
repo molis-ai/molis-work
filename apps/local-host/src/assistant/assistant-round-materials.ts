@@ -152,7 +152,7 @@ export class AssistantRoundMaterials {
       : { kind: "project", project: (await this.ports.projectTitle?.(project).catch(() => null)) ?? project };
     // Pictures are only visible in the round they were attached to.
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
-    const situation = { timestamp, zone, work: work.title, scope: where, page: work.origin?.title ?? work.origin?.surface,
+    const situation = { timestamp, zone, work: work.title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];

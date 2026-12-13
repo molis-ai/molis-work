@@ -1,3 +1,4 @@
+import type { DelegationRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Assistant's existing business refusals; uncoded internal failures use the SDK's common internal error instead. */
@@ -8,6 +9,12 @@ export const assistantErrors = defineErrorCodes("assistant", {
   character_unavailable: "invalid", executor_unavailable: "invalid", model_missing: "invalid", runtime_busy: "invalid",
   setting_conflict: "conflict", setting_invalid: "invalid", cancelled: "cancelled",
 });
+
+// Business callers retain the original error code. Only the reason and configured limit
+// are needed to choose a registered explanation when a delegation tool is refused.
+export function delegationError(code: keyof typeof assistantErrors, reason: DelegationRefusal, message: string, limit?: number) {
+  return assistantErrors[code](message, { reason, ...(limit !== undefined ? { limit } : {}) });
+}
 
 /**
  * `read()`, or null when what it reads is not there (`assistant.not_found`: deleted, or never this person's). Any other failure,

@@ -35,6 +35,13 @@ export const todoOnboardingActions = {
     ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ["todo:read", "todo:write"], { invalidates: [] }),
 };
 
+const KIND_KEYS = {
+  request: "todo.onboarding.kind-request",
+  commitment: "todo.onboarding.kind-commitment",
+  waiting: "todo.onboarding.kind-waiting",
+  suggestion: "todo.onboarding.kind-suggestion",
+} as const;
+
 /** The ring a kind of draft shows in, as the onboarding page drew it. */
 const STATE: Record<TodoCandidate["kind"], OnboardingDraftCandidate["label"]["state"]> = { request: "answer", commitment: "running", waiting: "waiting", suggestion: "idle" };
 const text = (name: string, value: string): TextArg => ({ name, kind: "text", text: value });
@@ -56,7 +63,7 @@ function meta(candidate: TodoCandidate): TextRef[] {
 export function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
   return { batch_id: batch.batch_id, revision: batch.revision, notes: batch.notes.map(note => ({ literal: cutHead(note, ARG_TEXT) })), reference_only: batch.reference_only.length,
     candidates: batch.candidates.map(candidate => ({ candidate_id: candidate.candidate_id, title: cutHead(candidate.title, 500), selected: candidate.selected,
-      label: { text: { key: `todo.onboarding.kind-${candidate.kind}` }, state: STATE[candidate.kind] }, meta: meta(candidate),
+      label: { text: { key: KIND_KEYS[candidate.kind] }, state: STATE[candidate.kind] }, meta: meta(candidate),
       ...(candidate.evidence[0] ? { evidence: cutHead(candidate.evidence[0].excerpt, 500) } : {}),
       decision: candidate.decision ? { item_id: candidate.decision.item_id } : null })) };
 }

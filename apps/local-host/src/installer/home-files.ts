@@ -16,9 +16,12 @@ export async function ensureDirectory(directory: string): Promise<void> {
 }
 
 export async function writeOwnedText(filePath: string, content: string, mutations: TextMutation[]): Promise<boolean> {
+  const state = await lstatOrNull(filePath);
+  if (state && (!state.isFile() || state.nlink !== 1)) {
+    throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
+  }
   const previous = await readTextOrNull(filePath);
   if (previous === content) {
-    const state = await lstatOrNull(filePath);
     if (state?.isFile() && (process.platform === "win32" || (state.mode & 0o111) === 0o111)) return false;
   }
   if (
@@ -27,7 +30,7 @@ export async function writeOwnedText(filePath: string, content: string, mutation
   ) {
     throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
   }
-  const previousMode = previous == null ? undefined : (await lstatOrNull(filePath))?.mode;
+  const previousMode = state?.mode;
   mutations.push({ filePath, previous, ...(previousMode == null ? {} : { mode: previousMode & 0o777 }) });
   await writeAtomic(filePath, content, 0o755);
   return true;

@@ -11,7 +11,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   words: (key: string, args?: Record<string, string | number>) => string, say: (ref: OwnedTextRef) => string, makePage: typeof sceneReviewPage, renderReview: typeof renderSceneReview,
   settingValues: typeof sceneSettingValues) {
   const page = makePage(words, say, action, settingValues(words));
-  const { frame, project, error, t, button, pageUrl, sceneContext } = page;
+  const { frame, project, error, button, pageUrl, sceneContext } = page;
   const api = (project ? "/projects/" + encodeURIComponent(project) : "") + "/api/blueprints/";
   const params = new URLSearchParams(location.search);
   let busy = false, cursor = 0, all = false, stream: AbortController | undefined, adopted = "", viewingResult = false, targetCreated = false;
@@ -21,7 +21,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   let undo: { operation: "remove" | "revert"; request_id: string } | undefined;
   const applied = new Map<string, BlueprintApplyStep>(), undone = new Map<string, UndoStep>();
 
-  function report(e: unknown) { error.hidden = false; error.textContent = request.text(e, t("load-error")); }
+  function report(e: unknown) { error.hidden = false; error.textContent = request.text(e, words("workbench.scene.load-error")); }
   async function action(run: () => Promise<void> | void) {
     if (busy) return;
     busy = true; error.hidden = true; frame.setAttribute("aria-busy", "true");
@@ -67,7 +67,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
     void (async () => {
       try {
         const response = await request<Response>(api + "events?id=" + encodeURIComponent(id) + (opening ? "&open=" + opening : ""), { as: "response", signal: connection.signal, headers: { accept: "text/event-stream" } });
-        if (!response.ok || !response.body) throw new Error(t("load-error"));
+        if (!response.ok || !response.body) throw new Error(words("workbench.scene.load-error"));
         await readStream(response.body, { message(raw, event) {
           if (connection.signal.aborted) return;
           const data = JSON.parse(raw);
@@ -90,10 +90,10 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
           } else return;
           draw();
         } });
-        if (!connection.signal.aborted) throw new Error(t("stream-ended"));
+        if (!connection.signal.aborted) throw new Error(words("workbench.scene.stream-ended"));
       } catch (e) {
         if (connection.signal.aborted) return;
-        report(e); error.append(button(t("reconnect"), () => watch(id, opening)));
+        report(e); error.append(button(words("workbench.scene.reconnect"), () => watch(id, opening)));
       }
     })();
   }
@@ -123,7 +123,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
       source: current.source, target: dest, part_ids: current.blueprint.parts.map(p => p.part_id), changes: edits,
     } });
     const edited = !reset && result.parts.find(p => p.part_id === edits.at(-1)?.part_id);
-    if (edited && edited.decision === "skip" && edited.reason === "invalid_proposal") throw new Error(t(edited.reason));
+    if (edited && edited.decision === "skip" && edited.reason === "invalid_proposal") throw new Error(words("workbench.scene.invalid_proposal"));
     target = dest; preview = result; changes = edits; original = undefined;
     if (reset) { cursor = 0; selection = new Set(result.parts.filter(p => p.decision !== "skip").map(p => p.part_id)); }
     else selection = new Set(result.parts.filter(p => p.decision !== "skip" && selection.has(p.part_id)).map(p => p.part_id));

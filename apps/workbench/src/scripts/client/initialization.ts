@@ -421,7 +421,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]'), note = form.querySelector('[role="status"]');
       if (button.disabled) return;
-      const say = (suffix) => globalThis.t.text("workbench.unavailable-plugin-stage." + suffix);
       button.disabled = true;
       note.hidden = true;
       try {
@@ -438,7 +437,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         here.searchParams.set("openSurface", stage.dataset.workSurface);
         location.assign(here.href);
       } catch (error) {
-        note.textContent = say(error?.code === "plugin.install_replaced" ? "installation-changed" : "restore-failed");
+        note.textContent = globalThis.t.text(error?.code === "plugin.install_replaced" ? "workbench.unavailable-plugin-stage.installation-changed" : "workbench.unavailable-plugin-stage.restore-failed");
         note.hidden = false;
         button.disabled = false;
       }

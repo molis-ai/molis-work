@@ -3,7 +3,7 @@ import {
   inspectLocaleSet, pluginLocaleFilePath, pluginLocaleReader, SHARED_OWNER, STABLE_KEY,
   type LocaleSetProblem, type PluginLocaleManifest, type PluginLocaleReader,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { checkUndeclaredPacks, declaredOwners, readMessages, type PackDefinition } from "./repository.js";
+import { checkUndeclaredPacks, declarationReader, declaredOwners, mentionManifest, readMessages, type PackDefinition } from "./repository.js";
 import { isSourceFile, ownerOf, scanSources } from "./scan.js";
 import type { TranslationCall, TranslationScan, TranslationSnapshot, TranslationSummary } from "./types.js";
 
@@ -28,6 +28,16 @@ export function scanTree(snapshot: TranslationSnapshot, isSource = isProductSour
   return { ...scan, problems: [...new Set(problems)] };
 }
 
+/**
+ * What blocks the repository (decision 97 ⑤, once the stock was cleared): the scan's problems, a key built at runtime, and a word
+ * nothing reads. Every read names its key, and a word goes with its last reference. A third-party plugin only gets these as notes.
+ */
+export const repositoryProblems = (scan: TranslationScan): string[] => [
+  ...scan.problems,
+  ...scan.dynamicCalls.map(({ file, line, callee }) => `${file}:${line}: the key read by ${callee} is built at runtime; write it in full or pick it from a table of full keys`),
+  ...scan.dead.map(key => `${key}: no code or declaration reads this word; delete it in every language`),
+];
+
 /** A plugin supplies a parsed Manifest and only its own language files. No English pack is implied. */
 export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest: PluginLocaleManifest): readonly TranslationIssue[] {
   const reader = pluginLocaleReader(manifest, file => snapshot.read(file));
@@ -42,13 +52,6 @@ export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest:
     reason: "The key is chosen at runtime.", fix: reader ? "Use full keys or a lookup table." : DECLARE_LOCALES, prefix,
   });
   return issues;
-}
-
-// A Manifest can be the only reference to a word (name_text, permission reasons, action titles, etc.).
-function mentionReferences(value: unknown, mentions: Set<string>) {
-  if (!value || typeof value !== "object") return;
-  if ("key" in value && typeof value.key === "string") mentions.add(value.key);
-  for (const child of Object.values(value)) mentionReferences(child, mentions);
 }
 
 type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader | null };
@@ -72,7 +75,8 @@ function checkCall(call: TranslationCall, words: Map<string, string>, plugin?: P
 function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin?: PluginScope) {
   const problems: string[] = [];
   const reader = plugin?.reader;
-  const owners = plugin ? new Map<string, PackDefinition>() : declaredOwners(snapshot, problems);
+  const mentions = new Set<string>();
+  const owners = plugin ? new Map<string, PackDefinition>() : declaredOwners(snapshot, problems, mentions);
   if (plugin && reader) owners.set(reader.owner, {
     directory: "locales", prefix: reader.textOwner.prefix, languages: reader.available, default: reader.default,
     contentPack: declaresOnly(plugin.manifest),
@@ -101,11 +105,11 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
     }
   }
 
-  const files = scanSources(snapshot, isSource, !!plugin);
+  const files = scanSources(snapshot, isSource, !!plugin, plugin ? undefined : declarationReader(snapshot, owners, mentions));
   const calls = files.flatMap(file => file.calls), dynamicCalls = files.flatMap(file => file.dynamic);
-  const mentions = new Set(files.flatMap(file => [...file.mentions]));
+  for (const file of files) for (const key of file.mentions) mentions.add(key);
   if (plugin) {
-    mentionReferences(plugin.manifest, mentions);
+    if (reader) mentionManifest(plugin.manifest, reader.textOwner.prefix, mentions);
     for (const call of calls) mentions.add(call.key);
   } else {
     checkUndeclaredPacks(snapshot, packFiles, problems);

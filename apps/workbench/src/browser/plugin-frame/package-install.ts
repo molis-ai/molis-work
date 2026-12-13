@@ -23,7 +23,11 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
 type Confirmed = { plugin_id: string; open_surface?: string };
+const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first" } as const;
+const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed" } as const;
 interface Entry extends PackageInstallView {
+  note: keyof typeof NOTE | "";
+  line?: keyof typeof LINE;
   id: number;
   readonly bundle: object;
   readonly area: FramedArea;
@@ -41,14 +45,14 @@ const bundleOf = (value: unknown): object | null => {
     ? bundle
     : null;
 };
-const failureCopy = new Map<string, string>([
-  ["plugin.package_invalid", "package-invalid"],
-  ["plugin.definition_conflict", "id-conflict"],
-  ["plugin.id_namespace_conflict", "id-conflict"],
-  ["plugin.upgrade_required", "version-refused"],
-  ["plugin.grant_denied", "permissions-refused"],
-  ["host.package_install.preview_unknown", "preview-expired"],
-]);
+const FAILURE_WORD: Record<string, string> = {
+  "plugin.package_invalid": "common.package-install.package-invalid",
+  "plugin.definition_conflict": "common.package-install.id-conflict",
+  "plugin.id_namespace_conflict": "common.package-install.id-conflict",
+  "plugin.upgrade_required": "common.package-install.version-refused",
+  "plugin.grant_denied": "common.package-install.permissions-refused",
+  "host.package_install.preview_unknown": "common.package-install.preview-expired",
+};
 /**
  * The trusted half. `owner` is the page's plugin as the shell lists it; `open` takes the person to the installed plugin and `settings`
  * to 设置 › 插件. The project and the person are the page's authority (the Host route reads them from the outer header), never anything here.
@@ -89,7 +93,9 @@ export function pagePackageInstall(
     const held = focus && surface.contains(document.activeElement);
     surface.dataset.stage = entry.stage;
     entry.area.redraw(packageInstallHtml(translate, owner(), {
-      ...entry, note: entry.note && t(entry.note), line: entry.line && t(entry.line), failure: entry.failure && t(entry.failure),
+      ...entry, note: entry.note && t(NOTE[entry.note]), line: entry.line && t(LINE[entry.line]),
+      failure: entry.stage === "failed" ? t(entry.step === 2 ? "common.package-install.start-failed"
+        : Object.hasOwn(FAILURE_WORD, entry.code) ? FAILURE_WORD[entry.code]! : "common.package-install.could-not-install-try-again") : undefined,
     }));
     if (held) surface.querySelector<HTMLElement>("[data-install-focus],[role=status]")?.focus({ preventScroll: true });
   };
@@ -100,7 +106,7 @@ export function pagePackageInstall(
     }
   };
   /** Folds the sheet into its one line, after the page has its answer. */
-  const fold = (entry: Entry, line: string, outcome: UiPackageInstallOutcome) => {
+  const fold = (entry: Entry, line: keyof typeof LINE, outcome: UiPackageInstallOutcome) => {
     answer(entry, outcome);
     entry.stage = "line";
     entry.line = line;
@@ -113,8 +119,6 @@ export function pagePackageInstall(
     entry.code = typeof failure.code === "string" ? failure.code : "unknown";
     const phase = failure.body?.details?.install_phase;
     entry.step = phase === "start" ? 2 : phase === "install" || (phase !== "check" && entry.sheet) ? 1 : 0;
-    const copy = entry.step === 2 ? "start-failed" : failureCopy.get(entry.code) ?? "could-not-install-try-again";
-    entry.failure = "common.package-install." + copy;
     entry.stage = "failed";
   };
   /** Asks the Host what the package is, and shows the sheet, or why there is none. */
@@ -174,8 +178,8 @@ export function pagePackageInstall(
       surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
   };
   const steps: Record<string, (entry: Entry) => void> = {
-    later: (entry) => fold(entry, "common.package-install.kept-for-later", { status: "cancelled" }),
-    dismiss: (entry) => fold(entry, "common.package-install.not-installed", { status: "failed", code: entry.code }),
+    later: (entry) => fold(entry, "later", { status: "cancelled" }),
+    dismiss: (entry) => fold(entry, "dismiss", { status: "failed", code: entry.code }),
     confirm: (entry) => {
       if (entry.stage === "review") void install(entry);
     },
@@ -196,10 +200,7 @@ export function pagePackageInstall(
     event.preventDefault();
     if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !live(entry)) return;
     if (refusal) {
-      entry.note =
-        refusal.reason === "moved"
-          ? "common.package-install.just-moved-press-again"
-          : "common.package-install.show-whole-area-first";
+      entry.note = refusal.reason === "moved" ? "moved" : "partial";
       if (refusal.reason === "partial") {
         if (refusal.reveal) send("reveal", entry.id);
         else control.scrollIntoView({ block: "nearest", inline: "nearest" });

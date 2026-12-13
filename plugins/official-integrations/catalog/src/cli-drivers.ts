@@ -45,7 +45,7 @@ const FEISHU_API: CliApiBridge = {
 const larkSuite = (brand: "feishu" | "lark"): CliDriver => ({ ...(brand === "feishu" ? { api: FEISHU_API } : {}), setup: ["config", "init", "--brand", brand],
   binary: "lark-cli",
   login: ["auth", "login", "--scope", "contact:user.base:readonly calendar:calendar:readonly calendar:calendar.event:read docx:document:readonly wiki:wiki:readonly im:chat:readonly offline_access"],
-  identity: ["auth", "status", "--json", "--verify"], read: ["calendar", "+agenda", "--as", "user"], install: "https://github.com/larksuite/cli", note: `workbench.connector-cli.${brand}`, verify_read: true,
+  identity: ["auth", "status", "--json", "--verify"], read: ["calendar", "+agenda", "--as", "user"], install: "https://github.com/larksuite/cli", note: brand === "feishu" ? "workbench.connector-cli.feishu" : "workbench.connector-cli.lark", verify_read: true,
   account(value, refuse) {
     const obj = record(value), user = record(record(obj.identities).user);
     if (obj.brand !== brand || user.available !== true || user.verified !== true || !user.openId || !obj.appId) refuse("CLI 当前应用地区或用户身份不匹配；请配置对应地区应用并完成用户授权");

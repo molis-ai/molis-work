@@ -76,9 +76,8 @@ export function installQuick(page: TodoPage): void {
     }
     for (const part of current.parts) {
       const chip = make("span", `todo-chip todo-chip--${part.field}`);
-      const key = part.field === "due_date" ? "todo.quick.due" : part.field === "planned_date" ? "todo.quick.planned" : "todo.quick.remind-at";
       const date = page.dayLabel(part.date) + (part.time && part.field !== "planned_date" ? ` ${part.time}` : "");
-      chip.append(make("span", "", uiText.text(key, { date })));
+      chip.append(make("span", "", uiText.text(part.field === "due_date" ? "todo.quick.due" : part.field === "planned_date" ? "todo.quick.planned" : "todo.quick.remind-at", { date })));
       chip.title = uiText.text("todo.quick.original", { phrase: part.phrase }) + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");
       remove.type = "button";

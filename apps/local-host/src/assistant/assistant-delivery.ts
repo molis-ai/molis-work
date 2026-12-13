@@ -1,9 +1,23 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RECEIPT_TEXT_KEYS } from "@molis-ai/molis-work-design-system";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantActivity, AssistantRound, AssistantWorkObject, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NEXT_STEP, type NextStep, type NextStepSay } from "../agent-next-steps.js";
+
+const FACT = {
+  applied: "common.input-receipts.fact.applied",
+  read: "common.input-receipts.fact.read",
+  received: "common.input-receipts.fact.received",
+  unread: "common.input-receipts.fact.unread",
+  withdrawn: "common.input-receipts.fact.withdrawn",
+} as const;
+const QUESTION = {
+  cancelled: "common.input-receipts.question.cancelled",
+  expired: "common.input-receipts.question.expired",
+  open: "common.input-receipts.question.open",
+  settled: "common.input-receipts.question.settled",
+  unresolved: "common.input-receipts.question.unresolved",
+} as const;
 
 /** Whether the person can open this object from where the work shows it: it has a place to open, and its owner still has it. One test for the delivery note and the round outcome. */
 export function isOpenable(object: AssistantWorkObject): boolean {
@@ -118,9 +132,9 @@ function resultState(result: DeliveryResult, say: (text: string, values?: Record
  * supplement was followed or a thing completed.
  */
 export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?: Record<string, string | number>) => string): string {
-  const { FACT, QUESTION, STEP } = RECEIPT_TEXT_KEYS, states = workWords(say);
+  const states = workWords(say);
   // The AI's report of its own steps: done is only "the model reports done".
-  const stepWords = { pending: say("workbench.assistant-delivery.not-started"), "in-progress": say("workbench.assistant-delivery.progress"), done: say(STEP.succeeded), abandoned: say(STEP.cancelled) };
+  const stepWords = { pending: say("workbench.assistant-delivery.not-started"), "in-progress": say("workbench.assistant-delivery.progress"), done: say("common.input-receipts.step.succeeded"), abandoned: say("common.input-receipts.step.cancelled") };
   const quoted = (text: string) => say("workbench.assistant-delivery.quoted-supplement", { text: clip(text) });
   // The page binds a supplement's button to its receipt (`shared.link`) by the input id.
   const supplement = (one: DeliverySupplement) => `<button class="mw-btn mw-btn--sm mw-btn--link" type="button" data-input="${esc(one.id)}">${esc(quoted(one.text))}</button>`;

@@ -1,5 +1,5 @@
 import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineKitReportAction, type KitReport, type KitReportedEntry, type KitRoleRef, type KitSource, type KitUsage } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { defineKitReportAction, type KitManageLink, type KitReport, type KitReportedEntry, type KitRoleRef, type KitSource, type KitUsage } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentDefinitionRegistration, AgentRoleRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -31,6 +31,9 @@ function words(locale = workbenchPlatformText.default) {
   return { assistant: text({ owner, key: "workbench.kit.report-assistant" }), assistantAbout: text({ owner, key: "workbench.kit.report-assistant-about" }),
     prompts: text({ owner, key: "workbench.kit.report-prompts" }), characters: text({ owner, key: "workbench.kit.report-characters" }) };
 }
+
+/** Where a role is managed, for every reporter of roles (these and Characters' own). */
+export const charactersManageLink = (locale?: string): KitManageLink => ({ href: "/settings/characters", label: words(locale).characters });
 
 /** The tool names a manifest's role or child role declares (`host_tools`). */
 const manifestTools = (agent: AgentManifest | undefined) => (role: AgentRoleRegistration) =>
@@ -65,7 +68,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
     const copy = display?.roles[role.role_id];
     return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name), description: (copy?.purpose ?? role.purpose),
       declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
-      manage: { href: "/settings/characters", label: say.characters }, export: "reference", ref: roleRef(role),
+      manage: charactersManageLink(locale), export: "reference", ref: roleRef(role),
       role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools } };
   });
   return [...roles, ...prompts];

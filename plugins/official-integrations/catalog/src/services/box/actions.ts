@@ -6,11 +6,11 @@ const cursor = { type: ["string", "null"] } as const;
 const file = objectSchema({ id: str, name: str });
 const count = { type: "integer", minimum: 0 } as const;
 const response = objectSchema({ entries: arraySchema(file), total_count: count, offset: count, limit: { type: "integer", minimum: 1 } });
-const scopes = ["root_readonly"];
+const account = { service_id: "box", methods: ["oauth", "token"] } as const;
 const search = serviceAction("box.file.search", {
   title: "Search Box files", description: "Search files visible to the selected Box account.",
   title_text: { key: "box.file.search" }, description_text: { key: "box.file.search.description" },
-  account: { service_id: "box", methods: ["oauth", "token"], scopes }, effect: "read",
+  account: { ...account, scopes: ["root_readonly"] }, effect: "read",
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(file), next_cursor: cursor, total: count, incomplete: { type: "boolean" } }),
 }, async ({ query }, { request, cursor }) => {
@@ -23,4 +23,17 @@ const search = serviceAction("box.file.search", {
     next_cursor: !incomplete && next < data.total_count ? cursor.next(String(next)) : null };
 });
 
-export default { actions: [search], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;
+const send = { method: "PUT", path: "/2.0/files/{fileId}",
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 409: "invalid", 429: "rate_limited" } } as const;
+const rename = serviceAction("box.file.rename", {
+  title: "Rename a Box file", description: "Change the file name in its current Box folder.",
+  title_text: { key: "box.file.rename" }, description_text: { key: "box.file.rename.description" },
+  account: { ...account, scopes: ["root_readwrite"], send }, effect: "external_send",
+  input: objectSchema({ fileId: { ...str, pattern: "^[0-9]+$" }, name: str }), output: file,
+}, async ({ name }, { request }) => {
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }), response: file });
+  return { id: data.id, name: data.name };
+});
+
+export default { actions: [search, rename], additional_scopes: ["root_readonly", "root_readwrite"], scope_upgrade: "reconnect" } satisfies ServiceActions;

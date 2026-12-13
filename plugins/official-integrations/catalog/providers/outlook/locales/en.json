@@ -14,6 +14,10 @@
     "outlook.event.create": "Create an Outlook event",
     "outlook.event.create.description": "Add an event to the default Outlook calendar with a start and end time and time zone.",
     "outlook.cli.powershell": "Install PowerShell and Microsoft.Graph.Authentication first. The connection uses your current local CLI sign-in.",
+    "outlook.message.send": "Send an Outlook email",
+    "outlook.message.send.description": "Send plain text to the listed recipients. Acceptance does not guarantee delivery.",
+    "outlook.message.reply": "Reply to an Outlook email",
+    "outlook.message.reply.description": "Reply to the specified Outlook message using its reply address.",
     "outlook.connection.auth-help": "Use a delegated Microsoft Graph token with Mail.Read. Outlook, OneDrive, Teams and SharePoint can share the Graph token if it has the scopes for each service.",
     "outlook.connection.inbound": "Feed reads mail",
     "outlook.connection.summary": "Mail and calendars.",
@@ -27,7 +31,7 @@
     "outlook.oauth.tenant": "Tenant ID (leave blank for personal accounts or multitenant apps)",
     "outlook.setup.get-a-token-in-graph-explorer": "Get a token in Graph Explorer",
     "outlook.setup.register-azure-app": "Register Azure app",
-    "outlook.permission.network.reason": "Read mail and calendars and, with permission, save drafts and create events in Outlook",
+    "outlook.permission.network.reason": "Read Outlook mail and calendars and, with permission, save drafts, send and reply to mail and create events",
     "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials"
   }
 }

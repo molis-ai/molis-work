@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
+import { readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
 import { completeApiOAuth, startApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -30,35 +33,40 @@ async function worker(t: TestContext, serviceId: string, initialScopes?: string)
     return start.connection_id;
   }
   const account = await authorize();
-  const sent: { url: URL; method: string; body: string }[] = [];
+  const sent: { url: URL; method: string; body: string; type: string }[] = [];
   let reply: Response;
   oauthNetwork(t, (url, init) => {
-    sent.push({ url: new URL(url), method: init.method, body: init.body });
+    sent.push({ url: new URL(url), method: init.method, body: init.body, type: init.headers["content-type"]! });
     assert.equal(init.headers.authorization, "Bearer test-access-" + serviceId);
     return reply;
   });
-  function answer(data: unknown, status = 200) { reply = Response.json(data, { status }); }
+  function answer(data: unknown, status = 200) { reply = data instanceof Response ? data : Response.json(data, { status }); }
   async function grant(...scopes: string[]) {
     const calls = sent.length;
     assert.equal(await authorize(account, scopes), account);
     assert.equal(sent.length, calls);
   }
-  async function write(id: string, target: string, input: object, receipt: object) {
+  async function write(id: string, target: string, input: object, receipt: object, method = "POST", body = input) {
     answer(receipt, 201);
     const before = sent.length;
     const result = await call(id, { account, ...input });
     assert.equal(sent.length, before + 1);
     const request = sent[before]!;
     assert.equal(request.url.href, target);
-    assert.equal(request.method, "POST");
-    assert.deepEqual(JSON.parse(request.body), input);
+    assert.equal(request.method, method);
+    assert.deepEqual(JSON.parse(request.body), body);
     return result;
   }
-  return { home, call, sent, answer, grant, write };
+  async function importFile(filename: string, original: string) {
+    const { version_uuid } = await call("artifacts.import.file", { source: "file", filename,
+      original_file: { filename, mime: "application/octet-stream", data_base64: Buffer.from(original).toString("base64") } }) as { version_uuid: string };
+    return { version_uuid };
+  }
+  return { home, owner: materialOwner(person), call, sent, answer, grant, write, importFile };
 }
 
 test("Gmail searches by the original query and reads a multipart thread without attachments", async t => {
-  const { home, call, answer, sent } = await worker(t, "gmail");
+  const { home, call, answer, sent, importFile, grant } = await worker(t, "gmail");
   const token = withConnectorConnections(home, store => store.createToken({ serviceId: "gmail", displayName: "Other", token: "other-test-token" }));
   const query = 'from:example.org "A & B"';
   await assert.rejects(call("gmail.message.search", { query, account: token.connection_id }), { code: "service.method_unsupported" });
@@ -77,6 +85,16 @@ test("Gmail searches by the original query and reads a multipart thread without 
   assert.deepEqual(await call("gmail.thread.read", { threadId: ref.threadId }),
     { messages: [{ id: ref.id, from: "", subject: "A & B", date: "", body: "开始\n  finish" }] });
   assert.equal(sent[2]!.url.href, "https://gmail.googleapis.com/gmail/v1/users/me/threads/f012?format=full");
+  const original = "To: team@example.org\r\nSubject: Review\r\n\r\nFirst line\r\n  next";
+  const file = await importFile("review.eml", original);
+  await assert.rejects(call("gmail.draft.create", { file }), { code: "service.scope_required" });
+  await grant("https://www.googleapis.com/auth/gmail.compose");
+  answer({ id: "d1", message: ref });
+  assert.deepEqual(await call("gmail.draft.create", { file }), { id: "d1" });
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3]!.url.href, "https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media");
+  assert.equal(sent[3]!.type, "message/rfc822");
+  assert.equal(sent[3]!.body, original);
 });
 
 const start = "2027-01-05T10:00:00Z", end = "2027-01-05T11:00:00Z";
@@ -96,7 +114,8 @@ test("Outlook reads messages and events and saves only the approved draft and ev
   await assert.rejects(call("outlook.draft.create", draft), { code: "service.scope_required" });
   await assert.rejects(call("outlook.event.list", range), { code: "service.scope_required" });
   assert.equal(sent.length, 2);
-  await grant("Calendars.ReadBasic", "Mail.ReadWrite", "Calendars.ReadWrite");
+  await assert.rejects(call("outlook.message.send", { message: draft }), { code: "service.scope_required" });
+  await grant("Calendars.ReadBasic", "Mail.ReadWrite", "Calendars.ReadWrite", "Mail.Send");
   const event = { subject: "Review", start: { dateTime: "2027-01-05T10:00:00", timeZone: "UTC" }, end: { dateTime: "2027-01-05T11:00:00", timeZone: "UTC" } };
   answer({ value: [{ id: "e1", ...event }] });
   assert.deepEqual(await call("outlook.event.list", range), { items: [{ id: "e1", ...event }], next_cursor: null });
@@ -104,6 +123,16 @@ test("Outlook reads messages and events and saves only the approved draft and ev
   const receipt = { id: "saved", webLink: "https://outlook.office.com/saved" };
   assert.deepEqual(await write("outlook.draft.create", "https://graph.microsoft.com/v1.0/me/messages", draft, receipt), receipt);
   assert.deepEqual(await write("outlook.event.create", "https://graph.microsoft.com/v1.0/me/events", event, receipt), receipt);
+  const accepted = () => new Response(null, { status: 202 });
+  assert.deepEqual(await write("outlook.message.send", "https://graph.microsoft.com/v1.0/me/sendMail", { message: draft }, accepted()), { accepted: true });
+  const reply = { messageId: "m+1=", comment: "Thanks!\n  再见" };
+  assert.deepEqual(await write("outlook.message.reply", "https://graph.microsoft.com/v1.0/me/messages/m%2B1%3D/reply",
+    reply, accepted(), "POST", { comment: reply.comment }), { accepted: true });
+  answer({}, 404);
+  await assert.rejects(call("outlook.message.reply", reply), { code: "service.not_found" });
+  answer({}, 202);
+  await assert.rejects(call("outlook.message.send", { message: draft }), { code: "actions.outcome_unknown" });
+  assert.equal(sent.length, 9);
 });
 
 test("Google Calendar distinguishes all-day events from timed ones and requires write consent", async t => {
@@ -120,7 +149,12 @@ test("Google Calendar distinguishes all-day events from timed ones and requires 
   assert.equal(sent.length, 2);
   await grant("https://www.googleapis.com/auth/calendar.events.owned");
   const receipt = { id: "e2", htmlLink: "https://calendar.google.com/event/e2" };
-  assert.deepEqual(await write("google-calendar.event.create", "https://www.googleapis.com/calendar/v3/calendars/primary/events", input, receipt), receipt);
+  const target = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  assert.deepEqual(await write("google-calendar.event.create", target, input, receipt), receipt);
+  const change = { location: "Room A" };
+  assert.deepEqual(await write("google-calendar.event.update", target + "/e2", { eventId: receipt.id, ...change }, receipt, "PATCH", change), receipt);
+  await assert.rejects(call("google-calendar.event.update", { eventId: receipt.id }), { code: "service.invalid" });
+  assert.equal(sent.length, 4);
 });
 
 test("Zoom keeps private recording and host links out of results and never repeats an uncertain write", async t => {
@@ -153,19 +187,35 @@ test("Zoom keeps private recording and host links out of results and never repea
   assert.equal(sent.at(-1)!.url.pathname, sent.at(-2)!.url.pathname);
 });
 
-test("Drive escapes a search literal and reports an incomplete result", async t => {
-  const { call, sent, answer } = await worker(t, "google-drive");
+test("Drive reads original bytes and exported documents as materials and renames an app file", async t => {
+  const { home, owner, call, sent, answer, grant, write } = await worker(t, "google-drive");
   const file = { id: "abc", name: "Team's report", mimeType: "text/plain" };
   answer({ files: [file], incompleteSearch: true });
   assert.deepEqual(await call("google-drive.file.search", { query: "Team's" }), { items: [file], next_cursor: null, incomplete: true });
   assert.equal(sent[0]!.url.pathname, "/drive/v3/files");
   assert.ok(sent[0]!.url.searchParams.get("q")?.includes("fullText contains 'Team\\'s'"));
+  for (const format of ["original", "pdf"]) {
+    const bytes = Buffer.from([0, 1, 255, format.length]);
+    answer(new Response(bytes));
+    const result = await call("google-drive.file.read", { fileId: file.id, format }) as { file: MaterialRef };
+    const held = await readConversationAttachment(home, owner, result.file, { as: "original" });
+    assert.deepEqual(Buffer.from(held.original!), bytes);
+    assert.equal(sent.at(-1)!.url.href, "https://www.googleapis.com/drive/v3/files/abc" +
+      (format === "pdf" ? "/export?mimeType=application%2Fpdf" : "?alt=media&supportsAllDrives=true"));
+  }
+  const name = "Review.txt";
+  await assert.rejects(call("google-drive.file.rename", { fileId: file.id, name }), { code: "service.scope_required" });
+  await grant("https://www.googleapis.com/auth/drive.file");
+  const renamed = { ...file, name };
+  assert.deepEqual(await write("google-drive.file.rename", "https://www.googleapis.com/drive/v3/files/abc?supportsAllDrives=true",
+    { fileId: file.id, name }, renamed, "PATCH", { name }), renamed);
 });
 
 for (const service of ["onedrive", "sharepoint"]) test(`${service} searches only the chosen drive and keeps pagination on Graph`, async t => {
-  const { call, sent, answer } = await worker(t, service);
+  const { call, sent, answer, grant, importFile, write } = await worker(t, service);
   const file = { id: "abc", name: "report", webUrl: "https://example.org/report" };
-  const input = { query: "Tom's plan", ...(service === "sharepoint" && { siteId: "work" }) };
+  const site = service === "sharepoint" ? { siteId: "work" } : {};
+  const input = { query: "Tom's plan", ...site };
   const path = service === "onedrive" ? "me/drive" : "sites/work/drive";
   answer({ value: [{ ...file, file: {}, "@microsoft.graph.downloadUrl": "private" }, { ...file, folder: {} }],
     "@odata.nextLink": "https://other.example.org/other?$skipToken=abc%26def&$select=private" });
@@ -177,11 +227,24 @@ for (const service of ["onedrive", "sharepoint"]) test(`${service} searches only
   assert.equal(decodeURIComponent(sent[1]!.url.pathname), `/v1.0/${path}/root/search(q='Tom''s plan')`);
   assert.equal(sent[1]!.url.searchParams.get("$skipToken"), "abc&def");
   assert.equal(sent[1]!.url.searchParams.get("$select"), "id,name,webUrl,file");
+  const original = "Budget\r\n  €245";
+  const upload = { ...site, file: await importFile("report.txt", original) };
+  await assert.rejects(call(service + ".file.upload", upload), { code: "service.scope_required" });
+  await grant(service === "sharepoint" ? "Files.ReadWrite.All" : "Files.ReadWrite");
+  const created = { ...file, name: "Upload 1.bin" };
+  answer({ ...created, "@microsoft.graph.downloadUrl": "private" }, 201);
+  assert.deepEqual(await call(service + ".file.upload", upload), created);
+  assert.equal(sent[2]!.url.pathname, `/v1.0/${path}/root:/Upload.bin:/content`);
+  assert.equal(sent[2]!.url.searchParams.get("@microsoft.graph.conflictBehavior"), "rename");
+  assert.equal(sent[2]!.method, "PUT");
+  assert.equal(sent[2]!.body, original);
+  assert.deepEqual(await write(service + ".file.rename", `https://graph.microsoft.com/v1.0/${path}/items/abc`,
+    { ...site, itemId: file.id, name: file.name }, file, "PATCH", { name: file.name }), file);
 });
 
 test("Box search uses the offset returned by the service and filters to files", async t => {
-  const { call, sent, answer } = await worker(t, "box", "root_readonly");
-  const file = { id: "abc", name: "report" };
+  const { call, sent, answer, grant, write } = await worker(t, "box", "root_readonly");
+  const file = { id: "123", name: "report" };
   answer({ entries: [file], offset: 0, total_count: 6, limit: 5 });
   const page = await call("box.file.search", { query: "report" }) as { items: unknown[]; next_cursor: string };
   assert.deepEqual(page.items, [file]);
@@ -189,6 +252,10 @@ test("Box search uses the offset returned by the service and filters to files", 
   await call("box.file.search", { query: "report", cursor: page.next_cursor });
   assert.equal(sent[1]!.url.searchParams.get("type"), "file");
   assert.equal(sent[1]!.url.searchParams.get("offset"), "5");
+  const name = "Report.txt", renamed = { id: file.id, name };
+  await assert.rejects(call("box.file.rename", { fileId: file.id, name }), { code: "service.scope_required" });
+  await grant("root_readwrite");
+  assert.deepEqual(await write("box.file.rename", "https://api.box.com/2.0/files/123", { fileId: file.id, name }, renamed, "PUT", { name }), renamed);
 });
 
 test("Dropbox refuses moves to another folder and renames only after the scope upgrade", async t => {

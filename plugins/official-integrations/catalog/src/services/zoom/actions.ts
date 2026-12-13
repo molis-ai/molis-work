@@ -1,4 +1,4 @@
-import { ActionError, arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 const account = { service_id: "zoom", methods: ["oauth", "token"] } as const;
@@ -36,7 +36,8 @@ const recordings = serviceAction("zoom.recording.list", {
   return { items: data.recording_files.map(({ id, file_type, status }) => ({ id, file_type, status })) };
 });
 
-const send = { method: "POST", path, definite_failures: {} } as const;
+const send = { method: "POST", path,
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
 const receipt = objectSchema({ id, join_url: str });
 const create = serviceAction("zoom.meeting.create", {
   title: "Schedule a Zoom meeting", description: "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
@@ -44,8 +45,8 @@ const create = serviceAction("zoom.meeting.create", {
   account: { ...account, scopes: [write], send }, effect: "external_send",
   input: objectSchema({ topic: str, start_time: { ...str, format: "date-time" }, duration: { type: "integer", minimum: 1 }, agenda: str },
     ["topic", "start_time", "duration"]), output: receipt,
-}, async (input, { request }) => {
-  if (!input.start_time.endsWith("Z")) throw new ActionError("service.invalid", "Zoom meeting start time must be UTC", { kind: "invalid", text_key: "common.service.invalid" });
+}, async (input, { request, refuse }) => {
+  if (!input.start_time.endsWith("Z")) return refuse("invalid");
   const { data } = await request(path, { method: send.method, headers: { "content-type": "application/json" }, body: JSON.stringify(input), response: receipt });
   return { id: data.id, join_url: data.join_url };
 });

@@ -7,6 +7,8 @@
     "box.file.search.description": "搜索所选 Box 账号能查看的文件。",
     "box.cli.app-client-id": "应用 Client ID",
     "box.cli.app-client-secret": "应用 Client Secret",
+    "box.file.rename": "重命名 Box 文件",
+    "box.file.rename.description": "在原文件夹内修改 Box 文件名。",
     "box.connection.auth-help": "Box 开发者令牌或 OAuth access token。",
     "box.connection.inbound": "项目资料可读 Box 文件",
     "box.connection.summary": "云盘文件。",
@@ -19,7 +21,7 @@
     "box.guide.token-note": "Box Developer Console 可创建应用和临时开发者令牌；开发者令牌会过期。",
     "box.oauth.note": "读权限在 Box 应用后台配置。",
     "box.setup.open-box-developer-console": "打开 Box 开发者控制台",
-    "box.permission.network.reason": "读取 Box 账号信息与最新动态",
+    "box.permission.network.reason": "搜索 Box 文件，经授权后重命名文件",
     "box.permission.secret.reason": "使用已安全保存的 Box 连接凭据"
   }
 }

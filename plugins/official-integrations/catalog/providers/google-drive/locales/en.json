@@ -7,6 +7,10 @@
     "google-drive.file.upload": "Upload a file to Google Drive",
     "google-drive.file.search": "Search Google Drive files",
     "google-drive.file.search.description": "Search Google Drive file names and contents, excluding folders and trash.",
+    "google-drive.file.read": "Read a Google Drive file",
+    "google-drive.file.read.description": "Get a file as a material. Choose PDF for Google Docs, Sheets and Slides.",
+    "google-drive.file.rename": "Rename a Google Drive file",
+    "google-drive.file.rename.description": "Change the name of a file created or opened with this app.",
     "google-drive.connection.auth-help": "Use drive.metadata.readonly to list files. Importing Google Docs content requires drive.readonly or drive.file.",
     "google-drive.connection.inbound": "Project sources can read Drive files",
     "google-drive.connection.summary": "Drive, Docs, Sheets and Slides.",
@@ -19,7 +23,7 @@
     "google-drive.setup.create-oauth-client": "Create OAuth client",
     "google-drive.setup.enable-drive-api": "Enable Drive API",
     "google-drive.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
-    "google-drive.permission.network.reason": "Read your Google Drive account info and latest updates",
+    "google-drive.permission.network.reason": "Read Google Drive files and, with permission, upload and rename files",
     "google-drive.permission.secret.reason": "Use your securely stored Google Drive connection credentials"
   }
 }

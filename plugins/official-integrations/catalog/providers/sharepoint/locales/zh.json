@@ -6,6 +6,10 @@
     "sharepoint.file.search": "搜索 SharePoint 文件",
     "sharepoint.file.search.description": "指定 SharePoint 站点 ID，在该站点的默认文档库中搜索文件。",
     "sharepoint.cli.powershell": "先安装 PowerShell 与 Microsoft.Graph.Authentication；连接复用本机 CLI 当前登录。",
+    "sharepoint.file.rename": "重命名 SharePoint 文件",
+    "sharepoint.file.rename.description": "在原文件夹内修改 SharePoint 文件名。",
+    "sharepoint.file.upload": "上传文件到 SharePoint",
+    "sharepoint.file.upload.description": "将选中的文件以 Upload.bin 保存到根目录。若有重名，系统会为新文件另取名称。",
     "sharepoint.connection.auth-help": "使用 Microsoft Graph 令牌。优先拉已关注站点；没有关注时可能为空。",
     "sharepoint.connection.inbound": "项目资料可读站点文档",
     "sharepoint.connection.summary": "站点与文档库。",
@@ -19,7 +23,7 @@
     "sharepoint.oauth.tenant": "租户 ID（个人账号或多租户应用可留空）",
     "sharepoint.setup.get-a-token-in-graph-explorer": "在 Graph Explorer 获取令牌",
     "sharepoint.setup.register-azure-app": "注册 Azure 应用",
-    "sharepoint.permission.network.reason": "读取 SharePoint 账号信息与最新动态",
+    "sharepoint.permission.network.reason": "读取 SharePoint 文件，经授权后上传和重命名文件",
     "sharepoint.permission.secret.reason": "使用已安全保存的 SharePoint 连接凭据"
   }
 }

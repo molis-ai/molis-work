@@ -131,7 +131,7 @@ const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_se
 const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
 type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };
-type BlueprintStepError = { code: string; message: string };
+export type BlueprintStepError = { code: string; message: string; text_key?: string; text_args?: Record<string, string | number> };
 type InterruptedStep =
   | ({ state: "needs_approval" } & BlueprintApprovalStep)
   | { state: "failed"; error: BlueprintStepError }
@@ -287,9 +287,15 @@ const previewResult = objectSchema({
 const part = { part_id: token };
 const receipt = objectSchema({ action: exactAction, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA });
 const approval = { page_id: token, version, approval_request_id: token };
+const stepError = objectSchema({
+  code: token,
+  message: token,
+  text_key: token,
+  text_args: { type: "object", additionalProperties: { type: ["string", "number"] } },
+}, ["code", "message"]);
 const interrupted = [
   objectSchema({ ...part, state: { const: "needs_approval" }, ...approval }),
-  objectSchema({ ...part, state: { const: "failed" }, error: objectSchema({ code: token, message: token }) }),
+  objectSchema({ ...part, state: { const: "failed" }, error: stepError }),
   objectSchema({ ...part, state: { const: "pending_verification" }, request_id: token, current: { enum: pendingCurrentStates } }, ["part_id", "state", "request_id"]),
   objectSchema({ ...part, state: { const: "skipped" }, reason: { enum: skipReasons } }),
 ] as const;

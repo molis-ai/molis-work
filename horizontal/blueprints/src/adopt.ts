@@ -1,10 +1,9 @@
-import { ActionError, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EffectiveSetting } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionApplyInput, type BlueprintAdoptionApplyResult, type BlueprintAdoptionReadResult,
   type BlueprintAdoptionUndoInput, type BlueprintAdoptionUndoResult, type BlueprintApplyStep, type BlueprintOwnerReceipt,
-  type UndoResult, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+  type BlueprintStepError, type UndoResult, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AdoptionStore, DiscoveredSetting, SettingPlan, StepRecord } from "./store.js";
 import { previousValue, readOwnerValues, sameBinding, type SettingsAccess } from "./preview.js";
 
@@ -54,10 +53,17 @@ function verifiedStep(part_id: string, plan: SettingPlan, current?: EffectiveSet
   if (observed !== undefined) plan.applied_layer_revision = observed;
   return { part_id, state: "applied", outcome: "reused" };
 }
-function knownFailure(error: unknown) {
-  if (error instanceof ActionError && ["invalid", "conflict", "forbidden", "not_found"].includes(error.kind ?? "")) {
-    const localized = error.text_key ? tryUiText(error.text_key, error.text_args) : undefined;
-    return { code: error.code, message: localized ?? error.message };
+function stepErrorOf(error: ActionError): BlueprintStepError {
+  return {
+    code: error.code,
+    message: error.message,
+    ...(error.text_key ? { text_key: error.text_key } : {}),
+    ...(error.text_args ? { text_args: { ...error.text_args } } : {}),
+  };
+}
+function knownFailure(error: unknown): BlueprintStepError | undefined {
+  if (error instanceof ActionError && ["invalid", "conflict", "forbidden", "not_found"].includes(error.kind ?? platformErrorKind(error.code) ?? "")) {
+    return stepErrorOf(error);
   }
   return undefined;
 }
@@ -183,7 +189,8 @@ export class AdoptionExecution {
               state: "failed",
               error: {
                 code: "blueprints.dependency_unmet",
-                message: tryUiText("workbench.blueprints.error.setting-temporarily-unreadable-retry") ?? "暂时读不到设置，可继续重试",
+                message: "Setting temporarily unreadable before write",
+                text_key: "workbench.blueprints.error.setting-temporarily-unreadable-retry",
               },
             };
         }
@@ -304,7 +311,7 @@ export class AdoptionExecution {
             } else if (!originalChanged && apply.state === "pending_verification") {
               result = apply;
             } else if (!originalChanged && typeof error.details?.revision === "string" && plan.applied_layer_revision !== undefined) {
-              result = { part_id, state: "failed", error: { code: error.code, message: error.message } };
+              result = { part_id, state: "failed", error: stepErrorOf(error) };
             } else {
               result = { part_id, state: "skipped", reason: "revision_changed" };
             }

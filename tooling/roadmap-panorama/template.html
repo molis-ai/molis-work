@@ -488,7 +488,7 @@ function buildCard(id){
   r.append(ids);const right=el('span','row');
   right.append(el('span','rel'));r.append(right);
   c.append(r,el('span','name',b.title));
-  const n=id===D.final?'全部做完才收口':[st!=='open'&&b.pending?`待确认前置 ${b.pending}`:'',down[id].size?`放行 ${down[id].size}`:''].filter(Boolean).join(' · ');
+  const n=id===D.final?'本期交付完成后对账':[st!=='open'&&b.pending?`待确认前置 ${b.pending}`:'',down[id].size?`放行 ${down[id].size}`:''].filter(Boolean).join(' · ');
   if(n&&st!=='doing'&&st!=='done'&&st!=='skip'&&st!=='pause')c.append(el('span','meta',n));
   const lead=b.items.find(i=>ITEM_TONE[i.s]==='doing')||b.items.find(i=>i.s==='暂停');
   if(st==='doing'||st==='pause'||st==='done'||st==='skip'||b.merged){
@@ -614,8 +614,8 @@ function renderDetail(id){
   if(b.merged+b.skipped<b.items.length)iss.append(el('p','d-note','合入前在交付 PR 里只更新交付状态表中本项的一行。三个视图自动同步。'));
   const ch=el('div','d-sec chain');
   const u=el('div'),d=el('div');const nu=reach(id,up).size,nd=reach(id,down).size;
-  u.append(el('h4','u',id===D.final?'要先完成':`要先完成（上游共 ${nu} 批）`),id===D.final?el('div','none','除服务端批外的其余全部批次'):chipList(sorted(up[id]),'没有前置'));
-  d.append(el('h4','d',`它放行（下游共 ${nd} 批）`),chipList(sorted(down[id]),id===D.final?'这是整条路线的最后一批':'没有批次必须等它'));
+  u.append(el('h4','u',id===D.final?'要先完成':`要先完成（上游共 ${nu} 批）`),id===D.final?el('div','none','本期纳入对账的本机交付，不含后续独立批次、服务端批和发行批'):chipList(sorted(up[id]),'没有前置'));
+  d.append(el('h4','d',`它放行（下游共 ${nd} 批）`),chipList(sorted(down[id]),id===D.final?'这是本期本机交付的最后一批':'没有批次必须等它'));
   ch.append(u,d);box.append(ch);
   if(b.cond.length){const l=el('ul');b.cond.forEach(t=>l.append(el('li',null,t)));sec('开工条件',l)}
   renderOwnerAction(box,b);

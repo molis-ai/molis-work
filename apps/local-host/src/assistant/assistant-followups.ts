@@ -138,35 +138,21 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const held = await ports.holdWork?.(work);
     try {
       const schedule = await ports.schedule();
-      await control?.beforeEffect(); control?.assertCurrent(); held?.assertCurrent();
-      const current = ports.work(work.work_id);
-      if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("原工作已变化，不能继续添加定时");
+      const assertCurrent = () => {
+        control?.assertCurrent(); held?.assertCurrent();
+        const current = ports.work(work.work_id);
+        if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("原工作已变化，不能继续添加定时");
+      };
+      await control?.beforeEffect(); assertCurrent();
       const first = at.toISOString();
       const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, first_at: first, next_at: first,
         time_zone: input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone, enabled: true, created_at: ports.now().toISOString() };
-      ports.records.save(ports.actorId, followUp);
       this.#runnerFor(schedule);
-      const original = control || held
-        ? {
-            beforeEffect: async () => {
-              await control?.beforeEffect();
-            },
-            assertCurrent: () => {
-              control?.assertCurrent();
-              held?.assertCurrent();
-            },
-          }
-        : undefined;
-      try {
-        await this.#enqueueCurrent(followUp, work.session_id, schedule, original);
-      } catch (error) {
-        try {
-          if (this.#isCurrent(followUp)) ports.records.remove(ports.actorId, followUp.followup_id);
-        } catch {
-          // Preserve the original enqueue failure.
-        }
-        throw error;
-      }
+      // Queued first, recorded last and only once (C-09): every wait is over before the record is written, so a call that was cancelled or
+      // withdrawn meanwhile has nothing to take back. A queued time without its record does nothing when it comes (`#runTask`).
+      await schedule.enqueue(followUpTask(followUp, work.session_id), { beforeCommit: async () => { await control?.beforeEffect(); assertCurrent(); return assertCurrent; } });
+      assertCurrent();
+      ports.records.save(ports.actorId, followUp);
       return followUp;
     } finally { held?.release(); }
   }
@@ -233,15 +219,14 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   async #enqueueCurrent(followUp: AssistantFollowUp, sessionId: string, schedule: AgentScheduleCapability,
-    original?: Pick<AgentActionReviewControl, "assertCurrent"> & Partial<Pick<AgentActionReviewControl, "beforeEffect">>): Promise<void> {
+    original?: Pick<AgentActionReviewControl, "assertCurrent">): Promise<void> {
     if (!this.#isCurrent(followUp)) return;
     const task = followUpTask(followUp, sessionId);
     const assertCurrent = () => {
       original?.assertCurrent();
       if (!this.#isCurrent(followUp)) throw assistantErrors.state("原定时已变化，不能再加入运行队列");
     };
-    // Admission uses the original request. The later timer wakes under the queue's own authority.
-    await schedule.enqueue(task, { beforeCommit: async () => { await original?.beforeEffect?.(); assertCurrent(); return assertCurrent; } });
+    await schedule.enqueue(task, { beforeCommit: async () => { assertCurrent(); return assertCurrent; } });
     if (!this.#isCurrent(followUp)) await schedule.cancel(task.key);
   }
 
@@ -347,9 +332,11 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    * Add or change a rule on the person's word (PG-036). A page it names has to be one that is installed, read from the
    * catalog now, so the Host keeps no list of plugin names; one that is not is refused with the pages there are. Pages the
    * rule being changed already names stay, so turning it on or off still works after a plugin was taken out.
+   * Reading the pages waits, so the original call is checked again after it, right before the rule is written (C-09).
    */
-  async addRule(input: AssistantRuleInput, ruleId?: string): Promise<AssistantRule[]> {
+  async addRule(input: AssistantRuleInput, control: AgentActionReviewControl, ruleId?: string): Promise<AssistantRule[]> {
     const installed = new Set(await this.ports.pages());
+    await control.beforeEffect(); control.assertCurrent();
     if (input && input.kind !== "pause" && Array.isArray(input.surfaces)) {
       const named = new Set(ruleId ? this.ports.rules().find(rule => rule.rule_id === ruleId)?.surfaces : []);
       const missing = [...new Set(input.surfaces)].filter((page): page is string => typeof page === "string" && !installed.has(page) && !named.has(page));

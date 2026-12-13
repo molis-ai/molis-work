@@ -140,7 +140,7 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     const semanticExplanation = `<dl class="goal-tree-proposal-item-explanation">
       <div><dt>${uiText("goals.proposal-ui.problem-addressed")}</dt><dd>${escapeHtml(explanation?.problem ?? item.reason)}</dd></div>
       ${explanation ? `<div><dt>${uiText("goals.proposal-ui.what-changes")}</dt><dd>${escapeHtml(explanation.expected_effect)}</dd></div>
-      <div><dt>${uiText("goals.proposal-ui.what-stays-unchanged")}</dt><dd>${explanation.non_goals.length ? format.list(explanation.non_goals) : uiText("goals.proposal-ui.no-additional-boundary")}</dd></div>
+      <div><dt>${uiText("goals.proposal-ui.what-stays-unchanged")}</dt><dd>${explanation.non_goals.length ? explanation.non_goals.map(escapeHtml).join("<br>") : uiText("goals.proposal-ui.no-additional-boundary")}</dd></div>
       <div><dt>${uiText("goals.proposal-ui.related-changes")}</dt><dd>${dependencyLabels.length ? format.list(dependencyLabels) : uiText("goals.proposal-ui.can-be-understood-independently-no-prerequisite-change")}</dd></div>` : ""}
     </dl>`;
     const issueCopy = issuesByItem.get(item.item_id) ?? [];

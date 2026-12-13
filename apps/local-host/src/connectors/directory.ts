@@ -5,7 +5,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { connectorMethodsOf } from "../host-connector-methods.js";
-import { PLATFORM_OWNER } from "../integration-declarations.js";
+import { acceptsAccounts, PLATFORM_OWNER } from "../integration-declarations.js";
 import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry, integrationRegistryFor } from "../integration-registry.js";
 import { runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { installHostUiText } from "../ui-text-provider.js";
@@ -82,7 +82,7 @@ function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declarat
   return { uses: CONNECTOR_USES.filter(use => has[use]), ...(declaration.categories?.length ? { categories: [...declaration.categories] } : {}) };
 }
 
-/** Anonymous services with no connection methods belong in the source catalog. */
+/** Only services with an account have a connection card. */
 export function connectorDirectory(declarations: IntegrationDeclarationsView & Partial<Pick<IntegrationRegistry, "mcpOwner">>): readonly ConnectorDirectoryEntryWithSource[] {
   installHostUiText();
   const byService = new Map<string, Set<IntegrationKind>>();
@@ -97,7 +97,7 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
     kinds.add(kind);
     byService.set(service_id, kinds);
   }
-  return declarations.connectionServices().filter(({ declaration }) => declaration.auth_kind !== "none" || declaration.auth.methods.length > 0).map(service => {
+  return declarations.connectionServices().filter(acceptsAccounts).map(service => {
     const { declaration, owner, word } = service;
     const uses = owner === PLATFORM_OWNER ? {} : connectorUses(byService.get(declaration.service_id), declaration);
     const entry = directoryEntry(declaration, word, owner === PLATFORM_OWNER ? undefined : declaredSources.has(declaration.service_id));

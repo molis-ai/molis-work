@@ -8,6 +8,9 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRule, AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
 
 /**
@@ -49,7 +52,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     send: async (_work, words, requestId) => { sent.push({ words, requestId }); if (options.failSend !== undefined) throw new Error(options.failSend); },
     schedule: async () => schedule,
   };
-  return { followUps: new AssistantFollowUps(ports), tasks, sent, notices, changed, settings, works, db, store,
+  return { followUps: new AssistantFollowUps(ports), schedule, tasks, sent, notices, changed, settings, works, db, store,
     run: async (key: string) => { assert.ok(runner, "a runner is attached"); await runner!(tasks.get(key)!); },
     at: (iso: string) => { now = new Date(iso); }, working: (running: boolean) => { workState = running ? "running" : "idle"; }, state: (state: AssistantWorkState) => { workState = state; } };
 }
@@ -210,7 +213,62 @@ test("a follow-up waits on a round the person has not checked and on a state tha
   }
 });
 
-test("F-host-subsystems-03 save rolls back DB row when enqueue fails and forwards control without holdWork", async () => {
+for (const stage of ["while the queue takes it", "once the queue took it"] as const) {
+  for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "left without its work"] as const) {
+    test(`C-09 a timed round ${change} ${stage} leaves no record, and nothing to run after a restart`, async () => {
+      const h = harness(), permissions = testPermissionService(), cancel = new AbortController(), enqueue = h.schedule.enqueue;
+      const key = { scopeKey: "home" as const, subjectKey: "assistant", capability: capability.action("assistant.followups.add") };
+      const turn = (enabled: boolean) => permissions.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null },
+        { scope: { kind: "home" }, subjectKey: key.subjectKey, capability: key.capability, enabled });
+      let waiting = true;
+      const reach = async (point: typeof stage) => {
+        if (!waiting || point !== stage) return;
+        waiting = false;
+        if (change === "cancelled") cancel.abort();
+        else if (change === "left without its work") h.works.get("w1")!.archived = true;
+        else { await turn(false); if (change === "withdrawn and granted again") await turn(true); }
+      };
+      // As the durable queue admits a task: the original call's own checks, a wait, the final synchronous check, then the commit.
+      h.schedule.enqueue = async (task, control) => {
+        const current = await control?.beforeCommit?.();
+        await reach("while the queue takes it");
+        current?.();
+        const kept = await enqueue(task);
+        await reach("once the queue took it");
+        return kept;
+      };
+      // One request: it lives on the person's permission as it was when the request came in.
+      const save = (signal = new AbortController().signal) => {
+        const withdrawn = permissions.revocationSignal(key);
+        const assertCurrent = () => { signal.throwIfAborted(); if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); };
+        return h.followUps.save({ work_id: "w1", text: "检查进展", at: "2026-10-15T09:00:00.000Z", label: "一小时后检查" },
+          { beforeEffect: async () => assertCurrent(), assertCurrent });
+      };
+      const written = () => Number(h.db.prepare("SELECT total_changes() AS n").get()!.n), before = written();
+      await assert.rejects(save(cancel.signal), change === "cancelled" ? { name: "AbortError" }
+        : { code: change === "left without its work" ? "assistant.state" : "actions.forbidden" });
+      assert.equal(waiting, false, "the change happened while the save waited");
+      assert.equal(written(), before, "not written, so nothing is taken back either");
+      assert.deepEqual(h.followUps.list("w1"), []);
+      assert.deepEqual(h.changed, []);
+      const queued = [...h.tasks.keys()];
+      assert.equal(queued.length, stage === "while the queue takes it" ? 0 : 1);
+      // A restart queues nothing for it, and a time the queue had already taken passes without a round.
+      await h.followUps.attach(h.schedule);
+      assert.deepEqual([...h.tasks.keys()], queued);
+      h.at("2026-10-15T09:00:10.000Z");
+      for (const task of queued) await h.run(task);
+      assert.deepEqual([h.sent, h.notices, written()], [[], [], before]);
+      // The next request is served.
+      h.works.get("w1")!.archived = false; h.at("2026-10-15T08:30:00.000Z");
+      await save();
+      assert.equal(h.followUps.list("w1").length, 1);
+      assert.equal(written(), before + 1);
+    });
+  }
+}
+
+test("F-host-subsystems-03 a save the queue refuses writes no row, and forwards control without holdWork", async () => {
   const db = new DatabaseSync(":memory:");
   const now = new Date("2026-11-20T08:00:00.000Z");
   new AssistantStore(db, () => now);
@@ -250,7 +308,8 @@ test("F-host-subsystems-03 save rolls back DB row when enqueue fails and forward
     schedule: async () => schedule,
   });
 
-  // Case 1: control is forwarded to enqueue even when holdWork is absent; cancellation in beforeCommit rolls back DB row.
+  const written = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n), before = written();
+  // Case 1: control is forwarded to enqueue even when holdWork is absent; cancellation in beforeCommit writes no row.
   let beforeEffectCalls = 0;
   let revoked = false;
   await assert.rejects(
@@ -270,15 +329,16 @@ test("F-host-subsystems-03 save rolls back DB row when enqueue fails and forward
   );
   assert.equal(beforeCommitSeen, true);
   assert.equal(beforeEffectCalls, 2, "control.beforeEffect must run inside enqueue beforeCommit even without holdWork");
-  assert.deepEqual(followUps.list("w1"), [], "failed enqueue must roll back the saved follow-up row");
+  assert.deepEqual(followUps.list("w1"), [], "a refused enqueue saves no follow-up row");
 
-  // Case 2: queue failure after beforeCommit also rolls back the DB row.
+  // Case 2: queue failure after beforeCommit also leaves no DB row.
   failQueue = true;
   await assert.rejects(
     followUps.save({ work_id: "w1", text: "再次尝试", at: "2026-11-20T09:00:00.000Z", label: "队列失败" }),
     /queue unavailable/,
   );
   assert.deepEqual(followUps.list("w1"), [], "queue failure must leave no ghost follow-up in SQLite");
+  assert.equal(written(), before, "neither was written and then taken back");
   db.close();
 });
 

@@ -1,4 +1,4 @@
-import { catalogLabel } from "../integration-declarations.js";
+import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -858,7 +858,8 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
   const { home } = options;
   const requireSource = (registry: IntegrationRegistry, integration_id: string, service_id: string) => {
     const entry = registry.integration(integration_id);
-    if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id) {
+    if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id
+      || !acceptsAccounts(registry.connectionService(service_id))) {
       throw connectorSourcePullErrors.integration_unavailable(`集成 ${integration_id} 不是连接槽所用服务 ${service_id} 的账号来源`);
     }
   };
@@ -867,7 +868,7 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
       const registry = await options.registry();
       return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation } }) => {
         const service = registry.connectionService(service_id);
-        if (!service) return [];
+        if (!service || (!setup && !acceptsAccounts(service))) return [];
         const { word } = service;
         return [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category, presentation,
           title: word(title ?? service.declaration.title),
@@ -980,7 +981,9 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
     },
     async accounts(service_ids) {
       const registry = await options.registry();
-      const pullable = new Set(registry.listIntegrations("source", options.partitionId).filter(entry => !entry.declaration.setup).map(entry => entry.declaration.service_id));
+      const pullable = new Set(registry.listIntegrations("source", options.partitionId)
+        .filter(({ declaration }) => !declaration.setup && acceptsAccounts(registry.connectionService(declaration.service_id)))
+        .map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
           && supportsAccountSource(row)

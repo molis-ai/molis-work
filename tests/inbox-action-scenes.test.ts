@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, partitionPluginScope, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { inboxActions, inboxContentActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
 import { feedContentActions, feedInboxActions, feedItemActions, type FeedJudgmentCatalog } from "@molis-ai/molis-work-plugin-feed";
 import { createFunctionsService, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
@@ -507,7 +508,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   }, sceneAvailability: (_caller, scene) => feedUnavailable && scene.definition.scene_id === "feed.capture"
     ? { available: false, code: "actions.connection_required", reason: feedReason } : { available: true } } });
   const host: MolisWorkLocalHost = home.host;
-  const project = await home.createProject("Scene candidate budget", [builtinPluginUuid("feed")]);
+  const project = await home.createProject("Scene candidate budget", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/`;
   const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const inbox = prefix + inboxId + "/judgment", feed = prefix + feedId, catalog = feed + "/out-rules/judgments";

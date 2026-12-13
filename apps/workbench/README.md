@@ -187,7 +187,7 @@ Memory 设置的正式条目经 `/api/memory/page` 分页查询；筛选变化�
 本片仅对已接受遗忘与已确认批量补离页发现，普通编辑等正文请求仍只留当前页。选中时可见序号；原计划保存无正文选择顺序，分组、部分失败及重启后的逐项结果沿同一次序。结果序号可标在当前仍获准展示的条目上，不恢复已遗忘正文。原清空的详细部分结果与导入原请求重试继续保留；列表刷新复用同身份重试行。
 
 原清空按钮与通用恢复卡共用原清空结果展示。complete:false 只更新真实已删除/冲突/未知/未执行计数，保留原 fingerprint 和重试入口，不提示完成；只有 complete:true 才移除原卡并显示清空完成。离页和 Host 重开后仍从服务核验的原计划继续，不重新预览后继范围。
-账号入口使用 `src/browser/account.ts` 的 typed 浏览器程序，构建后并入既有页面脚本；入口页与工作台共用弹窗，凭据仅经 Host 窄入口，不写浏览器持久存储。`src/browser/account-management.ts` 提供资料与登录方式管理，`src/browser/account-verification.ts` 共用当前/新身份验证表单。WORK-03 至 WORK-05 的注册登录、第三方回跳和资料安全联调及复现方式见 [账号规范](../../specs/unified-account/spec.md)。
+[独立登录页](../../specs/login-arrival/spec.md)与工作台账号弹窗共用 `src/browser/account.ts` 的表单。独立入口直接在页面内展示，保留原生窗口拖动区。凭据仅经 Host 窄入口，不写入浏览器持久存储。`src/browser/account-management.ts` 提供资料与登录方式管理，`src/browser/account-verification.ts` 共用当前和新身份验证表单。WORK-03 至 WORK-05 的注册登录、第三方回跳和资料安全联调及复现方式见 [账号规范](../../specs/unified-account/spec.md)。
 
 WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台租户操作经现有账号入口和同一动作目录接入，中央负责权限与版本；不切换本地 Home。专项验证：`MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-tenants.test.mjs`（临时 Home/D1、Chrome，外部服务 mock）。
 

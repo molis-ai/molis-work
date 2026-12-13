@@ -36,7 +36,7 @@ export const goTo = (label: string, href: string, variant: "secondary" | "ghost"
   `<a class="mw-btn mw-btn--${variant} mw-btn--sm" data-slot="button" href="${esc(href)}"><span data-slot="button-label">${esc(label)}</span></a>`;
 export const mark = (label: string, tone: MwStatusTone, state: StateRingState) => renderStatusMark({ label, tone, state });
 export const badge = (label: string, tone: MwTone = "neutral") => renderBadge({ label, tone });
-export const statusLine = (markHtml: string, text: string) => `<p class="mw-status-line">${markHtml}<span>${esc(text)}</span></p>`;
+export const statusLine = (markHtml: string, text: string) => `<p class="mw-status-line">${markHtml}<span>${esc(text).replaceAll("\n", "<br>")}</span></p>`;
 export const section = (title: string, body: string, className = "") => `<section class="kit-sec${className ? " " + className : ""}"><h4>${esc(title)}</h4>${body}</section>`;
 export const note = (text: string) => `<p class="kit-note">${esc(text)}</p>`;
 

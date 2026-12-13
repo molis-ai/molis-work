@@ -99,13 +99,19 @@ test("real release payload installs offline, preserves vendor sources and ignore
       const vendor = join(payload, "vendor", folder!);
       const origin = JSON.parse(await readFile(join(vendor, `${archive}.provenance.json`), "utf8"));
       const bill = JSON.parse(await readFile(join(vendor, "sbom.cdx.json"), "utf8"));
-      // P2-09: bundled vendor packages ship extracted in node_modules with provenance/SBOM, without duplicating `.tgz` source archives.
+      // P2-09: ship provenance and SBOM without copying the source archives.
       await assert.rejects(stat(join(vendor, archive!)), { code: "ENOENT" });
       const sourceArchive = await readFile(join(process.cwd(), "vendor", folder!, archive!));
       assert.equal(createHash("sha256").update(sourceArchive).digest("hex"), origin.artifact.sha256);
       assert.equal(bill.metadata.component.name, origin.package.name);
       assert.equal(bill.metadata.component.version, origin.package.version);
-      const extractedPackage = JSON.parse(await readFile(join(payload, "node_modules", ...origin.package.name.split("/"), "package.json"), "utf8"));
+      const packageDirectory = join(payload, "node_modules", ...origin.package.name.split("/"));
+      if (folder === "intelligence-client") {
+        // The search ledger client has provenance only and must stay out of the runtime.
+        await assert.rejects(lstat(packageDirectory), { code: "ENOENT" });
+        continue;
+      }
+      const extractedPackage = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
       assert.equal(extractedPackage.name, origin.package.name);
       assert.equal(extractedPackage.version, origin.package.version);
     }

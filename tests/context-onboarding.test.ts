@@ -1144,7 +1144,7 @@ for (const change of ['cancelled', 'withdrawn', 'withdrawn and granted again'] a
     };
     const upload = (content: string, after = () => {}) => contextOnboardingDoor.invoke(call({ body: Readable.from((async function* () { yield Buffer.from(content); after(); })()) }),
       contextOnboardingActions.stageFile.definition, { journey: id, path: 'notes.md' });
-    const refused = change === 'cancelled' ? { name: 'AbortError' } : /signed out/;
+    const refused = change === 'cancelled' ? { code: 'actions.cancelled' } : /signed out/;
     withContextJourneys(dir, store => store.create(id));
     const { staged: kept } = await upload('# Kept');
     const files = join(dir, 'context-onboarding', 'journeys', id, 'files'), before = await stat(join(files, kept), { bigint: true });

@@ -634,7 +634,7 @@ for (const kind of ["runtime", "service"] as const) {
     const plan = kind === "runtime" ? await runtime.prepare("codex", "connect") : await service.prepare("stop");
     const path = kind === "runtime" ? "/api/settings/runtimes/codex/confirm" : "/api/settings/web-service/confirm";
     const input = { plan_id: plan.plan_id, decision: "declined" as const };
-    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), oldHandler = Promise.withResolvers<unknown>();
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), oldHandler = Promise.withResolvers<{ error: unknown; status: number }>();
     const cores: Array<{ home: string; current: () => void }> = [];
     let holdNext = true;
     const f = await accountRefreshFixture(t, (home, options) => {
@@ -644,16 +644,19 @@ for (const kind of ["runtime", "service"] as const) {
       return createServer((request, response) => {
         const held = request.url === path && holdNext;
         if (held) holdNext = false;
+        let capturedRefusal: unknown;
+        const checkedCurrent = held ? () => { try { current(); } catch (error) { capturedRefusal = error; throw error; } } : current;
         void (async () => {
           if (held) { entered.resolve(); await release.promise; }
-          await handleLocalRuntimeSettingsHttp(request, response, new URL(request.url!, "http://localhost"), runtime, service, current);
+          await handleLocalRuntimeSettingsHttp(request, response, new URL(request.url!, "http://localhost"), runtime, service, checkedCurrent);
+          if (held) oldHandler.resolve({ error: capturedRefusal, status: response.statusCode });
         })().catch(error => {
-          if (held) oldHandler.resolve(error);
+          if (held) oldHandler.resolve({ error, status: response.statusCode });
           if (!response.destroyed) {
             response.writeHead(409, { "content-type": "application/json" });
             response.end(JSON.stringify({ error: error instanceof Error ? error.message : "unexpected" }));
           }
-        }).finally(() => { if (held) oldHandler.resolve(undefined); });
+        }).finally(() => { if (held) oldHandler.resolve({ error: capturedRefusal, status: response.statusCode }); });
       }) as SpaceWebSurface;
     });
     t.after(async () => { release.resolve(); try { await f.close(); } finally { await m_installation_confirmation_rm(area, { recursive: true, force: true }); } });
@@ -672,7 +675,10 @@ for (const kind of ["runtime", "service"] as const) {
     m_installation_confirmation_assert.ok("error" in await oldTransport, "the real wrapper hard-disconnects the old account request");
     release.resolve();
     const refused = await oldHandler.promise;
-    m_installation_confirmation_assert.ok(refused instanceof Error); m_installation_confirmation_assert.equal(refused.message, "REPLICA_ACCOUNT_MISMATCH");
+    m_installation_confirmation_assert.ok(refused.error instanceof Error);
+    m_installation_confirmation_assert.equal((refused.error as { code?: string }).code, "space.changed");
+    m_installation_confirmation_assert.equal(refused.error.message, "REPLICA_ACCOUNT_MISMATCH");
+    m_installation_confirmation_assert.equal(refused.status, 409);
     m_installation_confirmation_assert.equal(existsSync(installation), false, "the old handler creates no config, Skill, receipt, backup or attempt");
     const accepted = await confirm();
     m_installation_confirmation_assert.equal(accepted.status, 200); m_installation_confirmation_assert.equal((await accepted.json()).status, "declined", "the new core can confirm the same unconsumed installation plan");

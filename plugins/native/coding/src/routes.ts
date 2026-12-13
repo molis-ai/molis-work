@@ -52,7 +52,7 @@ const problemsOf = (error: unknown) => {
   return {};
 };
 
-// Every coded failure answers through the SDK's Ruling A6 error edge (`actionErrorResponse`): uncoded internal errors stay 500 without leaking raw details.
+// Every coded failure answers through the SDK's `actionErrorResponse` edge: uncoded internal errors stay 500 without leaking raw details.
 const failure = (error: unknown) => {
   const response = actionErrorResponse(error);
   if (!isCodedFailure(error)) return response;

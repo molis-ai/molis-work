@@ -24,7 +24,7 @@ export function codingError<E extends Error>(make: (message: string) => E, key: 
   return Object.assign(make(codingText(key, values)), { codingWord: { key, values } });
 }
 
-/** The typed `ActionError` form of `codingError` (`coding.invalid`, HTTP 400 under Ruling A6). */
+/** The typed `ActionError` form of `codingError` (`coding.invalid`, HTTP 400). */
 export const codingFailure = (key: string, values?: Values): ActionError => codingError(message => codingInvalid(message), key, values);
 
 /** A route's error in its caller's language, when Coding worded it from a key; any other error passes as it is so `actionErrorResponse` maps uncoded failures to internal 500. */

@@ -42,7 +42,7 @@ export const contextOnboardingActions = {
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
     input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
   async (entry, input, caller) => {
-    if (!entry.body) throw new Error("请求里没有文件");
+    if (!entry.body) throw new ActionError("actions.input_invalid", "请求里没有文件");
     return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCurrent(caller));
   }),
   select: door.define({ capability_id: "onboarding.context.select", scope, effect: "local_write",

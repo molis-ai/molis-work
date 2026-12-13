@@ -21,7 +21,7 @@ export const INBOX_STYLES = `
   .inbox-next-suggestion { margin: 4px 0 12px; font-size: 13px; line-height: 1.6; }
   .inbox-next-suggestion small { color: var(--muted); }
   .inbox-compose-trigger { align-self: flex-start; }
-  .inbox-compose-dialog header, .inbox-compose-dialog footer, .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .inbox-compose-dialog header, .inbox-compose-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .inbox-compose-dialog h2, .inbox-compose-dialog p { margin: 0; }
   .inbox-compose-dialog h2 { font-size: 15px; font-weight: var(--weight-title, 600); }
   .inbox-compose-dialog .mw-form__body { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 8px; }
@@ -33,8 +33,9 @@ export const INBOX_STYLES = `
   .inbox-compose-dialog fieldset input { flex: none; align-self: start; margin-top: 4px; }
   .inbox-compose-dialog [role=status] { color: var(--muted); font-size: 13px; }
   .inbox-compose-dialog :is([role=status], [data-inbox-compose-results]):empty { display: none; }
-  .inbox-compose-result { overflow-wrap: anywhere; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
-  .inbox-compose-result button { flex: none; }
+  .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .inbox-compose-result > span { flex-basis: 100%; }
+  .inbox-compose-result button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   body.immersive-workbench [data-inbox-workbench] .inbox-reference-detail > .mw-detail-header { width: 100%; max-width: none; }
   body.immersive-workbench [data-inbox-workbench] .inbox-reference-detail > .mw-detail-header h1 { width: 100%; max-width: none; }
   .inbox-object-title .mw-presentation__tag { font-size: var(--type-title-size, 1rem); display: flex; align-items: flex-start; block-size: auto; max-width: none; white-space: normal; }

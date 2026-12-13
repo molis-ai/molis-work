@@ -147,8 +147,25 @@ test("Inbox restores an unedited preset in the current language and preserves an
   assert.ok(wireText(sent[2]!).includes(ja(verify)));
   await later();
   await open("zh", 1440);
+  const resultText = (id: string) => inbox.evaluate<string>(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${id}"] span').textContent`);
   await restore(manual.request_id);
+  const manualLabel = await resultText(manual.request_id), verifyLabel = await resultText(original.request_id);
+  assert.ok(manualLabel.includes(zh("inbox.client.custom-instructions")));
+  assert.ok(verifyLabel.includes(zh("inbox.ui.verify-first")));
+  for (const label of [manualLabel, verifyLabel]) {
+    assert.ok(label.includes(zh("pages.generate.empty-result")));
+    assert.ok(!label.includes(ja("pages.generate.empty-result")) && !label.includes(ja(verify)));
+  }
   await checkEditor(ja(verify), "manual-zh");
+  assert.ok(await inbox.evaluate(`(() => {
+    const dialog = document.querySelector("[data-inbox-compose]");
+    const body = dialog.querySelector(".mw-form__body").getBoundingClientRect();
+    const buttons = dialog.querySelectorAll("[data-inbox-compose-results] button");
+    return buttons.length === 4 && Array.from(buttons).every(button => {
+      const box = button.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.top >= body.top && box.bottom <= body.bottom + 1;
+    });
+  })()`), "both choices and their source links fit above the desktop footer");
   await later();
   await restore(original.request_id);
   await inbox.waitFor(field);
@@ -169,6 +186,23 @@ test("Inbox restores an unedited preset in the current language and preserves an
   assert.equal(records.find(row => row.request_id === manual.request_id)?.status, "failed");
   await open("en", 1024);
   await inbox.waitFor(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${original.request_id}"] button')`);
+  assert.ok((await resultText(manual.request_id)).includes(en("pages.generate.empty-result")));
+  await open("ja", 390);
+  await restore(manual.request_id);
+  await inbox.waitFor(field);
+  assert.equal(await inbox.evaluate(field + ".value"), ja(verify));
+  const back = `[data-inbox-compose-results] [data-inbox-compose-request="${manual.request_id}"] button:last-child`;
+  await inbox.waitFor(`document.querySelector('${back}')?.offsetWidth`);
+  assert.ok(await inbox.evaluate(`(() => {
+    const button = document.querySelector('${back}');
+    button.scrollIntoView({ block: "center" });
+    const rect = button.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth + 1 && button.scrollWidth <= button.clientWidth + 1 &&
+      document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === button;
+  })()`), "the source link remains reachable on a narrow screen");
+  await capture("resume-ja-narrow");
+  await inbox.click(back);
+  await inbox.waitFor("!document.querySelector('[data-inbox-compose][open]')");
   assert.equal(sent.length, 4, "reopening the original Inbox entry makes no further model call");
   const base = registry.inForce(owner, id);
   const notice = registry.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);

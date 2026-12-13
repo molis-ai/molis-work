@@ -75,7 +75,12 @@ export function inboxClient(host: InboxHost): void {
   const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); const surface = host.surfaceFor("pages_document"); if (surface) host.openItem(surface, id, title || uiText.text("inbox.client.research-draft")); };
   const resultRow = (result: InboxPagesResult, titles: ReadonlyMap<string, string>) => {
     const row = document.createElement("div"), text = document.createElement("span"), button = document.createElement("button"); row.className = "inbox-compose-result"; row.dataset.inboxComposeRequest = result.request_id;
-    text.textContent = (result.title || uiText.text("inbox.client.research-draft")) + " · " + uiText.text(result.document_id ? "inbox.client.generated" : result.status === "failed" ? "inbox.client.generation-failed-retry-available" : "inbox.client.working") + (result.error ? " · " + result.error : "");
+    const action = result.mode === "verify" ? uiText.text("inbox.ui.verify-first")
+      : result.mode === "compose" ? uiText.text("inbox.ui.create-document")
+      : result.mode === "synthesize" ? uiText.text("inbox.ui.write-materials-pages") : uiText.text("inbox.client.custom-instructions");
+    const label = result.document_id ? result.title || uiText.text("inbox.client.research-draft") : [result.title, action].filter(Boolean).join(" · ");
+    const state = uiText.text(result.document_id ? "inbox.client.generated" : result.status === "failed" ? "inbox.client.generation-failed-retry-available" : "inbox.client.working");
+    text.textContent = [label, state, result.error].filter(Boolean).join(" · ");
     button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text(result.document_id ? "inbox.client.open-pages" : "inbox.client.resume"); button.disabled = composeBusy;
     button.onclick = () => { if (result.document_id) openPage(result.document_id, result.title); else if (!composeBusy) { draft = { entry_keys: result.entry_keys.slice().sort(), title: result.title, mode: result.mode, instructions: result.instructions, request_id: result.request_id }; showComposer(); } }; row.append(text, button);
     for (const id of result.entry_keys) {

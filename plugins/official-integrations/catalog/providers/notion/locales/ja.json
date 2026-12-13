@@ -19,6 +19,8 @@
     "notion.setup.create-notion-integration": "Notion インテグレーションを作成",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth 設定ガイド",
     "notion.permission.network.reason": "Notion のアカウント情報と最新の更新を読み取ります",
-    "notion.permission.secret.reason": "安全に保存された Notion の接続資格情報を使用します"
+    "notion.permission.secret.reason": "安全に保存された Notion の接続資格情報を使用します",
+    "notion.page.read": "Notion のページを読む",
+    "notion.page.read.description": "Notion ページを Markdown で取得します。省略された部分は返されたブロック ID で読めます。"
   }
 }

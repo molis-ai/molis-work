@@ -18,6 +18,14 @@
     "teams.setup.get-a-token-in-graph-explorer": "Get a token in Graph Explorer",
     "teams.setup.register-azure-app": "Register Azure app",
     "teams.permission.network.reason": "Read your Microsoft Teams account info and latest updates",
-    "teams.permission.secret.reason": "Use your securely stored Microsoft Teams connection credentials"
+    "teams.permission.secret.reason": "Use your securely stored Microsoft Teams connection credentials",
+    "teams.channel.list": "List Teams channels",
+    "teams.channel.list.description": "List the channels visible in a Microsoft Teams team.",
+    "teams.chat.list": "List Teams chats",
+    "teams.chat.list.description": "List the Teams chats of the selected account.",
+    "teams.channel.messages": "Read Teams channel messages",
+    "teams.channel.messages.description": "Read top-level messages in a Teams channel.",
+    "teams.chat.messages": "Read Teams chat messages",
+    "teams.chat.messages.description": "Read messages in a Teams chat."
   }
 }

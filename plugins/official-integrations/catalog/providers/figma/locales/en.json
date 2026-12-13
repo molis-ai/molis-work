@@ -14,6 +14,10 @@
     "figma.guide.oauth-link": "View Figma OAuth app",
     "figma.setup.open-figma-account-settings": "Open Figma account settings",
     "figma.permission.network.reason": "Read your Figma account info and latest updates",
-    "figma.permission.secret.reason": "Use your securely stored Figma connection credentials"
+    "figma.permission.secret.reason": "Use your securely stored Figma connection credentials",
+    "figma.file.read": "Read a Figma file’s structure",
+    "figma.file.read.description": "Read a Figma file's document tree. Set depth to limit how many levels to retrieve.",
+    "figma.comment.list": "Read Figma comments",
+    "figma.comment.list.description": "Read the comments on a Figma file."
   }
 }

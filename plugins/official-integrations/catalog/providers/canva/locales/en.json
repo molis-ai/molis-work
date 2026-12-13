@@ -12,6 +12,10 @@
     "canva.guide.token-note": "Canva doesn’t issue PATs. Paste an access token from your own OAuth app and replace it when it expires.",
     "canva.setup.open-canva-developer-platform": "Open Canva Developer Platform",
     "canva.permission.network.reason": "Read your Canva account info and latest updates",
-    "canva.permission.secret.reason": "Use your securely stored Canva connection credentials"
+    "canva.permission.secret.reason": "Use your securely stored Canva connection credentials",
+    "canva.design.search": "Find Canva designs",
+    "canva.design.search.description": "Find Canva designs by keyword or list accessible designs.",
+    "canva.design.read": "Read Canva design details",
+    "canva.design.read.description": "Read the title, timestamps and available page count for a Canva design."
   }
 }

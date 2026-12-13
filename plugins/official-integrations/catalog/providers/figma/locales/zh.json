@@ -14,6 +14,10 @@
     "figma.guide.oauth-link": "查看 Figma OAuth 应用",
     "figma.setup.open-figma-account-settings": "打开 Figma 账号设置",
     "figma.permission.network.reason": "读取 Figma 账号信息与最新动态",
-    "figma.permission.secret.reason": "使用已安全保存的 Figma 连接凭据"
+    "figma.permission.secret.reason": "使用已安全保存的 Figma 连接凭据",
+    "figma.file.read": "读取 Figma 文件结构",
+    "figma.file.read.description": "读取 Figma 文件的文档树，可指定读取深度。",
+    "figma.comment.list": "读取 Figma 评论",
+    "figma.comment.list.description": "查看 Figma 文件上的评论。"
   }
 }

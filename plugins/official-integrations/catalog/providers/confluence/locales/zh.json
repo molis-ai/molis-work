@@ -16,6 +16,14 @@
     "confluence.setup.create-atlassian-api-token": "创建 Atlassian API Token",
     "confluence.setup.view-confluence-authentication-guide": "查看 Confluence 认证说明",
     "confluence.permission.network.reason": "读取 Confluence 账号信息与最新动态",
-    "confluence.permission.secret.reason": "使用已安全保存的 Confluence 连接凭据"
+    "confluence.permission.secret.reason": "使用已安全保存的 Confluence 连接凭据",
+    "confluence.content.search": "搜索 Confluence 内容",
+    "confluence.content.search.description": "用 CQL 搜索 Confluence 内容。",
+    "confluence.page.read": "读取 Confluence 页面",
+    "confluence.page.read.description": "读取 Confluence 页面标题和存储格式的正文。",
+    "confluence.page.create": "新建 Confluence 页面",
+    "confluence.page.create.description": "在所选 Confluence 空间发布页面，可指定父页面。",
+    "confluence.page.comment": "评论 Confluence 页面",
+    "confluence.page.comment.description": "在所选 Confluence 页面下方发表评论。"
   }
 }

@@ -288,6 +288,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   await both.invoke(pagesActions.update, { id: page.id, markdown: "## 进展\n\n- 上线灰度\n" });
   const listed = await both.invoke(actions.outlinePages, {});
   assert.deepEqual(listed.items.map(doc => doc.title), ["周会纪要"]);
+  const source = listed.items[0]!.page_source;
   const { presentation } = await both.invoke(actions.create, {});
   const outlined = await both.invoke(actions.outline, { id: presentation.id, page_id: page.id });
   // An untitled deck takes the document's title; its sections become slides.
@@ -296,6 +297,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.deepEqual(outlined.presentation.slides[0]!.bullets, ["上线灰度"]);
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id }), { code: "ppt.invalid" });
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_id: page.id }), { code: "ppt.invalid" });
+  await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "ppt.invalid" });
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
   const unreadable = await pptOnly.invoke(actions.outlinePages, {});
@@ -303,6 +305,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.ok(unreadable.unavailable_reason);
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
+  await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id, page_source: source }), { code: "actions.forbidden" });
   assert.equal(calls, 0, "neither local formatting nor a denied document read can invoke the text model");
   const { document: other } = await both.invoke(pagesActions.create, { title: "另一份纪要" });
   const first = await both.invoke(actions.outlinePages, { page_size: 1 });

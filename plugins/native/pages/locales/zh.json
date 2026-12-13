@@ -479,7 +479,7 @@
     "pages.cap.create.title": "新建文档",
     "pages.cap.delete.description": "永久删除当前项目里的一篇文档，删除后无法撤销；已存入成果库的固定版本会继续保留。",
     "pages.cap.delete.title": "删除文档",
-    "pages.cap.discard.description": "撤回刚刚新建的文档；只有在创建后还没被改过时才会删除，如果已经修改过则会保留并说明原因。",
+    "pages.cap.discard.description": "仅当新建文档未经修改且没有评论时才撤销创建。已有修改或评论会保留文档并说明原因。",
     "pages.cap.discard.title": "撤销新建文档",
     "pages.cap.documents-body-from-markdown.description": "把 Markdown 文字转换成 Pages 正文格式；只做转换，不读取也不修改任何文档，内容超过单篇上限时会拒绝转换。",
     "pages.cap.documents-body-from-markdown.title": "Markdown 转文档正文",

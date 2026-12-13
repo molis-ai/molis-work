@@ -97,6 +97,7 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
 }
 
 export interface SurfaceCorrectPorts extends SurfaceCallPorts {
+  homeLayouts?: Pick<import("./layout.js").HomeLayouts, "correct">;
   now(): string;
 }
 

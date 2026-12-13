@@ -152,6 +152,7 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
     let maximumCharacters = 2_000_000
     var pages: [MaterialPage] = []
     var issueCodes: [MaterialIssue] = []
+    var languageFailure: MaterialError?
     var characterCount = 0
     if document.pageCount > maximumPages { issueCodes.append(MaterialIssue("pdf_page_limit", limit: maximumPages)) }
     for index in 0..<min(document.pageCount, maximumPages) {
@@ -171,7 +172,8 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
                     confidence = result.1
                     method = "vision-ocr"
                 } catch MaterialError.failure("unsupported_language", let message) {
-                    throw MaterialError.failure("unsupported_language", message)
+                    languageFailure = MaterialError.failure("unsupported_language", message)
+                    issueCodes.append(MaterialIssue("unsupported_language", page: index + 1))
                 } catch {
                     issueCodes.append(MaterialIssue("pdf_page_ocr_failed", page: index + 1))
                 }
@@ -189,6 +191,7 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
         if characterCount >= maximumCharacters { break }
     }
     let text = pages.filter { !$0.text.isEmpty }.map(\.text).joined(separator: "\n\n")
+    if text.isEmpty, let languageFailure { throw languageFailure }
     return MaterialOutput(
         text: text,
         pages: pages,

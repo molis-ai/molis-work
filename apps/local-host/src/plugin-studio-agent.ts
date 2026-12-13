@@ -9,7 +9,10 @@
  */
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_ROLE_ID, studioErrors, type StudioAgentPort, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
+import {
+  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID,
+  PLUGIN_STUDIO_STANDARDS, studioErrors, studioStandardsText, type StudioAgentPort, type StudioRound,
+} from "@molis-ai/molis-work-plugin-studio";
 import { PROLOGUE_RUNTIME_ID, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import type { HostActionClient } from "./local-host-types.js";
@@ -69,7 +72,8 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
     const locale = round.locale && isWebLocale(round.locale) ? round.locale : modelRoundLocale(ports.homeDirectory);
     const { signal, beforeEffect } = round;
     return {
-      call_id: callId, reply_language: replyLanguage(locale), manifest: PLUGIN_STUDIO_AGENT, prompts: round.prompts.map(prompt => structuredClone(prompt)),
+      call_id: callId, reply_language: replyLanguage(locale), manifest: PLUGIN_STUDIO_AGENT, prompts: PLUGIN_STUDIO_PROMPTS,
+      base_settings: { declaration: PLUGIN_STUDIO_STANDARDS, body: studioStandardsText(round.settings) },
       authorizedDirectories: [round.directory],
       // The original call's checks, run again right before the round is handed to the runtime: a cancelled or revoked send starts nothing.
       beforeStart: async () => { signal?.throwIfAborted(); await beforeEffect?.(); signal?.throwIfAborted(); },
@@ -86,7 +90,7 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
       const held = authority(round);
       const session = round.session_id ? { runtime_id: runtimeId, session_id: round.session_id }
         : await ports.agentHost.createSession(runtimeId, { ...owner, title: round.title, directory, role_id: PLUGIN_STUDIO_ROLE_ID }, held);
-      const { agent } = round;
+      const { agent } = round.settings;
       const handle = await ports.agentHost.start(runtimeId, {
         ...owner, session, role_id: PLUGIN_STUDIO_ROLE_ID, directory, task: round.task, session_title: round.title, history: "session",
         action_tools: round.action_tools.map(tool => ({ ...tool })), text_materials: round.materials.map(material => ({ ...material })),

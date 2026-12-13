@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { promptOverrideActions } from "./agent-definitions/prompt-overrides.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -12,7 +13,7 @@ import { pluginPackageExport } from "./plugin-package-export.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-/** A prompt edits file at its limit: 200 rows of 20,000 characters, three bytes each in UTF-8, and the JSON around them. */
+/** Control messages use the existing budget. Only import preview takes the whole package. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
 /** The 「能力包」 page's actions (specs/capability-pack/contract-design.md §4.7, §4.9), each by its own path; the provider only where two could answer. */
@@ -36,7 +37,7 @@ export async function handleKitSettingsHttp(request: IncomingMessage, response: 
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "能力包请求已经结束"));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
-  try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/kit", maxBodyBytes: MAX_BODY_BYTES,
+  try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/kit", maxBodyBytes: url.pathname === "/api/kit/prompt-overrides/preview" ? SKILL_LIMITS.packageBytes : MAX_BODY_BYTES,
     async handle({ method, pathname, body }) {
       const definition = ROUTES.get(pathname.slice("/api/kit/".length));
       if (!definition || method !== "POST") return null;

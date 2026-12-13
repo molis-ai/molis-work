@@ -320,7 +320,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       }
     }
     const shownRefs = mrFilter === 'attention' ? [] : mrFilter === 'unused' ? unusedRows : refRows;
-    for (const { s, r } of shownRefs.slice(0, 200)) {
+    for (const { s, r } of shownRefs) {
       const dup = Boolean(r.duplicate_of);
       const step = dup ? 3 : journey.phase === 'complete' && r.adopted ? 5 : journey.summary && r.used_in_summary ? 4 : 3;
       const stopAt = dup ? 4 : (!dup && journey.summary && !r.used_in_summary ? 4 : 0);
@@ -335,7 +335,6 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
         : readText("workbench.context-onboarding.read");
       items.push(fileRow({ name: r.path || r.title, size: noteParts.join(' · '), state: mrTrack(step, stopAt, false, stLabel, dup ? 'quiet' : 'done'), detail: { label: readText("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'ref', 'data-detail-ref': r.label } } }));
     }
-    if (shownRefs.length > 200) items.push('<li class="ob-more-row"><small class="ob-quiet">' + esc(readText("workbench.context-onboarding.n-more-files-included", { n: shownRefs.length - 200 })) + '</small></li>');
     const ruleSummary = (skippedIgnored + skippedSecret + skippedUnreadable) > 0
       ? collapsible(
           readText("workbench.context-onboarding.mr-skipped-summary", { n: skippedIgnored + skippedSecret + skippedUnreadable }),

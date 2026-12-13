@@ -155,7 +155,7 @@ export function composerSection(say: Say, add = say("workbench.composer.next-bou
     say("workbench.catalog-composer.finally-list-the-files-this-turn-changed-largest"),
     say("workbench.catalog-composer.if-anything-along-the-way-needs-my-decision"),
   ].join("\n\n");
-  return section("composer", escapeHtml(say("workbench.catalog-composer.composer")), `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.the-home-bar-s-one-line-capsule-grown"))}</p><div class="mw-catalog__specimens">
+  return section("composer", say, `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.the-home-bar-s-one-line-capsule-grown"))}</p><div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-composer.empty")), shell(say, add, {}))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.at-rest-one-row-on-a-phone")), `<div data-catalog-compact="touch">${shell(say, add, {})}<p class="mw-catalog__note">${escapeHtml(say("workbench.catalog-composer.with-nothing-written-attached-or-reported-a-phone"))}</p></div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-composer.at-rest-one-row-in-a-short-window")), `<div data-catalog-compact>${shell(say, add, {})}<p class="mw-catalog__note">${escapeHtml(say("workbench.catalog-composer.a-short-window-560px-tall-or-less-with"))}</p></div>`)}
@@ -187,7 +187,7 @@ export function commandsSection(say: Say, add = say("workbench.composer.next-bou
   const mine = { slash: "review-ui", label: say("workbench.catalog-composer.cmd-review"), hint: say("workbench.catalog-composer.cmd-review-hint"), group: groups[2]!.label };
   // Each specimen numbers its rows from its own start, so the two menus on the board never share a described row's id.
   const menu = (list: readonly { slash: string; label: string; hint?: string; warning?: string; group: string }[], from = 0) => `<div class="mw-catalog__menu-room">${renderComposerCommands(labels, list.map((one, at) => ({ ...one, at: from + at })), { groups, note }, true)}</div>`;
-  return section("commands", escapeHtml(say("workbench.catalog-composer.cmd-section")), `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.cmd-section-hint"))}</p><div class="mw-catalog__specimens">
+  return section("commands", say, `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.cmd-section-hint"))}</p><div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-composer.cmd-grouped")), menu([builtin, ...project, mine]))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.cmd-none")), menu([builtin, mine], 10))}
   </div>`);
@@ -197,7 +197,7 @@ export function menuDescSection(say: Say, delivery = say("workbench.composer.nex
   const add = renderMenu({ items: renderMenuGroup({ items: renderMenuItem({ label: say("workbench.catalog-composer.project-materials"), iconName: "book", description: say("workbench.catalog-composer.pick-from-the-materials-this-project-already") })
     + renderMenuItem({ label: say("workbench.catalog-composer.files-and-images"), iconName: "paperclip", description: say("workbench.catalog-composer.pick-from-this-computer-or-drag-them") })
     + renderMenuItem({ label: say("workbench.catalog-composer.todo-to-dos"), iconName: "package", description: say("workbench.catalog-composer.no-to-dos-to-pick-none-created"), disabled: true }) }) });
-  return section("menu-desc", escapeHtml(say("workbench.catalog-composer.menu-description")), `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.a-quiet-line-under-a-menu-item"))}</p><div class="mw-catalog__specimens">
+  return section("menu-desc", say, `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.a-quiet-line-under-a-menu-item"))}</p><div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-composer.with-shortcuts-delivery")), deliveryMenu(say, delivery, "catalog-menu-desc"))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.cannot-be-chosen-with-the-reason")), deliveryMenu(say, delivery, "catalog-menu-desc-refused", say("workbench.catalog-composer.this-receiver-cannot-be-interrupted-it-always")))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.without-shortcuts-add")), add)}
@@ -208,7 +208,7 @@ export function menuDescSection(say: Say, delivery = say("workbench.composer.nex
 export function micSection(say: Say): string {
   const glyph = (size: 16 | 20) => `<span class="mw-catalog-mic" style="--mic-size: ${size}px">${icon("mic")}<span>${size}px</span></span>`;
   const voice = say("workbench.catalog-composer.voice-input-not-connected-yet");
-  return section("mic", escapeHtml(say("workbench.catalog-composer.mic")), `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.holds-the-place-only-voice-input-is-not"))}</p><div class="mw-catalog__specimens">
+  return section("mic", say, `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.holds-the-place-only-voice-input-is-not"))}</p><div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-composer.two-sizes")), glyph(16) + glyph(20))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.in-a-button-normal-and-unavailable")), ghostIcon(say("workbench.catalog-composer.voice-input"), "mic") + ghostIcon(voice, "mic", { disabled: true }) + renderButton({ label: say("workbench.catalog-composer.voice-input"), variant: "secondary", icon: "mic" }))}
   </div>`);

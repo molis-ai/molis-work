@@ -6,17 +6,27 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";
-import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract, mcpToolDescription } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+
+test("MCP discovery keeps the server, the locale and the units beyond the old 400-unit cutoff", () => {
+  const description = "x".repeat(399) + "😀 latency in seconds";
+  for (const [locale, source] of [["en", "External tool"], ["zh", "外部工具"], ["ja", "外部ツール"]] as const) {
+    const text = runWithLocale(locale, () => mcpToolDescription("Time & Notes", description));
+    assert.ok(text.includes(source));
+    assert.ok(text.includes("Time & Notes"));
+    assert.ok(text.endsWith(description));
+  }
+});
 
 test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool is one directory action: local user and granted MCP client run it through the runtime's gate, a workflow step stops with the plain reason", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "external-mcp-actions-"));
@@ -177,18 +187,18 @@ test("listing the servers again while an external tool is being called replaces 
   const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const find = async (name: string) => (await client.discover(user)).find(row => row.capability_id.endsWith(`.${name}`));
   try {
-    await sync();
+    await runWithLocale("en", sync);
     const echo = (await find("echo"))!;
     const ref = { capability_id: echo.capability_id, provider_id: echo.provider.provider_id };
-    // The same servers, listed again, and one more tool: the call to the unchanged tool goes through.
-    resync = async () => { tools = [tool("echo"), tool("search")]; await sync(); };
+    // A listing from another language adds a tool without withdrawing the unchanged one.
+    resync = async () => { tools = [tool("echo"), tool("search")]; await runWithLocale("ja", sync); };
     assert.deepEqual(await client.invoke(user, ref, { m: "x" }), { text: "ok", truncated: false });
     assert.equal(dispatched, 1);
     assert.ok(await find("search"), "the new tool joined the directory");
     const same = (await find("echo"))!;
     assert.equal(same.capability_id, echo.capability_id, "the unchanged tool keeps its identity");
     // A tool whose description the server changed is replaced; its in-flight call is withdrawn before dispatch, the other is not.
-    resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await sync(); };
+    resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await runWithLocale("ja", sync); };
     await assert.rejects(client.invoke(user, ref, { m: "x" }), { code: "actions.provider_changed" });
     assert.equal(dispatched, 1, "the withdrawn call dispatched nothing");
     resync = undefined;

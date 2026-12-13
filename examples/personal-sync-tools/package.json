@@ -4,7 +4,8 @@
     "build":"node ../../apps/sync-worker/build.mjs",
     "dev":"node dev.mjs",
     "db:migrate":"wrangler d1 migrations apply DB --cwd ../../apps/sync-worker --config wrangler.jsonc --local",
-    "test":"node --import tsx --test --import ./environment.mjs ../../apps/sync-worker/test.mjs ../../apps/sync-worker/*.test.mjs"
+    "test":"node --import tsx --test --import ./environment.mjs ../../apps/sync-worker/test.mjs ../../apps/sync-worker/*.test.mjs",
+    "test:desktop-im":"node ../../scripts/machine-slot.mjs run browser --label desktop-im -- node --import tsx --test --import ./environment.mjs ./desktop-im.test.mjs"
   },
   "devDependencies":{"wrangler":"4.135.0","miniflare":"5.20260918.0-alpha"},
   "overrides":{"undici":"7.30.2","sharp":"0.35.5"}

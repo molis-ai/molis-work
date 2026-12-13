@@ -22,7 +22,7 @@ import {
   type WorkRecordsState,
   type WorkRecordsTab,
 } from "./common.js";
-import { cleanupScopePayload, renderCleanupDialog, selectedCleanupKinds } from "./dialog.js";
+import { cleanupScopePayload, confirmedCleanupScope, renderCleanupDialog, selectedCleanupKinds } from "./dialog.js";
 import { renderGapsTab } from "./gaps.js";
 import { renderCleanTab, renderScopeTab, renderSpaceTab } from "./views.js";
 
@@ -94,9 +94,10 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (act === "resume") { void updateSettings({ paused: false }, readText("workbench.settings-work-records.st-recording")); return; }
     if (act === "openDlg") { S.dlgOpen = true; S.preview = null; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
     if (act === "closeDlg") { e.preventDefault(); S.dlgOpen = false; renderCleanupDialog(dlg, S, projects); return; }
+    if (act === "retryPreview") { e.preventDefault(); void refreshPreview(); return; }
     if (act === "applyDlg") {
-      if (!S.dlgOpen || !S.preview || !S.previewScope || JSON.stringify(S.previewScope) !== JSON.stringify(cleanupScopePayload(S))) return;
-      const confirmed = S.previewScope;
+      const confirmed = confirmedCleanupScope(S);
+      if (!confirmed) return;
       e.preventDefault();
       if (S.busy) return;
       S.busy = true; renderCleanupDialog(dlg, S, projects);
@@ -172,7 +173,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     renderCleanupDialog(dlg, S, projects);
   });
   dlg?.addEventListener("close", () => {
-    S.dlgOpen = false;
+    if (!dlg.open) S.dlgOpen = false;
   });
 }
 
@@ -234,14 +235,15 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     const seq = ++S.previewSeq;
     S.preview = null;
     S.previewScope = undefined;
+    S.previewError = undefined;
     renderCleanupDialog(dlg, S, projects);
     if (!selectedCleanupKinds(S).length) return;
     const scope = cleanupScopePayload(S);
     try {
       const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", scope);
-      if (seq === S.previewSeq && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
+      if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
     } catch (err) {
-      if (seq === S.previewSeq && root.isConnected) showError(err);
+      if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewError = errorMessage(err); renderCleanupDialog(dlg, S, projects); }
     }
   };
 

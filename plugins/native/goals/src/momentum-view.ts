@@ -3,13 +3,13 @@ import { compareGoal, uniqueSorted, insertSorted, assignDependencyRows } from ".
 import { time, windowStart, goalActivityTimes, firstSatisfiedAt, cadenceFor } from "./momentum-cadence.js";
 
 // Read-only presentation: queue hints never authorize Claim/Run or update facts.
-export function buildGoalMomentumView(
+function momentumGraph(
   goals: readonly GoalMomentumGoalInput[],
   relations: readonly GoalMomentumRelationInput[],
   selectedGoalId?: string,
   now = new Date(),
   standaloneTitle = "",
-): GoalMomentumView {
+) {
   const orderedGoals = [...goals].sort(compareGoal);
   const byId = new Map(orderedGoals.map((goal) => [goal.goal_id, goal]));
   const goalIds = new Set(byId.keys());
@@ -197,6 +197,41 @@ export function buildGoalMomentumView(
       history_sufficient: historySufficient,
     };
   });
+  return { orderedGoals, graph: {
+    selected_goal_id: selectedGoalIdResolved,
+    level_count: Math.max(0, ...levels.values()) + (orderedGoals.length ? 1 : 0),
+    grid_rows: Math.max(0, rowCursor - 1),
+    nodes,
+    edges: dependencyEdges,
+    groups,
+    integrity: {
+      dangling_relation_ids: danglingRelationIds,
+      dependency_cycle_goal_ids: cycleGoalIds,
+      multi_parent_goal_ids: multiParentGoalIds,
+      part_of_cycle_goal_ids: [...partOfCycleGoalIds].sort(),
+    },
+  } };
+}
+
+export function buildGoalMomentumGraph(
+  goals: readonly GoalMomentumGoalInput[],
+  relations: readonly GoalMomentumRelationInput[],
+  selectedGoalId?: string,
+  now = new Date(),
+  standaloneTitle = "",
+): Omit<GoalMomentumView, "actions" | "cadence"> {
+  return momentumGraph(goals, relations, selectedGoalId, now, standaloneTitle).graph;
+}
+
+export function buildGoalMomentumView(
+  goals: readonly GoalMomentumGoalInput[],
+  relations: readonly GoalMomentumRelationInput[],
+  selectedGoalId?: string,
+  now = new Date(),
+  standaloneTitle = "",
+): GoalMomentumView {
+  const { orderedGoals, graph } = momentumGraph(goals, relations, selectedGoalId, now, standaloneTitle);
+  const { nodes } = graph;
   const nodesById = new Map(nodes.map((node) => [node.goal_id, node]));
   const actions = nodes
     .filter((node) => !node.completed)
@@ -230,22 +265,11 @@ export function buildGoalMomentumView(
     });
 
   return {
-    selected_goal_id: selectedGoalIdResolved,
-    level_count: Math.max(0, ...levels.values()) + (orderedGoals.length ? 1 : 0),
-    grid_rows: Math.max(0, rowCursor - 1),
-    nodes,
-    edges: dependencyEdges,
-    groups,
+    ...graph,
     actions,
     cadence: {
       7: cadenceFor(orderedGoals, now, 7),
       30: cadenceFor(orderedGoals, now, 30),
-    },
-    integrity: {
-      dangling_relation_ids: danglingRelationIds,
-      dependency_cycle_goal_ids: cycleGoalIds,
-      multi_parent_goal_ids: multiParentGoalIds,
-      part_of_cycle_goal_ids: [...partOfCycleGoalIds].sort(),
     },
   };
 }

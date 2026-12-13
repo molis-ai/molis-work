@@ -7,14 +7,7 @@ import {
 import type { PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedApplication } from "./application.js";
 
-/**
- * Feed's part in the menu-bar panel (resident-runtime-design §2.1): the sources' next scheduled pulls, and the pulls that came up more
- * than the grace late and were not made (`FeedSourceScheduler.tick` writes those down). 「现在做」 puts the source's next pull back at
- * the time it missed and keeps the decision on that row, as Schedule does: the next tick pulls that slot once on the usual path, even
- * when it comes much later (the computer slept right after the click), and does not ask again; 「跳过」 only marks it. A pull nobody
- * decided on for seven days from its time is skipped on its own (scheduled-runs.ts): its row is left undecided, so it is told apart
- * from the person's 跳过, and it is counted in `expired` instead of listed.
- */
+/** A missed pull past grace is skipped. Only upcoming pulls appear in the menu bar. */
 export const missedPullRunId = (sourceId: string, plannedAt: string) => `pull:${sourceId}:${plannedAt}`;
 
 export const feedRunsActions = {

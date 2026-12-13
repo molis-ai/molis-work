@@ -166,12 +166,12 @@ function plainCursor(value: unknown): unknown {
 
 function checkedEvent(value: unknown): ConnectorRawEvent {
   const event = closed(value, [...RAW_EVENT_TEXT, "payload", "cursor_after"], "原始事件");
-  if (!RAW_EVENT_TEXT.every(key => typeof event[key] === "string" && (event[key] as string).length > 0 && (event[key] as string).length <= 2_048)
+  if (!RAW_EVENT_TEXT.every(key => key === "occurred_at" && event[key] === null || typeof event[key] === "string" && (event[key] as string).length > 0 && (event[key] as string).length <= 2_048)
     || !event.payload || typeof event.payload !== "object" || Array.isArray(event.payload)) throw errors.source_pull_connector_request_invalid("原始事件的字段不合法");
   try {
     if (JSON.stringify(event).length > MAX_EVENT) throw new Error("too large");
     const copy = structuredClone(event);
-    return { raw_event_id: copy.raw_event_id as string, provider_dedupe_id: copy.provider_dedupe_id as string, occurred_at: copy.occurred_at as string,
+    return { raw_event_id: copy.raw_event_id as string, provider_dedupe_id: copy.provider_dedupe_id as string, occurred_at: copy.occurred_at as string | null,
       observed_at: copy.observed_at as string, payload: copy.payload as Record<string, unknown>, ...(copy.cursor_after === undefined ? {} : { cursor_after: copy.cursor_after }) };
   } catch { throw errors.source_pull_connector_request_invalid("原始事件必须是 1 MB 以内的普通数据"); }
 }

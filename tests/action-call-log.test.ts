@@ -71,7 +71,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
   }
 });
 
-test("two processes sharing a Home keep each other's records, and show consecutive repetitions as one entry", () => {
+test("two instances sharing a Home keep each other's records, and show consecutive repetitions as one entry", () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-shared-"));
   const first = new ActionCallLog(home), second = new ActionCallLog(home);
   try {
@@ -87,6 +87,52 @@ test("two processes sharing a Home keep each other's records, and show consecuti
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("B-06 two processes append complete diagnostics after a shared start signal", { timeout: 30_000 }, () => logOf("processes", async home => {
+  const moduleUrl = new URL("../apps/local-host/dist/action-call-log.js", import.meta.url).href;
+  const writer = `
+    import { ActionCallLog } from ${JSON.stringify(moduleUrl)};
+    const log = new ActionCallLog(process.argv[1]);
+    process.once("message", ({ caller, action, body, repeat }) => {
+      const message = body.repeat(repeat);
+      process.once("message", () => log.record(caller, action, { ok: false, message }));
+      process.send("ready");
+    });
+  `;
+  const rows = [
+    { caller: callBy(), action: action("a.run"), body: "short", repeat: 1 },
+    { caller: callBy(), action: action("b.run"), body: "失败", repeat: 20_000 },
+  ];
+  const writers = rows.map(row => {
+    const child = spawn(process.execPath, ["--input-type=module", "--eval", writer, home], {
+      stdio: ["ignore", "ignore", "inherit", "ipc"], timeout: 20_000,
+    });
+    const ready = Promise.withResolvers<void>();
+    child.once("message", message => { if (message === "ready") ready.resolve(); });
+    const closed = new Promise<number | null>(resolve => {
+      child.once("error", ready.reject);
+      child.once("close", code => {
+        ready.reject(new Error("writer exited before ready"));
+        resolve(code);
+      });
+    });
+    child.send(row);
+    return { child, ready: ready.promise, closed };
+  });
+  try {
+    await Promise.all(writers.map(writer => writer.ready));
+    for (const { child } of writers) child.send("write");
+    assert.deepEqual(await Promise.all(writers.map(writer => writer.closed)), [0, 0]);
+  } finally {
+    for (const { child } of writers) if (child.exitCode === null && child.signalCode === null) child.kill();
+    await Promise.all(writers.map(writer => writer.closed));
+  }
+  const expected = rows.map(row => [row.action.capability_id, row.caller.call_id, row.body.repeat(row.repeat)]);
+  const file = lines(home).map(line => JSON.parse(line));
+  assert.deepEqual(file.map(row => [row.capability_id, row.call_id, row.message]).sort(), expected);
+  const reopened = new ActionCallLog(home).list(null);
+  assert.deepEqual(reopened.map(row => [row.capability_id, row.call_id, row.message]).sort(), expected);
+}));
 
 test("B-06 long diagnostic lines from different writers are complete and consecutive repetitions still fold", () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-tail-"));

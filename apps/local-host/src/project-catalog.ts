@@ -28,7 +28,7 @@ import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { installationDataRoot, resolveConfiguredHome } from "./product-home.js";
 import { LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type {
   AddProjectPluginInput,
@@ -277,14 +277,13 @@ export class MolisWorkProjectCatalog {
           assertOwnedCatalog(storage, databasePath);
           assertCurrentCatalog(storage, databasePath);
         }
-        if (!initialized) createContextLedgerSchema(db);
+        if (!initialized) {
+          bindDatabaseSpace(db, ensureStorageSpace(homeDirectory));
+          initializeCatalog(storage);
+        }
         const ledger = createContextLedger(db, {
           authorize: (access) => access.scope.kind === "personal" && access.scope.id === "private-work-context",
         });
-        if (!initialized) {
-          bindDatabaseSpace(db,ensureStorageSpace(homeDirectory));
-          initializeCatalog(storage);
-        }
         return new MolisWorkProjectCatalog(storage, homeDirectory, ledger);
       }).immediate();
       return catalog;
@@ -343,6 +342,10 @@ export class MolisWorkProjectCatalog {
   /** Every live partition, the personal space first: what platform loops walk. */
   listPartitions(): MolisWorkProjectRecord[] {
     return this.projects.query.listPartitions();
+  }
+
+  existingPartitionIds(ids: readonly string[]): ReadonlySet<string> {
+    return this.projects.query.existingPartitionIds(ids);
   }
 
   assertPartitionEnablementReady(partitionId: string): void {

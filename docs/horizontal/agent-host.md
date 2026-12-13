@@ -82,7 +82,7 @@ Compaction activity comes from SDK events and can be replayed; the Host stores n
 
 ### Correcting undeclared tool calls
 
-Prologue's `MODEL_TOOL_NOT_DECLARED` proves the whole batch executed no tool. The SDK asks the model to correct once, within the same run, budget and permissions; the Host projects `model-response-repair` as a "tool call correction" activity, separating "stopped" from "recovered". The activity uses the existing session events, times and recovery; it never shows the raw illegal name or arguments and adds no business retry loop. Usage includes the refused and corrected model requests. A second error fails the run; completed activities stay.
+The current Prologue SDK can reject an individual call with `AGENT_TOOL_NOT_ALLOWED` while other allowed calls in the same batch still run. Check each result before describing what executed or deciding whether to retry. The Host records `model-response-repair` only when the SDK reports a repair event. A rejected tool call alone does not establish recovery or prove the rest of the batch had no effects.
 
 ### Manual checkpoint rewind
 

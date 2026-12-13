@@ -61,6 +61,9 @@ test("RCPT-101/102 仍然有效的补充：读到或已放进上下文的才算�
     assert.match(section, /^用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）：\n- 用户在第 1 轮补充（输入 in-a）：“第一条补充”\n- 用户在第 2 轮补充（输入 in-c）：“没读到的补充”\n- 用户在第 2 轮补充（输入 in-d）：“放进上下文的补充”/);
     for (const left of ["撤回的补充", "宿主说明", "材料包装"]) assert.ok(!section.includes(left), `${left} is not a standing supplement`);
   }
+  const material = earlierWordsMaterial([first, second])!.text;
+  assert.ok(material.includes("第一条补充") && material.includes("放进上下文的补充"));
+  assert.ok(!material.includes("撤回的补充"));
   assert.ok(!historySummaryMaterial([first, second]).includes("执行中用户补充："), "no second, trimmed list of supplements");
   assert.ok(!codingHistoryDigest([run(1)], "下一步").includes("仍然有效的话"), "no section without supplements");
 });
@@ -143,24 +146,26 @@ test("发给页面的轮次：工具输出只带时间线会显示的行，并�
 test("会话用量合计：已知部分相加，用量不完整的轮次单独计数；费用未知时不写 0", () => {
   const total = codingSessionUsage([
     { tokens: { input: 1000, output: 10, cached_input: 200 } },
-    { tokens: { input: 500, output: 5 }, unavailable_reason: "partial" },
+    { tokens: { input: 500, output: 5 }, unavailable_reason: "partial", coverage: { input: "partial", output: "reported", cached_input: "unknown" } },
   ] as never);
-  assert.deepEqual(total, { rounds: 2, tokens: { input: 1500, output: 15, cached_input: 200 }, uncertain_rounds: 1 });
+  assert.deepEqual(total, { rounds: 2, tokens: { input: 1500, output: 15, cached_input: 200 }, coverage: { input: "partial", output: "reported", cached_input: "partial" }, uncertain_rounds: 1 });
   assert.equal("cost_usd" in total, false);
 });
 
-test("较早轮次的摘要：已结束的只读一次，进行中的每次重读", async () => {
+test("较早轮次的摘要保留迟到用量，并共享同一时刻的读取", async () => {
   const cache = summaryCache();
   let reads = 0;
   const views: Record<string, AgentRunView> = { r1: run(1), r2: run(2, { phase: "running" } as never) };
   const load = async (ref: AgentRunView["ref"]) => { reads++; return views[ref.run_id]!; };
   const refs = [views.r1!.ref, views.r2!.ref];
   const first = await cache.read("s", refs, load);
-  await cache.read("s", refs, load);
-  assert.equal(reads, 3, "the settled round is read once, the running one twice");
+  views.r1 = { ...views.r1!, usage: { ...views.r1!.usage, tokens: { input: 12, output: 9 } } };
+  const [newer] = await Promise.all([cache.read("s", refs, load), cache.read("s", refs, load)]);
+  assert.equal(reads, 4);
+  assert.deepEqual(newer[0]!.usage.tokens, { input: 12, output: 9 });
   assert.equal(first[0]!.light, true);
   assert.equal(first[0]!.task, "第 1 个问题");
-  assert.equal(summariesFingerprint(first), summariesFingerprint(await cache.read("s", [refs[0]!], load).then(one => [...one, first[1]!])));
+  assert.equal(summariesFingerprint(newer), summariesFingerprint(await cache.read("s", [refs[0]!], load).then(one => [...one, first[1]!])));
 });
 
 /** A half of a two-unit character whose other half is missing: what a cut in the middle of one leaves behind (as in tests/contextual-draft.test.ts). */
@@ -180,4 +185,14 @@ test("RAC-2430: the tool output sent to the page is cut between whole characters
   const shown = codingRunForDisplay({ ...view, activity: view.activity.map((item, index) => index === 0 ? { ...item, output } : item) });
   assert.equal(shown.activity[0]!.output, "y".repeat(5999), "the shown output keeps 5999 whole characters and drops the half of 🙂");
   assert.equal(LONE_HALF.test(shown.activity[0]!.output ?? ""), false, "no half of a character in the shown output");
+});
+
+test("session totals distinguish a missing input from a reported or estimated zero", () => {
+  for (const input of ["reported", "estimated", "unknown"] as const) {
+    const usage = codingSessionUsage([{ tokens: { input: 0, output: 7 },
+      coverage: { input, output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } }]);
+    assert.deepEqual(usage.tokens, { input: 0, output: 7 });
+    assert.equal(usage.coverage.input, input);
+    assert.equal(usage.uncertain_rounds, input === "reported" ? 0 : 1);
+  }
 });

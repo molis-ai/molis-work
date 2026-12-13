@@ -428,7 +428,8 @@ export class PluginInputGraph implements PluginWiringApi {
     }
     const selected = this.selectedGroup(pluginId);
     const required = requiredPorts(manifest.ports, selected);
-    if (required.length === 0) {
+    const grouped = Boolean(manifest.ports?.input_groups?.length);
+    if (grouped && required.length === 0) {
       return {
         applicable: true,
         status: { status: "missing", missing: [] },
@@ -446,9 +447,11 @@ export class PluginInputGraph implements PluginWiringApi {
     const resolved = new Map<string, { scope: string | null; record: FixedVersionRecord }>();
     let unavailable: PluginUpstreamUnavailableReason | undefined;
 
-    for (const port of required) {
+    const checked = grouped ? required : inputs.map(input => input.port);
+    for (const port of checked) {
       const entry = resolvePortInput({ projectId: this.#projectId, manifest, port, repository: this.#repository, artifacts: this.#artifacts, systemSources: this.#systemSources });
       if (!entry.record) {
+        if (!required.includes(port)) continue;
         missing.push(port);
         unavailable ??= entry.reason;
         continue;
@@ -482,7 +485,7 @@ export class PluginInputGraph implements PluginWiringApi {
         applicable: true,
         status: {
           status: "inconsistent",
-          ports: required,
+          ports: [...resolved.keys()],
           message: "输入来自不同来源作用域，已停止投递",
         },
         inputs: {},
@@ -504,7 +507,7 @@ export class PluginInputGraph implements PluginWiringApi {
     }
     return {
       applicable: true,
-      status: { status: "ready", ports: required },
+      status: { status: "ready", ports: [...resolved.keys()] },
       inputs: delivered,
       signature: signatureParts.join("|"),
     };

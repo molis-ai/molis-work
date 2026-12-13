@@ -61,6 +61,16 @@ test("RAC-732 find answers each declared tool with the runnable file in the pinn
   assert.deepEqual(await f.find(), [{ tool_id: "alpha", executable: join(directory, "alpha-cli") }, { tool_id: "beta", executable: null }]);
 });
 
+test("a manifest can name a multilingual executable in a multilingual directory", async t => {
+  const directory = join(pinned(t), "文書");
+  mkdirSync(directory);
+  const executable = join(directory, "查看器");
+  writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
+  process.env[PATH_ENV] = directory;
+  const f = await started(t, localToolsProbe("toolsjp", { tools: [{ tool_id: "viewer", binaries: ["查看器"] }], directories: ["~/文書/bin"] }));
+  assert.deepEqual(await f.find(), [{ tool_id: "viewer", executable }]);
+});
+
 test("RAC-732 isExecutable answers yes or no for a path the person gave, and refuses what is not an absolute path or when the Manifest did not declare custom_executables", async t => {
   const directory = pinned(t, "mine");
   const f = await started(t);
@@ -144,4 +154,18 @@ test("RAC-735 discovering and checking an executable never runs it", async t => 
   assert.equal((await f.find()).find(entry => entry.tool_id === "alpha")?.executable, executable);
   assert.equal(await f.check(executable), true);
   assert.equal(existsSync(marker), false);
+});
+
+test("completed local tool lookups release the shared caller signal", async () => {
+  const { getEventListeners } = await import("node:events");
+  const { createPluginLocalToolsPort } = await import("../apps/local-host/dist/plugin-local-tools-service.js");
+  const port = createPluginLocalToolsPort();
+  const stop = new AbortController(), options = { signal: stop.signal };
+  const declaration = { tools: [{ tool_id: "absent", binaries: ["molis-fixture-absent-tool"] }] };
+  for (let i = 0; i < 12; i++) {
+    await port.find(declaration, options);
+    assert.equal(getEventListeners(options.signal, "abort").length, 0);
+  }
+  stop.abort();
+  await assert.rejects(port.find(declaration, options), { name: "AbortError" });
 });

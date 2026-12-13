@@ -6,6 +6,12 @@ export const DELEGATION_TOOLS = { start: "delegate-work", check: "check-delegate
 export const DELIVERY_TOOLS = { report: "report-delivery" } as const;
 export const MEMORY_TOOLS = { remember: "remember", list: "list-memories", forget: "forget-memory", erase: "erase-from-memory", propose: "suggest-memory" } as const;
 
+export const ACTION_EFFECTS = {
+  read: internalPrompt("system:agent-host", "tool.effect.read", "Read only"),
+  irreversible: internalPrompt("system:agent-host", "tool.effect.irreversible", "Irreversible change"),
+  change: internalPrompt("system:agent-host", "tool.effect.change", "Change"),
+} as const;
+
 export const CAPABILITY_FIELDS = {
   id: internalPrompt("system:agent-host", "tool.capability.id",
     "The exact capability id in the current catalog."),
@@ -173,4 +179,4 @@ export const GATEWAY_GUIDES = {
       "When it applies (situation, kind of work), so it is not used outside that."),
   },
 } as const;
-export const GATEWAY_PROMPTS = [...new Set([...Object.values(GATEWAY_GUIDES), FIXED_SUGGEST].flatMap(guide => Object.values(guide)))];
+export const GATEWAY_PROMPTS = [...new Set([...Object.values(GATEWAY_GUIDES), FIXED_SUGGEST, ACTION_EFFECTS].flatMap(guide => Object.values(guide)))];

@@ -1,4 +1,3 @@
-import { declaredPrompts } from "./agent-prompts.js";
 import { codingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,7 +5,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./continuation-ready.js";
@@ -83,7 +82,7 @@ export const until = async (what: string, check: () => Promise<boolean> | boolea
 };
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect: "read" | "local_write" = operation === "query" ? "read" : "local_write", permissions: string[] = []): ActionDefinition => ({
+const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect: "read" | "local_write" | "external_send" = operation === "query" ? "read" : "local_write", permissions: string[] = []): ActionDefinition => ({
   capability_id, operation, action: { title: `显示 · ${title}`, description: title, kind, effect, ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
     input_schema: { type: "object", properties: { job: { type: "string" } }, required: ["job"] },
     output_schema: { type: "object", properties: { state: { type: "string" } }, required: ["state"] } },
@@ -94,7 +93,7 @@ export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot",
   "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "xray", "yankee", "zulu"];
 
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
-  more: { readonly lookups?: number; readonly eagerToolSchemas?: number } = {}) {
+  more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send" } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
   // A writers round needs one authorized directory per write subtask, apart from the main one.
@@ -124,7 +123,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "p", storage_key: "memory:p" };
   const provider = { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin" as const, title: "Jobs" };
-  const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job"),
+  const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job", more.cancelEffect),
     // A judgment asks a model; it is declared a command, even one that only reads.
     judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "read"),
     // A query that only reads but asks a model for its answer: it declares model:invoke.
@@ -167,9 +166,13 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.
       workAuthority: async () => ({ actions: { client: await authority.actions!("prologue") } }) } });
   const adapter = await open();
-  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   t.after(async () => { await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); await rm(writer, { recursive: true, force: true }); });
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const home = await mkdtemp(join(tmpdir(), "molis-external-prompts-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const prompts = homePrompts(home);
+  prompts.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Coding", state: "enabled" }, prompts: codingPrompts });
+  const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const session = await adapter.createSession({ ...owner, directory, title: "Waits outside" });
   const start = async (task: string, extra: object = {}, roundMs = live ? 300_000 : 30_000) => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task, session_title: "Waits outside", ...extra } as never, authority);
@@ -194,11 +197,11 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
    */
   const wake = async (task: string, extra: object = {}, ms = 10_000) => {
     const ready = (await readyWithin(adapter.collaboration!, "p", ms)).filter(view => view.session_id === session.session_id);
-    const started = [];
+    const started: Awaited<ReturnType<typeof start>>[] = [];
     while (started.length < ready.length) started.push(await start(task, extra));
     return started;
   };
-  return { root, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
+  return { root, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
     writerWorkspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] };
 }
 

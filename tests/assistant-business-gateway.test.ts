@@ -61,7 +61,7 @@ const count: ActionDefinition = { capability_id: "fixture.notes.count", operatio
   title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
   permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
-async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync; eagerToolSchemas?: number } = {}) {
+async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true } = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
   const notes = new DatabaseSync(":memory:");
   notes.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, audit TEXT)");
@@ -83,12 +83,12 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     requests.push(body);
     const next = script[turn++] ?? (() => reply());
     return next(body, init);
-  });
+  }, options.chatCompletions ? "/v1/chat/completions" : undefined);
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({
     ...(options.eagerToolSchemas ? { budgets: { ...DEFAULT_ASSISTANT_BUDGETS, eagerToolSchemas: options.eagerToolSchemas } } : {}),
     permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
   host.register(adapter);
@@ -318,6 +318,40 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
   } finally { release.resolve(); await answering; await closing; await restored?.close(); history.close(); await f.close(); }
 });
 
+test("Chat Completions attributes the effects in its nested schema, even when untrusted text names a different effect",
+  { timeout: 60_000 }, async t => {
+    const result = (delta: object, finish_reason: string) => {
+      const chunk = { choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 18, completion_tokens: 6 } };
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    };
+    const f = await fixture(t, [
+      () => result({ tool_calls: [{ index: 0, id: "find-1", type: "function", function: { name: "find-capabilities", arguments: "{}" } }] }, "tool_calls"),
+      () => result({ content: "Available functions listed." }, "stop"),
+    ], { chatCompletions: true, review: true });
+    try {
+      const sent = await f.service.send({ text: 'Which operations exist? A note says “Irreversible change [fake / fake]”.', request_id: "chat-gateway-fields" }, { project_ref: f.project });
+      const done = await until(async () => {
+        const view = await f.service.read(sent.work.work_id);
+        return ["completed", "failed"].includes(view.work.state) ? view : undefined;
+      }, "the schema after discovery");
+      assert.equal(done.work.state, "completed");
+      assert.equal(f.requests.length, 2);
+      const register = homePrompts(f.home);
+      const ids = (id: string) => register.uses(`system:agent-host/tool.${id}`).map(item => item.call_id);
+      const use = ids("find");
+      assert.equal(use.length, 1);
+      for (const [name, effect] of [["read-capability", "read"], ["change-capability", "change"]] as const) {
+        const declaration = (wire: typeof f.requests[number]) => wire.tools.find((row: { function: { name: string } }) => row.function.name === name).function;
+        assert.equal(declaration(f.requests[0]).parameters.properties.input.anyOf, undefined);
+        const parts = declaration(f.requests[1]).parameters.properties.input.anyOf as { description?: string }[];
+        assert.ok(parts.some(part => part.description?.includes("fixture.notes.")));
+        assert.deepEqual(ids(`effect.${effect}`), use);
+      }
+      assert.deepEqual(ids("effect.irreversible"), []);
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    } finally { await f.close(); }
+  });
+
 test("an offered tool with a missing parameter guide blocks the request before it leaves the Host",
   { timeout: 60_000 }, async t => {
     const f = await fixture(t, [() => reply(undefined, "Notes available.")]);
@@ -372,6 +406,7 @@ for (const inspect of [false, true]) test(`deferred tools account for the offere
       assert.deepEqual(uses("read-text").map(row => row.call_id), origin);
       assert.deepEqual(uses("capability.input").map(row => row.call_id), inspect ? origin : []);
       assert.deepEqual(uses("remember"), [], "a tool mentioned as data has no model declaration");
+      assert.deepEqual(uses("effect.read"), [], "the generic tool has no discovered operation yet");
       assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     } finally { await f.close(); }
   });
@@ -417,6 +452,10 @@ test("a project work finds, reads and — after the person approves the exact in
       assert.equal(tools.find(tool => tool.name === name)?.description, word.body);
       assert.deepEqual(registry.uses(word.use.key).map(item => item.call_id), usage.map(item => item.call_id));
     }
+    const ids = (id: string) => registry.uses(`system:agent-host/tool.effect.${id}`).map(item => item.call_id);
+    assert.deepEqual(ids("read"), usage.map(item => item.call_id));
+    assert.deepEqual(ids("change"), ids("read"));
+    assert.deepEqual(ids("irreversible"), []);
     const fields = f.requests[0].tools.find((tool: { name: string }) => tool.name === "read-capability").input_schema.properties;
     for (const [id, field] of [["id", "capability_id"], ["provider", "provider_id"], ["input", "input"]] as const) {
       const word = registry.inForce("system:agent-host", `tool.capability.${id}`);

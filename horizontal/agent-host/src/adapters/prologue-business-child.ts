@@ -43,4 +43,5 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
   ensureStopGuard(deps.runtime, deps.state, ref.id);
   deps.state.stopGuards.set(ref.id, { writing: role.execution === "operate", business: true, reader: "work", task: "", materials: [],
     signal: parts.actionController.signal, runs: new Map() });
+  return tools.effects;
 }

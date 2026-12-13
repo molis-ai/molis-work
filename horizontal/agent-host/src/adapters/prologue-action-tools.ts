@@ -7,7 +7,7 @@ import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-a
 import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, actionDescription } from "./prologue-gateway-declared.js";
+import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -88,9 +88,11 @@ export function prologueActionTools(
   });
   const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
+  const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const name = agentActionToolName(reference, scope);
+    effects.set(name, actionEffect(view));
     const wrapped = view.action.input_schema.type !== "object";
     executors[name] = call => runActionTool(call, runSignal, async execution => {
       const held = reviews && !actionReads(view) ? reviews.forCall(call.callId, name, call.args) : undefined;
@@ -120,7 +122,7 @@ export function prologueActionTools(
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     await reviews.prepare(origin, name, args, view, input, actions!.client);
   };
-  return { pack, executors, names, scope, prepareReview, writes };
+  return { pack, executors, names, scope, prepareReview, writes, effects };
 }
 
 /**

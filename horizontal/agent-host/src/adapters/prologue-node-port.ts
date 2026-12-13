@@ -1,4 +1,4 @@
-import { prepareToolClauses } from "./prologue-tool-clauses.js";
+import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
@@ -560,6 +560,7 @@ async function continueSubagentAttempt(
   await restoreRole(child.character, role, child, business, delivery);
   const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
   prepareToolClauses(child.tools ?? [], dispatch?.select);
+  const labels = new Map<string, ActionLabels>();
   if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
   const { opening, directive } = childAttempt(input, dispatch);
   const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
@@ -572,15 +573,16 @@ async function continueSubagentAttempt(
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
+    const effects = await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
+    labels.set(child.session.id, effects);
     const stopGuard = state.stopGuards.get(child.session.id);
     if (stopGuard) stopGuard.task = opening.text;
   } else if (reader) {
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const continued = await deps.dispatchGuards.run({ ...control, bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent) }, () => runtime.subagents.continue({
+  const continued = await deps.dispatchGuards.run({ ...control, bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },

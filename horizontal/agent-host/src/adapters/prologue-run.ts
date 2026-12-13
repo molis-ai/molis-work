@@ -1,4 +1,4 @@
-import { prepareToolClauses } from "./prologue-tool-clauses.js";
+import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
@@ -303,7 +303,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
     ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
-  prepareToolClauses(tools, input.selectPrompt);
+  prepareToolClauses(tools, input.selectPrompt, parts.actionTools?.effects);
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
@@ -964,8 +964,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return () => { requireSynchronous(original?.()); assertDispatchCurrent(); };
     };
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
+    const labels = new Map<string, ActionLabels>();
+    if (actionTools) labels.set(input.session_id, actionTools.effects);
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
-      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs),
+      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
       [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));
@@ -1168,9 +1170,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       }
       if (!input.subagentGateway) throw agentErrors.role_not_declared("没有可用的业务子角色授权");
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
-      await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
+      const effects = await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
         assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
       }, reader);
+      labels.set(ref.id, effects);
     });
 
     await attachStartedRound(deps, input, { started, session, root, attemptIndex, actionController, surface, appliedPolicies, exactPermissions, work, mcp,

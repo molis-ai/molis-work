@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, str } from "../action-helpers.js";
+import { accessFailures, cursor, deliverMutation, str } from "../action-helpers.js";
 
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
@@ -49,7 +49,7 @@ const read = serviceAction("linear.task.read", {
   return { ...issue, comments: comments.nodes, next_cursor: comments.pageInfo.hasNextPage ? cursor.next(end) : null };
 });
 
-const send = { method: "POST", path: "/graphql", definite_failures: { ...authAndRateFailures, 400: "invalid", 403: "scope_required" } } as const;
+const send = { method: "POST", path: "/graphql", definite_failures: accessFailures } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
 

@@ -118,11 +118,11 @@ test("development and task actions reach the provider through the selected accou
     ], { ...pull, description: "Ready", comments: [{ id: 5, body: "Good" }], next_cursor: null });
     const content = { raw: "Thanks!" };
     const input = { ...repo, id: 3, content };
-    await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.scope_required" });
     await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest", input,
       { id: 6, content }, { id: 6 }, { method: "POST", body: { content } });
     bitbucket.replies.push(new Response(null, { status: 403 }));
     await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.forbidden" });
+    assert.deepEqual(bitbucket.calls, [{ method: "POST", url: "https://api.bitbucket.org" + path + "/3/comments", body: { content } }]);
   });
 
   await t.test("Vercel combines build events with a deployment and redeploys it", async context => {
@@ -210,9 +210,10 @@ test("development and task actions reach the provider through the selected accou
     const variables = { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } };
     const update = await linear.send("linear.task.update", "/graphql", "issues:create", variables,
       { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
-    for (const [status, code] of [[400, "service.invalid"], [403, "service.scope_required"]] as const) {
+    for (const [status, code] of [[400, "service.invalid"], [403, "service.forbidden"]] as const) {
       linear.replies.push(new Response(null, { status }));
       await assert.rejects(linear.invoke("linear.task.update", update), { code });
+      assert.deepEqual(linear.calls.splice(0), [{ method: "POST", url: "https://api.linear.app/graphql", body: update }]);
     }
   });
 

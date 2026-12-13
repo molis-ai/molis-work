@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_PACKAGE_FILES, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse, isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
+import { isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
@@ -20,7 +20,7 @@ import { dispatchRuntimePluginRoute } from "./plugin-route-operations.js";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
 import { captureRuntimeStageOwner, runtimeSideView } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
-import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebJson } from "./web-http.js";
+import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
@@ -334,8 +334,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       title: installedPluginWords(release).name, html: renderInstalledPluginBody(pluginId), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {
-    const refused = actionErrorResponse(error);
-    sendLocalWebJson(response, refused.status, refused.body);
+    sendLocalWebRefusal(response, error);
     return true;
   } finally {
     disconnected.dispose();

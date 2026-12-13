@@ -196,7 +196,8 @@ test("Web relations and rules use live action policy for writes and selected pag
     assert.equal((await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add", false)).status, 403);
     denied.add(goalsActions.relationAdd.capability_id);
     const blocked = await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add");
-    assert.equal(blocked.status, 403); assert.match(await blocked.text(), /Configuration disabled/);
+    // A page answers in its own words for the refusal (batch 127-4): the code is what the live policy returned.
+    assert.equal(blocked.status, 403); assert.equal((await blocked.json() as { code: string }).code, "actions.plugin_disabled");
     assert.deepEqual(await snapshot(), before);
     denied.clear();
     const added = await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add"); assert.equal(added.status, 200, await added.clone().text());
@@ -247,12 +248,12 @@ test("Web relations and rules use live action policy for writes and selected pag
     for (const path of ["/api/board/refresh", "/api/goals/parent/document"]) {
       const response = await fetch(prefix + path);
       assert.ok(response.status >= 400, `${goalsActions.stage.capability_id} ${path}: expected rejection, received ${response.status}`);
-      assert.match(await response.text(), /Configuration disabled/);
+      assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
     }
     const unavailable = await fetch(prefix + "/goals/parent");
     assert.equal(unavailable.status, 403, "an explicit Goal page forwards a denied stage's HTTP error (P1-D2)");
     const refusal = await unavailable.json() as { code: string; error: string };
-    assert.deepEqual({ code: refusal.code, error: refusal.error }, { code: "actions.plugin_disabled", error: "Configuration disabled" });
+    assert.equal(refusal.code, "actions.plugin_disabled");
     const projectShell = await fetch(prefix + "/");
     assert.equal(projectShell.status, 200, "the project shell still opens when a stage is disabled");
     const shell = await projectShell.text();

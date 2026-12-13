@@ -13,7 +13,7 @@ export function registerMemoryProjectDeletion(ports: {
   homeDirectory: string; backend: MemoryBackendPort; ledger: MemoryLedgerPort;
   alive(): boolean; executes(): boolean; ready(): Promise<void>; started?(): Promise<void>;
   projectExists?(projectId: string): Promise<boolean | null>;
-}): { deletingProject(): string | undefined } {
+}): { deletingProject(): string | undefined; dispose(): void } {
   const deleting = new AsyncLocalStorage<{ project: string; active: boolean }>();
   let runtimeHere = false;
   void ports.started?.().then(() => { runtimeHere = true; }).catch(() => undefined);
@@ -27,7 +27,7 @@ export function registerMemoryProjectDeletion(ports: {
       throw error;
     }
   };
-  projectDeletedHooksFor(ports.homeDirectory).register({ ...MEMORY_OWNER, alive: ports.alive,
+  const dispose = projectDeletedHooksFor(ports.homeDirectory).register({ ...MEMORY_OWNER, alive: ports.alive,
     check: () => executes() ? (runtimeExists() ? whileRuntimeIsOurs(() => ports.ready()) : undefined) : elsewhere.check?.(),
     clear: async (projectId, receipt) => {
       if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("项目删除回执不属于当前清理范围");
@@ -49,5 +49,5 @@ export function registerMemoryProjectDeletion(ports: {
         } finally { frame.active = false; }
       });
     } });
-  return { deletingProject: () => { const frame = deleting.getStore(); return frame?.active ? frame.project : undefined; } };
+  return { deletingProject: () => { const frame = deleting.getStore(); return frame?.active ? frame.project : undefined; }, dispose };
 }

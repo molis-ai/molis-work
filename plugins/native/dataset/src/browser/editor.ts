@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsForSave, mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { DatasetEditedCell } from "../contract.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
@@ -157,9 +157,12 @@ export function installEditor(page: DatasetPage): void {
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
         const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        const edited = editedIds(read, draft), cells = editedCells(read, draft);
+        const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
         const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, {
-          ...changed, columns: draft.columns, rows: draft.rows, read_version: read.version,
-          edited: editedIds(read, draft), edited_cells: editedCells(read, draft),
+          ...changed, read_version: read.version, edited, edited_cells: cells,
+          columns: itemsForSave(read.columns, draft.columns, touched),
+          rows: itemsForSave(read.rows, draft.rows, touched),
         });
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;

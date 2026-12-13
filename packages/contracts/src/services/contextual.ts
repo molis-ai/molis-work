@@ -244,7 +244,7 @@ export interface ContextualLayoutPlan {
   readonly emphasis: string | null;
   /** The rest, grouped by declared intent, groups in the order the judgment ranks them. */
   /** Groups by declared intent, then `whole` (整篇): the whole-object actions, last and never in `primary`. */
-  readonly more: readonly { readonly intent: FragmentIntent | "whole"; readonly title: string; readonly keys: readonly string[] }[];
+  readonly more: readonly { readonly intent: FragmentIntent | "whole"; readonly keys: readonly string[] }[];
   /** The Assistant takes part only when the judgment thinks it is worth it. */
   readonly assistant: null | { readonly form: Exclude<AssistantForm, "none">; readonly intent: FragmentIntent; readonly keys: readonly string[] };
   /** Every available action for this context, for “全部操作”; independent of any judgment. */

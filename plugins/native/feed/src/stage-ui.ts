@@ -1,3 +1,4 @@
+import { feedItemBody } from "./item-hydration.js";
 import { feedDisplayTitle } from "./display-title.js";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,7 +105,7 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
     kind: item.kind,
     title: item.title,
     summary: item.summary,
-    body: item.body,
+    body: feedItemBody(item),
     source_kind: item.source_kind,
     source_label: item.source_label,
     provider: item.provider,

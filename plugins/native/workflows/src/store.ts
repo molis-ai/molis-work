@@ -94,15 +94,16 @@ export class WorkflowsStore {
   /** One page of the list, latest change first; the cursor is the last row's (updated_at, workflow_id). */
   listPage(request: PageRequest): Page<WorkflowSummary> {
     const cursor = cursorKey(request), size = pageSize(request);
-    const rows = this.rows<WorkflowRow>(`SELECT * FROM workflows WHERE deleted = 0${cursor ? " AND (updated_at, workflow_id) < (?, ?)" : ""}
-      ORDER BY updated_at DESC, workflow_id DESC LIMIT ?`, [...cursor ?? [], size + 1]);
-    return finishPage(rows, size, row => [row.updated_at, row.workflow_id], row => this.summary(row));
-  }
-
-  private summary(row: WorkflowRow): WorkflowSummary {
-    const count = this.db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active, MAX(updated_at) AS last FROM instances WHERE workflow_id = ?", [row.workflow_id]);
-    return { ...fromWorkflowRow(row, this.partition), instance_count: Number(count?.total ?? 0), active_count: Number(count?.active ?? 0),
-      last_activity_at: typeof count?.last === "string" ? count.last : null };
+    type Row = WorkflowRow & { total: number; active: number; last: string | null };
+    const rows = this.rows<Row>(`WITH page AS (
+      SELECT * FROM workflows WHERE deleted = 0${cursor ? " AND (updated_at, workflow_id) < (?, ?)" : ""}
+      ORDER BY updated_at DESC, workflow_id DESC LIMIT ?)
+      SELECT page.*, COUNT(i.instance_id) AS total, SUM(CASE WHEN i.status = 'active' THEN 1 ELSE 0 END) AS active, MAX(i.updated_at) AS last
+      FROM page LEFT JOIN instances i ON i.workflow_id = page.workflow_id GROUP BY page.workflow_id
+      ORDER BY page.updated_at DESC, page.workflow_id DESC`, [...cursor ?? [], size + 1]);
+    return finishPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({
+      ...fromWorkflowRow(row, this.partition), instance_count: Number(row.total), active_count: Number(row.active), last_activity_at: row.last,
+    }));
   }
 
   get(workflowId: string): Workflow {
@@ -129,7 +130,7 @@ export class WorkflowsStore {
     return workflow;
   }
 
-  /** Every edit is saved in a local transaction; the last one saved stands (D6). */
+  /** The last save wins for each supplied field (D6). The action uses the prior revision for undo. */
   update(workflowId: string, patch: WorkflowUpdate & { chain?: WorkflowChain }): Workflow {
     const current = this.get(workflowId);
     const next: Workflow = {

@@ -20,6 +20,9 @@ export class FeedIngest {
     updated: boolean;
   } {
     const { db } = this.records;
+    const timestamp = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+    const createdAt = timestamp(input.source_created_at === undefined ? input.occurred_at : input.source_created_at);
+    const updatedAt = timestamp(input.source_updated_at === undefined ? input.occurred_at : input.source_updated_at);
     const provider = input.provider ?? feedSourceUiKind({ kind: input.source_kind });
     return db.transaction(() => {
       const existingRow = db.get(`
@@ -41,9 +44,9 @@ export class FeedIngest {
             UPDATE feed_items SET
               signal_id = ?, signal_revision = ?, kind = ?, title = ?, summary = ?, body = ?,
               source_kind = ?, source_label = ?, provider = ?, url = ?, priority = ?, tags_json = ?, author = ?,
-              revision = revision + 1, source_updated_at = ?, updated_at = ?
+              revision = revision + 1, source_created_at = COALESCE(source_created_at, ?), source_updated_at = COALESCE(?, source_updated_at), updated_at = ?
             WHERE item_id = ?
-          `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, input.occurred_at, at, existing.item_id);
+          `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, existing.item_id);
           this.records.appendEvent(
             input.project_id,
             existing.item_id,
@@ -85,7 +88,7 @@ export class FeedIngest {
           read_at, revision, source_created_at, source_updated_at,
           imported_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, 'inbox', NULL, 1, ?, ?, ?, ?)
-      `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, input.occurred_at, input.occurred_at, at, at);
+      `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, at);
       if (input.material) {
         this.upsertMaterial({
           ...input.material,

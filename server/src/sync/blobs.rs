@@ -356,7 +356,7 @@ pub(super) async fn handle(
     let result = match path {
         "/v1/blobs/reserve" => {
             fields(&value, &["namespace", "digest", "size"])?;
-            let namespace = string(&value, "namespace", 2500)?;
+            let namespace = string(&value, "namespace", super::policy::NAMESPACE_BYTES)?;
             reserve(
                 db,
                 space,
@@ -381,7 +381,7 @@ pub(super) async fn handle(
             } else {
                 None
             };
-            let namespace = string(&value, "namespace", 2500)?;
+            let namespace = string(&value, "namespace", super::policy::NAMESPACE_BYTES)?;
             complete(
                 db,
                 &bucket,

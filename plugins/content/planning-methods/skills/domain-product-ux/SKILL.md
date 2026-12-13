@@ -1,56 +1,56 @@
 ---
 name: domain-product-ux
-summary: "从用户目标和关键动线验证产品行为，再扩展完整体验。"
-description: "从用户目标和关键动线验证产品行为，再扩展完整体验。领域；适用于：产品设计、交互设计、体验优化。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「产品与 UX」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Verify behavior through the person’s goal and main journey, then complete the experience. Domain; for: Product design, Interaction design, Experience improvement. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Verify behavior through the person’s goal and main journey, then complete the experience. Domain; for: Product design, Interaction design, Experience improvement. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Product and UX” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 产品与 UX
+# Product and UX
 
-从用户目标和关键动线验证产品行为，再扩展完整体验。
+Verify behavior through the person's goal and main journey, then complete the experience.
 
-适用于：产品设计、交互设计、体验优化。
+For: Product design, Interaction design, Experience improvement.
 
-## 规划路径
+## Planning path
 
-1. 定义用户、时刻和现有阻力
-2. 设计核心动线和状态
-3. 制作真实高保真切片
-4. 补齐首次使用、异常和响应式体验
+1. Define the person, moment and current friction
+2. Design main journey and states
+3. Build a realistic high-fidelity slice
+4. Complete first use, failure and responsive cases
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| user_problem | 用户问题 | 用户此刻真正想完成什么？ |
-| core_flow | 核心动线 | 最短闭环怎样自然发生？ |
-| system_feedback | 状态与反馈 | 用户如何知道发生了什么并可干预？ |
-| edge_experience | 边界体验 | 首次、空、错、慢和恢复怎样处理？ |
+| user_problem | User need | What is the person trying to finish right now? |
+| core_flow | Main journey | What is the shortest natural complete path? |
+| system_feedback | State and feedback | How does the person know and intervene? |
+| edge_experience | Edge experiences | How do first use, empty, failed, slow and recovery states work? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| slice-after-flow | 高保真切片依赖明确的核心动线、关键状态和待验证风险。 | high-fidelity slice depends_on core flow and states |
-| scale-after-slice | 全面实现依赖一个真实高保真切片验证。 | full build depends_on validated slice |
+| slice-after-flow | A high-fidelity slice requires the main journey, key states and risks to test. | high-fidelity slice depends_on core flow and states |
+| scale-after-slice | Full implementation requires a tested realistic slice. | full build depends_on validated slice |
 
-## 完成证据
+## Completion evidence
 
-- 可见可操作的关键切片
-- 真实内容和关键状态
+- Visible, usable slice
+- Real content and key states
 
-## 收口检查
+## Closeout checks
 
-- 无需解释文案也能推进主任务
-- 信息层级和错误恢复清楚
+- The main job progresses without instructional copy
+- Hierarchy and recovery are clear
 
-## 常见误拆
+## Common mistakes
 
-- 通用 Dashboard 套模板
-- 只改样式不改动线
-- 靠大段文案解释交互
+- Using a generic dashboard
+- Restyling without improving the path
+- Explaining poor interaction with paragraphs
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

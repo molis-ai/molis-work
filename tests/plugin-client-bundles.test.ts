@@ -117,7 +117,8 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/git",
     script: GIT_CLIENT_FACTORY_SCRIPT,
     scriptHeader: /^\(host, git\) => \{/u,
-    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "<<<<<<<"],
+    // SLIM-15 exercises marker widths in the shipped editor in git-edit-staging-reviews.e2e.test.ts.
+    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-picks"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,

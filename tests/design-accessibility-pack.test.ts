@@ -28,7 +28,10 @@ const temporary = () => mkdtemp(join(tmpdir(), "molis-work-bundled-pack-"));
 test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test publisher key into a signed content package the Host's own reading takes", async () => {
   const out = await temporary();
   try {
-    const { file } = await packBundledContent(PACK, out);
+    const outputs = new Set<string>();
+    const { file } = await packBundledContent(PACK, out, outputs);
+    await assert.rejects(packBundledContent(PACK, out, outputs), { code: "plugin.package_invalid" });
+    assert.equal((await packBundledContent(PACK, out, new Set())).file, file);
     assert.equal(file, join(out, `${PLUGIN_ID}.json`), "named by its plugin id, as the Host's bundled folder wants");
     const bundle = parsePluginPackage(JSON.parse(await readFile(file, "utf8")));
     const { manifest, skills } = parseContentPackage(bundle.payload);

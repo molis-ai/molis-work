@@ -274,7 +274,10 @@ const outcomeOf = (promise: Promise<unknown>) => promise.then(() => "written" as
 const subjectOf = (item: ReturnType<typeof probe>, id: string) => ({ owner_plugin_uuid: item.id, subject_type: "goal_decision" as const, subject_id: id });
 const createdOf = (item: ReturnType<typeof probe>) => item.gate.value as { entry: AttentionOwnedEntry; created: boolean };
 /** The owner's row as the platform's read gives it, without the handling or project/owner envelope the read lays over it. */
-const ownedPart = ({ project_id: _project, owner_plugin_uuid: _owner, owner_status: _status, handling: _handling, ...entry }: PluginAttentionEntryRecord) => entry;
+const ownedPart = ({ project_id: _project, owner_plugin_uuid: _owner, owner_status: _status, handling: _handling, object_kind, ...entry }: PluginAttentionEntryRecord) => {
+  assert.equal(object_kind, "goal", "the platform projects the goal kind declared by the owner");
+  return entry;
+};
 const ownedWrite = (client: ReturnType<typeof pluginActions>["client"], item: ReturnType<typeof probe>, input: Omit<ProbeInput, "step">) =>
   client.invoke(caller(permissionsOf(item)).context, item.act, { ...input, step: "owned" });
 

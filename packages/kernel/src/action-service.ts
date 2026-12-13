@@ -70,7 +70,8 @@ function definitionForRegistration<Input, Output>(definition: ActionDefinition<I
 function declaredOnly(definition: { readonly action?: { readonly input_schema?: unknown } }, given: CallInput): unknown {
   const kept = withoutUndeclared(definition.action?.input_schema, given.value);
   const dropped = undeclaredFields(given.value, kept);
-  given.value = kept;
+  // The collection exit observes what was delivered, independent of any in-place changes by the handler.
+  given.value = structuredClone(kept);
   if (dropped.length) given.undeclared_fields = notedFields(dropped);
   return kept;
 }
@@ -679,7 +680,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       if ((reference && !sceneMatches(scene, reference)) || !this.sceneVisible(scene, context)) continue;
       for (const binding of await (tryNonBlockingCall(scene.handler.bindings, [context]) ?? scene.handler.bindings(context))) {
         if (!bindingBelongsTo(binding, scene, context)) continue;
-        if (judgment && actionKey(binding.function) !== actionKey(judgment)) continue;
+        if (judgment && (actionKey(binding.function) !== actionKey(judgment)
+          || judgment.provider_id !== undefined && binding.function.provider_id !== judgment.provider_id)) continue;
         if (matchesStageMetadata(context, scene, binding)) { result.push(await this.stageMetadataUsage(context, scene, binding)); continue; }
         // Read only after the first ordinary binding callback, using the original caller's current authority; reuse the caller's
         // same-pass snapshot only while the directory generation has not moved.

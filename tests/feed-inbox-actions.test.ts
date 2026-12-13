@@ -146,3 +146,30 @@ test("RAC-515: briefs give the names an entry is shown under, skip what is not t
     assert.deepEqual(await handlers(feed).briefs({}), { items: [], sources: [] });
   });
 });
+
+test("Feed uses the retained article, falls back to the preview and keeps an authored message", async () => {
+  await withFeed(async feed => {
+    const item = ingest(feed, "article");
+    const body = "原文".repeat(2000) + "尾段";
+    const read = (content: string | null, authored: string | null) => handlers(feed, {
+      hydrate: row => ({ ...row, body: authored, materials: [{ content, preview: "摘要", provenance: {} }] } as never),
+    }).material(item.item_id);
+    assert.equal((await read(body, null)).body, body);
+    assert.equal((await read(null, null)).body, "摘要");
+    assert.equal((await read(body, "作者原文")).body, "作者原文");
+  });
+});
+
+test("Feed sorts and filters source times by instant, including cursor ties", async () => {
+  await withFeed(async feed => {
+    const early = ingest(feed, "early", { occurredAt: "2026-10-15T11:00:00+08:00" });
+    const tie = [ingest(feed, "late", { occurredAt: "2026-10-15T05:00:00Z" }),
+      ingest(feed, "same", { occurredAt: "2026-10-15T14:00:00+09:00" })].map(item => item.item_id).sort();
+    const first = feed.reads.messagePage(DEMO_PROJECT_ID, { source_id: SOURCE_ID, limit: 1, offset: 0 });
+    assert.equal(first.items[0]!.item_id, tie[0]);
+    const next = feed.reads.messagePage(DEMO_PROJECT_ID, { source_id: SOURCE_ID, limit: 2, offset: 0, cursor: first.next_cursor });
+    assert.deepEqual(next.items.map(item => item.item_id), [tie[1], early.item_id]);
+    const since = feed.reads.page(DEMO_PROJECT_ID, { source_id: SOURCE_ID, limit: 3, offset: 0, since: "2026-10-15T12:00:00+08:00" });
+    assert.deepEqual(since.map(item => item.item_id), tie);
+  });
+});

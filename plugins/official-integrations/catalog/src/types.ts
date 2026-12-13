@@ -25,6 +25,8 @@ export interface CatalogHttp {
 interface CatalogEndpoint<T> {
   request(ctx: CatalogAuthContext): CatalogHttpRequest | Promise<CatalogHttpRequest>;
   read(json: unknown, ctx: CatalogAuthContext): T;
+  /** Return only the provider's continuation parameters. Requests stay on the declared service. */
+  nextPage?(json: unknown, headers: Headers): Record<string, string> | null;
 }
 
 export interface CatalogConnectorSpec {

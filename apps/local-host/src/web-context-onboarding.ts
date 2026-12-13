@@ -58,7 +58,11 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       const id = match[1]!;
       // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
       if (req.method === "POST" && match[2] === "files") json(res, 201, await door.invoke(as({ body: req }), actions.stageFile.definition, { journey: id, path: url.searchParams.get("path") }));
-      else if (req.method === "GET" && match[3]) { const text = await contextReferenceText(home, id, match[3]); json(res, 200, { text: text.slice(0, 200_000), chars: text.length }); }
+      else if (req.method === "GET" && match[3]) { const text = await contextReferenceText(home, id, match[3]); let shown = 0, end = 0, chars = 0;
+        for (const point of text) {
+          if (++chars <= 200_000) { end += point.length; shown++; }
+        }
+        json(res, 200, { text: text.slice(0, end), chars, shown }); }
       else if (req.method === "GET" && !match[2]) {
         // The plugins that declare they take a code folder, by name, only while this round has one to hand over (batch12-design §7.3).
         const journey = readContextJourney(home, id, url.searchParams.get("project") ?? undefined);

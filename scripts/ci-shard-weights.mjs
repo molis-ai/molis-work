@@ -13,8 +13,14 @@ import { securityList, macosList, LEGS, JOBS } from "./ci-test-selection.mjs";
 import { readPlan } from "./ci-product-subset/plan.mjs";
 
 const execFileAsync = promisify(execFile);
-/** The matrix of .github/workflows/full-suite.yml. */
-const FULL_SHARDS = 30;
+/** Use the regular matrix, not the single-runner only_files branch. Refuse an unfamiliar shape before writing weights. */
+function fullShardCount(root) {
+  const workflow = readFileSync(path.join(root, ".github/workflows/full-suite.yml"), "utf8");
+  const matrices = [...workflow.matchAll(/^ +shard: +\$\{\{ *fromJSON\(.*\|\| *'(\[[\d, ]+\])'\) *\}\} *\r?$/gm)];
+  const shards = matrices.length === 1 ? JSON.parse(matrices[0][1]) : [];
+  if (!shards.length || shards.some((number, index) => number !== index + 1)) throw new Error("cannot read the standard Full shard matrix in full-suite.yml");
+  return shards.length;
+}
 
 /** CIP-08: a bail retry can print an ordinary ok line; remove every file mentioned by a retry/failure anywhere in the log. */
 export function stableTimings(log) {
@@ -44,7 +50,7 @@ function reportPlans(root, table, macosTable) {
   const product = readPlan(root).entries;
   const macos = macosList(packageJson, all, (file) => readFileSync(path.join(root, file), "utf8")).map(marked);
   for (const [name, entries, count, jobs, browserJobs, separateBrowser, weights, timed = weights] of [
-    ["Security", security, LEGS.security, JOBS.security, 1, false, table], ["Product", product, LEGS.product, JOBS.product, 1, true, table], ["Full", full, FULL_SHARDS, 3, 1, false, table],
+    ["Security", security, LEGS.security, JOBS.security, 1, false, table], ["Product", product, LEGS.product, JOBS.product, 1, true, table], ["Full", full, fullShardCount(root), 3, 1, false, table],
     ["macOS", macos, LEGS.macos, JOBS.macos, JOBS.macos, false, { ...table, ...macosTable }, macosTable],
   ]) {
     const plan = planShards(entries, { count, jobs, browserJobs, separateBrowser, aloneOf: (entry) => entry.alone === true }, weights, (entry) => entry.file, (entry) => entry.browser);

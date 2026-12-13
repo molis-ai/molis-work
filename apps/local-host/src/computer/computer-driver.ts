@@ -569,13 +569,13 @@ export class ComputerDriver {
           // Some of the step's events may have landed already: Prologue settles it as needing reconciliation, never replays it.
           return refused("person-present", "用户动了鼠标或键盘，助理暂停；等用户交还后先重新观察。", error.partial !== false);
         case "window.changed": case "file.delivery_unavailable": return refused("outside-target", error.message, error.partial === true);
-        case "landing.covered": return refused("outside-target", `${error.message}；不点，先重新观察。`);
-        case "capture.password": case "field.password": case "field.none": return refused("outside-target", error.message);
-        case "presence.unavailable": return refused("screen-locked", error.message);
+        case "landing.covered": return refused("outside-target", `${error.message}；不点，先重新观察。`, error.partial);
+        case "capture.password": case "field.password": case "field.none": return refused("outside-target", error.message, error.partial);
+        case "presence.unavailable": return refused("screen-locked", error.message, error.partial);
         case "permission.input_monitoring": case "monitor.unavailable": case "helper.closed":
         case "permission.accessibility": case "permission.screen_recording": case "helper.crashed": case "computer.crashed": case "helper.timeout": case "computer.timeout":
         case "helper.unsupported": case "computer.unsupported": case "helper.missing": case "computer.missing": case "helper.start_failed": case "computer.start_failed": case "helper.restarting_too_often": case "computer.restarting_too_often":
-          return refused("driver-unavailable", error.message);
+          return refused("driver-unavailable", error.message, error.partial);
         default: return new Error(error.message);
       }
     }

@@ -48,6 +48,10 @@ export class ProjectService {
     return this.repository.projects.listPartitions();
   }
 
+  existingPartitionIds(ids: readonly string[]): ReadonlySet<string> {
+    return this.repository.projects.existingPartitionIds(ids);
+  }
+
   selections(): ProjectSelection[] {
     return this.list().map((project) => ({
       project_id: project.project_id,

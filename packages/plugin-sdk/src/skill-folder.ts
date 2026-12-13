@@ -79,6 +79,8 @@ export interface ContentPackageInput {
   summary_text?: PluginManifest["summary_text"];
   /** Declare the paths of the locale files accompanying the signing draft. */
   locales?: PluginLocalesDeclaration;
+  /** Locale JSON files keyed by the package-relative paths declared in ui.locales. */
+  localeFiles?: ReadonlyMap<string, Uint8Array>;
   publisher: PluginManifest["publisher"];
   /** `home`: installed for the person, not in a project (`runtime: { scope: "home" }`). */
   scope?: "home" | "project";
@@ -103,5 +105,7 @@ export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher"
     ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
     methods: input.skills.map(skill => skill.declaration),
     ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
-  return { manifest, files: input.skills.flatMap(skill => [...skill.files].map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") }))) };
+  const files = input.skills.flatMap(skill => [...skill.files]);
+  for (const entry of input.localeFiles ?? []) files.push(entry);
+  return { manifest, files: files.map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") })) };
 }

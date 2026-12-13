@@ -104,18 +104,31 @@ test("RAC-1016: holds a failed pull left behind are taken back: only this source
   assert.ok(f.evidence.has(kept));
 });
 
-test("RAC-494: a release that fails part way leaves the ledger as it was, so a hold is never missing for a body something points at", async t => {
+test("RAC-494: a partial disk failure leaves no dangling hold and the next collection retries after checking new holders", async t => {
   const f = fixture(t);
   const a = f.evidence.write("body a").contentRef, b = f.evidence.write("body b").contentRef;
   f.ledger.hold(holder("p1", "s1"), [a, b]);
-  const failing = { collect(input: { candidates: Iterable<string> }): never {
-    const [first] = input.candidates;
-    f.evidence.delete(first!);
-    throw new Error("disk went away");
+  const failing = { collect(input: Parameters<typeof f.evidence.collect>[0]) {
+    if ([...input.candidates].includes(b)) throw new Error("disk went away");
+    return f.evidence.collect(input);
   } };
   assert.throws(() => f.give(holder("p1", "s1"), "all", [a, b], failing), { message: "disk went away" });
-  assert.equal(f.rows().length, 2, "the source's holds are back: a body already deleted is held once too many, never once too few");
-  assert.deepEqual(f.give(holder("p1", "s1"), "all", [a, b]), { holds_released: 2, bodies_deleted: 1, bodies_kept: 0 }, "a retry finds one of them already gone");
+  assert.equal(f.rows().length, 0, "a completed release never comes back pointing at a deleted body");
+  assert.equal(f.evidence.has(a), false);
+  assert.equal(f.evidence.read(b), "body b");
+  f.ledger.hold(holder("p2", "s2"), [b]);
+  assert.deepEqual(f.give(holder("p1", "s1"), "all", [a, b]), { holds_released: 0, bodies_deleted: 0, bodies_kept: 1 });
+  assert.equal(f.evidence.read(b), "body b", "a new holder protects the pending body");
+  assert.throws(() => f.give(holder("p2", "s2"), "all", [b], { collect() { throw new Error("disk busy"); } }), /disk busy/);
+  assert.equal(f.evidence.has(b), true);
+  const c = f.evidence.write("independent").contentRef;
+  f.ledger.hold(holder("p3", "s3"), [c]);
+  assert.deepEqual(f.give(holder("p3", "s3"), "all", [c], failing),
+    { holds_released: 1, bodies_deleted: 1, bodies_kept: 0 });
+  assert.equal(f.evidence.has(b), true);
+  assert.equal(f.evidence.has(c), false);
+  assert.deepEqual(f.give(holder("p1", "s1"), "all", []), { holds_released: 0, bodies_deleted: 0, bodies_kept: 0 });
+  assert.equal(f.evidence.has(b), false, "a later pass retried the prior failure without disclosing that body");
 });
 
 // FI-C-06 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): a deletion gives a source's history back in bounded

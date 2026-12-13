@@ -100,7 +100,6 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       const link = this.normalizeLink(change.add, id, access);
       const duplicate = links.find(existing => existing.kind === link.kind && existing.subject.kind === link.subject.kind && existing.subject.id === link.subject.id);
       if (duplicate) throw todoErrors.invalid("已经关联过了");
-      if (links.length >= 50) throw invalid("一件待办最多关联 50 项");
       links.push(link);
       before = { link_removed: null };
       after = { link_added: link };
@@ -126,7 +125,6 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     const current = this.get(id, access);
     const at = this.now().toISOString();
     const [added] = normalizeSources([source], access, at);
-    if (current.sources.length >= 50) throw invalid("一件待办最多记 50 个来源");
     const next: TodoItem = { ...current, sources: [...current.sources, added!], updated_at: at, revision: current.revision + 1 };
     const changeId = crypto.randomUUID();
     this.transaction(() => {

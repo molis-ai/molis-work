@@ -21,7 +21,7 @@ export function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => v
   };
 }
 
-/** These surfaces use all matches (review counts, due reminders and link choices). Follow the owner's cursor on each read. */
+/** These surfaces use all matches (review counts and due reminders). Follow the owner's cursor on each read. */
 export async function readTodoPages<T>(request: TodoRequest, path: string, signal?: AbortSignal): Promise<T[]> {
   const items: T[] = [];
   let cursor: string | null = null;

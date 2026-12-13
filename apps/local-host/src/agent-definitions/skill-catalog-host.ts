@@ -141,7 +141,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       for (const declaration of manifest.methods ?? []) {
         const body = pack.bodies.find(item => item.entry_id === declaration.skill_id);
         const ready: SkillAvailability = body ? { available: true } : { available: false, reason: "resource_invalid" };
-        result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body ? agentBodyIn(body, caller.locale) : "",
+        result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body?.body ?? "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
           default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },

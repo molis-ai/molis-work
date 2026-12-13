@@ -1,3 +1,4 @@
+import { ASSISTANT_USAGE_FORMAT } from "./assistant-usage-format.js";
 import { renderObjectRow, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * Settings › 诊断 › “助理与执行服务”: the execution runtime's own account of its assembly, and the Assistant's latest
@@ -136,10 +137,11 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
       + (material.object ? globalThis.t.text("common.punctuation.clause-separator") + material.object.kind + ":" + material.object.id + (material.object.version !== undefined && material.object.version !== null ? "@" + material.object.version : "") : "")
       + (material.capability ? globalThis.t.text("common.punctuation.clause-separator") + material.capability.capability_id : "") + (material.method ? globalThis.t.text("common.punctuation.clause-separator") + (material.method.kind === "skill" ? material.method.ref.skill_id + " v" + material.method.ref.version : material.method.method_id) : "") }))) })));
     if (round.usage) {
-      const input = globalThis.format.number(round.usage.input), output = globalThis.format.number(round.usage.output);
-      item.append(line(round.usage.cached_input
-        ? globalThis.t.text("workbench.settings-agent-diagnostics.usage-cached", { input, output, cached: globalThis.format.number(round.usage.cached_input) })
-        : globalThis.t.text("workbench.settings-agent-diagnostics.usage", { input, output })));
+      ${ASSISTANT_USAGE_FORMAT}
+      const value = field => marked(round.usage[field], round.usage.coverage[field]);
+      item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.usage-cached", {
+        input: value("input"), output: value("output"), cached: value("cached_input"),
+      })));
     }
     if (round.failures.length) {
       const failures = el("ul", "prompt-diagnostics-issues");

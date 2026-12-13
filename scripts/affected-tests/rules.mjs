@@ -148,6 +148,8 @@ export const TRANSLATOR_CALL = /(?:^|[^\w$])L\s*\(|\bthis\.t\s*\(|\b(?:p|primiti
 export const CHINESE_LITERAL = /(["'`])[^"'`\n]*\p{Script=Han}[^"'`\n]*\1/u;
 /** Where a translation key lives: a dictionary file. */
 export const DICTIONARY_FILE = /(?:^|\/)i18n\/|(?:^|\/)(?:[\w-]+-)?en\.ts$/;
+/** Includes the workbench's catalog/ and scene/ subpacks as well as each provider's own locales/. */
+export const LOCALE_JSON_FILE = /\/locales\/(?:[^/]+\/)*[^/]+\.json$/u;
 export const PRODUCT_SOURCE = /^(?:apps|horizontal|modules|packages|plugins|server|tooling)\/.*\.(?:ts|mts)$/;
 export const I18N_TEST = "tests/i18n.test.ts";
 

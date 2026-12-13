@@ -155,7 +155,12 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       });
     });
   }
-  const loadArtifactClone = async (surface, itemId) => {
+  document.addEventListener("molis-work:refresh-artifact-pane", event => {
+    const detail = event.target, surface = detail.closest?.("[data-pane-clone]");
+    const path = detail.dataset.artifactFragmentPath;
+    if (surface && path && detail === surface.querySelector("[data-artifact-detail]")) void loadArtifactClone(surface, path, true);
+  });
+  const loadArtifactClone = async (surface, itemId, refresh = false) => {
     const routeFn = typeof host.route === "function" ? host.route : (p) => p;
     const base = routeFn("/artifacts");
     const raw = itemId || base;
@@ -163,7 +168,8 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     const detail = surface.querySelector("[data-artifact-detail]");
     const directory = surface.querySelector("[data-artifact-directory]");
     if (!detail || !directory) return;
-    if (detail.dataset.artifactFragmentPath === path) return;
+    if (!refresh && detail.dataset.artifactFragmentPath === path) return;
+    delete detail.dataset.artifactFragmentPath;
     artifactCloneRequests.get(surface)?.abort();
     const controller = new AbortController();
     artifactCloneRequests.set(surface, controller);

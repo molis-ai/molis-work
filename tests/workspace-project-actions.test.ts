@@ -198,14 +198,16 @@ test("project directories are project settings: they refuse folders the project 
     // P1-06 (#2807): stale expected_revision with a new request_id succeeds (LWW), while reusing the same request_id with different input still conflicts (409).
     assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, request_id: "stale" })).status, 200);
     assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, runtime_id: null })).status, 409);
-    const gone = await picked({ runtime_id: "gone-engine" });
-    assert.equal(gone.selected, "gone-engine");
-    assert.match(gone.problem ?? "", /gone-engine.*项目设置/);
-    assert.equal((await picked()).selected, "gone-engine");
-    // A revised picker can replace the stored offline runtime using the version it actually displayed.
-    assert.equal((await picked({ ...choice, expected_revision: gone.revision, request_id: "replace-offline" })).selected, choice.runtime_id);
-    assert.equal((await call("/api/project-settings/runtime", "POST", { runtime_id: 5 })).status, 400);
-    assert.deepEqual([(await picked({ runtime_id: null })).selected, (await picked()).problem], [null, null]);
+    const unversioned = { runtime_id: choice.runtime_id, request_id: "without-baseline" };
+    const result = await picked(unversioned);
+    assert.equal(result.selected, choice.runtime_id);
+    assert.deepEqual(await picked(unversioned), result);
+    for (const invalid of [{ runtime_id: "gone-engine" }, { runtime_id: "gone-engine", request_id: "offline" },
+      { runtime_id: 5 }, { runtime_id: null }]) {
+      assert.equal((await call("/api/project-settings/runtime", "POST", invalid)).status, 400);
+      assert.deepEqual(await picked(), result);
+    }
+    assert.deepEqual([(await picked({ runtime_id: null, request_id: "reset" })).selected, (await picked()).problem], [null, null]);
     // The capability library lists them for the person who may run them, like any other action.
     const library = await (await fetch(`${origin}/settings/library?project=${encodeURIComponent(project.project_id)}`)).text();
     for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径", "选择项目运行时"]) assert.ok(library.includes(title), `${title} is in the library`);

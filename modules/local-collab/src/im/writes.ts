@@ -11,10 +11,11 @@ import { messageBody } from "./subjects.js";
 export class ImWrites {
   constructor(private readonly db: ImDatabase, private readonly reads: ImReads, private readonly events: ImEvents) {}
 
-  markRead(roomId: string, memberId: string, messageId: string): ImReadState {
+  markRead(roomId: string, memberId: string, messageId: string, unchanged: () => void): ImReadState {
     const message = this.reads.message(roomId,messageId);
-    this.db.prepare(`INSERT INTO im_read_positions VALUES (?,?,?,?) ON CONFLICT(member_id,room_id,target)
-      DO UPDATE SET sequence=MAX(sequence,excluded.sequence)`).run(memberId,roomId,message.thread_id ?? '',message.sequence);
+    const changed = this.db.prepare(`INSERT INTO im_read_positions VALUES (?,?,?,?) ON CONFLICT(member_id,room_id,target)
+      DO UPDATE SET sequence=excluded.sequence WHERE excluded.sequence > im_read_positions.sequence`).run(memberId,roomId,message.thread_id ?? '',message.sequence);
+    if (!changed.changes) unchanged();
     return this.reads.readPositions(roomId,memberId);
   }
 
@@ -25,7 +26,7 @@ export class ImWrites {
     for (const room of rooms) this.event(room.room_id, "member", memberId);
   }
 
-  mutate<T>(session: ImSession, pathname: string, body: Record<string, unknown>, operation: () => T, authorize?: () => void): T {
+  mutate<T>(session: ImSession, pathname: string, body: Record<string, unknown>, operation: (unchanged: () => void) => T, authorize?: () => void): T {
     const key = clientId(body.client_id);
     const fingerprint = hash(`${pathname}\n${JSON.stringify(Object.fromEntries(Object.entries(body).sort(([a], [b]) => compareCodeUnits(a, b))))}`);
     const previousMemberId = session.member_id;
@@ -43,7 +44,9 @@ export class ImWrites {
           if (prior.fingerprint !== fingerprint) throw new ImError("im.client_id_conflict", "这个提交标识已用于另一项操作，请保留原消息并刷新", 409);
           return { result: JSON.parse(prior.result_json) as T, replayed: true };
         }
-        const result = operation();
+        let unchanged = false;
+        const result = operation(() => { unchanged = true; });
+        if (unchanged) return { result, replayed: true };
         this.db.prepare("INSERT INTO im_receipts(session_id, client_id, fingerprint, result_json) VALUES (?, ?, ?, ?)")
           .run(session.id, key, fingerprint, JSON.stringify(result));
         return { result, replayed: false };

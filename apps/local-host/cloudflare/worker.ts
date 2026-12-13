@@ -163,7 +163,7 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         if (service === "clickup") { delete body.grant_type; delete body.redirect_uri; }
         const response = await fetchImpl(refreshing && provider.refresh ? provider.refresh : provider.token, {
           method: "POST", headers: upstreamHeaders, body: provider.format === "json" ? JSON.stringify(body) : new URLSearchParams(body).toString(),
-          redirect: "error", signal: AbortSignal.timeout(25_000),
+          redirect: "error", signal: request.signal,
         });
         const result = object(await response.json());
         if (!response.ok || result.error || result.ok === false || (typeof result.code === "number" && result.code !== 0) || !text(result.access_token)) return json({ error: "provider_rejected", message: "授权服务拒绝请求，请重新登录。" }, 400);

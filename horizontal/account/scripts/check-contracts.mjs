@@ -14,6 +14,15 @@ const typeOf = schema => {
   if ("const" in schema) return JSON.stringify(schema.const);
   if (schema.enum) return schema.enum.map(value => JSON.stringify(value)).join(" | ");
   if (schema.oneOf || (schema.anyOf && !schema.type)) return (schema.oneOf ?? schema.anyOf).map(value => `(${typeOf(value)})`).join(" | ");
+  if (schema.type === "object" && schema.anyOf) {
+    const { anyOf, ...shared } = schema;
+    const choices = anyOf.map(branch => {
+      assert.deepEqual(Object.keys(branch), ["required"], "Unsupported object anyOf clause");
+      return typeOf({ type: "object", required: branch.required,
+        properties: Object.fromEntries(branch.required.map(key => [key, shared.properties[key]])) });
+    });
+    return typeOf(shared) + " & (" + choices.join(" | ") + ")";
+  }
   if (schema.type === "object") return "{ " + Object.entries(schema.properties ?? {}).map(([key, value]) =>
     `readonly ${key}${(schema.required ?? []).includes(key) ? "" : "?"}: ${typeOf(value)}`).join("; ") + " }";
   if (schema.type === "array") return `ReadonlyArray<${typeOf(schema.items)}>`;

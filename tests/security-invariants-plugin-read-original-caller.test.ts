@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertPluginReadCurrent, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
@@ -129,6 +131,32 @@ test("BCC-10 S-plugin-read-original-caller a read the call already passed answer
   assert.equal(probe.reads(), 1, "the read after the revoke must not reach SQLite");
   assert.equal(settled.result, undefined);
   assert.equal(code(settled.error), "mcp.action_revoked");
+});
+
+test("BL-read-check-generation a project membership change invalidates the same invocation before its next synchronous read", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t);
+  const plugin_id = builtinPluginUuid("pages");
+  const { project_id } = await home.createProject("Read visibility", [plugin_id]);
+  await home.withCatalog({ homeDirectory: home.home }, catalog => {
+    const instance = { install_id: "project-read", installation_generation: "generation-1" };
+    const caller: ActionExecutionContext = {
+      actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+      project_id, permissions: ["bl943:read"], beforeEffect: async () => {},
+      assert_authority_current() {
+        if (!catalog.projectPluginMembership(project_id).plugins.includes(plugin_id))
+          throw new ActionError("actions.plugin_disabled", "Plugin no longer in this project");
+      },
+    };
+    runInPluginAction({ ...instance, definition: origin, caller }, () => {
+      assertPluginReadCurrent(instance);
+      // No await here. A later turn would recheck even if the membership writer never invalidated the first read.
+      const removed = catalog.setProjectPlugin(project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id, enabled: false });
+      assert.ok(!removed.plugins.includes(plugin_id));
+      assert.throws(() => assertPluginReadCurrent(instance), { code: "actions.plugin_disabled" });
+      catalog.setProjectPlugin(project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id, enabled: true });
+      assertPluginReadCurrent(instance);
+    });
+  });
 });
 
 test("BCC-10 S-plugin-read-original-caller the project journal read asks the original caller too", { timeout: 60_000 }, async t => {

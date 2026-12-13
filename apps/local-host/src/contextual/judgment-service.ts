@@ -36,7 +36,7 @@ export interface ContextualJudgmentPorts<Caller> {
    * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Absent means the kernel's default wording.
    */
   readonly wording?: { revision(): string; text(): { words: JudgmentWording; recordUse(): void } };
-  /** Active framing locale (`"zh"` / `"en"`). Absent keeps the default Chinese framing. */
+  /** Reply locale. A change also invalidates judgments with localized candidate descriptions. */
   locale?(): string | undefined;
   now?(): number;
   /** Upper bound for one judgment; the bar never waits on it (spec §8). */
@@ -93,7 +93,7 @@ function raceSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 export function createContextualJudgmentService<Caller>(ports: ContextualJudgmentPorts<Caller>): ContextualJudgmentService<Caller> {
   const pending = new Map<string, AbortController>();
-  const cache = new Map<string, { judgment: ContextualJudgment; candidates: readonly ContextualCandidate[]; digest: string; screened: readonly string[]; wording: string }>();
+  const cache = new Map<string, { judgment: ContextualJudgment; options: string; digest: string; screened: readonly string[]; wording: string }>();
   const now = ports.now ?? Date.now;
 
   const respond = (request: ContextualJudgeRequest, candidates: readonly ContextualCandidate[], judgment: ContextualJudgment | null,
@@ -187,7 +187,9 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const wording = `${ports.wording?.revision() ?? ""}\u0000${locale ?? ""}`;
         const key = cacheKey(request, caller, personal);
         const cached = cache.get(key);
-        if (cached && cached.wording === wording && JSON.stringify(cached.candidates.map(item => [item.key, item.available])) === JSON.stringify(candidates.map(item => [item.key, item.available]))) {
+        // A provider can edit a title or recommendation without changing the option’s identity.
+        const options = JSON.stringify(candidates.map(item => [item.key, item.available, item.scope, item.origin, item.intent, item.title, item.provider_title, item.hint]));
+        if (cached && cached.wording === wording && cached.options === options) {
           return respond(request, candidates, cached.judgment, { digest: cached.digest, screened: cached.screened });
         }
         if (!ports.evaluate || ports.configured?.() === false) return respond(request, candidates, null, { digest: null, screened: [], fallback: "unconfigured" });
@@ -205,7 +207,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         }
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 
-        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, ...(locale ? { locale } : {}) });
+        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal });
         const cleaned = ports.screen ? ports.screen(state.text) : { text: state.text, notes: [] };
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
@@ -214,7 +216,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         let evaluation: ContextualEvaluation;
         try {
           const prepared = ports.wording?.text();
-          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared?.words, locale),
+          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared?.words),
             signal, recordUse: prepared?.recordUse ?? (() => {}) });
         } catch {
           const fallback: Fallback = controller.signal.aborted ? "aborted" : signal.aborted ? "timeout" : "failed";
@@ -223,7 +225,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (controller.signal.aborted) return respond(request, candidates, null, { digest, screened, fallback: "aborted" });
         const judgment = readContextualJudgment(evaluation.body, candidates, evaluation.basis, now() - started, evaluation.model);
         if (!Object.keys(judgment.next).length) return respond(request, candidates, null, { digest, screened, fallback: "failed" });
-        cache.set(key, { judgment, candidates, digest, screened, wording });
+        cache.set(key, { judgment, options, digest, screened, wording });
         while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
         return respond(request, candidates, judgment, { digest, screened });
       } finally {

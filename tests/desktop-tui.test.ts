@@ -442,6 +442,9 @@ test("nvm major-version aliases resolve to an installed Node bin", () => {
 
   assert.equal(resolveNvmBinDirectory(nvmDir), join(nvmDir, "versions", "node", "v24.14.0", "bin"));
 
+  writeFileSync(join(nvmDir, "alias", "default"), "hop0");
+  for (let i = 0; i < 10; i++) writeFileSync(join(nvmDir, "alias", "hop" + i), i === 9 ? "lts/krypton" : "hop" + (i + 1));
+  assert.equal(resolveNvmBinDirectory(nvmDir), join(nvmDir, "versions", "node", "v24.9.0", "bin"));
   writeFileSync(join(nvmDir, "alias", "default"), "lts/krypton\n");
   assert.equal(resolveNvmBinDirectory(nvmDir), join(nvmDir, "versions", "node", "v24.9.0", "bin"));
 });

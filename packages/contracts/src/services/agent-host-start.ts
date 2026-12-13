@@ -322,6 +322,7 @@ interface AgentFrozenStartFields {
   character?: AgentFrozenCharacter;
   role_id: string;
   execution: AgentRoleExecution;
+  provider_id?: string;
   model_id: string;
   /** Host-frozen context selection policy, absent when not wired for this runtime. */
   compaction?: { prompt_id: string; hash: string; above_tokens: number };

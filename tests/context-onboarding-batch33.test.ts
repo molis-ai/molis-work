@@ -51,6 +51,7 @@ interface JourneyStateView {
   project_id: string;
   /** Where the summary document opens, in the plugin that keeps documents (contract-design §2.5); before batch 44 a Pages document id. */
   summary_open: { surface: string; id: string } | null;
+  take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number };
   sources: JourneySourceView[];
   summary: { title: string; body: string; references: JourneyRefView[] } | null;
   stale_summary?: { title: string; body: string } | null;
@@ -375,6 +376,9 @@ test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Codi
   assert.equal(adopted.phase, "complete");
   assert.ok(adopted.project_id);
   assert.ok(adopted.summary_open?.id);
+  const sessionId = adopted.take_result?.open?.item_id;
+  assert.ok(sessionId, "Coding received the handoff and opened a session");
+  assert.deepEqual([adopted.take_result?.materials, adopted.take_result?.of], [3, 3]);
 
   // ONB-45, C10: repeating adopt (lost receipt / duplicate submit) reconciles existing project & documents without creating duplicates!
   const replayed = await served.web.post<JourneyStateView>(`/api/onboarding/context/${id}/adopt`, {
@@ -384,6 +388,8 @@ test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Codi
   });
   assert.equal(replayed.project_id, adopted.project_id);
   assert.deepEqual(replayed.summary_open, adopted.summary_open);
+  assert.equal(replayed.take_result?.open?.item_id, sessionId);
+  assert.deepEqual([replayed.take_result?.materials, replayed.take_result?.of], [3, 3]);
 
   const store = openPagesStore(dir, adopted.project_id);
   try {

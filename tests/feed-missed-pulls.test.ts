@@ -14,7 +14,7 @@ const MINUTE = 60_000;
  * User 12-06 §5.3 ("错过的定时任务不补"): Feed's scheduled pulls missed while off or asleep are never caught up,
  * never queued into a 7-day missed list, and advance straight to the next future interval.
  */
-function harness(t: TestContext) {
+function harness(t: TestContext, outcome?: "failed" | "reconciliation_required" | "completed") {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-missed-"));
   const databasePath = join(directory, "molis-work.sqlite");
   seedDemoBoard(databasePath);
@@ -24,6 +24,7 @@ function harness(t: TestContext) {
     service: createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => clock.now),
     scheduler: createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (source, key) => {
       pulls.push(`${source.source_id}:${key}`);
+      if (outcome) return { source, run: { phase: "terminal", outcome, error_code: null } } as never;
     }, () => clock.now),
   });
   let current = open();
@@ -68,4 +69,14 @@ test("User 12-06 §5.3 missed Feed pulls past grace are skipped and advance to t
   assert.deepEqual(onTime, { due: 1, completed: 1, failed: 0, skipped: 0 });
   assert.equal(h.pulls.length, 1);
   assert.equal(h.next(sourceId), "2026-11-10T10:30:00.000Z");
+});
+
+test("a resolved pull still counts as a failure if its receipt reports failure or pending reconciliation", async t => {
+  for (const outcome of ["failed", "reconciliation_required", "completed"] as const) {
+    const h = harness(t, outcome), id = h.source();
+    h.clock.now = new Date("2026-11-10T09:15:00Z");
+    const completed = Number(outcome === "completed");
+    assert.deepEqual(await h.tick(), { due: 1, completed, failed: 1 - completed, skipped: 0 });
+    assert.equal(h.next(id), "2026-11-10T09:30:00.000Z");
+  }
 });

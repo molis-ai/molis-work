@@ -1,3 +1,5 @@
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { noticeFields } from "./model-data.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -9,8 +11,10 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 export interface CodingRound {
   /** What this round was asked, before Coding added the digest of earlier rounds or the files named with @. */
   readonly request: string;
+  readonly request_material_notice_offsets?: readonly number[];
   /** The person's task this round serves: its own request, or the one a continuation, a nudge or a plan carries on. */
   readonly origin_task: string;
+  readonly origin_material_notice_offsets?: readonly number[];
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
   /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */
@@ -57,3 +61,8 @@ export const roundRequest = (run: RoundRun): string => run.round?.request ?? ope
 
 /** The person's task the round serves (a continuation's original task, not its own wording). */
 export const roundTask = (run: RoundRun): string => run.round?.origin_task ?? roundRequest(run);
+
+/** Preserve the original coordinates when the next round carries a request or quotes an earlier one. */
+export const roundTaskText = (run: RoundRun): MaterialText => ({
+  text: roundTask(run), ...noticeFields(run.round?.origin_material_notice_offsets),
+});

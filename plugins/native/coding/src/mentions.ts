@@ -1,5 +1,6 @@
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { codingData } from "./model-data.js";
+import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { codingData, taskFields, type CodingTask } from "./model-data.js";
 import { symbolMentionNames } from "./symbol-mention.js";
 import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
 import { workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -62,10 +63,12 @@ type ReadSymbols = (path: readonly string[]) => Promise<WorkspaceSymbols>;
  * The task with each mentioned file's content attached, as it is now. Only readable text is attached. A mentioned
  * folder attaches its listing (one level, sub-folders marked with "/"), which is what the model needs to go on reading.
  */
-export async function attachMentions(read: ReadFile, workspaceId: string, task: string, readSymbols: ReadSymbols,
-  request = task, signal?: AbortSignal): Promise<{ task: string; attached: string[] }> {
-  const paths = mentionedPaths(request);
-  if (!paths.length) return { task, attached: [] };
+export async function attachMentions(read: ReadFile, workspaceId: string, task: string | MaterialText, readSymbols: ReadSymbols,
+  request?: string, signal?: AbortSignal): Promise<CodingTask & { attached: string[] }> {
+  const base = typeof task === "string" ? { text: task } : task;
+  // Only the original request can name a file. The data following it may contain other people's @references.
+  const paths = mentionedPaths(request ?? base.text.slice(0, base.material_notice_offsets?.[0]));
+  if (!paths.length) return { ...taskFields(base), attached: [] };
   const parts: object[] = [], attached: string[] = [];
   let budget = TOTAL;
   for (const mention of paths) {
@@ -123,6 +126,6 @@ export async function attachMentions(read: ReadFile, workspaceId: string, task: 
     parts.push({ path, text: body, omitted: result.text.length - body.length, total_lines: result.text.split("\n").length });
   }
   signal?.throwIfAborted();
-  if (!parts.length) return { task, attached: [] };
-  return { task: task + MENTIONS_MARKER + codingData("workspace_mentions", parts), attached };
+  if (!parts.length) return { ...taskFields(base), attached: [] };
+  return { ...taskFields(joinMaterialText(base, MENTIONS_MARKER, codingData("workspace_mentions", parts))), attached };
 }

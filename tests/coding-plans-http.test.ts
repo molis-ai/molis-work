@@ -209,6 +209,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request("", "PATCH", { draft: "未发送的独立要求",expected_input_revision:0 })).status,200);
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
     assert.deepEqual(starts[0].budget, {max_turns:60});assert.equal(starts[0].task, "检查并修复边界");assert.equal(starts[0].role_id, "builder");
+    assert.deepEqual(starts[0].text_materials![0].material_notice_offsets, [0]);
     const pinned = requestData(starts[0].text_materials![0].text, "confirmed_plan");
     assert.equal(pinned.grants_permissions, false);
     assert.equal(pinned.steps_verified, false);
@@ -228,6 +229,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start({...parallel,writer_assignments:[]})).status,400);assert.equal(starts.length,1);
     response = await start(parallel);assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 2);
     assert.equal(starts[1].role_id,"writers");assert.equal(starts[1].subagent_workspaces?.[0]?.directory.canonical_path,home+"-other");
+    assert.deepEqual(starts[1].material_notice_offsets, ["检查并修复边界\n\n".length]);
     assert.ok(starts[1].task.startsWith("检查并修复边界"));assert.ok(starts[1].task.includes(parallel.writer_assignments[0].task));
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
     assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");

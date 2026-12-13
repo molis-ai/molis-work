@@ -1,10 +1,11 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingData } from "./model-data.js";
+import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { codingData, taskFields, type CodingTask } from "./model-data.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentCommandOutput, AgentReviewReceipt, AgentReviewRequest, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLeafSteps } from "./recovery-parts.js";
 import { codingLocalFailure } from "./words.js";
-import { roundTask, type CodingRunView } from "./rounds.js";
+import { roundTaskText, type CodingRunView } from "./rounds.js";
 
 /**
  * Continuing an unfinished round from where it stopped.
@@ -54,14 +55,14 @@ export const MENTIONS_MARKER = "\n\n[workspace_mentions]\n";
 
 /** A live parent gets only the Host's verified assignment. The historical opening remains display-only. */
 type RetryChild = Pick<AgentSubagentView, "subagent_id" | "role_id" | "continuation_task" | "error"> & { state: string };
-export function codingRetryRequest(child: RetryChild): string {
+export function codingRetryRequest(child: RetryChild): MaterialText {
   return codingData("retry_subagent", {
     subagent_id: child.subagent_id, role_id: child.role_id, state: child.state, error: child.error,
     task: child.continuation_task?.status === "available" ? child.continuation_task.text : null,
   });
 }
 
-export function codingContinuation(input: ContinuationInput): { task: string; intent: string; line: string } {
+export function codingContinuation(input: ContinuationInput): CodingTask & { intent: string; line: string } {
   const { run } = input;
   const left = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length;
   if (!(["failed", "stopped", "cancelled"].includes(run.phase) || run.phase === "completed" && input.plan_unfinished && left)) {
@@ -71,8 +72,8 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   }
   const intent = INTENT_BY_ROLE[run.frozen.role_id];
   if (!intent) throw codingLocalFailure("coding.server.continue-unsupported-mode", "这一轮的方式不支持从断点继续，请在输入框写明要继续的部分再发送");
-  const task = roundTask(run).trim();
-  if (!task) throw codingLocalFailure("coding.server.continue-missing-task", "读不到这一轮的原任务，不能拼出继续说明");
+  const task = roundTaskText(run);
+  if (!task.text.trim()) throw codingLocalFailure("coding.server.continue-missing-task", "读不到这一轮的原任务，不能拼出继续说明");
 
   const writes: object[] = [], commands: object[] = [];
   const outputs = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
@@ -134,5 +135,5 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
     : run.phase === "stopped" ? tryUiText("coding.round.stopped") : run.phase === "cancelled" ? tryUiText("coding.resume.cancelled")
     : run.stop_category === "interrupted" ? tryUiText("coding.resume.interrupted") : tryUiText("coding.round.failed");
   const line = tryUiText("coding.resume.line", { number: input.number, state: state ?? run.phase }) ?? `#${input.number} · ${run.phase}`;
-  return { intent, line, task: CONTINUATION_MARKER + task + "\n\n" + facts };
+  return { intent, line, ...taskFields(joinMaterialText(CONTINUATION_MARKER, task, "\n\n", facts)) };
 }

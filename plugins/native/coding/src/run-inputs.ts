@@ -2,6 +2,8 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contra
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { noticeFields } from "./model-data.js";
 import { codingWriterAssignments } from "./writers.js";
 import type { CodingModelChoice } from "./models.js";
 import { codingFailure } from "./words.js";
@@ -58,7 +60,7 @@ export const codingRunControlInput = {
       pending_id: words(200), pending_revision: { type: "integer", minimum: 1 },
       answers: { type: "array", minItems: 1, maxItems: 10, items: answerItem },
     }, ["pending_id", "pending_revision", "answers"]),
-    controlBranch("steer", { text: { type: "string", pattern: "\\S" }, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
+    controlBranch("steer", { material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, text: { type: "string", pattern: "\\S" }, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
       mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words(200), command_prompt: { const: true },
       materials: { type: "array", maxItems: CODING_MATERIALS_MAX, items: { type: "object" } } }, ["text"]),
     controlBranch("withdraw", { input_id: words(200) }, ["input_id"]),
@@ -181,7 +183,8 @@ export type CodingRunControl = AgentRunControl | { kind: "steer"; send: AgentInp
  */
 export async function runControl(body: Record<string, unknown>, models: () => Promise<readonly CodingModelChoice[]>): Promise<CodingRunControl> {
   if (body.kind === "answer") return questionAnswer(body);
-  if (body.kind === "steer") return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true),
+  if (body.kind === "steer") return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true || body.material_notice_offsets !== undefined),
+    ...noticeFields(body.material_notice_offsets),
     ...(typeof body.source === "string" ? { source: body.source as AgentInputSource } : {}),
     ...(typeof body.key === "string" ? { key: body.key } : {}), ...(typeof body.mode === "string" ? { mode: body.mode as AgentSteerMode } : {}),
     ...(body.require_running === true ? { require_running: true as const } : {}),

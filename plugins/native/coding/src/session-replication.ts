@@ -1,3 +1,4 @@
+import { noticeFields } from "./model-data.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refreshCodingSavedHistory } from "./saved-history.js";
 import type { PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -24,7 +25,7 @@ function portablePlan(input:string):CodingPlanDraft{
   const draft=value as CodingPlanDraft;
   if(!Number.isSafeInteger(draft.revision)||draft.revision<0||!draft.source||typeof draft.source!=='object'
     ||!text(draft.source.session_id)||!text(draft.source.run_id)||typeof draft.source.task!=='string')invalid();
-  return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,task:draft.source.task,workspace_path:''},confirmed:null};
+  return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,task:draft.source.task,...noticeFields(draft.source.material_notice_offsets),workspace_path:''},confirmed:null};
 }
 function nextRevision(value:number):number{if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(value+1))invalid();return value+1;}
 

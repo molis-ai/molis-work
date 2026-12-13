@@ -9,6 +9,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { AGENT_TEXT_MATERIAL_ID_CHARS, planTextMaterial, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { codingData } from "./model-data.js";
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash } from "node:crypto";
 import { codingText } from "./words.js";
 
@@ -189,7 +190,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
   const overflowResource = planTextMaterial({
     material_id: `coding-materials-overflow@${rest.length}`,
     title: "Selected materials on demand",
-    text: codingData("selected_materials", { total: materials.length, inline: inlined.length, items }),
+    ...codingData("selected_materials", { total: materials.length, inline: inlined.length, items }),
     delivery: "on-demand",
     overflow_materials: rest.map(({ pointer: _pointer, ...item }) => item),
   });
@@ -284,14 +285,14 @@ function envelope(
   material: CodingMaterial,
   title: string,
   revision: string,
-  text: string,
+  body: MaterialText,
   meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
 ): AgentTextMaterial {
   const fixed = materialArtifact(material), subject = subjectOf(material);
   const plain: AgentTextMaterial = {
     material_id: frozenMaterialId(material, revision),
     subject: { kind: subject.kind, id: subject.id },
-    title, text, read_revision: revision,
+    title, ...body, read_revision: revision,
     ...meta,
     material_ref: readRef(material.ref, revision),
   };

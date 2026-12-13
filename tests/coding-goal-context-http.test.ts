@@ -161,6 +161,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal((await request(sessionPath)).body.session.goal_title, "目标 original", "title is available before the first runtime session");
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
     assert.equal(starts[0].text_materials?.length, 1);
+    assert.deepEqual(starts[0].text_materials?.[0]?.material_notice_offsets, [0]);
     assert.deepEqual(requestData(starts[0].text_materials?.[0]?.text!, "goal_snapshot"), original.snapshot);
     assert.match(starts[0].text_materials![0]!.text, /用户确认评审结果/);
     assert.doesNotMatch(starts[0].text_materials![0]!.text, /伪造/);

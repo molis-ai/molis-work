@@ -27,7 +27,8 @@ test("plan changes are checked, applied through the Host's revise action, and to
     { ...agentCollaborationActions.revise, handle: async (_caller, input) => { const revise = input as { session_id: string; run_id: string; amendment: unknown; expected_version: number };
       assert.deepEqual([revise.session_id, revise.run_id], ["sdk", "r"]);
       amendments.push({ amendment: revise.amendment, version: revise.expected_version }); return { board: { ...board, version: board.version + 2 } }; } },
-    { ...agentInputActions.send, handle: async (_caller, input) => { const sent = input as { text: string; source?: string; run_id: string };
+    { ...agentInputActions.send, handle: async (_caller, input) => { const sent = input as { text: string; material_notice_offsets?: readonly number[]; source?: string; run_id: string };
+      assert.deepEqual(sent.material_notice_offsets, [0]);
       assert.equal(sent.source, "host"); assert.equal(sent.run_id, "r");
       if (steerFails) throw new Error("run is not accepting input"); steers.push(sent.text); return { input_id: "steer-1", replayed: false, delivered: "run" }; } }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user", escapeHtml: String, translate: (s: string) => s,

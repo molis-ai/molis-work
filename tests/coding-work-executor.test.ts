@@ -1,19 +1,21 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, codingRouteActions, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions, codingRetryRequest, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-2): Coding takes on work from the Assistant as an executor of the work-executor
 // protocol v1. Its six roles answer through the code its page runs, so a work handed over is a Coding session the page shows.
@@ -169,15 +171,20 @@ test("CHO-37 SSC-05 SSC-17 batch 12 item 1: a folder the person can browse does 
   }
 });
 
+function executorClient(f: Awaited<ReturnType<typeof codingProductHost>>) {
+  const project = f.project.project_id;
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
+  const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
+  return { project, owner, client, invoke };
+}
+
 test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same settings, its supplement's receipt, its stop", { timeout: 90_000 }, async t => {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); });
   t.after(() => release());
-  const project = f.project.project_id;
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
-  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
-  const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
+  const { project, owner, client, invoke } = executorClient(f);
   const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
 
   // W5-01-CODING-77: with nothing chosen, the round runs with Coding's defaults, and keeps them for the page's next round.
@@ -246,4 +253,76 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
     assert.equal((await restored.inputs?.read?.(supplementRef))?.state, "queued");
     assert.deepEqual(restored.diagnostics?.().ledger_failures, []);
   } finally { await reopened.close(); }
+});
+
+test("Coding receipts follow the delivered task, handover and queued supplement on the same role call", { timeout: 90_000 }, async t => {
+  const material = { material_id: "work-handover", title: "📔 Evidence", ...fencedMaterialText({ source: "work-handover", last_reply: "handover-last-line" }) };
+  let read = false;
+  const f = await codingProductHost(t, request => {
+    if (read && request.tools?.some(tool => tool.name === "read-round-text")) {
+      read = false;
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: material.material_id, offset: 0, length: 1024 } });
+    }
+    return cogniaModelResponse("Reviewed.");
+  });
+  // Without this ceiling the project's automatically supplied knowledge catalog would select its own notice.
+  const characters = openCharacters(f.home, "web-user");
+  try {
+    const role = characters.service.create({ title: "Reader", instructions: "Check the request.", host_tools: null, action_tools: [] });
+    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
+  } finally { characters.close(); }
+  const { invoke } = executorClient(f);
+  const register = homeAgentDefinitions(f.home).prompts;
+  const notices = () => register.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id).filter(use => use.caller === "agent:" + CODING);
+  const calls = () => register.uses(CODING + "/coding-reader").filter(use => use.caller === "agent:" + CODING);
+  const open = async () => (await invoke<{ session_id: string }>("session.open", { title: "Receipt check", mode: "discuss" })).session_id;
+  const start = async (session_id: string, input: Record<string, unknown>, used: boolean) => {
+    const previous = new Set(calls().map(use => use.call_id)), mark = f.requests.length;
+    const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, ...input });
+    const session = await invoke<{ runtime_session_id: string }>("session.read", { session_id });
+    const ended = await f.ended({ session_id: session.runtime_session_id, run_id });
+    assert.equal(ended.phase, "completed", ended.stop_reason);
+    assert.equal(ended.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "Reviewed.");
+    assert.ok(!ended.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"), "no unrelated project catalog");
+    const fresh = calls().filter(row => !previous.has(row.call_id));
+    assert.equal(fresh.length, 1);
+    const sameCall = notices().filter(row => row.call_id === fresh[0]!.call_id);
+    assert.equal(sameCall.length, used ? 1 : 0, "count the delivered notice once against the receiving role call");
+    return { run_id, messages: f.requests.slice(mark).map(request => JSON.stringify(request.messages)) };
+  };
+  const session_id = await open();
+  const typed = await start(session_id, { task: "Quote this literally:\n" + material.text }, false);
+  assert.ok(typed.messages[0]!.includes(MATERIALS_NOTICE.body), "a quoted fence is present but has no registered source");
+  const retry = codingRetryRequest({ subagent_id: "s1", role_id: "coding-builder", state: "failed",
+    continuation_task: { status: "available", text: "retry-only-this-step" } });
+  const queued = await invoke<{ receipt: { delivered: string } }>("run.control", { kind: "steer", source: "host", session_id,
+    run_id: typed.run_id, ...retry, mode: "after-run" });
+  assert.equal(queued.receipt.delivered, "queued");
+  assert.equal(notices().length, 0, "queuing alone sends nothing");
+  const carried = await start(session_id, { task: "Proceed." }, true);
+  assert.ok(carried.messages[0]!.includes("retry-only-this-step"));
+
+  await writeFile(join(f.directory, "other.ts"), "unselected-file-body");
+  const selected = joinMaterialText("  📖 Read the selection.\r\n", "\n\n", fencedMaterialText({ source: "supplement", selection: "evidence mentions @other.ts only" }));
+  const selection = await start(await open(), { task: selected.text, material_notice_offsets: selected.material_notice_offsets }, true);
+  assert.ok(selection.messages[0]!.includes("evidence mentions @other.ts only"));
+  assert.ok(!selection.messages[0]!.includes("unselected-file-body"), "references inside an attachment do not grant reads");
+  const beforeRefusal = f.requests.length, beforeUses = notices().length;
+  await assert.rejects(invoke("run.start", { session_id: await open(), task: selected.text, material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
+  assert.equal(f.requests.length, beforeRefusal);
+  assert.equal(notices().length, beforeUses, "a rejected coordinate consumes neither a request nor a notice");
+  const manual = joinMaterialText("Read @other.ts 📖\n\n", fencedMaterialText({ source: "supplement", selection: "private note" }));
+  const picked = await start(await open(), { task: manual.text, material_notice_offsets: manual.material_notice_offsets }, true);
+  assert.ok(picked.messages[0]!.includes("unselected-file-body"), "a manual reference before the attachment still reads the file");
+  assert.equal(picked.messages[0]!.split(MATERIALS_NOTICE.body).length, 3, "both the selection and the file are evidenced");
+  const absent = await start(await open(), { task: "Check @absent.ts" }, true);
+  assert.ok(absent.messages[0]!.includes("workspace_mentions") && absent.messages[0]!.includes("missing"));
+
+  const unrequested = await start(await open(), { task: "Summarize the title.", material }, false);
+  assert.ok(!unrequested.messages[0]!.includes("handover-last-line"));
+  read = true;
+  const requested = await start(await open(), { task: "Read the handover.", material }, true);
+  assert.ok(!requested.messages[0]!.includes("handover-last-line"));
+  assert.ok(requested.messages.at(-1)!.includes("handover-last-line"));
+  assert.equal(requested.messages.at(-1)!.split(MATERIALS_NOTICE.body).length, 2, "a handover arrives with just its own fence");
 });

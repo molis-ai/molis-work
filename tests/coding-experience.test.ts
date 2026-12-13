@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -164,4 +165,21 @@ test("after folder attachments use the available space, a long symbol remains a 
   assert.deepEqual(result.attached, ["one/", "two/"]);
   assert.ok(result.task.includes("@long.custom#long"));
   assert.ok(!result.task.includes("definition-body"));
+});
+
+test("only the request may name workspace files, and a missing mention still carries a material receipt", async () => {
+  const words = "📖  Check @absent.ts\r\n", selection = fencedMaterialText({ source: "supplement", selection: "Open @unselected.ts" });
+  const combined = joinMaterialText(words, "\n", selection);
+  const seen: string[] = [];
+  const result = await attachMentions(async query => {
+    seen.push(query.path.join("/"));
+    return { outcome: "missing" };
+  }, "w", combined, unexpectedSymbols);
+  assert.deepEqual(seen, ["absent.ts", "absent.ts"], "file and directory checks stay on the named workspace path");
+  assert.deepEqual(result.attached, []);
+  assert.deepEqual(requestData(result.task, "workspace_mentions"), [{ path: "absent.ts", unavailable: "missing" }]);
+  const prefix = combined.text + MENTIONS_MARKER;
+  assert.equal(result.task.slice(0, prefix.length), prefix);
+  assert.deepEqual(result.material_notice_offsets, [words.length + 1, prefix.length]);
+  assert.equal(result.task.slice(prefix.length).split("\n")[0], MATERIALS_NOTICE.body);
 });

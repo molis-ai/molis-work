@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -76,4 +77,17 @@ test("a wait that did not succeed, or needs checking after a restart, is held fo
   assert.equal(openWait(view({ state: "cancelled" }, { state: "cancelled" })), undefined);
   assert.ok(openWait(view({ state: "waiting" }, { state: "armed" })));
   assert.deepEqual(waitViewOf(view({ state: "waiting" }), "等你决定"), { wait_id: "w1", after_title: "后台命令 构建结束", waiting_for: "command", reason: "等构建结束", at: "2026-09-28T02:00:00.000Z", note: "等你决定" });
+});
+
+test("a wait keeps the original's material receipts and adds only the new event, whereas an app queue forwards its request", () => {
+  const words = "📮 要求\n\n";
+  const original = joinMaterialText(words, fencedMaterialText({ source: "supplement", selection: "资料" }));
+  const last = { origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets };
+  const next = wakeBodyOf(view({}, {}), last) as { task: string; material_notice_offsets: number[] };
+  const offset = original.text.length + 2;
+  assert.deepEqual(next.material_notice_offsets, [words.length, offset]);
+  assert.equal(next.task.slice(offset).split("\n")[0], MATERIALS_NOTICE.body);
+  assert.equal(requestData(next.task, "resume_event").event, "wait");
+  const queued = { task: original.text, material_notice_offsets: original.material_notice_offsets };
+  assert.deepEqual(wakeBodyOf(view({ by: "app" }), last, false, { body: queued }), { ...queued, queued_wait_id: "w1" });
 });

@@ -1,4 +1,5 @@
-import { codingData } from "./model-data.js";
+import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { codingData, taskFields, noticeFields } from "./model-data.js";
 /**
  * A session's step waits on the Host's task graph (a background command, a reply, another session's round); these read
  * one session's wait and decide what the page shows and what the next round is told. They touch no storage: the caller
@@ -68,6 +69,6 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
  */
 export const continuedBody = (last: Record<string, unknown>, event: object) => {
   const { actor_id: _actor, origin_task, ...how } = last;
-  const task = typeof origin_task === "string" ? origin_task : "";
-  return { ...how, ...(typeof origin_task === "string" ? { origin_task } : {}), task: task + "\n\n" + codingData("resume_event", event) };
+  const task = { text: typeof origin_task === "string" ? origin_task : "", ...noticeFields(last.origin_material_notice_offsets) };
+  return { ...how, ...(typeof origin_task === "string" ? { origin_task } : {}), ...taskFields(joinMaterialText(task, "\n\n", codingData("resume_event", event))) };
 };

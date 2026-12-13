@@ -15,7 +15,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
 const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
@@ -478,10 +478,11 @@ test("organizing keeps a prose-wrapped answer whole in the saved review batch", 
   assert.equal(saved.materials[0]?.read, "failed");
 });
 
-test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async () => {
+test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async t => {
+  t.after(inChinese());
   const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
   const when = (value: Record<string, unknown>) => todoDateExpression({ time: null, ambiguity: null, ...value })!;
-  const monday = new Date(2026, 8, 28, 9, 12).toISOString(), sunday = new Date(2026, 8, 27, 16, 0).toISOString();
+  const monday = "2026-09-28T09:12:00+09:00", sunday = "2026-09-27T16:00:00+09:00";
   assert.deepEqual(readDueWhen("周四上午10点", when({ kind: "weekday", weekday: 4, time: "10:00" }), monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
   assert.deepEqual(readDueWhen("today before I leave", when({ kind: "days", offset: 0 }), monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
   assert.equal(readDueWhen("今天下班前", when({ kind: "days", offset: 0 }), "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
@@ -494,7 +495,19 @@ test("the model's reading of a date phrase is counted against when the material 
   assert.equal(readDueWhen("2月30日", when({ kind: "date", year: null, month: 2, day: 30 }), monday, "2026-09-28"), null);
 });
 
+test("weekday numbers stay fixed while the active calendar sets the start of week zero", async () => {
+  const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
+  const monday = todoDateExpression({ kind: "week", offset: 1, weekday: 1, time: null, ambiguity: null })!;
+  for (const [locale, date] of [["zh", "2026-09-28"], ["en", "2026-10-05"], ["ja", "2026-10-05"]] as const) {
+    withPagePacks(locale, [shippedPagePack("todo", locale)], () => {
+      const due = readDueWhen("Next Monday", monday, "2026-09-27T16:00:00-08:00", "2026-09-28");
+      assert.equal(due?.date, date, locale);
+    });
+  }
+});
+
 test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
+  t.after(inChinese());
   const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
     due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Written on a Sunday: may mean Sep 28 or Oct 5." },
     evidence: [{ material: 1, excerpt: "Please send the deck by next Monday." }] }] }));

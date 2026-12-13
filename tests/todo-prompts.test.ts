@@ -1,3 +1,4 @@
+import { roundPointers } from "./fixtures/round-parts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions, todoDateActions, todoManifest, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
@@ -293,6 +294,8 @@ test("Todo organizer role and tool instructions reach the assistant model", { ti
   register.reset(role, editor);
   await send("en", "Which tools can update a task?", shipped("todo-organizer"));
   assert.equal(register.uses(role).length, 2);
+  assert.deepEqual(register.uses(role).map(use => use.call_id), register.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`).map(use => use.call_id));
+  assert.equal(register.uses(role).filter(use => use.user_revision !== null).length, 1);
   for (const action of [todoActions.create, todoActions.update]) {
     const row = tools.get(action.capability_id)!;
     assert.ok(row);
@@ -301,4 +304,88 @@ test("Todo organizer role and tool instructions reach the assistant model", { ti
     assert.ok(row.input_schema.properties.remind_at?.description?.includes("offset"));
     assert.doesNotMatch(JSON.stringify([row.summary, row.description, row.input_schema]), /\p{Script=Han}/u);
   }
+});
+
+test("Only a delivered organizer body is used, including manual and tool-selected pages", { timeout: 120_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "todo-role-pages-"));
+  const role = key("todo-organizer"), base = `${ASSISTANT_PLUGIN_ID}/assistant-base`, editor = allowedEditor("todo-person");
+  const tail = "保留这句。End of the organizer 🧭";
+  const calls: ModelWire[] = [];
+  let step: "directory" | "head" | "tail" | "changed" | "direct" = "directory", byTool = false;
+  let pageId: string | undefined, pageUnits: number | undefined;
+  await recordingTextModel(t, home, wire => {
+    if (!Array.isArray(wire.tools) || !wire.tools.some(tool => tool.name === "read-capability")) return "Finished.";
+    calls.push(wire);
+    if (byTool && calls.length === 1) return toolReply({ name: "read-capability", input: {
+      capability_id: "assistant.methods.read", provider_id: "system.assistant.rules", input: { plugin_id: TODO_PLUGIN_ID, role_id: "organizer" },
+    } });
+    if (calls.length === (byTool ? 2 : 1)) {
+      if (byTool) {
+        pageId = toolField(wire.messages, "id") as string;
+        pageUnits = toolField(wire.messages, "units") as number;
+      } else {
+        pageUnits = roundPointers(JSON.stringify(wire)).get(pageId!);
+      }
+      if (step === "changed") register.save(role, "This is the replacement revision.", editor);
+      if (pageId && pageUnits && step !== "directory" && step !== "direct") return toolReply({
+        name: "read-round-text", input: { id: pageId, offset: step === "head" ? 0 : pageUnits - 80, length: step === "head" ? 8 : 80 },
+      });
+    }
+    return "Done.";
+  });
+  const env = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
+  await env.personal([TODO_PLUGIN_ID]);
+  await env.web.get("/api/assistant/methods");
+  const register = homePrompts(home);
+  assert.equal(register.uses(role).length, 0, "opening the catalog");
+  const large = "方法".repeat(36_000) + tail;
+  register.save(role, large, editor);
+  const send = async () => {
+    const request_id = crypto.randomUUID();
+    calls.length = 0;
+    pageId = byTool ? undefined : `role-${request_id}`;
+    pageUnits = undefined;
+    const before = new Set(register.uses(base).map(use => use.call_id));
+    const sent = await env.web.post<AssistantWorkView>("/api/assistant/send", {
+      scope: PERSONAL_SPACE_PROJECT_ID, request_id, text: "Choose an organizer.", ...(!byTool ? {
+        materials: [{ material_id: request_id, kind: "method", title: "整理师", explicit: true,
+          method: { kind: "role", plugin_id: TODO_PLUGIN_ID, role_id: "organizer" } }],
+      } : {}),
+    });
+    await untilSetup(async () => {
+      const view = await env.web.get<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}`);
+      assert.notEqual(view.work.state, "failed");
+      return view.work.state === "completed" ? view : undefined;
+    }, "role read", 60_000);
+    const fresh = register.uses(base).filter(use => !before.has(use.call_id));
+    assert.equal(fresh.length, 1);
+    const last = calls.at(-1)!;
+    if (step === "direct") assert.equal(toolField(last.messages, "body"), tail);
+    else {
+      assert.ok(pageId && pageUnits && pageUnits >= large.length);
+      assert.ok(!wireText(calls[0]!).includes(tail));
+      if (step === "head") assert.equal((toolField(last.messages, "text") as string).length, 8);
+      if (step === "tail") assert.ok(String(toolField(last.messages, "text")).includes(tail));
+      if (step === "changed") {
+        const messages = JSON.stringify(last.messages);
+        assert.ok(!messages.includes(tail) && !messages.includes("This is the replacement revision."));
+        assert.deepEqual(register.uses("system:agent-host/tool.feedback.role-unavailable").map(use => use.call_id), [fresh[0]!.call_id]);
+        assert.ok(messages.includes(register.inForce("system:agent-host", "tool.feedback.role-unavailable").body));
+      }
+    }
+    return register.uses(role).filter(use => use.call_id === fresh[0]!.call_id).length;
+  };
+  for (byTool of [false, true]) {
+    for (step of ["directory", "head", "tail"] as const) {
+      const prior = register.uses(role).length;
+      const used = await send();
+      assert.equal(register.uses(role).length - prior, step === "tail" ? 1 : 0, `${byTool ? "tool" : "manual"} ${step}`);
+      assert.equal(used, step === "tail" ? 1 : 0);
+    }
+  }
+  step = "changed";
+  assert.equal(await send(), 0, "a later tool read cannot mix or charge a replaced edition");
+  register.save(role, tail, editor);
+  step = "direct";
+  assert.equal(await send(), 1);
 });

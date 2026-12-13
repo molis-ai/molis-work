@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormDraftRequest } from "./action-schema.js";
-import { questionSource } from "./question-source.js";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
@@ -150,9 +150,9 @@ export function createFormDrafting(ports: FormDraftPorts) {
       const data = JSON.stringify({ request, ...(answers.length ? { answers: answers.map(({ selected, other }) => ({
         picked: selected.map(option => option.index), other,
       })) } : {}) });
-      const { materials, text_materials } = answers.length ? questionSource("form-clarification", {
-        questions: answers.map(({ question, selected }) => ({ question, selected })),
-      }) : {};
+      const { materials, text_materials } = answers.length ? planPromptMaterials({
+        source: "form-clarification", questions: answers.map(({ question, selected }) => ({ question, selected })),
+      }, "Clarification questions and selected labels", AGENT_TEXT_MATERIAL_CHARS) : {};
       const answer = await ports.complete({ prompt_id: "form.draft-questions", data, materials },
         { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();

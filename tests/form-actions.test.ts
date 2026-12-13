@@ -18,7 +18,7 @@ import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { homeAgentDefinitions, hostCompleteText, rememberUiLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, READ_MATERIALS, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
@@ -502,7 +502,15 @@ test("Form uses the registered instruction across UI languages and reads both ki
   const calls = [...drafts, ...handoffs];
   assert.equal(new Set(calls.map(item => item.call_id)).size, calls.length);
   assert.ok(calls.every(call => call.call_id));
-  assert.deepEqual(notices.map(item => item.call_id).sort(), [drafts[0]!.call_id, handoffs[0]!.call_id].sort());
+  const answeredId = drafts[0]!.call_id, handoffId = handoffs[0]!.call_id;
+  assert.deepEqual(notices.map(item => item.call_id).sort(), [answeredId, handoffId].sort());
+  const longRequest = drafts.find(item => item.user_revision !== null);
+  assert.ok(longRequest);
+  const readerIds = [answeredId, handoffId, longRequest.call_id].sort();
+  assert.deepEqual(registry.uses(READ_MATERIALS.owner_id + "/" + READ_MATERIALS.prompt_id).map(item => item.call_id).sort(), readerIds);
+  assert.deepEqual(registry.uses("system:agent-host/tool.read-material").map(item => item.call_id).sort(), readerIds);
+  assert.deepEqual(registry.uses(TASK_POINTER.owner_id + "/" + TASK_POINTER.prompt_id).map(item => item.call_id).sort(),
+    [answeredId, longRequest.call_id].sort(), "a standalone handoff attachment does not defer the task");
 });
 
 test("B-F2: a workflow submits structured questions and retains the full source across retry", async t => {
@@ -591,7 +599,11 @@ test("decision 91: Form keeps the handoff separate from its generated questions 
     assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
     assert.ok(!prompt.includes(long));
     assert.deepEqual(formSource(prompt), { source: "form-handoff", material_id: "form-handoff" });
-    assert.deepEqual(formSource(options!.text_materials![0]!.text), { source: "form-handoff", title: "调查", body });
+    const [handoff] = options!.text_materials!;
+    assert.equal(handoff!.title, "Form handoff");
+    assert.equal(handoff!.delivery, "on-demand");
+    assert.deepEqual(handoff!.material_notice_offsets, [0]);
+    assert.deepEqual(formSource(handoff!.text), { source: "form-handoff", title: "调查", body });
     return JSON.stringify({ description: "基本信息", questions: titles });
   });
   const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));

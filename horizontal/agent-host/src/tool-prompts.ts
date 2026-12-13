@@ -103,7 +103,7 @@ export const WAIT_QUERY = {
   input: internalPrompt("system:agent-host", "tool.wait.query.input",
     "The tool's input, as you would call it."),
   status: internalPrompt("system:agent-host", "tool.wait.query.status",
-    "Where the answer says its state, and which states count as what. A state is in one list only."),
+    "Use disjoint state lists such as satisfied [\"done\"] and pending [\"running\"]. A pointer such as /status/satisfied/0 identifies the matched entry."),
   path: internalPrompt("system:agent-host", "tool.wait.query.path",
     "Field names leading to the state in the answer, like [\"state\"]."),
   satisfied: internalPrompt("system:agent-host", "tool.wait.query.satisfied",
@@ -116,7 +116,7 @@ export const WAIT_QUERY = {
 
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "A file under the round's directory, written after the round started."),
+    "Check for a file written since the run started. All paths must be relative to the run's directory, without ~ or parent traversal. Presence alone does not verify contents or prove job success."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
     "The file, relative to the round's directory."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",

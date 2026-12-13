@@ -407,7 +407,7 @@ function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Express
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
 export function inlineInstructions(path: string, text: string, manifest?: PluginManifest) {
-  if (!/\b(?:role_id|prompt|base_settings|project_prompts|round_instructions|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|compactor|ContextCompactor|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
+  if (!/\b(?:role_id|prompt|base_settings|project_prompts|round_instructions|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|compactor|ContextCompactor|effectKind|admit|why|createPrologueError|AgentDelivery|AgentDelegation|ToolRunner|GatewayToolRun|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
   let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
   const local = () => bindings ??= localBindings(source);
@@ -428,6 +428,17 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
     inspect ??= fixedText(local());
     if (inspect(value)) found.push(textSite(path, value, name));
   };
+  // Errors escape from nested callbacks into tool results. Follow the enclosing
+  // contract, including Record<string, ToolRunner> and optional delivery ports.
+  const toolPort = (type?: ts.TypeNode): boolean => {
+    if (!type) return false;
+    if (ts.isUnionTypeNode(type) || ts.isIntersectionTypeNode(type)) return type.types.some(toolPort);
+    if (!ts.isTypeReferenceNode(type)) return false;
+    const name = ts.isIdentifier(type.typeName) ? targetName(type.typeName) : type.typeName.right.text;
+    return ["AgentDelivery", "AgentDelegation", "ToolRunner", "GatewayToolRun"].includes(name) || !!type.typeArguments?.some(toolPort);
+  };
+  const inTool = (node: ts.Node) => ts.findAncestor(node, current =>
+    (ts.isFunctionLike(current) || ts.isVariableDeclaration(current)) && toolPort(current.type));
   // A compactor may return prose for a later parent request, including through a local formatting helper.
   const compactors = new Set<ts.Node>();
   const checkCompactor = (expression: ts.Expression): boolean => {
@@ -448,6 +459,16 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
       if (ts.isVariableDeclaration(node)) {
         if (node.initializer) checkCompactor(node.initializer);
       } else allReturns(node, checkCompactor);
+    }
+    if (ts.isThrowStatement(node) && inTool(node)) {
+      const error = unwrapExpression(node.expression);
+      if (ts.isNewExpression(error)) {
+        const name = targetName(error.expression);
+        if (name === "ActionError") check("tool.refusal", error.arguments?.[1]);
+        if (name === "Error") check("tool.refusal", error.arguments?.[0]);
+      }
+      if (ts.isCallExpression(error) && ts.isPropertyAccessExpression(error.expression)
+          && targetName(error.expression.expression) === "assistantErrors") check("tool.refusal", error.arguments[0]);
     }
     if (ts.isObjectLiteralExpression(node)) {
       const compact = fieldValue(node, "compactor");

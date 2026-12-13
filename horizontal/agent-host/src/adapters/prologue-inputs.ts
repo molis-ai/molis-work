@@ -1,3 +1,4 @@
+import { supplementContext, supplementIdentity, type SupplementContext } from "../supplement-context.js";
 import { projectInputReceipts, type InputReceipt, type ModelEvent, type SteerWithdrawal } from "@prologue/sdk";
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentInputsPort, AgentInputWithdrawal, AgentSteerReceipt, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -139,11 +140,18 @@ async function withdrawInput(inputId: string, live: LiveRound, queue: ((inputId:
 }
 
 /** The adapter's `inputs`: reads the round, hands the supplement over or takes it back, and publishes the run's view whatever came of it. */
-export function inputsPort(round: (run: AgentRunRef) => Promise<LiveRound>, queue: () => SessionQueue | undefined, publish: (runId: string) => void): AgentInputsPort {
+export function inputsPort(round: (run: AgentRunRef) => Promise<LiveRound>, queue: () => SessionQueue | undefined, publish: (runId: string) => void,
+  stage?: (session: string, identity: string, facts: SupplementContext, check?: () => void) => Promise<void>): AgentInputsPort {
   return {
     send: async (run, input, beforeQueue) => {
+      const facts = supplementContext(input);
       input = structuredClone(input);
       const live = await round(run), keep = queue();
+      if (facts) {
+        if (!stage || !input.key) throw agentErrors.capability_unavailable("当前运行时不能保留这条补充的来源");
+        beforeQueue?.();
+        await stage(run.session_id, supplementIdentity(input.key, input.text), facts, beforeQueue);
+      }
       try { return await deliverSteer(input, live.ended, one => live.control.steer(one), keep && (one => keep.add(run.session_id, one)), beforeQueue); } finally { publish(run.run_id); }
     },
     withdraw: async (run, inputId, beforeWithdraw) => {

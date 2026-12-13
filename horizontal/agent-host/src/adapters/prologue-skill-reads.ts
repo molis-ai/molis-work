@@ -2,7 +2,7 @@ import { skillReadFacts } from "../round-skills.js";
 import type { AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { GATEWAY_TOOLS } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 
 const reads = [skillCatalogActions.readBodies, skillCatalogActions.readResource].map(({ capability_id }) => ({

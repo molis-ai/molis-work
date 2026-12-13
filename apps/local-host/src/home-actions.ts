@@ -9,7 +9,7 @@ import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/moli
 import { ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { ruleFunctionAction, ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
@@ -97,7 +97,6 @@ export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object
 
 export function homeActionProvider(home: string, projectId: string, services: HomeSceneServices, onRecorded: (judgment: JudgmentRecord, caller: ActionCallContext) => void): ActionProviderRegistration {
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
-  const rules = () => read(service => service.list());
   const bindingFor = (rule: JudgmentRuleRecord): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
     scene_version: 1, project_id: projectId, function: ruleFunctionReference(rule), enabled: true,
     title: "首页下一步", href: `/projects/${encodeURIComponent(projectId)}/` });
@@ -204,14 +203,16 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         }
         const current = binding();
         return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null, binding: current, capabilities,
-          functions: rules().filter(rule => capabilities.some(action => action.capability_id === ruleFunctionAction(rule).capability_id))
-            .map(rule => ({ function_key: rule.function_key, name: rule.name })) };
+          functions: capabilities.flatMap(action => {
+            const function_key = ruleFunctionKey({ provider_id: action.provider.provider_id, capability_id: action.capability_id });
+            return function_key ? [{ function_key, name: action.action.title }] : [];
+          }) };
       }),
       bindActionHandler(homeActions.writeJudgment, async (input, caller) => {
         const key = input.function_key?.trim() || null;
         if (!key) { const current = binding(); if (current) await services.scenes.bind(caller, { ...current, scene_provider_id: HOME_PROVIDER_ID, enabled: false }); }
         else {
-          const rule = rules().find(rule => rule.function_key === key);
+          const rule = read(service => service.getByKey(key, projectId));
           if (!rule) throw new ActionError("actions.binding_invalid", "请选择一条判断规则");
           await services.scenes.bind(caller, { ...bindingFor(rule), scene_provider_id: HOME_PROVIDER_ID });
         }

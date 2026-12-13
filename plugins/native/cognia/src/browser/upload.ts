@@ -1,14 +1,14 @@
-import { ignoredPath, linkedFileType } from "../import-file-type.js";
-import { SKIP_REASON, UPLOAD_LIMITS } from "./wire.js";
+import { COGNIA_LIMITS, fileType, ignoredPath } from "../import-file-type.js";
+import { SKIP_REASON } from "../import-reasons.js";
 
 /** One file of an uploaded folder, as the preview route takes it: its data, or the reason it is left out. */
 export interface UploadedFile { path: string; data?: string; reason?: string }
 
 function skipReason(path: string, size: number, total: number): string {
-  const type = linkedFileType(path);
+  const type = fileType(path);
   if (ignoredPath(path)) return SKIP_REASON.hidden;
   if (!type) return SKIP_REASON.unsupported;
-  if (size > (type.text ? UPLOAD_LIMITS.textBytes : UPLOAD_LIMITS.attachmentBytes) || total + size > UPLOAD_LIMITS.batchBytes) return SKIP_REASON.tooLarge;
+  if (size > type.limit || total + size > COGNIA_LIMITS.batch_bytes) return SKIP_REASON.tooLarge;
   return "";
 }
 
@@ -21,7 +21,7 @@ async function encode(file: File): Promise<string> {
 
 /** Reads a chosen folder for the preview: files beyond the limits are left out with a reason, never cut. `tooMany` is the words for a folder with more files than a batch takes. */
 export async function uploadFiles(files: readonly File[], tooMany: string): Promise<UploadedFile[]> {
-  if (files.length > UPLOAD_LIMITS.files) throw new Error(tooMany);
+  if (files.length > COGNIA_LIMITS.files) throw new Error(tooMany);
   let total = 0;
   const result: UploadedFile[] = [];
   for (const file of files) {

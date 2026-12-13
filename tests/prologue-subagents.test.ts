@@ -156,7 +156,7 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
 test('a named child role brings its own tools: an empty tools list still gives them, and nothing past them or the parent is given (A1)', {timeout:40_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-child-tools-'));let parentCalls=0;const childTools:Record<string,string[]>={};let parentTools:string[]=[];
   const prefix = '原文📙'.repeat(20_000), tail = '子角色的最后一行';
-  const readBy = new Set<string>();
+  const readBy = new Set<string>(), uses: string[] = [];
   type ModelRequest={system?:unknown;tools?:Array<{name:string}>;messages:Array<{content:string|Array<{type:string;text?:string}>}>};
   const firstText=(body:ModelRequest)=>{const content=body.messages[0]!.content;return typeof content==='string'?content:content.find(block=>block.type==='text')?.text??'';};
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
@@ -189,7 +189,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
     const host=new AgentHost({reviews:queue, prompts: { inForce: (owner, id, declared) => ({ body: id === 'coding-reader' ? prefix + tail : declared!.body,
-      use: { key: `${owner}/${id}`, hash: 'h', user_revision: id === 'coding-reader' ? 1 : null } }), recordUse: () => {} } });host.register(adapter);
+      use: { key: `${owner}/${id}`, hash: 'h', user_revision: id === 'coding-reader' ? 1 : null } }), recordUse: use => uses.push(use.key) } });host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate two inspections.'},
@@ -203,6 +203,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     assert.equal(view.phase,'completed',view.stop_reason);
+    assert.equal(uses.filter(key => key === `${owner.plugin_id}/coding-reader`).length, 2, "each child sent its own instruction page");
     const declared=['list','read','search','read-role-prompt'];
     for(const child of ['TOOLS_CHILD_A','TOOLS_CHILD_B']){
       assert.ok(readBy.has(child), `${child} must receive the saved instruction tail`);
@@ -391,7 +392,8 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     assert.equal(children.length, 1);
     assert.equal((await adapter.read(handle.ref)).frozen.budget?.max_turns, max_turns);
     assert.equal(childCalls, childTurns);
-    assert.equal(children[0]!.budget.max_turns, childTurns);
+    assert.ok(children[0]?.budget);
+    assert.equal(children[0].budget.max_turns, childTurns);
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });

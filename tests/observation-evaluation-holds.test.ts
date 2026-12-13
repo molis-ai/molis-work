@@ -89,6 +89,30 @@ function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.00
   };
 }
 
+test("a date-only hold protects the local fall-back day, including its last evening after reopening", async t => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  const fx = createFixture(t, "2026-11-01T10:00:00Z");
+  fx.layer.sink("assistant").bind({ kind: "background", entry: "workbench" as never, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
+    .record({ fact: "assistant.work", outcome: "succeeded", work: { work_ref: "local-expiry" } });
+  fx.layer.flush();
+  const { records } = await fx.service.invoke(person(), observationActions.recordsQuery, { use: "evaluation" });
+  const record = records.find(row => row.work?.work_ref === "local-expiry")!;
+  const put = (expires_at: string) => fx.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "local-day", sample_id: "local-day", project_id: "p1", record_ids: [record.record_id], expires_at,
+  });
+  assert.equal((await put("2026-11-01")).hold.expires_at, "2026-11-02T07:59:59.999Z");
+  await assert.rejects(put("2026-11-31"), { code: "observation.invalid_query" });
+  fx.setNow("2026-11-02T07:59:59.998Z");
+  fx.reopen();
+  const active = () => fx.service.invoke(person(), observationActions.holdsList, {});
+  assert.deepEqual((await active()).holds.map(hold => hold.hold_id), ["local-day"]);
+  fx.setNow("2026-11-02T08:00:00Z");
+  assert.deepEqual((await active()).holds, []);
+  assert.equal((await put("2026-11-02T17:30:00+08:00")).hold.expires_at, "2026-11-02T09:30:00.000Z");
+});
+
 test("OCL-12 EC-16: evaluation holds exempt records and encrypted snapshots from manual and automatic retention clean-up until released or expired", async t => {
   const fx = createFixture(t, "2026-11-15T12:00:00.000Z");
 

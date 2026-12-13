@@ -13,7 +13,7 @@ import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-ki
 import type { RunDeps } from "./prologue-run.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
-import { CHILD_BUSINESS, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES } from "../run-prompts.js";
+import { CHILD_BUSINESS, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
 import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
@@ -60,7 +60,7 @@ async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, 
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
   // undeclared policy now follows the parent's.
-  return runtime.characters.create({ id, name: DUTIES[role.execution].body, role: DUTIES[role.execution].body,
+  return runtime.characters.create({ id, ...modelPersona(role.execution),
     ...(instructionsRef ? { instructionsRef } : {}), tools: delivery.materials.length ? [...tools, READ_ROLE_PROMPT] : tools, memoryPolicy: { recall: false, write: false } });
 }
 
@@ -71,7 +71,8 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
     try {
       const one = runtime.characters.resolve(ref);
-      if (!sameRef(one.ref, ref) || one.input.role !== DUTIES[role.execution].body) throw agentErrors.role_not_declared("原子角色登记不可用");
+      const expected = modelPersona(role.execution);
+      if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("原子角色登记不可用");
       return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;

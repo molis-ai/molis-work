@@ -115,14 +115,14 @@ const credentialAvailability = (ports: Pick<FunctionsActionPorts, "credentialAva
 export function functionsActionProvider(ports: FunctionsActionPorts): ActionProviderRegistration {
   return { provider, definitions: [...Object.values(functionsActions), ...Object.values(functionAuthoringActions)], handlers: [
     ...functionAuthoringHandlers(ports),
-    bindActionHandler(functionsActions.connectionUsages, input => {
+    bindActionHandler(functionsActions.connectionUsages, (input, caller) => {
       const connection = ports.connectionStatus?.();
       if (!connection || connection.connection_id !== input.connection_id) return { usages: [] };
-      return { usages: ports.read(service => service.summaries()).map(record => ({ usage_id: record.function_key, title: record.name,
+      return { usages: ports.read(service => service.summaries(caller.project_id ?? undefined)).map(record => ({ usage_id: record.function_key, title: record.name,
         detail: `判断模型：${record.model}`, enabled: connection.available,
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     }),
-    bindActionHandler(functionsActions.list, () => ports.read(service => ({ functions: service.summaries() }))),
+    bindActionHandler(functionsActions.list, (_input, caller) => ports.read(service => ({ functions: service.summaries(caller.project_id ?? undefined) }))),
     bindActionHandler(functionsActions.describe, (input, caller) => ports.read(service => ({ function: service.describe(input.function_key, caller.project_id ?? undefined) }))),
     bindActionHandler(functionsActions.invoke, (args, caller) => {
       return ports.run(service => service.invoke(args.function_key, args.input, { project_id: caller.project_id ?? undefined,

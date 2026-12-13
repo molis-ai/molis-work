@@ -303,6 +303,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
 /** Guidance for an authorized agent tool and the original input fields its owner asks the person to review. */
 export interface AgentActionScenario {
   readonly id: string;
+  /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
@@ -555,6 +556,12 @@ export interface ActionView extends ActionReference {
   readonly action: ActionMetadata;
   readonly provider: ActionProvider;
   readonly availability: ActionAvailability;
+}
+
+/** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.
+ * An outside provider's own explanation remains its data when there is no separate display contract. */
+export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
+  return provider.kind === "system" || blocked.text_key ? blocked.code : blocked.reason;
 }
 
 export interface ActionHandlerBinding {

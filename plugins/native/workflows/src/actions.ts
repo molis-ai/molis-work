@@ -8,7 +8,7 @@ import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, platformErrorKi
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
+  type WorkflowStationInfo, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import { continueInput, createInput, id, text, updateInput } from "./action-schema.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
@@ -39,20 +39,6 @@ function undoErrorText(error: unknown): OwnedTextRef {
     if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] };
   }
   return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
-}
-
-/** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
-export interface WorkflowStationInfo {
-  readonly plugin: string;
-  readonly label: string;
-  readonly icon: string;
-  readonly supported: boolean;
-  /** Why an unsupported plugin cannot join yet. */
-  readonly reason?: string;
-  /** Starting a run here can begin from an empty item instead of an existing one. */
-  readonly can_start_blank: boolean;
-  /** False for a station that only starts a run: it stands first and is never handed content. */
-  readonly receives?: boolean;
 }
 
 /** Cross-plugin content, bound per call to the caller's own authority. */

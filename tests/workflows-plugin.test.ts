@@ -350,7 +350,9 @@ test("成果库里的一版可以作为一次运行的起点，带着 owner 预�
       content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
       ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
     const stations = (await call("GET", "/workflows")).body.stations as Array<{ plugin: string; supported: boolean; receives?: boolean }>;
-    assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true, can_start_blank: false, receives: false });
+    assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true,
+      provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "workbench.provider.artifacts" } },
+      can_start_blank: false, receives: false });
     assert.equal(stations.find(station => station.plugin === "pages")?.receives, true);
 
     // Nothing is handed to the 成果库: it can only start a run.

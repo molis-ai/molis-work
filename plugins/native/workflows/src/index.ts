@@ -8,7 +8,7 @@ export { createWorkflowsPlugin } from "./plugin.js";
 export { workflowsErrors } from "./error.js";
 export type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 export { WORKFLOWS_ACTIONS, WORKFLOWS_ACTION_PERMISSIONS, createWorkflowsActionHandlers, workflowsActions,
-  type WorkflowContentPorts, type WorkflowStationInfo, type WorkflowsActionPorts } from "./actions.js";
+  type WorkflowContentPorts, type WorkflowsActionPorts } from "./actions.js";
 export { workflowsManifest } from "./manifest.js";
 export { ownWorkflowsStores, WorkflowsStore, WORKFLOWS_DATABASE } from "./store.js";
 export type { WorkflowsSql, WorkflowsSqlValue, WorkflowsStores } from "./store.js";

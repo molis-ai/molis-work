@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -40,6 +41,7 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
       links: [{ kind: "ai", title_template: "", body_template: "", instructions }] },
   });
   const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  const original = await pluginFrameBrowser(t, browser, PAGES_PLUGIN_ID, `iframe[data-plugin-embedded="${PAGES_PLUGIN_ID}"]`);
   const register = homePrompts(homeDirectory), key = `${WORKFLOWS_PLUGIN_ID}/workflows.ai-handoff`;
   const edited = "Use the person's handoff style.  保留数字";
   const boundaries = new Set<string>();
@@ -69,11 +71,31 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     await waitFor(`document.querySelector('[data-wf-stage-head] .wf-muted')?.textContent === ${JSON.stringify(name)}`, 20_000);
     // The receiver mounts its own frame after the title changes. Wait for it to finish before moving back to the record.
     await waitFor("document.querySelector('[data-wf-frame-slot]:not(.is-loading)')");
+    const saved = (await web.get<{ instance: WorkflowInstance }>(path + "/instances/" + instance.instance_id)).instance;
+    const receiverName = pageTextForPacks(locale, [shippedPagePack("ppt", locale)])("ppt.directory.name");
+    assert.equal(await evaluate("document.querySelector('[data-wf-stage-head] strong').textContent"), receiverName);
+    const target = await browser.evaluate<string | null>(`document.querySelector('iframe[data-plugin-embedded="${PPT_PLUGIN_ID}"]')?.src ?? null`);
+    assert.ok(target, "the handoff opens the receiver's actual work surface");
+    assert.equal(new URL(target).searchParams.get("paneItem"), saved.steps[1]!.item!.item_id);
     await click('[data-wf-vchain] [data-wf-step="0"]');
     await waitFor("document.querySelector('.wf-record[open] .wf-payload pre')");
     assert.equal(await evaluate("document.querySelector('.wf-record .wf-payload pre').innerText"), result.body);
-    assert.equal(await evaluate("document.querySelector('.wf-record .wf-rule').innerText"), instructions);
-    const saved = (await web.get<{ instance: WorkflowInstance }>(path + "/instances/" + instance.instance_id)).instance;
+    await original.waitFor(`document.querySelector('.ProseMirror')?.textContent.includes(${JSON.stringify(markdown)})`);
+    assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(markdown)})`), false, "the embedded source stays in its own frame");
+    for (const theme of ["light", "dark"]) {
+      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme },
+        { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+      await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      const rule = "document.querySelector('.wf-record .wf-rule')";
+      assert.equal(await evaluate(rule + ".innerText"), instructions);
+      assert.ok(await evaluate(rule + ".scrollWidth <= " + rule + ".clientWidth"), `${locale} ${theme}: original instructions wrap`);
+      if (process.env.BL_SCREENSHOT_DIR && operation !== "restore") {
+        await evaluate(rule + ".scrollIntoView({block:'center'})");
+        await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/workflow-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
     assert.equal(saved.status, "done");
     assert.equal(saved.steps[0]!.handoff?.actor, "ai");
     assert.equal(saved.steps[0]!.handoff?.rule, instructions);

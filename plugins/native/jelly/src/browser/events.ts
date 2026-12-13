@@ -277,12 +277,12 @@ export function bindPageEvents(page: JellyPage): void {
       return;
     }
     if (target.matches("[data-jelly-search]")) {
-      state.query = target.value.trim();
+      state.query = target.value;
       paint();
       return;
     }
     if (target.matches("[data-jelly-note-search]")) {
-      state.noteQuery = target.value.trim();
+      state.noteQuery = target.value;
       run(async () => {
         await loadNotes();
         paint();

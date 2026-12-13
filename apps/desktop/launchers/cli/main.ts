@@ -11,7 +11,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
       diagnostics: { debug: (event, fields) => hostLog.debug("server", event, fields), warn: (event, fields) => hostLog.warn("server", event, undefined, fields),
         error: (event, error, fields) => hostLog.error("server", event, error, fields) } });
     if (result === "serving") return new Promise<number>(() => {});
-    return 0;
+    return result === "usage_error" ? 2 : 0;
   }
   return runLocalCli(args, {
     defaultSourceDirectory: () => fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../../../../" : "../../", import.meta.url)),

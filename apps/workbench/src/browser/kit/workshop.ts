@@ -30,8 +30,8 @@ const SIDE = { workspace_id: "skill", workspace_name: "", path: "SKILL.md", sour
 export const diffOf = (before: string, after: string) => `<div class="sk-diff">${renderDiff({ view: compareChange(null, { before: SIDE, after: SIDE }, { before, after }), sides: false, fold_context: 3, labels: DIFF_WORDS,
   primitives: { escape: esc, icon: name => icon(name as Parameters<typeof icon>[0]), text: readText } })}</div>`;
 /** A Skill's fields as one text, so a comparison shows every field that changed, the body last. */
-export const textOf = (fields: Pick<Fields, "name" | "description" | "body"> & { when_not_to_use?: string }) =>
-  [fields.name, fields.description, fields.when_not_to_use ?? "", "", fields.body].join("\n");
+export const textOf = (fields: Pick<Fields, "name" | "description" | "body" | "applies_to"> & { when_not_to_use?: string; argument_hint?: string }) =>
+  [fields.name, fields.description, fields.when_not_to_use ?? "", fields.applies_to, fields.argument_hint ?? "", "", fields.body].join("\n");
 
 const entryWord = (consumer: SkillTrialConsumer) => sceneWord(consumer);
 const sideWord = (w: Workshop, side: SkillTrialCell["side"]) => readText(side === "editing" ? "workbench.skill-improve.col-editing" : w.kind === "copy" ? "workbench.skill-improve.col-source" : "workbench.skill-improve.col-live");

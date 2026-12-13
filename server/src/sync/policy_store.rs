@@ -106,7 +106,7 @@ pub(super) async fn require_selection(
 
 pub(super) fn validate_namespace(namespace: &str) -> ApiResult<()> {
     require(
-        !namespace.is_empty() && namespace.len() <= 2500,
+        !namespace.is_empty() && namespace.len() <= super::policy::NAMESPACE_BYTES,
         400,
         "INVALID_NAMESPACE",
     )

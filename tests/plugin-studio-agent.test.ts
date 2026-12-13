@@ -48,8 +48,10 @@ test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, wit
     const { draft } = await call("plugin_builder.drafts.create", { title: "Reading list" }) as { draft: { build_uuid: string } };
     await call("plugin_builder.settings.save", { settings: { custom_instructions: ["Call it a shelf, not a list."], agent: { max_turns: 12 } } });
 
-    const first = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Make me a reading list" }) as { session_id: string; run_id: string };
-    const second = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Add a done checkbox" }) as { session_id: string };
+    const [first, second] = await Promise.all([
+      call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Make me a reading list" }),
+      call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Add a done checkbox" }),
+    ]) as { session_id: string; run_id: string }[];
     assert.equal(sessions.length, 1, "the draft keeps one conversation");
     assert.equal(second.session_id, first.session_id);
     assert.equal(sessions[0]!.plugin_id, PLUGIN_STUDIO_AGENT_OWNER);

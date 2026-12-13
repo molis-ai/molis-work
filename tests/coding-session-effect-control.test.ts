@@ -41,7 +41,7 @@ function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string 
 test("W5-01-CODING-15 every write of the session store waits for the call and writes nothing when the call is refused, over the Host's real service", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), sessions = codingSessions(directory, P);
   try {
-    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
     const writes: ReadonlyArray<readonly [string, (beforeEffect: CodingBeforeEffect) => Promise<unknown>]> = [
       ["create", be => sessions.create(be, { project_id: P, session_id: "s3", title: "第三条", runtime_id: "prologue", at: AT })],
@@ -71,7 +71,7 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
 test("W5-01-CODING-16 a write that touches several rows is one transaction, and a refused or failed one leaves none of it", async () => {
   const database = memoryPluginDatabase(CODING_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
   try {
-    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     const created = database.committed();
     // The round's name and its running state are one write: the directory never shows the new name beside the old state.
     await sessions.roundStarted(noEffect, P, "s1", AT, { from: "新会话", to: "按首句命名" });

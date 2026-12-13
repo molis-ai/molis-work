@@ -12,7 +12,7 @@ import { busy, sendable, type Composer, type ComposerBasics, type Status } from 
 
 export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions {
   const { options, ai, labels } = c;
-  const common = { text, add: Boolean(options.attachments || options.commands?.length || c.offersSources), ...(options.controls ? { controls: options.controls } : {}),
+  const common = { text, mentions: Boolean(options.mentions), add: Boolean(options.attachments || options.commands?.length || c.offersSources), ...(options.controls ? { controls: options.controls } : {}),
     ...(options.voice ? { voice: options.voice } : {}) };
   if (!ai) return { kind: "plain", labels, ...common };
   const receiver = ai.receiver?.();

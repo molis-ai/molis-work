@@ -1,11 +1,11 @@
 # 技能选用：选用解释、改选与停用的可点定样（路线书第 41 批）
 
-状态：用户已定（2026-11-14）：**A 回复上方一行**。决定写进 [Skill 策略](../../../specs/prologue-strategies/skill.md)的决策记录；B、C 留着对照，不实现。
+状态：用户已定（2026-11-14）：**A 回复上方一行**。决定写进 [Skill 策略](../../../../specs/prologue-strategies/skill.md)的决策记录；B、C 留着对照，不实现。
 
 这是参考原型，不是产品界面。
 
-- 需求见 [Skill 策略](../../../specs/prologue-strategies/skill.md)（SKL-01、02、11、16）和[技能包](../../../specs/skill-packs/spec.md)（SKP-10）。
-- 排期见[第 41 批](../../../specs/post-anticorruption-roadmap/reference/batches/41.md)。
+- 需求见 [Skill 策略](../../../../specs/prologue-strategies/skill.md)（SKL-01、02、11、16）和[技能包](../../../../specs/skill-packs/spec.md)（SKP-10）。
+- 排期见[第 41 批](../../../../specs/post-anticorruption-roadmap/reference/batches/41.md)。
 - 设置里的「技能」目录和三档（关／自动／仅手动）沿用[第 08 批的定样](../skill-packs/README.md)，这里不重出。
 
 已定的不再问：
@@ -54,4 +54,4 @@ python3 -m http.server 4422 --bind 127.0.0.1 --directory docs/design
 - 选用行（SDK `/ui` 的 `renderSkillLine`，原型里的 `sel-line`）：一轮用了哪些技能的那一行，技能按钮带来路。
 - 依据面板（SDK `/ui` 的 `renderSkillWhy`，原型里的 `sel-why`）：事实表加几组菜单项。
 
-原型里的 `sel-steps`（几个技能各自的结果）没有进产品，也不进组件板：Molis 现在没有分步执行技能这回事，随第 62 批的方法链做。产品里与这份原型不同的地方记在[第 41 批](../../../specs/post-anticorruption-roadmap/reference/batches/41.md)的「进展」。
+原型里的 `sel-steps`（几个技能各自的结果）没有进产品，也不进组件板：Molis 现在没有分步执行技能这回事，随第 62 批的方法链做。产品里与这份原型不同的地方记在[第 41 批](../../../../specs/post-anticorruption-roadmap/reference/batches/41.md)的「进展」。

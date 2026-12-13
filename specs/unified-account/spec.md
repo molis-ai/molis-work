@@ -2,7 +2,7 @@
 
 状态：2026-12-05 对齐 Auth 统一后的 v1，冻结合同版本 2.0.0。下文按日期保留此前的交付记录，旧登录、订阅和席位操作已退役。
 
-- **WUA-25 / WUA-26** Work 只登记现行租户和审计操作。旧订阅、席位与权益路由不向 Auth 发送请求。见 `tests/security-invariants-account-host.test.ts` 和 `tests/security-invariants-account-billing.test.ts`。
+- **WUA-25 / WUA-26** Work 只登记现行租户和审计操作。旧订阅、席位与权益路由不向 Auth 发送请求。两组断言现合在 `tests/security-invariants-account-host.test.ts`。
 - **WUA-21** 所有权交接和成员移除以 Auth 的成员关系为准。订阅和席位由账号中心接入 Billing。见 `scripts/account-tenants.test.mjs`。
 - **WUA-01 / WUA-03** 用 Auth 同步脚本核验合同与 DTO，Work 使用 `/api/v1/users/me` 同时读取身份和当前会话。见 `tests/account-client.test.ts`。
 
@@ -190,7 +190,7 @@ Google/GitHub 使用中央事务和受控 mock。浏览器从账号弹窗打开�
 
 状态：功能实现与专项浏览器联调完成；最终回归结果见本节，外部服务 mock。
 
-- **WUA-26** `account.features.list@1`、`account.entitlements.check@1` 注册在同一 `system.account` 动作目录。权益检查是 `account:read` 查询动作；HTTP POST 仍检查 Host/Origin/控制令牌并解析正文，但不向中央发送写操作幂等键。主体和产品来自当前会话，仅接受显式个人/租户 Scope 和功能 ID，不增加本地付费授权规则。证明：`tests/account-entitlements.test.ts`、`scripts/account-billing.test.mjs`。
+- **WUA-26** 仅登记现行租户与审计操作。核对旧 `account.features.list`、`account.entitlements.check` 及对应权益入口均不可用，宿主不会向 Auth 发出旧订阅、席位或权益请求。见 `tests/security-invariants-account-host.test.ts` 的 WUA-26。
 - **WUA-27** 订阅页显示当前范围的功能决定及个人订阅/当前租户席位来源，按 Work/Shared 目录展示，读取完整分页；101 个功能分批查询通过，不比较不同请求的版本摘要。刷新先清空旧结果，网络失败显示不可确认；到 `validUntil` 自动重新查询，关闭或切换销毁旧页面监听与计时器。本地功能不依赖这份展示缓存。证明：`scripts/account-billing.test.mjs` 的真实 Host/Auth/Chrome 联调。
 - **WUA-28** 联调使用真实中央套餐、订阅与席位接口，验证个人与租户功能取并集、来源叠加及独立失效、席位回收与权益变化；同时回归容量冲突、保留分配、版本和角色拒绝。未知租户/功能和主体注入均拒绝，离线不能沿用旧判断。证明：同一联调脚本 WUA-23 至 WUA-28；1440/1024/390 深浅色截图在忽略的评审目录。
 

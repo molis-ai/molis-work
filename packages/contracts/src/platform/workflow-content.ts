@@ -30,6 +30,7 @@ export interface WorkflowPayload {
   readonly source_ref?: ActionSubject;
 }
 /** What a station made or received: its object (`kind` is the station's `subject_kind`) and its title. */
+export interface WorkflowCreateInput { title: string; request_id?: string }
 export interface WorkflowItemRef { readonly subject: ActionSubject; readonly title: string }
 export interface WorkflowStartItem { readonly item_id: string; readonly title: string; readonly caption: string; readonly at: string | null }
 export type WorkflowStartPosition = Pick<WorkflowStartItem, "at" | "item_id">;
@@ -60,14 +61,14 @@ export const WORKFLOW_CONTENT_SCHEMAS = {
   list: { input: inputSchemaFor<PageRequest>()(object(PAGE_REQUEST_PROPERTIES, [])), output: object({ items: { type: "array", items: startItem }, next_cursor: NEXT_CURSOR_SCHEMA }) },
   read: { input: inputSchemaFor<{ item_id: string }>()(object({ item_id: { type: "string", minLength: 1 } })), output: payload },
   receive: { input: inputSchemaFor<WorkflowReceiveInput>()(object({ ...payloadProperties, request_id: requestId }, ["title", "body", "request_id"])), output: item },
-  create: { input: inputSchemaFor<{ title: string }>()(object({ title: text })), output: item },
+  create: { input: inputSchemaFor<WorkflowCreateInput>()(object({ title: text, request_id: requestId }, ["title"])), output: item },
 } as const;
 
 export interface WorkflowContentActions {
   readonly list: ActionDefinition<PageRequest, Page<WorkflowStartItem>>;
   readonly read: ActionDefinition<{ item_id: string }, WorkflowPayload>;
   readonly receive: ActionDefinition<WorkflowReceiveInput, WorkflowItemRef>;
-  readonly create?: ActionDefinition<{ title: string }, WorkflowItemRef>;
+  readonly create?: ActionDefinition<WorkflowCreateInput, WorkflowItemRef>;
 }
 /** A station that only starts a run (the 成果库: its versions are read, never written by a workflow). */
 export type WorkflowSourceContentActions = Omit<WorkflowContentActions, "receive">;
@@ -134,14 +135,14 @@ export function defineWorkflowContentActions(station: WorkflowStationSpec & { re
 export function defineWorkflowContentActions(station: WorkflowStationSpec & { receive?: boolean }): WorkflowContentActions | WorkflowSourceContentActions {
   return { list: defineRole(station, "list"), read: defineRole(station, "read"),
     ...(station.receive === false ? {} : { receive: defineRole<WorkflowReceiveInput, WorkflowItemRef>(station, "receive") }),
-    ...(station.create ? { create: defineRole<{ title: string }, WorkflowItemRef>(station, "create") } : {}) };
+    ...(station.create ? { create: defineRole<WorkflowCreateInput, WorkflowItemRef>(station, "create") } : {}) };
 }
 
 export interface WorkflowContentHandlers {
   list(input: PageRequest, caller: ActionExecutionContext): Page<WorkflowStartItem> | Promise<Page<WorkflowStartItem>>;
   read(input: { item_id: string }, caller: ActionExecutionContext): WorkflowPayload | Promise<WorkflowPayload>;
   receive?(input: WorkflowReceiveInput, caller: ActionExecutionContext): WorkflowItemRef | Promise<WorkflowItemRef>;
-  create?(input: { title: string }, caller: ActionExecutionContext): WorkflowItemRef | Promise<WorkflowItemRef>;
+  create?(input: WorkflowCreateInput, caller: ActionExecutionContext): WorkflowItemRef | Promise<WorkflowItemRef>;
 }
 function bindRole<I, O>(definition: ActionDefinition<I, O>, handler: ((input: I, caller: ActionExecutionContext) => O | Promise<O>) | undefined): ActionHandlerBinding {
   if (!handler) throw new Error(`工作流内容能力缺少实现：${definition.capability_id}`);

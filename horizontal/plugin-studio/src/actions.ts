@@ -176,6 +176,21 @@ const draftMaterial = (draft: StudioDraft) => ({ material_id: "plugin-studio-dra
 /** The Studio's provider for one Home. */
 export function pluginStudioActionProvider(home: string, personalPartitionRoot: () => string, ports: PluginStudioPorts = {}): ActionProviderRegistration {
   const drafts = new StudioDrafts(home, personalPartitionRoot);
+  // Serialize only the hand-off to the Agent Host for one draft, never the round itself or another draft.
+  const sending = new Map<string, Promise<void>>();
+  async function sendForDraft<T>(id: string, start: () => Promise<T>): Promise<T> {
+    const previous = sending.get(id);
+    let release!: () => void;
+    const turn = new Promise<void>(resolve => { release = resolve; });
+    sending.set(id, turn);
+    try {
+      await previous;
+      return await start();
+    } finally {
+      release();
+      if (sending.get(id) === turn) sending.delete(id);
+    }
+  }
   const sandbox = () => {
     const port = ports.sandbox?.();
     if (!port) throw studioErrors.sandbox_unavailable("隔离沙箱在这个运行环境里不可用");
@@ -219,7 +234,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         catch { return item; } // Headless authors can resolve the same reference with their own language pack.
       }) };
     }),
-    defineAction(pluginStudioActions.sessionSend, async (caller, input) => {
+    defineAction(pluginStudioActions.sessionSend, (caller, input) => sendForDraft(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
       const draft = drafts.get(input.build_uuid), port = agent();
       const saved = settings.read().settings, effective = effectiveStudioSettings(saved, PLUGIN_STUDIO_ROLE_ID);
@@ -241,7 +256,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       }
       drafts.rememberSession(draft.build_uuid, started.session_id);
       return started;
-    }),
+    })),
     defineAction(pluginStudioActions.sessionGet, async (_caller, input) => {
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
       return { session: sessionId ? await agent().read(sessionId) : null };

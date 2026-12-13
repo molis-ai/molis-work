@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EditorState, type Transaction } from "prosemirror-state";
+import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import { slashPlugin } from "../plugins/native/pages/src/editor-insert-menu.js";
 import { pagesSchema } from "../plugins/native/pages/src/schema.js";
+
+test("leaving a literal path does not delete it as a dismissed slash command", t => {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => ({}) } });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  for (const text of ["保存 /tmp.txt", "/tmp.txt", "资料/预算.xlsx", "价格 3/4", "https://example.test/docs"]) {
+    const doc = pagesSchema.node("doc", null, [pagesSchema.node("paragraph"), pagesSchema.node("paragraph")]);
+    const start = EditorState.create({ doc, plugins: [slashPlugin(key => key)] });
+    const typed = start.apply(start.tr.insertText(text));
+    const moved = typed.apply(typed.tr.setSelection(TextSelection.atEnd(typed.doc)));
+    assert.equal(moved.doc.firstChild?.textContent, text);
+  }
+});
 
 for (const [zone, instant] of [
   ["America/Los_Angeles", "2026-08-30T20:00:00-07:00"],

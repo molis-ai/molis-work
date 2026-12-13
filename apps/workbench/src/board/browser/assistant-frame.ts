@@ -6,8 +6,8 @@ import type { AssistantBoardSamples } from "../assistant-board-samples.js";
  * The component board's Assistant frame (apps/workbench/src/assistant-board-frame.ts, specs/visual-ui-experience VUX-39): a
  * stand-in for the Host that answers the shipped island from fixed works, and the frame's two simulated actions.
  *
- * - Reads under `route()` are answered from the samples the Host drew: the list, a work, a delegated conversation, its surroundings, the long wait that
- *   follows a running work (it answers when 「推进一步」 moves the work on, or after 20 s with the same view, as the Host does).
+ * - Reads under `route()` are answered from the samples the Host drew. The same `/api/events` connection that announces
+ *   the initial attention state also tells the live Assistant to read the work again when 「推进一步」 advances it.
  * - Writes are refused with one plain reason, so a confirmation, a Send or an image the Host would read all fail where the
  *   island shows a failure. In memory it keeps a work's unsent text, takes the answer to the sample question (the round goes
  *   on to its end), closes the interrupted round once it is checked, and settles the bell's notices — so the success path
@@ -22,6 +22,7 @@ import type { AssistantBoardSamples } from "../assistant-board-samples.js";
  * - 「带上三个文件」 picks files through the island's own file input: a text file it reads, a kind it refuses before reading
  *   and a picture the stand-in Host refuses, so the strip shows the parts that failed beside the one that went in.
  */
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 type View = AssistantWorkView;
@@ -56,26 +57,37 @@ Object.defineProperty(window, "localStorage", { configurable: true, get: () => s
 const focus = HTMLElement.prototype.focus;
 HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) { if (document.hasFocus()) focus.call(this, options); };
 
-const versions = new Map<string, number>(S.works.map((work) => [work.work_id, 1]));
-const waiting = new Map<string, Array<() => void>>();
+let sequence = 0;
+const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+const encodeFrame = (frame: ShellEventFrame) =>
+  new TextEncoder().encode(`id: ${epoch}:${frame.seq}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
+function openStream(signal?: AbortSignal | null) {
+  let controller: ReadableStreamDefaultController<Uint8Array>;
+  const close = () => { if (streams.delete(controller)) controller.close(); };
+  return new ReadableStream<Uint8Array>({
+    start(target) {
+      controller = target;
+      if (signal?.aborted) { controller.close(); return; }
+      streams.add(controller);
+      signal?.addEventListener("abort", close, { once: true });
+      controller.enqueue(encodeFrame({ seq: ++sequence, kind: "attention", partition_id: S.project.id }));
+    },
+    cancel() {
+      streams.delete(controller);
+      signal?.removeEventListener("abort", close);
+    },
+  });
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refuse = () => json({ error: simulated(), code: "workbench.board_sample" }, 409);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-const answerWait = (id: string, since: string | null, signal?: AbortSignal | null) => new Promise<Response>((resolve, reject) => {
-  const done = () => { clearTimeout(timer); resolve(json({ version: String(versions.get(id)), view: copy(S.views[id]) })); };
-  const timer = setTimeout(done, 20_000);
-  if (since !== String(versions.get(id))) { done(); return; }
-  waiting.set(id, [...(waiting.get(id) ?? []), done]);
-  signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("aborted", "AbortError")); });
-});
 
-/** A work moves on to the view the Host would answer next: the list, the work and its long wait all see it. */
+/** Publish once, after both reads expose the new state. */
 const moveOn = (id: string, next: View) => {
   S.views[id] = next;
   S.works = S.works.map((work) => work.work_id === id ? next.work : work);
-  versions.set(id, (versions.get(id) ?? 1) + 1);
-  for (const done of waiting.get(id) ?? []) done();
-  waiting.delete(id);
+  const frame = encodeFrame({ seq: ++sequence, kind: "platform", partition_id: null, topic: "assistant" });
+  for (const stream of streams) stream.enqueue(frame);
   return json(copy(next));
 };
 
@@ -97,7 +109,7 @@ const READS: Record<string, () => unknown> = {
   })) })) }),
   capabilities: () => ({ capabilities: [] }), methods: () => ({ methods: [] }), "surface-kinds": () => ({ kinds: [] }),
 };
-function answer(url: URL, method: string, body: string | null, signal?: AbortSignal | null): Response | Promise<Response> {
+function answer(url: URL, method: string, body: string | null): Response | Promise<Response> {
   const parts = url.pathname.slice((PREFIX + "/api/assistant/").length).split("/").map(decodeURIComponent);
   const id = parts[0] === "works" ? parts[1] ?? "" : "", view = S.views[id];
   if (method === "GET" && parts.length === 1 && READS[parts[0]!]) return json(READS[parts[0]!]!());
@@ -105,7 +117,6 @@ function answer(url: URL, method: string, body: string | null, signal?: AbortSig
   if (method === "GET" && parts.length === 3 && parts[2] === "subtask" && view?.work.delegated_by) {
     return json({ view: copy(view), binding: null, parent_subtask: false, input_unavailable: simulated() });
   }
-  if (method === "GET" && view && parts[2] === "wait") return answerWait(id, url.searchParams.get("since"), signal);
   if (method === "GET" && view && parts[2] === "surroundings" && S.surroundings[id]) return json(copy(S.surroundings[id]));
   if (method === "GET" && view && parts[2] === "recovery") return json(copy(S.recovery[id] ?? { blockers: [], rounds: [] }));
   if (method === "POST" && view && parts[2] === "recovery" && S.closed[id]) return moveOn(id, S.closed[id]!);
@@ -129,16 +140,10 @@ window.molisWorkUiTransport = (input, init) => {
   if (url.origin === location.origin && url.pathname === PREFIX + "/api/attention" && method === "GET") {
     return Promise.resolve(json({ background_tasks: { tasks: [], issues: [] }, notices: copy(S.notices), plugin_events_pending: 0, board_cursor: null }));
   }
-  // The Host's word that something here may have changed (WLN-27): the page reads its attention on each word and on none else, so
-  // the stand-in says it once on connecting and then stays quiet until the page closes the stream.
   if (url.origin === location.origin && url.pathname === "/api/events" && method === "GET") {
-    const body = new ReadableStream<Uint8Array>({ start(controller) {
-      controller.enqueue(new TextEncoder().encode(`id: ${epoch}:1\nevent: attention\ndata: ${JSON.stringify({ seq: 1, kind: "attention", partition_id: S.project.id })}\n\n`));
-      init?.signal?.addEventListener("abort", () => { try { controller.close(); } catch { /* already closed */ } });
-    } });
-    return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));
+    return Promise.resolve(new Response(openStream(init.signal), { status: 200, headers: { "content-type": "text/event-stream" } }));
   }
-  if (url.origin === location.origin && url.pathname.startsWith(PREFIX + "/api/assistant/")) return Promise.resolve(answer(url, method, typeof init?.body === "string" ? init.body : null, init?.signal));
+  if (url.origin === location.origin && url.pathname.startsWith(PREFIX + "/api/assistant/")) return Promise.resolve(answer(url, method, typeof init?.body === "string" ? init.body : null));
   return Promise.resolve(refuse());
 };
 
@@ -149,7 +154,7 @@ const taskFloat = installTaskFloatShell({ dialog: "assistant-panel", back: () =>
 const toastNode = one("[data-toast]"), status = one("[data-asst-state]");
 const toast = (message: unknown) => page.molisWorkRequest?.toast(toastNode, typeof message === "string" ? undefined : message, typeof message === "string" ? message : undefined, { ms: 2200 });
 
-// 推进一步: the running work's next view, as the Host would hand it to the island's long wait.
+// 推进一步: the running work's next view, announced through the shared event stream.
 one("[data-asst-advance]").addEventListener("click", () => {
   const id = Object.keys(S.next).find((key) => S.next[key]!.length);
   if (!id) { status.textContent = uiText.text("workbench.assistant-frame.sample-has-no-more-steps"); return; }

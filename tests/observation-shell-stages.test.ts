@@ -15,7 +15,7 @@ import { observed } from "./fixtures/observation-block.js";
 
 interface Sent { readonly url: string; readonly body: { facts: Array<Record<string, unknown>> }; readonly keepalive: boolean }
 
-function page() {
+function page(failFirst = false) {
   const sent: Sent[] = [], timers: Array<() => void> = [];
   let interval: (() => void) | undefined;
   const document = Object.assign(new EventTarget(), { visibilityState: "visible", hasFocus: () => true });
@@ -28,7 +28,7 @@ function page() {
     addEventListener: window.addEventListener.bind(window),
     setInterval: (run: () => void) => { interval = run; return 1; },
     setTimeout: (run: () => void) => { timers.push(run); return timers.length; }, clearTimeout: () => undefined,
-    molisWorkRequest: (url: string, init: { body: Sent["body"]; keepalive?: boolean }) => { sent.push({ url, body: init.body, keepalive: init.keepalive === true }); return Promise.resolve({}); } });
+    molisWorkRequest: (url: string, init: { body: Sent["body"]; keepalive?: boolean }) => { sent.push({ url, body: init.body, keepalive: init.keepalive === true }); return failFirst && sent.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve({}); } });
   vm.runInContext(`globalThis.shown = null;`, context);
   const records = vm.runInContext(`(${WORK_RECORDS_FACTORY_SCRIPT})({ route: (path) => "/projects/p1" + path, current: () => globalThis.shown })`, context) as {
     interaction(list: string): { presented(items: unknown[], detail: object): void; chosen(item: unknown, index: number): void; dismissed(): void;
@@ -111,6 +111,7 @@ test("OCL-07: a locate's loading and return stages are recorded for the chosen i
   search.locate("loading", a, undefined, { away: false, surface: builtinPluginUuid("pages") });
   search.locate("visible", a, undefined, { surface: builtinPluginUuid("pages") });
   search.locate("highlighted", a, undefined, { surface: builtinPluginUuid("pages") });
+  p.records.interaction("search").dismissed();
   p.records.returned();
   p.records.returned();
   p.timers();
@@ -131,4 +132,32 @@ test("OCL-10: hiding the page drains every queued batch of UI stages at once wit
   assert.equal(p.sent.length, 3, "235 queued facts flush immediately in three 100/100/35 batches on visibilitychange");
   assert.deepEqual(p.sent.map(report => report.body.facts.length), [100, 100, 35]);
   assert.ok(p.sent.every(report => report.keepalive === true));
+});
+
+test("an active page delivers every queued stage, including long subject ids and the last candidate", () => {
+  const p = page(), base = "x".repeat(256);
+  for (let i = 0; i < 501; i++) {
+    const items = Array.from({ length: 17 }, (_, j) => p.records.subject("goal", base + i + "-" + j));
+    p.records.interaction("search").presented(items, { scope: "project" });
+  }
+  for (let batch = 0; batch < 6; batch++) p.timers();
+  assert.deepEqual(p.sent.map(report => report.body.facts.length), [100, 100, 100, 100, 100, 1]);
+  const last = p.sent.at(-1)!.body.facts[0]!;
+  assert.equal(last.stage, "presented");
+  assert.equal((last.subjects as { id: string }[])[16]!.id, base + "500-16");
+});
+
+test("an unconfirmed UI batch becomes a count on recovery and is never replayed", async () => {
+  const p = page(true);
+  p.records.interaction("first").dismissed();
+  p.timers();
+  await Promise.resolve();
+  p.records.interaction("second").dismissed();
+  p.timers();
+  assert.equal(p.sent.length, 2);
+  const [gap, next] = p.sent[1]!.body.facts;
+  assert.equal(gap?.stage, "delivery_unknown");
+  assert.equal(JSON.stringify(gap?.detail), '{"count":1}');
+  assert.equal(gap?.work, undefined);
+  assert.notEqual(JSON.stringify(next?.work), JSON.stringify(p.sent[0]!.body.facts[0]?.work));
 });

@@ -42,9 +42,6 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
 
   const layout = () => {
     scheduled = 0;
-    for (const element of document.querySelectorAll<HTMLElement>("[data-placement-slot],[data-placement-target]")) {
-      if (![...slots.values()].includes(element) && slots.size < 16) slots.set(++sequence, element);
-    }
     const values = [...slots].map(([id, element]) => {
       if (!element.isConnected) { slots.delete(id); return null; }
       const rect = element.getBoundingClientRect();
@@ -53,10 +50,28 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     }).filter(value => value !== null);
     const next = JSON.stringify(values);
     if (next !== last) { last = next; port.postMessage({ type: "placement-slots", slots: values } satisfies FrameUp); }
-    syncMaterials();
-    scheduled = requestAnimationFrame(layout);
+    if (slots.size) scheduled = requestAnimationFrame(layout);
   };
-  scope.whenVisible(() => { layout(); return () => { cancelAnimationFrame(scheduled); scheduled = 0; }; });
+  scope.whenVisible(() => {
+    const collect = () => {
+      const targets = new Set(document.querySelectorAll<HTMLElement>("[data-placement-slot],[data-placement-target]"));
+      for (const [id, element] of slots) if (!targets.has(element)) slots.delete(id);
+      const kept = new Set(slots.values());
+      for (const element of targets) {
+        if (!kept.has(element)) slots.set(++sequence, element);
+      }
+      syncMaterials();
+      if (!scheduled) layout();
+    };
+    const observer = new MutationObserver(changes => {
+      if (changes.some(change => change.type === "childList" || (change.attributeName?.startsWith("data-placement-")
+        && change.attributeName !== "data-placement-frame-id"))) collect();
+    });
+    observer.observe(document, { subtree: true, childList: true, attributes: true });
+    last = ""; lastMatKey = "";
+    collect();
+    return () => { observer.disconnect(); cancelAnimationFrame(scheduled); scheduled = 0; };
+  });
 
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<FrameDown>).data;
@@ -391,10 +406,10 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       })();
       return;
     }
-    if (!Array.isArray(message.slots) || message.slots.length > 16) return;
+    if (!Array.isArray(message.slots)) return;
     const kept = new Set<number>();
     for (const value of message.slots) {
-      if (!Number.isSafeInteger(value.id) || value.id <= 0) continue;
+      if (!value || !Number.isSafeInteger(value.id) || value.id <= 0 || kept.has(value.id)) continue;
       kept.add(value.id);
       let entry = slots.get(value.id);
       if (!entry) {

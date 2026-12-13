@@ -1,61 +1,61 @@
 ---
 name: meta-domain-pack-builder
-summary: "先弄清领域中的对象、生命周期、产物、证据和专业依赖，再拆实际 Goal。"
-description: "先弄清领域中的对象、生命周期、产物、证据和专业依赖，再拆实际 Goal。通用方法；适用于：未知领域、现有方法包匹配不足。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「陌生领域方法包生成」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Learn the objects, lifecycle, outputs, evidence and professional dependencies before breaking down real Goals. General method; for: Unfamiliar domains, No existing method fits. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Learn the objects, lifecycle, outputs, evidence and professional dependencies before breaking down real Goals. General method; for: Unfamiliar domains, No existing method fits. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Build a method for an unfamiliar domain” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 陌生领域方法包生成
+# Build a method for an unfamiliar domain
 
-先弄清领域中的对象、生命周期、产物、证据和专业依赖，再拆实际 Goal。
+Learn the objects, lifecycle, outputs, evidence and professional dependencies before breaking down real Goals.
 
-适用于：未知领域、现有方法包匹配不足。
+For: Unfamiliar domains, No existing method fits.
 
-## 规划路径
+## Planning path
 
-1. 界定领域边界、任务结果和主要使用者
-2. 识别核心对象、角色、生命周期和价值流
-3. 收集权威来源、专业标准与代表性案例
-4. 提炼标准产物、证据门槛、依赖模式和失败模式
-5. 用至少两个典型案例和一个反例校验方法包
-6. 标注来源、适用范围、可信度和重新审查条件
+1. Define the domain boundary, task outcome and main users
+2. Identify objects, roles, lifecycle and value flow
+3. Collect authoritative sources, professional standards and representative cases
+4. Identify typical outputs, evidence thresholds, dependencies and failures
+5. Check at least two typical cases and one counterexample
+6. Record source, applicability, confidence and review triggers
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| domain_objects | 领域对象 | 领域中哪些对象会改变状态，谁对它们负责？ |
-| domain_lifecycle | 领域生命周期 | 工作从输入到结果通常经历哪些阶段？ |
-| domain_artifacts | 专业产物 | 每个阶段交付什么可使用、可检查的产物？ |
-| domain_evidence | 证据标准 | 专业上凭什么相信结果成立？ |
-| domain_dependencies | 依赖模式 | 哪些结果必须先出现，哪些工作可以并行？ |
-| domain_failure_modes | 失败模式 | 常见误拆、遗漏和错误顺序是什么？ |
+| domain_objects | Objects | Which objects change state and who owns them? |
+| domain_lifecycle | Lifecycle | Which phases lead from input to result? |
+| domain_artifacts | Professional outputs | What usable and verifiable output does each phase produce? |
+| domain_evidence | Evidence | What warrants confidence in the result? |
+| domain_dependencies | Dependencies | Which outputs must come first and what can run in parallel? |
+| domain_failure_modes | Failure patterns | What is often split, missed or sequenced incorrectly? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| decomposition-after-method | 实际任务拆分依赖已经完成领域方法的证据校验，不能用尚未验证的方法指导真实 Goal。 | task decomposition depends_on validated method pack |
+| decomposition-after-method | Real task decomposition requires evidence that the domain method works; do not use an unverified method to guide real Goals. | task decomposition depends_on validated method pack |
 
-## 完成证据
+## Completion evidence
 
-- 至少一个权威或一手来源
-- 至少一个可追溯实践来源
-- 典型案例与反例的校验记录
+- At least one authoritative or primary source
+- At least one traceable practice source
+- Recorded typical and counterexample checks
 
-## 收口检查
+## Closeout checks
 
-- 适用边界明确
-- 依赖方向能用产出消费关系解释
-- 未知项和低可信判断显式可见
+- Applicability is explicit
+- Dependencies are explained by consumption
+- Unknowns and low confidence are visible
 
-## 常见误拆
+## Common mistakes
 
-- 直接套用相邻领域模板
-- 只整理术语而不建立生命周期
-- 研究尚未完成就开始拆实际 Goal
+- Copying a nearby domain's template
+- Defining terms without a lifecycle
+- Decomposing real Goals before research
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

@@ -25,11 +25,12 @@ export const ARTIFACT_PORT_INPUT_CLIENT_SCRIPT = String.raw`
     const row = button?.closest("[data-artifact-port]"), section = row?.closest("[data-artifact-port-inputs]");
     if (!section || button.disabled) return;
     const status = section.querySelector("[data-artifact-port-inputs-status]");
+    const refresh = refreshArtifactAfterWrite(section);
     button.disabled = true; status.textContent = "";
     try {
       await molisWorkRequest(route("/api/artifacts/plugin-inputs"), { body: { reference: JSON.parse(section.dataset.artifactReference), plugin_id: row.dataset.pluginId, port: row.dataset.port,
         restore: button.dataset.artifactPortInput === "restore" }, fallback: globalThis.t.text("workbench.port-input-ui.could-not-change-plugin-s-input") });
-      void loadArtifacts(artifactPath || route("/artifacts"), true);
+      refresh();
     } catch (error) { status.textContent = error.message; button.disabled = false; }
   });
 `;

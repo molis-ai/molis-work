@@ -175,7 +175,7 @@
     "jelly.field.weekdays": "Repeat on",
     "jelly.help.example-1": "Click a day and add its plans or a note on the right",
     "jelly.help.example-2": "Ask the Assistant to plan for you; it uses the same calendar",
-    "jelly.help.scope": "Lives in your personal space and is shared across projects; it leaves this computer only when you turn on personal sync.",
+    "jelly.help.scope": "Your personal space and each project have separate calendars and notes.",
     "jelly.help.title": "Jelly",
     "jelly.help.what": "Your own calendar and notes: see your schedule by month, week or list, with the chosen day’s plans and note beside it.",
     "jelly.item.all-day": "All day",

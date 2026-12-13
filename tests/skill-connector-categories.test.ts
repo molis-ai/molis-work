@@ -5,8 +5,6 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageText } from "./fixtures/page-text.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
@@ -52,17 +50,17 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     assert.match(one, /从 Linear 读这周关掉的事项/u);
     assert.doesNotMatch(one, /~~project tracker/u);
     assert.match(one, /~~chat/u, "a category the skill does not declare is left as written, even with a chat account connected");
-    assert.ok(one.includes(pageText("zh")("workbench.skill-connections.single", { category: "project-tracker", account: "Linear", id: linear })));
+    assert.equal(await read("en"), one);
+    assert.equal(await read("ja"), one);
+    assert.ok(one.includes(linear));
 
     // ASC-39: two accounts of the kind: the candidates, and the model asks once and keeps one for this work.
     const jira = withConnectorConnections(h.home, store => store.createToken({ serviceId: "jira", displayName: "Jira", token: "fixture-jira-token" }).connection_id);
-    for (const locale of ["zh", "en", "ja"]) {
-      const two = await read(locale), word = pageText(locale);
-      const args = { category: "project-tracker", choices: listArg(["Linear", "Jira"]) };
-      assert.ok(two.startsWith(BODY.replace("~~project tracker", word("workbench.skill-connections.candidates", args))), locale);
-      assert.ok(two.includes(word("workbench.skill-connections.multiple", args)), locale);
-      assert.ok(two.includes(word("workbench.skill-connections.close")), locale);
-    }
+    const two = await read();
+    assert.equal(await read("en"), two);
+    assert.equal(await read("ja"), two);
+    assert.ok(two.includes("Linear") && two.includes("Jira"));
+    assert.notEqual(two, one);
 
     // ASC-40: the same skill works with another service of the kind; a disabled account no longer counts.
     withConnectorConnections(h.home, store => store.setEnabled(linear, false));

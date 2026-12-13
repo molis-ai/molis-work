@@ -20,7 +20,6 @@ import {
 } from "./shared.js";
 
 const DISCOVERY_BATCH_SIZE = 50;
-const DISCOVERY_SCAN_BYTES = 2 * 1024 * 1024;
 
 /**
  * A session file, or a subagent's trajectory beside its session (`<project>/<session>/subagents/agent-<id>.jsonl`): a
@@ -62,7 +61,8 @@ export const claudeCodeAdapter: ExternalSessionSourceAdapter = {
       }
       try {
         const stream = await context.ports.files.open(context.root, item.relative, signal);
-        const { lines } = await readJsonlLines(stream, signal, DISCOVERY_SCAN_BYTES);
+        const { lines, stopped } = await readJsonlLines(stream, signal);
+        if (stopped) { skippedCount++; continue; }
         const meta = extractJsonlMetadata(lines, item.entry.mtime_ms, parent !== undefined);
         if (meta.validJsonCount === 0 || meta.sidechainOnly || !meta.hasSessionContent) {
           if (!meta.hasSessionContent && meta.unsupportedVersionCount > 0) {

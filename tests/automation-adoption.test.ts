@@ -45,6 +45,50 @@ async function forgetLastLook(home: string) {
   await writeFile(offersFile(home), JSON.stringify(state) + "\n");
 }
 
+test("AUT-07 open reports survive scans elsewhere and keep their original save request until the project is replaced", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-automation-reports-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const owner = { actor: "person", project: "project", incarnation: "current" };
+  const other = { ...owner, project: "other" };
+  const service = new AutomationRecommender(home);
+  const control = { assertCurrent() {}, beforeEffect() {} };
+  let current = true;
+  const ports = { directories: [], assertCurrent() { if (!current) throw new Error("source changed"); },
+    read: async () => assert.fail("No directory to scan"), candidates: async () => ({ rows: [], gaps: [], assertCurrent() {} }) };
+  const first = await service.scan(owner, ports, control);
+  const second = await service.scan(owner, ports, control);
+  const saves: string[] = [];
+  const save = (report: AutomationReport, who = owner, target = service) =>
+    target.save(who, report.save_token, control, async (input, guard) => {
+      guard.assertCurrent();
+      saves.push(input.request_id);
+      return { status: "selection_required", candidates: [] };
+    });
+  const expired = { code: "actions.conflict" };
+  for (let n = 1; n <= 64; n++) {
+    const background = await service.scan(other, { ...ports, background: true }, control);
+    if (n < 63) continue;
+    await assert.rejects(save(background, other), expired);
+    assert.equal(saves.length, n - 63);
+    await save(first);
+  }
+  for (let n = 1; n <= 65; n++) await service.scan(other, ports, control);
+  await save(second);
+  await save(first);
+  assert.notEqual(saves[0], saves[2]);
+  assert.deepEqual(saves, [saves[0], saves[0], saves[2], saves[0]]);
+  await assert.rejects(save(first, other), expired);
+  await assert.rejects(save(first, { ...owner, actor: "different" }), expired);
+  await assert.rejects(save(first, owner, new AutomationRecommender(home)), expired);
+  current = false;
+  await assert.rejects(save(first), /source changed/u);
+  current = true;
+  await service.scan({ ...owner, incarnation: "replacement" }, ports, control);
+  await assert.rejects(save(first), expired);
+  await assert.rejects(save(second), expired);
+  assert.equal(saves.length, 4);
+});
+
 test("BLIND-28 keeps every preference and its full title across reopening and editing", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-automation-preferences-"));
   t.after(() => rm(home, { recursive: true, force: true }));

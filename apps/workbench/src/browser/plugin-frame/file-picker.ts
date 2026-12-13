@@ -26,9 +26,9 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
     try {
       const invoke = nativeFileInvoke();
       if (!invoke || !consumeGesture(message.credential) || typeof message.query !== "string") throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
-      if (message.query.trim().length < 2) { finish(); return; }
       await check();
-      const found = await invoke<Array<{ name: string; path: string; folder?: string }>>("shelf_find_files", { query: message.query.trim() });
+      const query = message.query.trim();
+      const found = query ? await invoke<Array<{ name: string; path: string; folder?: string }>>("shelf_find_files", { query }) : [];
       await check();
       if (lifetime.signal.aborted) return;
       const release = (path: string) => void (async () => {

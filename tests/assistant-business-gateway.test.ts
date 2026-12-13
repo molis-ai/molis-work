@@ -725,6 +725,45 @@ test("business roles are declared narrowly and the Host keeps directories, MCP a
   } finally { await f.close(); }
 });
 
+test("gateway corrections travel only on the next request, independently of reply locale and the grant", { timeout: 60_000 }, async t => {
+  const identity = { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", capability_id: "fixture.notes.write" };
+  const locales = ["zh", "en", "ja"] as const;
+  const f = await fixture(t, locales.flatMap(() => [
+    () => reply({ name: "read-capability", input: { ...identity, input: { text: "Never execute" } } }),
+    () => reply({ name: "change-capability", input: { ...identity, capability_id: "fixture.notes.count", input: {} } }),
+    () => reply(undefined, "No calls ran."),
+  ]));
+  try {
+    const registry = homePrompts(f.home);
+    const uses = (id: string) => registry.uses(`system:agent-host/tool.feedback.${id}`).map(item => item.call_id);
+    const messages = (index: number) => JSON.stringify(f.requests[index].messages.at(-1));
+    for (const reply_locale of locales) {
+      const offset = f.requests.length;
+      const sent = await f.service.send({ text: "Two wrong tools", request_id: `gateway-correct-${reply_locale}` }, { project_ref: f.project, reply_locale });
+      const view = await until(async () => {
+        const value = await f.service.read(sent.work.work_id);
+        return ["completed", "failed"].includes(value.work.state) ? value : undefined;
+      }, "both gateway refusals");
+      assert.equal(view.work.state, "completed");
+      assert.equal(f.requests.length, offset + 3);
+      assert.deepEqual(view.rounds[0]!.activity.map(item => item.error_code), ["actions.gateway_mismatch", "actions.gateway_mismatch"]);
+      assert.equal(view.reviews.length, 0);
+      assert.match(messages(offset + 1), /change-capability/);
+      assert.doesNotMatch(messages(offset + 1), /asks the person first/);
+      assert.match(messages(offset + 2), /read-capability/);
+      for (const [id, n] of [["change-required", 1], ["read-required", 2]] as const) {
+        const { body } = registry.inForce("system:agent-host", `tool.feedback.${id}`);
+        assert.ok(!messages(offset).includes(body));
+        assert.ok(messages(offset + n).includes(body));
+        assert.equal(uses(id).length, offset / 3 + 1);
+      }
+      assert.deepEqual(uses("change-required"), uses("read-required"));
+      assert.deepEqual(uses("direct-denied"), []);
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    }
+  } finally { await f.close(); }
+});
+
 // Adoption §6.0g: the gateway no longer reads a wrong shape as what it might mean; the contract refuses it, with the shape.
 test("a JSON-string input is refused like any input that does not match the contract, and a contract error shows the shape to send", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -740,6 +779,14 @@ test("a JSON-string input is refused like any input that does not match the cont
     assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["read:failed", "change:failed"]);
     assert.match(done.rounds[0]!.activity[0]!.detail ?? "", /you sent string: "\{\}"/);
     for (const item of done.rounds[0]!.activity) assert.match(item.detail ?? "", /must be a JSON value matching this schema/);
+    const registry = homePrompts(f.home);
+    const used = (id: string) => registry.uses(`system:agent-host/tool.feedback.${id}`);
+    for (const id of ["invalid-input", "schema"]) {
+      assert.equal(used(id).length, 1, "two corrections in the same logical call");
+      const { body } = registry.inForce("system:agent-host", `tool.feedback.${id}`);
+      for (const wire of f.requests.slice(1)) assert.ok(JSON.stringify(wire.messages.at(-1)).includes(body));
+    }
+    assert.deepEqual(used("owner-refused"), []);
     // Decision 90: the code is the one the Host stored under each call id when it refused, not one read back from these words.
     assert.deepEqual(done.rounds[0]!.activity.map(item => item.error_code), ["actions.input_invalid", "actions.input_invalid"]);
     assert.equal(done.reviews.length, 0);
@@ -1284,6 +1331,11 @@ test("a suggested action becomes a card that runs exactly what it shows, once, a
     const sent = await f.service.send({ text: "what should I note?", request_id: "req-00000009" }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "suggesting runs nothing");
+    const registry = homePrompts(f.home);
+    const offer = registry.inForce("system:agent-host", "tool.feedback.offered");
+    assert.deepEqual(f.requests.slice(1).map(wire => JSON.stringify(wire.messages.at(-1)).includes(offer.body)), [true, false, true]);
+    assert.equal(registry.uses(offer.use.key).length, 1);
+    assert.equal(registry.uses("system:agent-host/tool.feedback.object-fields").length, 1);
     assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["suggest:completed", "suggest:failed", "suggest:completed"], "an input that breaks the contract is not offered");
     assert.equal(done.cards.length, 2);
     const [ready, asking] = done.cards as [typeof done.cards[0], typeof done.cards[0]];
@@ -1668,6 +1720,7 @@ test("a dispatched change still waits after a minute and reports an unknown outc
   await assert.rejects(Promise.resolve(result),
     // GATEWAY-MODEL-CODE-01: the SDK preserves an unknown operation, with the original reason and instructions.
     (error: any) => error.code === "EFFECT_RECONCILE_REQUIRED" && /^actions\.outcome_unknown: /.test(error.message)
+      && error.message.includes(view.capability_id) && error.message.includes(view.provider.provider_id) && !error.message.includes(view.provider.title)
       && /may or may not have taken effect.*Do not submit it again/.test(error.message));
   assert.equal(ownerSignal.aborted, true, "the owner receives the runtime's cancellation");
   finish({ saved: true });
@@ -1854,6 +1907,24 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
   await assert.rejects(prologueActionGateway({ client: { discover: async () => [view], check: fits, invoke: owner, offer: owner }, operate: true } as never)
     .executors["suggest-action"]!({ args: { title: "记下", summary: "记一条笔记", ...reference, input: { text: "x" } } } as never),
     (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`));
+});
+
+test("private review details stay off the model surface even when the failure has no display key", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const provider = { kind: "system" as const, provider_id: "system.tasks", title: "Tasks" };
+  const view = { capability_id: "tasks.read", operation: "query", provider, availability: { available: true },
+    action: { ...count.action, effect: "read" } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: provider.provider_id, input: {} };
+  for (const code of ["agent.review_not_permitted", "agent.review_version_changed", "agent.pending_not_open"]) {
+    const fail = async () => { throw new ActionError(code, "PRIVATE_86 原本の情報"); };
+    const client = { discover: async () => [view], invoke: fail };
+    const problem = await gatewayProblem({ client: { ...client, check: fail }, operate: true }, "read-capability", args);
+    assert.deepEqual(problem, { code, why: code });
+    const gateway = prologueActionGateway({ client, operate: true });
+    const fixed = prologueActionTools({ client, tools: [view] });
+    await assert.rejects(async () => gateway.executors["read-capability"]!({ args } as never), { message: code });
+    await assert.rejects(async () => fixed.executors[fixed.names[0]!]!({ args: {} } as never), { message: code });
+  }
 });
 
 test("late refusals keep keyed diagnostics out of both the gateway and a frozen action", async () => {

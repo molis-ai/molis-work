@@ -83,7 +83,7 @@ test("a refused local proxy tunnel never delivers a model prompt", { timeout: 15
   const handle = await host.prepareModelNetwork({ channel: "model", method: "POST", endpoint: `https://${local}/v1/messages`,
     authScheme: "none", body: new TextEncoder().encode("{}"), timeoutMs: 5_000 });
   await assert.rejects(guards.run({ beforeEffect() {}, assertCurrent() {}, bindModelDispatch: () => () => { uses++; } },
-    () => host.executeModelNetwork({ handle, onFrame() {} })));
+    () => host.executeModelNetwork({ handle, onFrame() {} })), { code: "HOST_RESPONSE_INVALID", message: "fetch failed" });
   assert.deepEqual([tunnels, messages, uses], [1, 0, 0]);
 });
 

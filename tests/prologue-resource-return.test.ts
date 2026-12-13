@@ -240,7 +240,8 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
     if (change === "ended") state.activeRuns.delete(run);
     release.resolve();
     if (change === "valid") await response;
-    else await assert.rejects(response);
+    else if (change === "tool" || change === "round") await assert.rejects(response, { code: "CANCELLED" }, change);
+    else await assert.rejects(response, change === "revoked" ? /Withdrawn/ : /original catalog read ended/, change);
     // A cancelled runner can return while the owner's old write is draining.
     await store.update(session.ref.id, () => {});
     const restored = await createSessionIndexStore(host, app.appId).read(session.ref.id);

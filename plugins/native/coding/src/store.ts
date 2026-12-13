@@ -251,14 +251,14 @@ export class CodingSessionStore {
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
       if (expected !== undefined) {
         if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
-        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
+        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-view") ?? "计划已变化，请重新查看当前修订");
         const exists = planIn(tx, projectId, sessionId);
         const result = !exists
           ? tx.run("INSERT OR IGNORE INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?)",
             [sessionId, draft.revision, JSON.stringify(draft)])
           : tx.run("UPDATE coding_plan_drafts SET revision = ?, draft_json = ? WHERE session_id = ? AND revision = ?",
             [draft.revision, JSON.stringify(draft), sessionId, expected]);
-        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
+        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-view") ?? "计划已变化，请重新查看当前修订");
         tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, draft.revision]);
         return planIn(tx, projectId, sessionId)!;
       }

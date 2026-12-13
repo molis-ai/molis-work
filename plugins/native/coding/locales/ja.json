@@ -1842,6 +1842,7 @@
     "coding.turn-changes.rewind": "巻き戻しをプレビュー",
     "coding.turn-changes.rewind-label": "{path} への書き込み前への巻き戻しをプレビュー",
     "coding.turn-changes.summary": "このターンで書き込んだファイル {count} 件",
+    "coding.turn.ask-again": "AIに聞き直してもらう",
     "coding.turn.attached": "{what} を添付（送信時点の内容）",
     "coding.turn.attached-files": {
       "plural_arg": "count",

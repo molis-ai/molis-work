@@ -113,6 +113,27 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
   assert.equal(gone.entries.some((row: KitEntry) => row.pack === header.pack_id), false);
 });
 
+test("kit tools have localized labels and descriptions without changing the reference, effects or permissions", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const tools = async (locale: "zh" | "en" | "ja") => {
+    const catalog = await h.kit({ ...h.person, locale });
+    return new Map(catalog.entries.flatMap(entry => entry.kind === "tool" ? [[entry.ref.tool, entry] as const] : []));
+  };
+  const zh = await tools("zh"), en = await tools("en"), ja = await tools("ja");
+  for (const tool of AGENT_TOOLS) {
+    const rows = [zh, en, ja].map(entries => entries.get(tool.name)!);
+    for (const row of rows) {
+      assert.equal(row.key, rows[0]!.key, tool.name);
+      assert.equal(row.tool.writes, tool.writes);
+      assert.equal(row.tool.origin, tool.origin);
+      assert.deepEqual(row.declares, rows[0]!.declares);
+      assert.ok(row.name.trim() && row.name !== tool.name && row.description.trim(), tool.name);
+    }
+    assert.equal(new Set(rows.map(row => row.name)).size, 3, tool.name);
+    assert.equal(new Set(rows.map(row => row.description)).size, 3, tool.name);
+  }
+});
+
 test("ROLE-15: personal and project role links use the reader's language without translating the person's title", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   const title = "校对 · Proofreader 🌱";

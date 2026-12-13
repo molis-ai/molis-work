@@ -1,6 +1,7 @@
 import { openTestHome } from "./fixtures/test-home.js";
 import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -61,7 +62,7 @@ test("S-69 RAC-346 every Manifest-declared request service names exact https ori
   }
 });
 
-test("S-69 RAC-346 a slot naming a service without Manifest request origins (app-secret exchange, CLI, or unknown) is refused at runtime, and malformed service_id is refused in Manifest", async t => {
+test("S-69 RAC-346 a slot naming a service without Manifest request origins is refused at runtime, and malformed service_id is refused in Manifest", async t => {
   for (const registered of ["github", "gmail", "cloudflare", "notion", "jira", "confluence", "salesforce", "discord", "gitlab", "figma", "linear", "clickup", "monday"]) {
     assert.equal(parsePluginManifest(manifest(registered)).connections?.slots[0]?.service_id, registered);
   }
@@ -70,14 +71,45 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins (app
     assert.throws(() => parsePluginManifest(manifest(invalid)),
       (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(error.message), invalid);
   }
-  // Feishu, Lark and WeChat exchange an app secret for their token first; Bitbucket and Adobe carry no direct request origins;
-  // unknown services have no Manifest declaration. None may send through `services.connections` (refused as `service_unknown`).
   const { home } = await openTestHome(t);
   await homeIntegrationRegistry(home);
   const port = createPluginConnectionsPort(home);
-  for (const refused of ["feishu", "lark", "wechat", "bitbucket", "adobe", "example-mail"]) {
+  for (const refused of ["bitbucket", "adobe", "example-mail"]) {
     const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-refused-${refused}`, slot_id: "account", service_id: refused };
     await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code("connector.plugin_requests.service_unknown"), refused);
+  }
+});
+
+test("S-69 the Host exchanges application credentials only at the declared origin and keeps both secrets out of the slot", async t => {
+  const temporary = "temporary-application-token";
+  const sent = oauthNetwork(t, (url, init) => {
+    const { pathname, searchParams, hostname } = new URL(url);
+    if (pathname === "/cgi-bin/gettoken") {
+      assert.equal(init.method, "GET");
+      assert.equal(init.headers.authorization, undefined);
+      assert.deepEqual(Object.fromEntries(searchParams), { corpid: "app", corpsecret: BEARER_VALUE });
+      return Response.json({ access_token: temporary });
+    }
+    if (pathname === "/open-apis/auth/v3/tenant_access_token/internal") {
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers.authorization, undefined);
+      assert.deepEqual(JSON.parse(init.body), { app_id: "app", app_secret: BEARER_VALUE });
+      return Response.json({ tenant_access_token: temporary });
+    }
+    assert.equal(init.headers.authorization, hostname === "qyapi.weixin.qq.com" ? undefined : "Bearer " + temporary);
+    return Response.json({ name: "Team" });
+  });
+  for (const [serviceId, origin] of [["feishu", "https://open.feishu.cn"], ["lark", "https://open.larksuite.com"], ["wechat", "https://qyapi.weixin.qq.com"]] as const) {
+    const { home, target } = await made(t, serviceId, { kind: "token", input: { serviceId, displayName: serviceId, token: "app:" + BEARER_VALUE } });
+    const port = createPluginConnectionsPort(home);
+    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code("connector.plugin_requests.origin_refused"));
+    assert.deepEqual(sent, []);
+    const answer = await port.request(target, dispatch(origin + "/me"));
+    assert.deepEqual(JSON.parse(answer.body), { name: "Team" });
+    for (const secret of [BEARER_VALUE, temporary]) assert.ok(!JSON.stringify(answer).includes(secret));
+    assert.deepEqual(sent.splice(0), serviceId === "wechat"
+      ? [origin + "/cgi-bin/gettoken?corpid=app&corpsecret=" + BEARER_VALUE, origin + "/me?access_token=" + temporary]
+      : [origin + "/open-apis/auth/v3/tenant_access_token/internal", origin + "/me"]);
   }
 });
 

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { join } from "node:path";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { createPluginConnectionsPort, sourceAccountRequests, readConnectorConnectionView } from "../apps/local-host/dist/connectors/access.js";
+import { createPluginConnectionsPort, sourceAccountRequests, readConnectorConnectionView, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
 import { ApiOAuthError, startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
 import { pluginBindingScope } from "../apps/local-host/dist/connectors/store.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -153,6 +153,8 @@ test("a send asks even when only one account has the scope, and only declared fa
   await authorize(home, origin, id);
   const other = withConnectorConnections(home, store =>
     store.createToken({ serviceId: "slack", displayName: "Another team", token: "other-private-key" })).connection_id;
+  // The provider reported read access only. A token with unreported grants may attempt a confirmed send.
+  rememberCandidateCheck(home, other, { checked_at: new Date().toISOString(), scopes: ["channels:history"] });
   const input = { channel: "C_TEAM", text: "One copy" };
   const send = (account?: string, signal?: AbortSignal) =>
     call("slack.message.send", { ...input, ...(account && { account }) }, { ...person, signal });
@@ -216,6 +218,43 @@ test("a slot and a source can still read after a scope upgrade but cannot issue 
     assert.equal((await request({ ...query, url: new URL(read + "?redirect") })).status, 302);
   }
   assert.deepEqual(sent, [read, read + "?redirect", post, read, read + "?redirect", post]);
+});
+
+test("a slot can GET a shared path after a scope upgrade but cannot make the matching delivery", async t => {
+  const { home, view } = await setup(t);
+  const slot = createPluginConnectionsPort(home);
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.method, "GET");
+    assert.ok(init.headers.authorization);
+    return Response.json({ ok: true });
+  });
+  for (const [operation, address] of [
+    ["zoom.meeting.create", "https://api.zoom.us/v2/users/me/meetings"],
+    ["outlook.draft.create", "https://graph.microsoft.com/v1.0/me/messages"],
+    ["google-calendar.event.create", "https://www.googleapis.com/calendar/v3/calendars/primary/events"],
+    ["google-calendar.event.update", "https://www.googleapis.com/calendar/v3/calendars/primary/events/e1"],
+    ["google-drive.file.rename", "https://www.googleapis.com/drive/v3/files/f1"],
+    ["github.issue.close", "https://api.github.com/repos/a/b/issues/9"],
+    ["jira.task.comment", "https://studio.atlassian.net/rest/api/2/issue/PROJ-1/comment"],
+    ["sentry.issue.status", "https://sentry.io/api/0/organizations/team/issues/42/"],
+    ["airtable.record.create", "https://api.airtable.com/v0/base/table"],
+    ["airtable.record.update", "https://api.airtable.com/v0/base/table/record"],
+  ] as const) {
+    const { service_id: serviceId, send, scopes } = view(operation).action.account!;
+    assert.ok(send && scopes?.length, operation);
+    const token = serviceId === "jira" ? "studio.atlassian.net|person@example.org|fixture-key" : "fixture-key";
+    const { connection_id: connectionId } = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: operation, token } });
+    const target = { service_id: serviceId, install_id: "test-install", slot_id: operation, plugin_id: "reader" };
+    withConnectorConnections(home, store => store.bind({ scopeId: pluginBindingScope(target), pluginId: target.plugin_id,
+      slotId: target.slot_id, serviceId, connectionId }));
+    const query = { ...connectorControl(), url: new URL(address), method: "GET" as const, headers: {} };
+    const write = { ...query, method: send.method, body: "{}" };
+    await assert.rejects(slot.request(target, write), { code: "plugin.connections_read_only" }, operation);
+    rememberCandidateCheck(home, connectionId, { checked_at: new Date().toISOString(), scopes: [...scopes] });
+    assert.equal((await slot.request(target, query)).status, 200, operation);
+    await assert.rejects(slot.request(target, write), { code: "plugin.connections_read_only" }, operation);
+    assert.deepEqual(sent.splice(0), [address], operation);
+  }
 });
 
 test("Slack scope upgrade keeps the same account, never replays, and every Agent send waits for the person", { timeout: 60_000 }, async t => {

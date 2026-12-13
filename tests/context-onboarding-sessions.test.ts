@@ -206,6 +206,25 @@ test("a session held for a decision rejoins the same permission check after stri
   ]);
 });
 
+test("a history interruption preserves the first session and retries the complete current list", async t => {
+  const dir = await home(t), id = existingRound(dir), reads: string[] = [];
+  const sessions = ["a", "b", "c"].map(key => ({ key, title: key, entries: [entry("1", "you", null, "Decision " + key)] }));
+  const ports = { withCatalog: withMolisWorkProjectCatalog,
+    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) };
+  startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions, { reads, stopAfter: 1 }) });
+  const failed = await waitContextJourney(dir, id);
+  assert.equal(failed.phase, "failed");
+  assert.deepEqual(failed.sources.find(s => s.kind === "sessions")?.references?.map(r => r.session_key), ["a"]);
+  startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions, { off: true }) });
+  const stillOff = await waitContextJourney(dir, id);
+  assert.equal(stillOff.phase, "failed");
+  assert.deepEqual(stillOff.sources.find(s => s.kind === "sessions")?.references?.map(r => r.session_key), ["a"]);
+  startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions) });
+  const complete = await waitContextJourney(dir, id);
+  assert.equal(complete.phase, "review", complete.error ?? "");
+  assert.deepEqual(complete.summary?.references.map(ref => ref.session_key), ["a", "b", "c"]);
+});
+
 test("onboarding cancellation between session list pages stops before reading any history", async () => {
   const controller = new AbortController(), reads: string[] = [];
   let lists = 0;

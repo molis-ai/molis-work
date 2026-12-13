@@ -39,7 +39,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
   // Reading is a queue: one file at a time, each saved as it is read, so a restart resumes after the last one (no limits, 2026-10-22).
   for (const source of journey.sources.filter(s => s.selected)) {
     signal.throwIfAborted();
-    if (source.references) continue;
+    if (source.references && !source.sessions_interrupted) continue;
     // A new project has no sessions filed to it and no permit yet: the person chose them for the step after the project is made.
     if (source.kind === "sessions" && !journey.existing) continue;
     source.error = undefined; save();
@@ -51,7 +51,10 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       signal.throwIfAborted();
       // Session order can change between runs, even with the same count. Resume those by key and staged digest below.
       const reusedByPath = new Map((source.reused_references ?? []).map(r => [r.path, r]));
-      if (sessions) for (const ref of source.reading?.references ?? []) reusedByPath.set(ref.path, ref);
+      if (sessions) {
+        for (const ref of source.references ?? []) reusedByPath.set(ref.path, ref);
+        for (const ref of source.reading?.references ?? []) reusedByPath.set(ref.path, ref);
+      }
       const reading = !sessions && source.reading?.total === input.files.length
         ? source.reading
         : { done: 0, total: input.files.length, references: [], issues: [], held_secrets: [] };
@@ -81,7 +84,8 @@ export async function readContextMaterials(home: string, journey: ContextJourney
         bytes.done += await sizeOf(file); reading.done++;
         if (reading.done % 100 === 0 || Date.now() - saved >= 1000) { save(); saved = Date.now(); }
       }
-      source.references = source === sessionSource && source.error && !reading.references.length ? undefined : reading.references;
+      source.sessions_interrupted = sessions?.notice ? true : undefined;
+      source.references = source.sessions_interrupted && !reading.references.length ? undefined : reading.references;
       source.issues = reading.issues;
       source.skipped = reading.issues.length;
       source.held_secrets = reading.held_secrets?.length ? reading.held_secrets : undefined;
@@ -100,7 +104,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
   }
   bytes.done = bytes.total;
   let sessionGuard: SessionReadGuard | undefined;
-  if (sessionSource?.references?.length && (!readScope || !sessionSource.error)) {
+  if (sessionSource?.references?.length && !sessionSource.sessions_interrupted && (!readScope || !sessionSource.error)) {
     try {
       const client = await sessionClient();
       const keys = [...new Set(sessionSource.references.map(ref => {

@@ -772,6 +772,77 @@ test("gateway corrections travel only on the next request, independently of repl
   } finally { await f.close(); }
 });
 
+for (const coded of [true, false]) test(`a system action's local diagnostic stays out of the next request, action error code present=${coded}`, { timeout: 60_000 }, async t => {
+  const identity = { provider_id: "system.notes", capability_id: "fixture.notes.original" };
+  const action: ActionDefinition = { ...count, capability_id: identity.capability_id };
+  const locales = ["zh", "en", "ja"] as const, attempts: string[] = [];
+  const f = await fixture(t, locales.flatMap(() => [
+    () => reply({ name: "read-capability", input: { ...identity, input: {} } }),
+    () => reply(undefined, "I could not read the original."),
+  ]));
+  let diagnostic = "";
+  const off = f.local.actionRegistry(f.project).registerProvider({
+    provider: { kind: "system", provider_id: identity.provider_id, title: "Notes" }, definitions: [action],
+    handlers: [{ ...action, handle() {
+      attempts.push(diagnostic);
+      if (!coded) throw new Error(diagnostic);
+      throw new ActionError("actions.subject_unavailable", diagnostic);
+    } }],
+  });
+  try {
+    for (const reply_locale of locales) {
+      diagnostic = "LOCAL_ONLY_" + reply_locale;
+      const offset = f.requests.length;
+      const sent = await f.service.send({ text: "Read the note.", request_id: `private-error-${reply_locale}` }, { project_ref: f.project, reply_locale });
+      const view = await until(async () => {
+        const current = await f.service.read(sent.work.work_id);
+        return ["completed", "failed"].includes(current.work.state) ? current : undefined;
+      }, "system action refusal");
+      assert.equal(view.work.state, "completed");
+      assert.equal(f.requests.length, offset + 2);
+      assert.equal(view.reviews.length, 0);
+      const last = JSON.stringify(f.requests[offset + 1].messages.at(-1));
+      assert.ok(!last.includes("LOCAL_ONLY_"), "a local diagnostic became a tool result");
+      const code = coded ? "actions.subject_unavailable" : "actions.execution_failed";
+      assert.deepEqual(view.rounds[0]!.activity.map(item => item.error_code), [code]);
+      assert.ok(last.includes(code));
+    }
+    assert.deepEqual(attempts, locales.map(locale => "LOCAL_ONLY_" + locale));
+  } finally { off(); await f.close(); }
+});
+
+test("an authorized system change losing its receipt cannot repeat or pass its diagnostic to a model", { timeout: 60_000 }, async t => {
+  const identity = { provider_id: "system.notes", capability_id: "fixture.notes.save" };
+  const action: ActionDefinition = { ...write, capability_id: identity.capability_id };
+  const f = await fixture(t, [() => reply({ name: "change-capability", input: { ...identity, input: { text: "one note" } } })]);
+  const off = f.local.actionRegistry(f.project).registerProvider({
+    provider: { kind: "system", provider_id: identity.provider_id, title: "Notes" }, definitions: [action],
+    handlers: [{ ...action, async handle(context, input) {
+      await context.beforeEffect?.();
+      f.notes.prepare("INSERT INTO notes VALUES (?, ?, ?, ?)").run((input as { text: string }).text, context.project_id, context.actor_id, "once");
+      throw new Error("LOCAL_ONLY_AFTER_WRITE");
+    } }],
+  });
+  try {
+    const sent = await f.service.send({ text: "Save the note.", request_id: "receipt-test-1" }, { project_ref: f.project });
+    const work = () => f.service.read(sent.work.work_id);
+    const review = await until(async () => (await work()).reviews[0], "review before saving");
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    await f.service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" });
+    const end = await until(async () => {
+      const view = await work();
+      return ["completed", "failed", "needs-check"].includes(view.work.state) ? view : undefined;
+    }, "missing system receipt");
+    assert.equal(end.work.state, "needs-check");
+    assert.equal(end.rounds[0]!.phase, "reconcile-required");
+    assert.deepEqual(end.rounds[0]!.activity.map(item => item.state), ["unknown"]);
+    assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all().map(row => row.body), ["one note"]);
+    assert.equal(f.requests.length, 1);
+    assert.ok(!JSON.stringify(f.requests).includes("LOCAL_ONLY_AFTER_WRITE"));
+    assert.deepEqual(homePrompts(f.home).uses("system:agent-host/tool.feedback.unknown"), []);
+  } finally { off(); await f.close(); }
+});
+
 test("the SDK distinguishes a mismatched provider from a capability withdrawn after lookup", { timeout: 60_000 }, async t => {
   const identity = { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
   const other = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";

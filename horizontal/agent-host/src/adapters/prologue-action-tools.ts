@@ -7,7 +7,7 @@ import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
-import { currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
+import { actionClientFailure, currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
@@ -122,7 +122,8 @@ export function prologueActionTools(
     const view = tools.find(view => agentActionToolName({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, scope) === name);
     if (!view || !reviews || actionReads(view)) return;
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
-    await reviews.prepare(origin, name, args, view, input, actions!.client);
+    try { await reviews.prepare(origin, name, args, view, input, actions!.client); }
+    catch (error) { throw actionClientFailure(view, error); }
   };
   return { pack, executors, names, scope, prepareReview, writes, effects };
 }
@@ -167,7 +168,8 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const current = await currentAction(actions.client, view, feedback);
     const reference = { capability_id: current.capability_id, provider_id: current.provider.provider_id };
     const input = capabilityInput(current, args.input);
-    await actions.client.check?.(reference, input);
+    try { await actions.client.check?.(reference, input); }
+    catch (error) { throw actionClientFailure(view, error); }
     signal.throwIfAborted();
     const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args, feedback), reference, input, action_digest: actionDigest(current) };
     const result = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });

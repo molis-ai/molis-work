@@ -487,9 +487,8 @@ test("a plugin cannot put a second instruction, a prebuilt fence, or a fixed fal
 /** Exact remaining sites on the platform branch. A plugin's delivery deletes its own entry.
  * No entry covers another call in the same file, and an entry stops passing once its site disappears. */
 const PENDING_PLUGIN_DATA: Readonly<Record<string, string>> = {
-  "plugins/native/feed/src/information-plan.ts · reply · feed.information-plan": "127-2b(feed) after 91-0c",
-  "plugins/native/pages/src/ai-run.ts · output · pages.writing-assistant": "127-2b(pages) after 91-0c",
-  "plugins/native/pages/src/generate.ts · prompt · pages.generate-from-materials": "127-2b(pages) after 91-0c",
+  "plugins/native/pages/src/ai-run.ts · output · pages.writing-assistant": "127-2b(pages)",
+  "plugins/native/pages/src/generate.ts · prompt · pages.generate-from-materials": "127-2b(pages)",
 };
 
 test("plugin calls send fixed text by declaration and evidence by the materials field", () => {

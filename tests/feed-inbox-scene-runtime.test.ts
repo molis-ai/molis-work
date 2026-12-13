@@ -4,7 +4,7 @@ import test from "node:test";
 import type { ActionCallContext, ActionClient, ActionExecutionContext, ActionSceneBinding, ActionSceneUsage, ActionSceneView, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
-import { createFeedSceneRuntime, feedCaptureContent, feedCaptureScene, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanData, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedSceneRuntime, feedCaptureContent, feedCaptureScene, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanPrompt, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest, createInboxSceneRuntime, inboxNextScene, inboxSceneBindingId, withStagedFeedContent } from "@molis-ai/molis-work-plugin-inbox";
 import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 
@@ -316,8 +316,8 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
     items: [{ item_id: "item-1", source_id: "src-1", title: `标题 ${secretTitle}`, summary: `摘要 ${secretSummary}` }],
     attention_entries: [{ entry_id: "entry-1", subject_type: "feed_item", subject_id: "item-1", status: "open" }],
   }, PROJECT, { prompt: `整理 ${secretPrompt}`, selected_item_id: "item-1" });
-  const planData = feedInformationPlanData(planContext, `整理 ${secretPrompt}`);
-  const serializedPlan = JSON.stringify(planContext) + "\n" + planData;
+  const planData = feedInformationPlanPrompt(planContext, `整理 ${secretPrompt}`);
+  const serializedPlan = JSON.stringify(planContext) + "\n" + JSON.stringify(planData);
   assert.ok(serializedPlan.includes("[REDACTED TOKEN]"));
   for (const secret of [secretTitle, secretSummary, secretPrompt]) {
     assert.equal(serializedPlan.includes(secret), false, `information plan must not retain ${secret}`);

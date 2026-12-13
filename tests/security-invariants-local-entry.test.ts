@@ -578,6 +578,15 @@ test("F-hc2-01 malformed request URLs return 400 and never crash single-Home or 
     ["single-home web-server", await startHost(t)],
     ["installation space-web-server", await startHost(t, {}, createMolisWorkWebServer)],
   ] as const) {
+    // Listening precedes catalog readiness. Establish a healthy baseline before the exercise.
+    // The health check afterwards must still pass on its first request.
+    let initial = await send(host, "GET", "/health");
+    while (initial.status === 503 && !t.signal.aborted) {
+      assert.equal(JSON.parse(initial.body).status, "starting", label);
+      await new Promise(resolve => setTimeout(resolve, 25));
+      initial = await send(host, "GET", "/health");
+    }
+    assert.equal(initial.status, 200, `${label}: host is ready before the exercise`);
     for (const target of ["//[", "//[::1", "http://[", "http://127.0.0.1:99999/x"]) {
       const response = await rawRequest(host.port, `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nConnection: close\r\n\r\n`);
       assert.match(response, /^HTTP\/1\.1 400 /u, `${label} ${target}: returns HTTP 400 instead of crashing`);

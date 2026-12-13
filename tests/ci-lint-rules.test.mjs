@@ -63,12 +63,18 @@ test("lint:ci catches an interface list joined with a translated word, and leave
     'const b = names.join(uiText("coding.list.joiner"));',
     'const c = names.join(globalThis.t.text("common.list.separator"));',
     'const d = names.join(readWorkbenchText("common.list.separator", locale));',
+    'const sep = t.text("common.list.separator"); names.join(sep);',
+    'function list(names) { const separator = uiText("coding.list.joiner"); return names.join(separator); }',
   ]) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
     assert.match(res.output, /molis\/no-hand-joined-ui-list/);
   }
-  for (const snippet of ['const e = keywords.join(", ");', 'const f = lines.join("\\n");', 'const g = t.text("x.list", { items: listArg(names) });']) assert.equal(runCiLintOn(snippet).ok, true, snippet);
+  for (const snippet of [
+    'const sep = t.text("common.list.separator"); const data = sep => names.join(sep);',
+    'const sep = t.text("common.list.separator"); function data() { const sep = ","; return names.join(sep); }',
+    'const sep = ","; names.join(sep);',
+    'const e = keywords.join(", ");', 'const f = lines.join("\\n");', 'const g = t.text("x.list", { items: listArg(names) });']) assert.equal(runCiLintOn(snippet).ok, true, snippet);
 });
 
 test("lint:ci catches hardcoded locale literals in Intl.*Format and toLocale*String", () => {

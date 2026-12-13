@@ -288,8 +288,9 @@ test("S-83 RAC-663 a background caller reads with the grant; every read is recor
   assert.equal(told.length, 3, "one notice for each call that read");
   // PG049-N01: the saved template reflects the real result; values remain separate for current-language rendering.
   assert.deepEqual(told.map(notice => notice.directory_origin).sort(), ["mcp", "person", "person"]);
-  assert.equal(told.filter(notice => "key" in notice.text && notice.text.key === "workbench.assistant-directory.denied").length, 1);
-  assert.equal(told.filter(notice => "key" in notice.text && notice.text.key === "workbench.assistant-directory.read").length, 2);
+  assert.deepEqual(told.map(notice => "key" in notice.text && notice.text.key).sort(), [
+    "workbench.assistant-directory.denied-person", "workbench.assistant-directory.read-mcp", "workbench.assistant-directory.read-person",
+  ]);
   for (const notice of told) {
     assert.ok("key" in notice.text);
     assert.deepEqual(notice.text.args, [{ name: "plugin", kind: "text", text: "directorya" }, { name: "folder", kind: "text", text: "vault" }]);

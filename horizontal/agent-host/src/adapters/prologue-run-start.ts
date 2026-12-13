@@ -171,6 +171,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   const held = { ...execution, beforeDispatch: check, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
   try {
     select?.(DUTIES[role.execution]);
+    if (!taskMaterialId) selectMaterial?.(null);
     for (const item of textMaterials) if (!item.read_by_range) selectMaterial?.(item.material_id);
     if (images.materials.length && model.vision === undefined) select?.(UNMARKED_IMAGES);
     await execution?.beforeStart?.();

@@ -108,7 +108,7 @@ test("PWA-156 the report's round runs as a read-only role with no host tools, an
   assert.deepEqual(role?.host_tools, [], "it waits on nothing and asks nothing: no host tool, so it takes up no continuation of the conversation");
   assert.deepEqual(role?.prompts, ["assistant-base"], "read-only report role omits the work prompt whose tools are unavailable");
   const work = { work_id: "w", title: "整理周报", scope: { kind: "project", project_id: "p" }, project_ref: P } as never;
-  const round = { actor_id: "user", session: { runtime_id: "prologue", session_id: "s" }, role_id: ASSISTANT_REPORT_ROLE_ID, task: "t", text_materials: [], materials: [] } as never;
+  const round = { actor_id: "user", session: { runtime_id: "prologue", session_id: "s" }, role_id: ASSISTANT_REPORT_ROLE_ID, task: { text: "t" }, text_materials: [], materials: [] } as never;
   assert.equal(roundStartInput(work, { ...(round as object), report_only: true } as never).browser, false);
   assert.equal(roundStartInput(work, round).browser, undefined, "an ordinary round keeps the side panel");
 });

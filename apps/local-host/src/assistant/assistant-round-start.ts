@@ -1,3 +1,4 @@
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentSessionRef, AgentStartRequest, AgentTextMaterial, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { workPartition } from "./assistant-service-shared.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -23,7 +24,7 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
  * and how far it may go. The Host checks all of it again when it starts the round.
  */
 export function roundStartInput(work: StoredWork, round: {
-  maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: string; text_materials: AgentTextMaterial[];
+  maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
   materials: readonly AssistantMaterial[]; reask?: true; history?: "session" | "digest";
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
@@ -33,7 +34,8 @@ export function roundStartInput(work: StoredWork, round: {
   const { materials } = round;
   return {
     project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: round.actor_id,
-    session: round.session, role_id: round.role_id, workspace: "business", task: round.task,
+    session: round.session, role_id: round.role_id, workspace: "business", task: round.task.text,
+    ...(round.task.material_notice_offsets ? { material_notice_offsets: round.task.material_notice_offsets } : {}),
     action_gateway: !work.reply_target,
     text_materials: round.text_materials,
     ...(round.reask ? { reask: true } : {}),

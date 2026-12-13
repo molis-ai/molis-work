@@ -368,7 +368,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           break;
         case "switch-model":
           await switchRunModel({ record, selection: control, configure: this.#ports.modelConfiguration, defaultWindow: this.#runtime.defaultContextWindowTokens,
-            requested: model => { record.state.model_requested = model; } });
+            requested: model => { record.state.model_requested = model; record.state.model_requested_provider = control.provider_id; } });
           break;
         case "answer": {
           const answer = this.#answerPending;

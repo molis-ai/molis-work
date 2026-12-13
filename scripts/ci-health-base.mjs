@@ -19,6 +19,7 @@
 // stdout is the commit (or ref) to compare with; everything else goes to stderr.
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const USAGE = "usage: EVENT_NAME=… BASE_REF=… PUSH_BEFORE=… ci-health-base.mjs [--root <dir>] [--remote <name>] [--branch <name>]";
 const die = (message) => { console.error(`ci-health-base: ${message}`); process.exit(2); };
@@ -33,7 +34,7 @@ for (let index = 0; index < args.length; index++) {
   if (!value || value.startsWith("--")) die(`${name} needs a value\n${USAGE}`);
   options[name.slice(2)] = value;
 }
-const root = options.root ? path.resolve(options.root) : path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = options.root ? path.resolve(options.root) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const remote = options.remote ?? "origin";
 const event = process.env.EVENT_NAME ?? "";
 const branch = options.branch ?? (process.env.BASE_REF || "main");

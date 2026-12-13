@@ -5,10 +5,8 @@ source_checkout=$1
 expected_head=$2
 shift 2
 
-first=
 if [ ! -d repo ]; then
   git clone -q --no-local -- "$source_checkout" repo
-  first=1
 fi
 cd repo
 git fetch -q --force -- "$source_checkout" "$expected_head"
@@ -24,7 +22,9 @@ verify_head() {
   printf 'linux-repro: %s HEAD %s\n' "$1" "$actual_head"
 }
 
-if [ -n "$first" ] || [ -n "${REBUILD:-}" ]; then
+ready=.git/molis-build-ready
+if [ ! -s "$ready" ] || [ -n "${REBUILD:-}" ]; then
+  : > "$ready"
   verify_head build
   mkdir -p "$HOME/.npm-global"
   npm config set prefix "$HOME/.npm-global" >/dev/null
@@ -32,6 +32,9 @@ if [ -n "$first" ] || [ -n "${REBUILD:-}" ]; then
   export npm_config_nodedir=/usr/local
   pnpm install --frozen-lockfile >/dev/null
   pnpm build >/dev/null
+  verify_head test
+  printf '%s\n' "$expected_head" > "$ready"
+else
+  verify_head test
 fi
-verify_head test
 exec node scripts/run-tests.mjs --jobs 1 "$@"

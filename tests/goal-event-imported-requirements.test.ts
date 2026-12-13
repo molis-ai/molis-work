@@ -104,7 +104,7 @@ test("still-valid same-scope complete approval satisfies imported policy after t
     assert.equal(onPlatform(app, "MIXED-OWNER", "MIXED-C1")?.satisfied, true);
     assert.deepEqual(mixed.current_decisions.map((item) => item.decision_id), [original.decision_id]);
     const trustedBefore = (store.db.prepare("SELECT COUNT(*) AS n FROM project_review_decisions").get() as { n: number }).n;
-    const appliedBefore = (store.db.prepare("SELECT COUNT(*) AS n FROM goal_event_applied_decisions").get() as { n: number }).n;
+    const appliedBefore = (app.goalsStore.db.prepare("SELECT COUNT(*) AS n FROM goal_event_applied_decisions").get() as { n: number }).n;
 
     const versions = () => {
       const state = app.goalEvents.readState(BOARD, "MIXED-OWNER");
@@ -140,7 +140,7 @@ test("still-valid same-scope complete approval satisfies imported policy after t
     const after = app.goalEvents.readState(BOARD, "MIXED-OWNER");
     assert.deepEqual(after.current_decisions.map((item) => item.decision_id), [original.decision_id]);
     assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM project_review_decisions").get() as { n: number }).n, trustedBefore);
-    assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM goal_event_applied_decisions").get() as { n: number }).n, appliedBefore);
+    assert.equal((app.goalsStore.db.prepare("SELECT COUNT(*) AS n FROM goal_event_applied_decisions").get() as { n: number }).n, appliedBefore);
 
     store.close();
     const restarted = new LocalProjectDatabase(path);

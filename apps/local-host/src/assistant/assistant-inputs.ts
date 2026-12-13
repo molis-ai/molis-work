@@ -1,4 +1,4 @@
-import { roleMaterialId } from "./assistant-method-materials.js";
+import { roundMaterialId } from "./assistant-method-materials.js";
 import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
@@ -220,7 +220,7 @@ export class AssistantInputs {
       const size = JSON.stringify(entry).length;
       const material = materials[index]!;
       if (material.method?.kind === "role") {
-        const mark = selected.get(roleMaterialId(material.material_id));
+        const mark = selected.get(roundMaterialId("role", material.material_id));
         if (!mark || !material.text) throw assistantErrors.invalid("角色资料已变化，请重新选择");
         const { start, end, use } = mark;
         const original = material.text;

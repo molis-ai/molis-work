@@ -4,7 +4,7 @@
  *
  * `mergeLines` is a three-way merge over `text-diff` (same line split, same step budget): a stretch only one side
  * changed takes that side; a stretch both changed the same way is taken once; a stretch both changed differently,
- * touching stretches included, keeps the person's version and puts the other right after it (lines the two open or
+ * including two insertions at the same position, keeps the person's version and puts the other right after it (lines the two open or
  * close with alike written once), marked
  * (`OtherEditMark`) so the page can show it. A last line without an ending compares as if it had one, and the merged text
  * ends the way the person's does. Without the text the person read, the lines both sides share stand in
@@ -54,8 +54,7 @@ interface Hunk {
 export function mergeLines(input: LineMergeInput): LineMergeResult {
   if (input.mine === input.theirs) return { text: input.mine, marks: [], coarse: false };
   // A last line without an ending compares as if it had one, so a line one side adds after it is not taken as a change
-  // to that line (which would touch, and so double, the other side's change just above). The merged text ends the way
-  // the person's does.
+  // to that line. The merged text ends the way the person's does.
   const ending = firstEnding(input.mine) ?? firstEnding(input.theirs) ?? (input.base === undefined ? undefined : firstEnding(input.base)) ?? "\n";
   const close = (text: string) => (text === "" || closed(text) ? text : text + ending);
   const mine = close(input.mine);
@@ -77,8 +76,8 @@ export function mergeLines(input: LineMergeInput): LineMergeResult {
     const start = group[0]!.start;
     let end = group[0]!.end;
     index += 1;
-    // Touching counts: a change right next to the other side's is kept as both, not spliced.
-    while (index < hunks.length && hunks[index]!.start <= end) {
+    // Base ranges are half-open. Two inserts at the same point compete, adjacent lines are independent.
+    while (index < hunks.length && (hunks[index]!.start < end || (start === end && hunks[index]!.end === end))) {
       group.push(hunks[index]!);
       end = Math.max(end, hunks[index]!.end);
       index += 1;

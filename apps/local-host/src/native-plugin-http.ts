@@ -25,6 +25,13 @@ export function readNativePluginJsonBody(
   request: IncomingMessage,
   maxBytes = 1_000_000,
 ): Promise<Record<string, unknown>> {
+  return readNativePluginBytes(request, maxBytes).then(bytes => {
+    try { return bytes.length ? JSON.parse(bytes.toString("utf8")) as Record<string, unknown> : {}; }
+    catch { throw new ActionError("actions.input_invalid", "请求不是有效 JSON"); }
+  });
+}
+
+export function readNativePluginBytes(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let bytes = 0, settled = false;
@@ -41,14 +48,9 @@ export function readNativePluginJsonBody(
     });
     request.on("end", () => {
       if (settled) return;
-      try {
-        const body = Buffer.concat(chunks, bytes).toString("utf8");
-        settled = true; chunks.length = 0;
-        resolve(body ? JSON.parse(body) as Record<string, unknown> : {});
-      } catch {
-        settled = true; chunks.length = 0;
-        reject(new ActionError("actions.input_invalid", "请求不是有效 JSON"));
-      }
+      settled = true;
+      resolve(Buffer.concat(chunks, bytes));
+      chunks.length = 0;
     });
     request.on("error", fail);
     request.on("aborted", () => fail(new ActionError("actions.cancelled", "请求已取消")));
@@ -73,6 +75,7 @@ export async function dispatchNativePluginJsonHttp(
   options: {
     readonly prefix: string;
     readonly maxBodyBytes?: number;
+    readonly readBody?: (request: IncomingMessage) => Promise<Record<string, unknown>>;
     handle(input: {
       method: "GET" | "POST";
       pathname: string;
@@ -87,7 +90,7 @@ export async function dispatchNativePluginJsonHttp(
   if (method !== "GET" && method !== "POST") return false;
   const write = options.write ?? writeNativePluginJsonResponse;
   try {
-    const body = method === "GET" ? {} : await readNativePluginJsonBody(request, options.maxBodyBytes);
+    const body = method === "GET" ? {} : await (options.readBody?.(request) ?? readNativePluginJsonBody(request, options.maxBodyBytes));
     const result = await options.handle({
       method,
       pathname: url.pathname,

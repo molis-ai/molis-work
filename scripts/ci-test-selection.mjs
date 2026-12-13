@@ -205,8 +205,8 @@ export function decideNative({ affected, failure, root, base, pairs }) {
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The decision for one job. `list` is the job's whole list (for the product subset, `{ file, browser }` entries; for the security
- * invariants, file names). `affected` is the parsed JSON of affected-tests, or null when it could not be had (`failure` says why).
+ * The decision for one job. `list` is the job's whole list with browser marks and any exclusive product entries.
+ * `affected` is the parsed JSON of affected-tests, or null when it could not be had (`failure` says why).
  */
 export function decideJob({ job, list, affected, failure, weights = {} }) {
   const entries = list.map((item) => (typeof item === "string" ? { file: item, browser: false } : item));
@@ -302,13 +302,13 @@ if (isMainScript(import.meta.url)) {
   let lists = null;
   try {
     const testFiles = readdirSync(path.join(root, "tests")).map((name) => `tests/${name}`);
-    const plan = readPlan(root);
+    const plan = readPlan(root, new Date().toISOString().slice(0, 10));
     if (!plan.applies || plan.problems.length) throw new Error(`${plan.applies ? plan.problems[0] : "tests/ci-product-subset.txt is missing"}`);
     const packageJson = readFileSync(path.join(root, "package.json"), "utf8");
     const reader = createTestReader(root);
     lists = {
-      security: securityList(packageJson, testFiles),
-      product: plan.entries.map(({ file, browser }) => ({ file, browser })),
+      security: securityList(packageJson, testFiles).map(file => ({ file, browser: reader.classify(file).marks.includes("browser") })),
+      product: plan.entries,
     };
     if (!lists.security.length) throw new Error("package.json test:security names no test file");
   } catch (error) {

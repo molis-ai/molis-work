@@ -19,6 +19,7 @@ import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMate
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-send-materials.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
@@ -255,6 +256,25 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
   } finally { await h.close(); }
 });
 
+test("assistant intake keeps distinct material and capability identities and full chosen names", () => {
+  const prefix = "界".repeat(260);
+  const source = { surface: "s".repeat(120), title: prefix + "source" };
+  const object = { kind: "k".repeat(100), id: "id".repeat(1001), title: prefix + "object" };
+  const capability = { capability_id: prefix + "cap", provider_id: prefix + "provider", title: prefix + "capability" };
+  const method = { kind: "skill", ref: { source: { kind: "plugin", plugin_id: "provider" }, install_id: prefix + "install", skill_id: "review" } };
+  const chosen = [
+    { kind: "object", material_id: prefix + "a", title: object.title, source, object, explicit: true, reference: { subject: { kind: object.kind, id: object.id } }, text: prefix.repeat(3) },
+    { kind: "method", material_id: prefix + "b", title: prefix + "skill", method, explicit: true },
+    { kind: "capability", material_id: prefix + "c", title: capability.title, capability, explicit: true },
+  ];
+  const accepted = checkMaterials(chosen, 3);
+  assert.deepEqual(accepted.slice(0, 2), chosen.slice(0, 2));
+  assert.deepEqual(accepted[2]!.capability, capability);
+  assert.equal(accepted[2]!.title, capability.title);
+  assert.deepEqual(accepted.map(item => item.material_id), chosen.map(item => item.material_id));
+  assert.throws(() => checkMaterials(chosen, 2), { code: "assistant.invalid" }, "the person's explicit budget still applies");
+});
+
 test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async t => {
   const skills = Array.from({ length: 37 }, (_, index) => ({
     ...entry(index),
@@ -319,6 +339,18 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(complete.materials.filter(item => item.material_id.startsWith("material-extra-")).map(item => item.text.split("\n\n").at(-1)), flood.map(item => item.text));
   assert.equal(complete.materials.at(-1)?.text, "完整角色");
   assert.deepEqual(complete.skillHandles, first.skillHandles);
+  const twins = ["A", "B"].map(suffix => ({ material_id: "m".repeat(240) + suffix, title: "題".repeat(2020) + suffix,
+    text: "Contents " + suffix, kind: "text" as const, explicit: true }));
+  const runtime = async () => (await roundMaterials(checkMaterials(twins, 2))).materials.slice(-2);
+  const mapped = await runtime();
+  assert.deepEqual(await runtime(), mapped);
+  assert.notEqual(mapped[0]!.material_id, mapped[1]!.material_id);
+  mapped.forEach((part, i) => {
+    assert.ok(part.title.endsWith(twins[i]!.title), "the runtime label includes the complete original title");
+    assert.ok(part.text.endsWith(twins[i]!.text));
+    assert.equal(part.read_by_range, true);
+    assert.doesNotThrow(() => agentTextMaterialContent(part));
+  });
   // A complete plugin role stays inline until its header and text no longer fit together.
   const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
   const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");

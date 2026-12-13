@@ -160,8 +160,8 @@ export interface SurfaceDescription {
 }
 
 /**
- * The person's correction at a place: a form for an object (or for the whole place when `subject` is left out), taking an object away,
- * pinning it at a position counted from 0, or resetting the object or the place. Kept per caller and place (IUI-06).
+ * The person's correction at a place: a form for an object (or for a non-home place when `subject` is left out), taking an object away,
+ * pinning it with a zero-based order among pinned objects, or resetting the object or the place. Kept per caller and place (IUI-06).
  */
 export interface SurfaceCorrectionInput {
   slot: SurfaceSlot;

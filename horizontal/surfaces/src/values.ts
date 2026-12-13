@@ -63,7 +63,11 @@ interface ValueAnswer { item?: PresentationValueItem; denied?: true }
 
 function makeBatches(candidates: readonly ValueCandidate[]): Batch[] {
   const byAction = new Map<ActionView, Batch[]>();
-  for (const candidate of candidates) {
+  for (const candidate of candidates.flatMap(candidate => {
+    const fields = [...new Set(candidate.fields)];
+    return fields.length <= 32 ? [candidate] : Array.from({ length: Math.ceil(fields.length / 32) },
+      (_, i) => ({ ...candidate, fields: fields.slice(i * 32, (i + 1) * 32) }));
+  })) {
     // Keep the original directory rows separate, including the same provider and ref in another scope.
     let batches = byAction.get(candidate.action);
     if (!batches) { batches = []; byAction.set(candidate.action, batches); }
@@ -89,9 +93,22 @@ export function readRuleValues(candidates: readonly (Omit<ValueCandidate, "field
 export async function readSurfaceValues(candidates: readonly ValueCandidate[], ports: Pick<SurfaceComposePorts, "values" | "diagnostic">, deadline: ReturnType<typeof startDeadline>, current: () => void) {
   const batches = makeBatches(candidates).map(({ action, subjects, fields }) => ({ action, input: { subjects, fields: [...fields].sort() } satisfies PresentationValuesInput }));
   const answers = new Map<string, ValueAnswer>();
+  const pending = new Map<string, number>();
+  for (const { input } of batches) for (const subject of input.subjects) {
+    const key = subjectKey(subject);
+    pending.set(key, (pending.get(key) ?? 0) + 1);
+  }
   await deadline.read(batches, current, ({ action, input }, signal) => ports.values(action, input, signal, current), ({ action, input }, result) => {
     if ("value" in result && !presentationValuesProblems(input, result.value).length) {
-      for (const item of result.value.items) answers.set(subjectKey(item.subject), { item });
+      for (const item of result.value.items) {
+        const key = subjectKey(item.subject), previous = answers.get(key);
+        pending.set(key, pending.get(key)! - 1);
+        if (previous?.denied || item.state === "forbidden") { answers.set(key, { denied: true }); continue; }
+        if (!previous) { answers.set(key, { item }); continue; }
+        const prior = previous.item;
+        if (!prior || prior.revision !== item.revision || prior.state !== item.state) { answers.set(key, {}); continue; }
+        answers.set(key, { item: { ...item, ...(item.values || prior.values ? { values: { ...prior.values, ...item.values } } : {}) } });
+      }
     } else if ("error" in result && actionErrorKind(result.error) === "forbidden") {
       for (const subject of input.subjects) answers.set(subjectKey(subject), { denied: true });
     } else {
@@ -101,5 +118,6 @@ export async function readSurfaceValues(candidates: readonly ValueCandidate[], p
       ports.diagnostic?.("values_unavailable", { provider_id: action.provider.provider_id, ref: viewRef(action), reason });
     }
   });
+  for (const [key, remaining] of pending) if (remaining && !answers.get(key)?.denied) answers.delete(key);
   return answers;
 }

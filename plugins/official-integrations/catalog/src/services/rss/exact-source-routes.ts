@@ -8,6 +8,8 @@ export interface RssExactSourceDefinitions {
   readonly customRss: { id: string; acceptsUrl(url: string): boolean; host(url: string): string };
   readonly youtube: { id: string; host: string; acceptsUrl(url: string): boolean };
 }
+// R8: SEL exact-compiler-v1 and the RSS provider currently accept 1–60 s and at most 20 materials per batch.
+// The host reports a full, constrained batch as partial until the provider exposes a continuation.
 const ROUTE_MAX_DEADLINE_MS = 60_000;
 const ROUTE_MAX_MATERIALS = 20;
 

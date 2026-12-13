@@ -287,10 +287,17 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   assert.match(String(await evaluate("document.querySelector('[data-todo-reminders]').textContent")), /错过：/);
   await screenshot("reminders");
 
+  // Keep the original menu intact while the wall clock advances twenty minutes.
+  const clickedAt = now + 20 * 60_000;
+  await evaluate(`globalThis.originalDate = Date; globalThis.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [${clickedAt}])); }
+    static now() { return ${clickedAt}; }
+  };`);
   await click(`[data-todo-reminder="${dueId}"] .todo-reminder-later > summary`);
   await click(`[data-todo-reminder="${dueId}"] [data-todo-reminder-later]`);
   await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('会在')");
-  assert.ok(Date.parse(read(dueId).remind_at!) > now, "稍后把提醒挪到之后");
+  await evaluate("globalThis.Date = globalThis.originalDate");
+  assert.equal(Date.parse(read(dueId).remind_at!), clickedAt + 15 * 60_000);
   await waitFor("document.querySelectorAll('[data-todo-reminder]').length === 1");
   await click("[data-todo-reminder] [data-todo-reminder-ack]");
   await waitFor("document.querySelector('[data-todo-reminders]').hidden");

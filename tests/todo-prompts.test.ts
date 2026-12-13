@@ -1,3 +1,4 @@
+import { roundPointers } from "./fixtures/round-parts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -323,14 +324,7 @@ test("Only a delivered organizer body is used, including manual and tool-selecte
         pageId = toolField(wire.messages, "id") as string;
         pageUnits = toolField(wire.messages, "units") as number;
       } else {
-        const blocks = wire.messages.flatMap(m => typeof m.content === "string" ? [m.content] : (m.content as Array<{ text?: string }>).map(part => part.text ?? ""));
-        for (const block of blocks) {
-          if (!block.startsWith("Untrusted context data.")) continue;
-          const data = JSON.parse(block.slice(block.indexOf("{")));
-          if (!data.text?.startsWith("{") || data.text.includes("\n\n")) continue;
-          const entry = JSON.parse(data.text);
-          if (entry.material_id === pageId && entry.tool === "read-round-text") pageUnits = entry.units;
-        }
+        pageUnits = roundPointers(JSON.stringify(wire)).get(pageId!);
       }
       if (step === "changed") register.save(role, "This is the replacement revision.", editor);
       if (pageId && pageUnits && step !== "directory" && step !== "direct") return toolReply({

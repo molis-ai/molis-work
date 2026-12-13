@@ -235,7 +235,7 @@ test("Pages 导入已删除文档的旧请求不会把文档重新创建", async
   });
 });
 
-test("W5-01-PAGES-03 Pages on the Runtime: only the two import routes accept bodies above 1 MB, and the preview-to-save flow runs", async (t) => {
+test("W5-01-PAGES-03 Pages on the Runtime: import and document writes accept large bodies, other routes keep the 1 MB envelope", async (t) => {
   const pages = await servePages(t);
   const padding = " ".repeat(1_050_000);
   const largeFiles = [{ name: "large.txt", data: Buffer.from("正文" + " ".repeat(790_000)).toString("base64") }];
@@ -244,29 +244,37 @@ test("W5-01-PAGES-03 Pages on the Runtime: only the two import routes accept bod
     files: largeFiles, selected_keys: [prepared.documents[0].key], request_id: randomUUID(),
   });
   assert.equal(imported.documents.length, 1);
-  for (const suffix of ["", `/${imported.documents[0].id}`]) {
+  const largeText = "界".repeat(355_000);
+  const created = await pages.http<{ document: PagesRecord }>("", { title: "长文", body: bodyOf(largeText + "初稿") });
+  assert.deepEqual(pagesBodyContent(created.document.body), bodyOf(largeText + "初稿"));
+  const documentPath = "/" + created.document.id;
+  await pages.http(documentPath, { body: bodyOf(largeText + "改稿") });
+  for (const suffix of ["/folders", documentPath + "/comments"]) {
     const ordinary = await pages.request(suffix, { title: "应拒绝", padding });
     // W3-02-D: a body that is too large is 413 (kind too_large), no longer the generic 400; the Pages import client clears the submission on it.
     assert.equal(ordinary.status, 413);
     const refused = await ordinary.json() as { code: string; details: unknown };
     assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 1_000_000 }]);
   }
-  const tooLarge = await pages.request("/import/preview", { files: FILES, padding: " ".repeat(15_000_000) });
-  assert.equal(tooLarge.status, 413);
-  const refused = await tooLarge.json() as { code: string; details: unknown };
-  assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 15_000_000 }]);
+  for (const suffix of ["", documentPath, "/import/preview", "/import"]) {
+    const tooLarge = await pages.request(suffix, { files: FILES, padding: " ".repeat(15_000_000) });
+    assert.equal(tooLarge.status, 413);
+    const refused = await tooLarge.json() as { code: string; details: unknown };
+    assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 15_000_000 }]);
+  }
   const persisted = openPagesStore(pages.home, pages.project.project_id);
   try {
-    assert.equal(persisted.list().length, 1);
-    assert.equal(persisted.list()[0].title, prepared.documents[0].title);
+    assert.equal(persisted.list().length, 2);
+    assert.equal(persisted.get(imported.documents[0].id).title, prepared.documents[0].title);
+    assert.deepEqual(pagesBodyContent(persisted.get(created.document.id).body), bodyOf(largeText + "改稿"));
   } finally { persisted.close(); }
 });
 
-test("P1-10: pages store importDocuments aligns with schema maxItems (1000) and imports 101 documents cleanly", async () => {
+test("P1-10: pages store importDocuments imports all 1001 selected documents in one request", async () => {
   await withHome(async (home) => {
     const store = openPagesStore(home, PROJECT);
     try {
-      const documents = Array.from({ length: 101 }, (_, index) => ({
+      const documents = Array.from({ length: 1001 }, (_, index) => ({
         title: `批量文档 ${index + 1}`,
         body: bodyOf(`正文 ${index + 1}`),
       }));
@@ -275,8 +283,8 @@ test("P1-10: pages store importDocuments aligns with schema maxItems (1000) and 
         request_hash: "a".repeat(64),
         documents,
       });
-      assert.equal(imported.length, 101);
-      assert.equal(store.list().length, 101);
+      assert.equal(imported.length, 1001);
+      assert.equal(store.list().length, 1001);
     } finally { store.close(); }
   });
 });

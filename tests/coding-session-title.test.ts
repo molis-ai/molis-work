@@ -20,11 +20,11 @@ const FIRST = "## 修复 `login` 重试\nnpm test 现在是失败的。请找出
  * A project with one session, started by its round route the way the page, a queued round or a delegation's first round starts it.
  * The model answers the title draft with `reply`; `gate` holds that answer until the test releases it.
  */
-async function harness(title: string, reply: AgentDraftTextResult, gate: Promise<void> = Promise.resolve()) {
+async function harness(title: string | null, reply: AgentDraftTextResult, gate: Promise<void> = Promise.resolve()) {
   const root = mkdtempSync(join(tmpdir(), "coding-session-title-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
-  await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title, runtime_id: "prologue", at: new Date().toISOString() });
+  await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: title ?? DEFAULT_SESSION_TITLE, untitled: title === null, runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
   const runs: AgentRunView[] = [], drafts: AgentDraftTextRequest[] = [], asked = Promise.withResolvers<void>();
   const actions = pluginActions(store, DEMO_PROJECT_ID);
@@ -70,8 +70,17 @@ async function harness(title: string, reply: AgentDraftTextResult, gate: Promise
   return { sessions, call, send, titled, titleAfter, asked: asked.promise, close };
 }
 
+test("a title explicitly matching the factory placeholder remains the person's own", async () => {
+  const h = await harness(DEFAULT_SESSION_TITLE, titleDraft("unwanted"));
+  try {
+    assert.equal((await h.send(FIRST)).status, 200);
+    assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
+    assert.equal(h.titled().length, 0);
+  } finally { await h.close(); }
+});
+
 test("decision 91: once a round starts, Coding itself names an untitled session from the model's structured answer; the request reaches the model whole", { timeout: 30_000 }, async () => {
-  const h = await harness(DEFAULT_SESSION_TITLE, titleDraft("修复登录重试导致的测试失败"));
+  const h = await harness(null, titleDraft("修复登录重试导致的测试失败"));
   try {
     const started = await h.send(FIRST);
     assert.equal(started.status, 200, JSON.stringify(started.body));
@@ -88,7 +97,7 @@ test("decision 91: once a round starts, Coding itself names an untitled session 
 
 for (const truncated of [false, true]) test(`an invalid title keeps the reply in the round with truncated=${truncated} and leaves the session unnamed`, { timeout: 30_000 }, async () => {
   const text = truncated ? '{"title":"修复登录' : '模型的建议：\n{"title":"修复登录重试"}\n仅供参考。';
-  const h = await harness(DEFAULT_SESSION_TITLE, { text, truncated, json_invalid: true, usage: null });
+  const h = await harness(null, { text, truncated, json_invalid: true, usage: null });
   try {
     assert.equal((await h.send(FIRST)).status, 200);
     await h.asked;
@@ -116,7 +125,7 @@ test("decision 91: a session the person named keeps its name, before the round a
   } finally { await named.close(); }
 
   const gate = Promise.withResolvers<void>();
-  const racing = await harness(DEFAULT_SESSION_TITLE, titleDraft("模型起的名字"), gate.promise);
+  const racing = await harness(null, titleDraft("模型起的名字"), gate.promise);
   try {
     assert.equal((await racing.send(FIRST)).status, 200);
     await racing.asked;
@@ -130,7 +139,7 @@ test("decision 91: a title has no length of its own: one typed at creation or re
   // Well past any field-sized limit, with inner line breaks and spaces that are the person's own.
   const long = (words: string) => Array.from({ length: 120 }, (_, i) => `${words} ${i}`).join("  \n");
   const typed = long("我自己起的很长的名字"), renamed = long("后来改成的名字"), drafted = long("模型起的很长的名字");
-  const h = await harness(DEFAULT_SESSION_TITLE, titleDraft(drafted));
+  const h = await harness(null, titleDraft(drafted));
   try {
     const created = await h.call("/sessions", "POST", { title: `  ${typed}\n` });
     assert.equal(created.status, 200, JSON.stringify(created.body));

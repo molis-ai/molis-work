@@ -427,7 +427,7 @@ function openingText(round: StoredRound): string {
   const event = round.opening;
   switch (event?.kind) {
     case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
-    case "report": return event.tasks.map(task => readWorkbenchRef(reportedTask(task))).join("\n");
+    case "report": return event.tasks.map(task => [readWorkbenchRef(reportedTask(task)), task.detail].filter(Boolean).join("\n")).join("\n");
     case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
     case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
     case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");

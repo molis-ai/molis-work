@@ -402,8 +402,17 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.equal(exposedTools.some(name => name.endsWith(`-${settingsSaveSuffix}`)), false, "Studio round never exposes settings.save");
 
   // Confirm both build & sandbox.test tool results returned ok:true to the model.
-  const finalMessages = JSON.stringify(requests.at(-1)?.messages ?? "");
-  assert.ok(finalMessages.includes('\\"ok\\":true') || finalMessages.includes('"ok":true'), "live tool results succeeded");
+  type Part = { type: string; name?: string; id?: string; tool_use_id?: string; content?: unknown; is_error?: boolean };
+  const messages = requests.at(-1)?.messages as Array<{ content: string | Part[] }>;
+  const parts = messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
+  for (const suffix of [buildSuffix, sandboxTestSuffix]) {
+    const call = parts.find(part => part.type === "tool_use" && part.name?.endsWith(`-${suffix}`));
+    assert.ok(call?.id, `model saw the call to ${suffix}`);
+    const result = parts.find(part => part.type === "tool_result" && part.tool_use_id === call.id);
+    assert.ok(result && !result.is_error, `a successful receipt for ${suffix}`);
+    const content = typeof result.content === "string" ? result.content : JSON.stringify(result.content);
+    assert.ok(content.includes('\\"ok\\":true') || content.includes('"ok":true'), `${suffix} itself succeeded`);
+  }
 
   // C-05: non-human callers cannot answer a Studio Coding Agent question.
   for (const audience of ["workflow", "mcp"] as const) {

@@ -42,6 +42,29 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
   }
 });
 
+for (const connectorId of ["gitlab", "stripe"] as const) {
+  test(`${connectorId} collects every event and refuses a repeated continuation`, async () => {
+    let loop = false;
+    const provider = createCatalogProvider({ connectorId, token: "fixture", fetchImpl: async input => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith("/events")) return Response.json({ username: "me", display_name: "me" });
+      const page = url.searchParams.get(connectorId === "gitlab" ? "page" : "starting_after");
+      if (page) assert.equal(page, connectorId === "gitlab" ? "2" : "e19");
+      const data = Array.from({ length: page && !loop ? 1 : 20 }, (_, i) => ({
+        id: page && !loop ? "last" : "e" + i, type: "created", action_name: "created",
+      }));
+      return connectorId === "gitlab" ? Response.json(data, { headers: { "x-next-page": !page || loop ? "2" : "" } })
+        : Response.json({ data, has_more: !page || loop });
+    } });
+    const result = await provider.sync({ cursor: {} }, connectorControl());
+    assert.ok(result.ok);
+    assert.equal(result.items.length, 21);
+    assert.equal(result.items.at(-1)?.externalId, connectorId + "-last");
+    loop = true;
+    assert.equal((await provider.sync({ cursor: {} }, connectorControl())).ok, false);
+  });
+}
+
 test("Notion search poll uses the official versioned API", async () => {
   const urls: string[] = [];
   const provider = createCatalogProvider({
@@ -65,7 +88,7 @@ test("Notion search poll uses the official versioned API", async () => {
           id: "page-1",
           url: "https://notion.so/page-1",
           last_edited_time: "2026-09-21T00:00:00.000Z",
-          properties: { title: { type: "title", title: [{ plain_text: "产品规格" }] } },
+          properties: { title: { type: "title", title: [{ plain_text: "产品 " }, { plain_text: "规格" }] } },
         }],
       }), { status: 200, headers: { "content-type": "application/json" } });
     },
@@ -73,7 +96,7 @@ test("Notion search poll uses the official versioned API", async () => {
   const synced = await provider.sync({ cursor: {} }, connectorControl());
   assert.equal(synced.ok, true);
   if (!synced.ok) throw new Error("expected live sync");
-  assert.equal(synced.items[0]?.title, "产品规格");
+  assert.equal(synced.items[0]?.title, "产品 规格");
   assert.deepEqual(urls, [
     "https://api.notion.com/v1/users/me",
     "https://api.notion.com/v1/search",
@@ -291,4 +314,21 @@ test("X keeps the person's own post whole as the body, long posts included (决�
     assert.ok(entry.title && entry.body?.startsWith(entry.title), "the label is a start of the post, never its replacement");
     assert.doesNotMatch(entry.title, /[\uD800-\uDBFF]$/u, "the label keeps whole characters");
   }
+});
+
+test("SharePoint maps provider dates separately and leaves unavailable dates unknown", async () => {
+  const created = "2018-01-01T00:00:00.000Z", updated = "2018-02-01T00:00:00.000Z";
+  const provider = createCatalogProvider({ connectorId: "sharepoint", token: "fixture", fetchImpl: async input => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/v1.0/me") return Response.json({ displayName: "Reader" });
+    assert.equal(pathname, "/v1.0/me/followedSites");
+    return Response.json({ value: [
+      { id: "old", displayName: "Archive", createdDateTime: created, lastModifiedDateTime: updated },
+      { id: "unknown", displayName: "Unknown" },
+    ] });
+  } });
+  const result = await provider.sync({ cursor: {} }, connectorControl());
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.items.map(item => [item.sourceCreatedAt, item.sourceUpdatedAt]), [[created, updated], ["", ""]]);
 });

@@ -24,6 +24,7 @@ export interface CodingSessionRecord {
   project_id: string;
   session_id: string;
   title: string;
+  untitled: boolean;
   /** Made to take on another session's delegation: shown with a delegation mark beside its title, never written into it. */
   delegated: boolean;
   state: CodingSessionState;
@@ -46,6 +47,7 @@ export interface CreateCodingSessionInput {
   title: string;
   runtime_id: string;
   goal_id?: string | null;
+  untitled?: boolean;
   /** Made for a delegation (`delegation-dispatch.ts`). */
   delegated?: boolean;
   at: string;
@@ -56,6 +58,7 @@ export const CODING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS coding_sessions (
       session_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
+      untitled INTEGER NOT NULL DEFAULT 0 CHECK (untitled IN (0, 1)),
       -- Made to take on another session's delegation: a fact of its own, so the title stays the untitled marker or the name it was given.
       delegated INTEGER NOT NULL DEFAULT 0 CHECK (delegated IN (0, 1)),
       state TEXT NOT NULL,
@@ -104,6 +107,7 @@ function mapSession(row: Row, projectId: string): CodingSessionRecord {
     project_id: projectId,
     session_id: String(row.session_id),
     title: String(row.title),
+    untitled: Number(row.untitled) === 1,
     delegated: Number(row.delegated) === 1,
     state: String(row.state) as CodingSessionState,
     archived: Number(row.archived) === 1,
@@ -182,7 +186,7 @@ export class CodingSessionStore {
   /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
   private summed(tx: PluginDatabaseTransaction, sessionId: string): void {
     // The library holds this one partition, so the session id alone finds the row.
-    const row = tx.get("SELECT session_id, runtime_session_id, title, delegated, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
+    const row = tx.get("SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
     const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
     const rows = overviewRows(tx);
     if (!session) {
@@ -218,7 +222,7 @@ export class CodingSessionStore {
       const savedInputs = inputs && writeInputsIn(tx, id, inputs.expected, inputs.value);
       if (configuration) writeConfigurationIn(tx, id, JSON.stringify(configuration));
       if (!indexed) return { session: current, savedInputs };
-      tx.run("UPDATE coding_sessions SET title = ?, updated_at = ? WHERE session_id = ?", [title ?? current.title, nextUpdatedAt(current.updated_at), id]);
+      tx.run("UPDATE coding_sessions SET title = ?, untitled = ?, updated_at = ? WHERE session_id = ?", [title ?? current.title, title === undefined && current.untitled ? 1 : 0, nextUpdatedAt(current.updated_at), id]);
       this.summed(tx, id);
       return { session: sessionIn(tx, projectId, id), savedInputs };
     });
@@ -289,9 +293,9 @@ export class CodingSessionStore {
       }
       tx.run(`
         INSERT INTO coding_sessions
-          (session_id, title, delegated, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
-        VALUES (?, ?, ?, 'idle', ?, ?, NULL, ?, ?)
-      `, [input.session_id, input.title, input.delegated ? 1 : 0, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
+          (session_id, title, untitled, delegated, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'idle', ?, ?, NULL, ?, ?)
+      `, [input.session_id, input.title, input.untitled ? 1 : 0, input.delegated ? 1 : 0, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
       return sessionIn(tx, input.project_id, input.session_id);
     }));
   }
@@ -336,7 +340,7 @@ export class CodingSessionStore {
 
   /** The sessions the person may have to come back to, newest first (the Home's background tasks, `home-background.ts`). */
   backgroundSessions(): CodingBackgroundSession[] {
-    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_session_id, title, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
+    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
       WHERE archived = 0 AND (state IN (${CODING_ACTIVE_STATES.map(() => "?").join(", ")}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)
       ORDER BY updated_at DESC, session_id`, [...CODING_ACTIVE_STATES]));
   }
@@ -401,7 +405,7 @@ export class CodingSessionStore {
     rename: { readonly from: string; readonly to: string } | null): Promise<CodingSessionRecord> {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
-      if (rename && record.title === rename.from) tx.run("UPDATE coding_sessions SET title = ? WHERE session_id = ?", [rename.to, sessionId]);
+      if (rename && record.untitled && record.title === rename.from) tx.run("UPDATE coding_sessions SET title = ?, untitled = 0 WHERE session_id = ?", [rename.to, sessionId]);
       tx.run("UPDATE coding_sessions SET state = 'running', updated_at = ? WHERE session_id = ?", [at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
@@ -412,8 +416,8 @@ export class CodingSessionStore {
   async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string, from?: string): Promise<CodingSessionRecord> {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
-      if (from !== undefined && record.title !== from) return record;
-      tx.run("UPDATE coding_sessions SET title = ?, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
+      if (from !== undefined && (!record.untitled || record.title !== from)) return record;
+      tx.run("UPDATE coding_sessions SET title = ?, untitled = 0, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
@@ -463,6 +467,7 @@ export interface CodingBackgroundSession {
   session_id: string;
   runtime_session_id?: string;
   title: string;
+  untitled?: true;
   delegated?: true;
   state: CodingSessionState;
   updated_at: string;
@@ -487,7 +492,7 @@ function backgroundSessionsOf(rows: readonly Row[]): CodingBackgroundSession[] {
     const state = String(row.state) as CodingSessionState;
     const active = (CODING_ACTIVE_STATES as readonly string[]).includes(state);
     if (!active && !steps?.mine && !commands?.length) continue;
-    sessions.push({ session_id: String(row.session_id), title: String(row.title), ...(Number(row.delegated) === 1 ? { delegated: true as const } : {}), state, updated_at: String(row.updated_at), active,
+    sessions.push({ session_id: String(row.session_id), title: String(row.title), ...(Number(row.untitled) === 1 ? { untitled: true as const } : {}), ...(Number(row.delegated) === 1 ? { delegated: true as const } : {}), state, updated_at: String(row.updated_at), active,
       ...(typeof row.runtime_session_id === "string" ? { runtime_session_id: row.runtime_session_id } : {}),
       ...(steps ? { steps } : {}), ...(commands?.length ? { commands } : {}) });
   }
@@ -508,6 +513,7 @@ export function toDirectoryEntries(
   return records.map((record) => ({
     session_id: record.session_id,
     title: record.title,
+    ...(record.untitled ? { untitled: true } : {}),
     ...(record.delegated ? { delegated: true } : {}),
     state: record.state,
     updated_at: record.updated_at,

@@ -179,7 +179,7 @@ export function inboxClient(host: InboxHost): void {
     const materials = q("[data-inbox-compose-materials]");
     if (!materials) return;
     const existing = new Map(all<HTMLInputElement>('input[name="entry_key"]', materials).map(input => [input.value, input]));
-    for (const row of all('[data-inbox-row][data-inbox-subject-type="feed_item"]')) {
+    for (const row of all('[data-inbox-row][data-inbox-material]')) {
       const key = row.dataset.inboxEntryKey!;
       let input = existing.get(key);
       if (!input) {
@@ -214,6 +214,8 @@ export function inboxClient(host: InboxHost): void {
       const settings = target.closest("[data-inbox-functions]"); if (settings) { const link = document.createElement("a"); link.setAttribute("href", "/settings/judgment-rules?project=" + encodeURIComponent(document.body.dataset.projectId || "")); root.append(link); link.click(); link.remove(); return; }
       if (target.closest("[data-inbox-collapse]")) { collapse(); return; }
       const source = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (source?.dataset.feedTaskConfigOpen) { host.openPlugin(FEED_PLUGIN_ID, source.dataset.feedTaskConfigOpen, "settings"); return; }
+      const original = target.closest<HTMLElement>("[data-inbox-open-original]");
+      if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
       const feed = target.closest<HTMLElement>("[data-inbox-open-feed]"); if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed); return; }
       const compose = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (compose) { const id = compose.dataset.inboxComposeOpen, mode = compose.dataset.inboxComposeMode; if (mode && id && !composeBusy && !draft.entry_keys.length && !draft.title && !draft.instructions) draft = { entry_keys: [id], request_id: "", title: "", instructions: uiText.text(mode === "verify" ? "inbox.client.list-open-questions-available-evidence-missing-evidence-practica" : "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author") }; showComposer(id); return; }
       if (target.closest("[data-inbox-compose-close]")) { remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }

@@ -42,7 +42,9 @@ export function classifyFeedBody(
     head.includes("<feed") ||
     /application\/(rss|atom)\+xml|text\/xml|application\/xml/u.test(ct);
 
-  if (looksXml && !head.includes("<!doctype html") && !head.includes("<html")) {
+  // Classify the third-party envelope before inspecting embedded article HTML, including CDATA.
+  const root = head.replace(/^(?:\s|<\?xml[^>]*>|<!--[\s\S]*?-->)+/u, "");
+  if (/^<(?:rss|feed|rdf:rdf)(?:\s|>)/u.test(root) || (looksXml && !head.includes("<!doctype html") && !head.includes("<html"))) {
     return {
       class: "rss_xml",
       reason: "正文看起来是 RSS/Atom XML。",

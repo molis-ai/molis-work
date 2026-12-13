@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject, type WorkItemCreateInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest,
   type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -13,7 +13,7 @@ import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult, type Ho
 /** The mainline's tables in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. No version. */
 export const MAINLINE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/mainline", schema: `
 CREATE TABLE IF NOT EXISTS mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
-  name TEXT, source_kind TEXT, source_id TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+  name TEXT, source_kind TEXT, source_id TEXT, pending_conversions TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (owner_actor_id, project_id, item_id),
   CHECK ((name IS NULL) != (source_kind IS NULL)), CHECK ((source_kind IS NULL) = (source_id IS NULL)));
 CREATE UNIQUE INDEX IF NOT EXISTS mainline_items_source ON mainline_items (owner_actor_id, project_id, source_kind, source_id) WHERE source_kind IS NOT NULL;
@@ -42,6 +42,9 @@ interface Arrangement {
 const DEFAULT_GROUPS: readonly MainlineGroupDefault[] = ["now", "next", "waiting"];
 const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_id: name, default: name, items: [] })), completed: [], current: null, recent: [] });
 const missing = () => mainlineErrors.item_missing("主线上没有这件事项");
+// The Host holds the Home's exclusive writer lock (C-12). Only a live call blocks edits; a crash leaves its replay input, never a lock.
+const conversionsInFlight = new Set<string>();
+interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
 const HELD_SELECT = "SELECT added_at, subject_kind, subject_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?";
 const HELD_ORDER = ["added_at", "subject_kind", "subject_id"];
 const heldSubject = (row: Record<string, SQLOutputValue>): ActionSubject => ({ kind: String(row.subject_kind), id: String(row.subject_id) });
@@ -79,14 +82,6 @@ export class MainlineStore {
     const row = this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at, revision FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
       .get(this.actorId, this.projectId, itemId) as (ItemRow & { revision: number }) | undefined;
     return row ? { item: itemOf(row), revision: String(row.revision) } : null;
-  }
-
-  /** Resolve the name before a conversion asks the source owner to create anything. */
-  readConversionName(itemId: string): string {
-    const item = this.item(itemId);
-    if (!item) throw missing();
-    if (!item.name) throw new ActionError("actions.input_invalid", "这件事项已经由对象变成，不能再变");
-    return item.name;
   }
 
   /** The item an object became, if it became one. */
@@ -153,6 +148,46 @@ export class MainlineStore {
     return this.write(arrangement => { placeInGroup(arrangement, item.item_id, groupId); this.insert(item); return item; });
   }
 
+  private checkIdle(itemId: string): string {
+    const key = JSON.stringify([this.db.location(), this.actorId, this.projectId, itemId]);
+    if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", { current: this.read() });
+    return key;
+  }
+
+  /** Each kind can have one unanswered request. Never send its key with a new name or to a different installation. */
+  beginConversion(itemId: string, target: Omit<ConversionRequest, "name">): { request: ConversionRequest; previous?: string | null; release(): void } {
+    const key = this.checkIdle(itemId);
+    const attempt = homeTransaction(this.db, () => {
+      const row = this.db.prepare("SELECT name, pending_conversions FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .get(this.actorId, this.projectId, itemId) as { name: string | null; pending_conversions: string | null } | undefined;
+      if (!row) throw missing();
+      if (!row.name) throw new ActionError("actions.input_invalid", "这件事项已经由对象变成，不能再变");
+      const pending = JSON.parse(row.pending_conversions ?? "[]") as ConversionRequest[];
+      const original = pending.find(entry => entry.kind === target.kind);
+      if (original) {
+        if (original.provider_id !== target.provider_id) throw mainlineErrors.source_unavailable("Original conversion provider unavailable", undefined,
+          { key: "workbench.mainline.error.source-unavailable" });
+        if (original.name !== row.name) throw mainlineErrors.conflict("Restore the original name to retry this conversion or choose another kind",
+          { current: this.read(), original_name: original.name, kind: original.kind }, { key: "workbench.mainline.error.conversion-renamed", args: { name: original.name } });
+        return { request: original };
+      }
+      const request = { ...target, name: row.name };
+      this.db.prepare("UPDATE mainline_items SET pending_conversions = ? WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .run(JSON.stringify([...pending, request]), this.actorId, this.projectId, itemId);
+      return { request, previous: row.pending_conversions };
+    });
+    conversionsInFlight.add(key);
+    return { ...attempt, release: () => { conversionsInFlight.delete(key); } };
+  }
+
+  /** Undo just this reservation when the first call was refused before it could create anything. */
+  refuseConversion(itemId: string, previous: string | null): void {
+    homeTransaction(this.db, () => {
+      this.db.prepare("UPDATE mainline_items SET pending_conversions = ? WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND source_kind IS NULL")
+        .run(previous, this.actorId, this.projectId, itemId);
+    });
+  }
+
   /** An object made into an item; one it already became is given back, wherever it is. */
   createFromSource(source: ActionSubject, groupId?: string): { item: WorkItem; created: boolean } {
     if (source.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "事项不能再设为事项");
@@ -167,12 +202,12 @@ export class MainlineStore {
   }
 
   /** A light item becomes the object made for it: what it holds stays; its name is read from the source from now on. */
-  convert(itemId: string, source: ActionSubject): WorkItem {
+  convert(itemId: string, source: ActionSubject, originalName: string): WorkItem {
     return this.write(() => {
-      this.readConversionName(itemId);
       if (this.itemOf(source)) throw mainlineErrors.conflict("这个对象已经是另一件事项", { current: this.read() });
-      this.db.prepare("UPDATE mainline_items SET name = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
-        .run(source.kind, source.id, this.actorId, this.projectId, itemId);
+      const result = this.db.prepare("UPDATE mainline_items SET name = NULL, pending_conversions = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND name = ?")
+        .run(source.kind, source.id, this.actorId, this.projectId, itemId, originalName);
+      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", { current: this.read() }) : missing();
       return this.item(itemId)!;
     });
   }
@@ -185,7 +220,9 @@ export class MainlineStore {
       if (item.source) throw new ActionError("actions.input_invalid", "由对象变成的事项，名字向来源读，不在这里改");
       const next = checkedName(name);
       if (next === item.name) return;
-      this.db.prepare("UPDATE mainline_items SET name = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(next, this.actorId, this.projectId, itemId);
+      this.checkIdle(itemId);
+      this.db.prepare("UPDATE mainline_items SET name = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .run(next, this.actorId, this.projectId, itemId);
       this.saveArrangement(revision, arrangement);
     });
   }

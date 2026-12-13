@@ -4,7 +4,7 @@ import { assertStageInstallation, installedStageIdentity, installedStagePath } f
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
-import { refusedOwner } from "./web-owner-unavailable.js";
+import { refusedOwner, sendPageReadError } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -25,7 +25,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson, sendPageActionError, sendPageReadError } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendPageActionError } from "./web-http.js";
 import { escapeHtml, pluginTextOwner, renderSettingRow, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";

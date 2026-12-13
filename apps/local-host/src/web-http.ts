@@ -7,8 +7,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
-import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
-import { storeRefusal } from "./home-unavailable-owners.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
 import { localizeActionErrorResponse, localizeWebErrorBody, pageActionErrorResponse, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
@@ -122,19 +120,6 @@ export function sendLocalWebRefusal(response: ServerResponse, error: unknown): v
 export function sendPageActionError(response: ServerResponse, error: unknown): void {
   const { status, body } = pageActionErrorResponse(error);
   writeLocalJson(response, status, body);
-}
-
-/** A thrown page read still gets its diagnostic number. Leave unexpected failures and the navigation-only
- * service-unavailable document to the server's normal error handler. */
-export function sendPageReadError(request: IncomingMessage, response: ServerResponse, error: unknown): true {
-  if (!(error instanceof ActionError) || response.headersSent) throw error;
-  // The outer withOwnerUnavailablePage owns store recovery documents and unavailable read responses.
-  if (isHomePluginStoreRefusal(error) || storeRefusal(error)) throw error;
-  const { status, body } = pageActionErrorResponse(error);
-  if (status === 503 && isTopLevelNavigation(request)) throw error;
-  hostLog.error("web", "request_failed", error);
-  writeLocalJson(response, status, { ...body, diagnostic_id: currentCallId() });
-  return true;
 }
 
 /** One part of a request path, decoded. A part that is not valid percent-encoding is the caller's mistake, so it is refused as invalid. */

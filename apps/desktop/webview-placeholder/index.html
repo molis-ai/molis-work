@@ -6,6 +6,20 @@
     <link rel="stylesheet" href="placeholder.css">
   </head>
   <body>
-    <main id="molis-native-bootstrap" hidden><h1></h1><p id="molis-work-bootstrap-error" hidden></p></main>
+    <main id="molis-native-bootstrap">
+      <!-- The single stroke from src-tauri/icons/icon.svg is available before the Host starts. -->
+      <svg class="startup-mark" width="76" height="76" viewBox="0 2 100 100" aria-hidden="true"
+           fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+        <defs>
+          <path id="app-m" pathLength="100" d="M18 80V35C18 23 27 20 35 29L50 47L65 29C73 20 82 23 82 35V65C82 74 76 80 67 80H55"/>
+        </defs>
+        <use href="#app-m" opacity=".12"/>
+        <use href="#app-m" class="ink"/>
+      </svg>
+      <div role="status">
+        <h1></h1>
+        <p id="molis-work-bootstrap-error" hidden></p>
+      </div>
+    </main>
   </body>
 </html>

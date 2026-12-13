@@ -154,13 +154,17 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       const snapshot = ports.read(store => store.conversation(input.id));
       if (snapshot.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("关联灵光已丢弃，不能继续这场对话");
       if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置文字模型，再继续对话");
-      const data = JSON.stringify({ message: input.body });
       const { materials, text_materials } = conversationMaterials(snapshot);
+      const conversationPrompt = {
+        prompt_id: "lingguang.conversation",
+        data: JSON.stringify({ message: input.body }),
+        materials,
+      } satisfies PromptCall;
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "waiting", progress: 0 });
       // What the model writes reaches the page as a preview; the whole reply is saved once it is back, after whatever the
       // conversation holds by then. Cancelling (the signal, or `beforeEffect` in `ports.write`) still saves nothing (C-09).
-      const reply = (await ports.completeText({ prompt_id: "lingguang.conversation", data, materials }, {
+      const reply = (await ports.completeText(conversationPrompt, {
         text_materials, signal: caller.signal, beforeDispatch: caller.beforeEffect,
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) })).trim();
       caller.signal?.throwIfAborted();

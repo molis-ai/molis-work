@@ -235,9 +235,9 @@ export class AssistantWorkReads {
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
     const skills = results.filter(result => result.ok);
     const scope_ref = workPartition(work);
-    return { skills, handoff: { assertCurrent: () => {}, accepted: () => {
+    return { skills, handoff: { assertCurrent: () => {}, accepted: runId => {
       const at = this.now().toISOString();
-      for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", at });
+      for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", run_ref: runId, at });
     } } };
   }
 

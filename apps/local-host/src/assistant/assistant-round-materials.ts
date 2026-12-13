@@ -119,7 +119,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
   }
   const bindings = read?.skills.flatMap(({ ref, connections }) => connections ? [{ ref, connections }] : []) ?? [];
   // Skill catalog acceptance and use of a role prompt have different lifetimes. Only the runtime knows which pages it sends.
-  const handoff = { assertCurrent() { for (const check of checks) check(); }, accepted() { read?.handoff.accepted(); } };
+  const handoff = { assertCurrent() { for (const check of checks) check(); }, accepted(runId: string) { read?.handoff.accepted(runId); } };
   return { chosen: out, roles, handoff, categories,
     ...(bindings.length ? { bindings: JSON.stringify({ source: "skill-bindings", bindings }) } : {}) };
 }

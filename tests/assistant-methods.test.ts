@@ -156,6 +156,8 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.deepEqual(round.skills, [{ ref: skill.ref, name: skill.name, picked: "named" }]);
     const uses = homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id);
     assert.deepEqual(uses.map(use => [use.caller, use.ref]), [["assistant", skill.ref]]);
+    assert.ok(round.run_id);
+    assert.equal(uses[0]!.run_ref, round.run_id, "the named Skill is traceable to its accepting round");
 
     // The next round does not carry it; the Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
     await service.send({ text: "再补一条：李四负责预算", request_id: "method-send-2", work_id: sent.work.work_id }, {});
@@ -447,7 +449,8 @@ test("BL-1002 a named method from an installed code package reaches the SDK read
   const page = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text);
   assert.equal(page.next, null);
   assert.equal(page.text, last);
-  assert.deepEqual(registry.skills.uses(ref.install_id, ref.skill_id).map(use => use.ref), [ref]);
+  assert.ok(sent.run_id);
+  assert.deepEqual(registry.skills.uses(ref.install_id, ref.skill_id).map(use => [use.ref, use.run_ref]), [[ref, sent.run_id]]);
 });
 
 for (const delivery of ["inline", "page", "off", "disable", "uninstall", "replace"] as const)

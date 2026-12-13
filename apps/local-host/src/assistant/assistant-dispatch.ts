@@ -270,7 +270,7 @@ export class AssistantDispatch {
           if (response?.accepted !== false) intent?.handed?.();
         }
         if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "执行方没有接受这份答案" : "执行方没有接受这条补充");
-        handoff?.accepted();
+        handoff?.accepted(latest.ref.run_id);
         return response.receipt;
       };
       const outcome = await this.inputs.deliver(latest, text, materials, context, {
@@ -290,7 +290,7 @@ export class AssistantDispatch {
     assertCurrent();
     intent?.handed?.();
     const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
-    handoff?.accepted();
+    handoff?.accepted(runId);
     // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
     assertCurrent();
     if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
@@ -301,7 +301,7 @@ export class AssistantDispatch {
   async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
     this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     let accepted = false;
-    const handoff: MethodHandoff = { assertCurrent: () => { if (!accepted) sourceHandoff?.assertCurrent(); }, accepted: () => { if (!accepted) { accepted = true; sourceHandoff?.accepted(); } } };
+    const handoff: MethodHandoff = { assertCurrent: () => { if (!accepted) sourceHandoff?.assertCurrent(); }, accepted: runId => { if (!accepted) { accepted = true; sourceHandoff?.accepted(runId); } } };
     const replyLocale = intent?.reply_locale ?? this.ports.lastLocale?.();
     if (work.executor.kind === "plugin") {
       const execute = () => this.executorDispatch(work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
@@ -383,7 +383,7 @@ export class AssistantDispatch {
           assertCurrent();
           intent?.handed?.();
           const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent);
-          handoff.accepted(); return receipt;
+          handoff.accepted(latest.ref.run_id); return receipt;
         },
         // A round under way cannot be shown a picture any more, and words kept for the next turn of an ended one cannot carry it
         // either (they are queued text): the picture goes only with a new turn, and the words say which case this is.
@@ -443,7 +443,7 @@ export class AssistantDispatch {
           { ...authority, ...(delegation ? { delegation } : {}),
             round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
-        handoff.accepted(); return started;
+        handoff.accepted(started.ref.run_id); return started;
       });
     } catch (error) {
       if (!dispatchHanded) prepared?.knowledgeDispatch?.dispose();

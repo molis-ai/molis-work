@@ -1132,6 +1132,8 @@
     "workbench.account.owner": "Owner",
     "workbench.account.owner-account-id": "Owner account ID",
     "workbench.account.ownership-transferred": "Ownership transferred.",
+    "workbench.account.other-sign-ins": "Other ways to sign in",
+    "workbench.account.welcome-back": "Welcome back",
     "workbench.account.password": "Password",
     "workbench.account.password-reset-please-sign-again": "Password reset. Please sign in again.",
     "workbench.account.passwords-do-not-match": "The passwords do not match.",

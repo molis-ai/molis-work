@@ -155,6 +155,7 @@ async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: Sess
   const workspace = !declared || mode.none || mode.business || !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
   if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;
   return afterWriteExecutor({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } } : {}),
+    selectPrompt: runId => runId ? deps.state.activeRuns.get(runId)?.selectPrompt : input.selectPrompt,
     // A round stopped while the index was being read keeps nothing either: the check is in the change itself, just before the write.
     note: (about, note, signal) => deps.index.update(about.session?.id ?? input.session_id, saved => {
       signal?.throwIfAborted();

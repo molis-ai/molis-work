@@ -15,7 +15,6 @@ import { shippedParts } from "./plugin-registry.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { directoryWordResolver, drawRegisteredText, registeredInstallationText } from "./ui-text-provider.js";
 
-export type AuthorizationProjects = ReadonlyMap<string, LocalHostProjectReference>;
 const actor = LOCAL_PERSON_ACTOR_ID;
 const source = { kind: "person", actor_id: actor } as const;
 const controlFor = (caller: ActionExecutionContext) => ({ beforeEffect: caller.beforeEffect,

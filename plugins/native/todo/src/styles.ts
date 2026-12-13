@@ -23,7 +23,7 @@ export const TODO_STYLES = `
   .todo-chip-remove svg { width: 12px; height: 12px; }
   .todo-quick-hint, .todo-hint, .todo-muted { font-size: 12px; color: var(--muted); margin: 0; }
 
-  .todo-summary { margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
+  .todo-summary { white-space: pre-line; margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
   .todo-reminders { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-card, 12px); box-shadow: var(--lift-1); }
   .todo-reminders[hidden] { display: none; }
   .todo-reminders h2 { margin: 0; font-size: 12px; font-weight: 400; color: var(--tone-attention, var(--ink-soft)); }

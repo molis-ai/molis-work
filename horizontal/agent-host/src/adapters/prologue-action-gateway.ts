@@ -6,6 +6,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { type PackTool, createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
@@ -20,7 +21,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { modelActionFailure, runActionTool, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 /** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
@@ -30,8 +31,6 @@ export function businessChildTools(parentNames: readonly string[], execution: st
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
   return tools;
 }
-/** This tool has exactly one target, fixed by the plugin that started the read-only round. */
-const ROUND_REPORT_TOOL = "report-round";
 const MAX_DELEGATE_WAIT_SECONDS = 50;
 const PACK_ID = "molis-action-gateway";
 /**
@@ -528,10 +527,10 @@ export function prologueActionGateway(
   const tools = gatewayToolDefinitions(timeoutMs);
   const report = gateway.report;
   if (report) {
-    const { input_schema, description, execution } = report.view.action;
+    const { input_schema, execution } = report.view.action;
     const parameters = actionSchemaForModel(input_schema);
     const wrapped = parameters.type !== "object";
-    tools.push({ executor: ROUND_REPORT_TOOL, registration: { name: ROUND_REPORT_TOOL, description: `${report.view.capability_id}: ${description}`,
+    tools.push({ executor: ROUND_REPORT_TOOL, registration: { name: ROUND_REPORT_TOOL, description: actionDescription(report.view),
       parameters: wrapped ? { type: "object", properties: { input: parameters }, required: ["input"] } : parameters,
       effectKind: "external_send", timeoutMs: Math.min(timeoutMs, execution?.timeout_ms ?? timeoutMs) } });
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
@@ -736,9 +735,15 @@ export function readableInput(schema: Record<string, unknown>, input: unknown): 
 
 interface ReadableProperty { title?: string; description?: string; properties?: Record<string, ReadableProperty> }
 
-const booleanWords = (value: boolean) => [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] as const;
+function valuePresentation(value: unknown) {
+  if (typeof value === "boolean") return { value: [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] };
+  if (Array.isArray(value) && value.every(item => typeof item === "string")) {
+    return { value: [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }] };
+  }
+  return {};
+}
 const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =>
-  actionFieldValue(key, value, declared) || JSON.stringify(value) || "";
+  actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "";
 
 const INPUT_KEYS = {
   title: "workbench.assistant-review.field.title",
@@ -781,7 +786,7 @@ function inputField(key: string, value: unknown, declared?: ReadableProperty): T
   const label = actionFieldLabelSource(key, declared), words = reviewValue(key, value, declared);
   return { key: label.defaultKey ?? key, label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
     ...(label.defaultKey ? { label: [reviewText(INPUT_KEYS[label.defaultKey])] } : {}),
-    ...(typeof value === "boolean" ? { value: booleanWords(value) } : {}),
+    ...valuePresentation(value),
     ...(typeof value === "string" ? { subject: true } : {}),
   } };
 }
@@ -791,7 +796,7 @@ const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 
 function inputFields(schema: Record<string, unknown>, input: unknown): ToolReviewField[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return [reviewField("内容", reviewValue("", input), "content", typeof input === "boolean" ? { value: booleanWords(input) } : {})];
+    return [reviewField("内容", reviewValue("", input), "content", valuePresentation(input))];
   }
   const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ReadableProperty>;
   // Each supplied business value stays visible, except the two bookkeeping fields.

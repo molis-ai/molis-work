@@ -31,15 +31,16 @@ async function pruneStaleEntries(directory, keep) {
 const folders = async source => (await readdir(source, { withFileTypes: true })).filter(item => item.isDirectory())
   .sort((a, b) => a.name.localeCompare(b.name)).map(entry => join(source, entry.name));
 
+const outputs = new Set();
 const systemFiles = new Set();
 const bundledFiles = new Set();
 for (const directory of await folders(join(root, "plugins/content"))) {
   if (await readSystemPackChoice(directory)) {
-    const { draft, file } = await packSystemPack(directory, systemOut);
+    const { draft, file } = await packSystemPack(directory, systemOut, outputs);
     systemFiles.add(basename(file));
     process.stdout.write(`system pack: ${draft.manifest.plugin_uuid} -> ${file}\n`);
   } else {
-    const { bundle: { payload }, file } = await packBundledContent(directory, bundledOut);
+    const { bundle: { payload }, file } = await packBundledContent(directory, bundledOut, outputs);
     bundledFiles.add(basename(file));
     process.stdout.write(`bundled package: ${payload.manifest.plugin_uuid} -> ${file}\n`);
   }

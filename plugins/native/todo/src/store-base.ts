@@ -1,9 +1,10 @@
-import type { TodoChange, TodoItem, TodoLink } from "./contract.js";
+import { addDays } from "./dates.js";
+import type { TodoChange, TodoItem, TodoLink, TodoView } from "./contract.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemWritten, type RecordChange } from "./refresh.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
-import { viewCounts, viewPage, type ListView, type ViewItem } from "./views.js";
+import { sortKey, viewCounts, viewPage, type ListView, type ViewItem } from "./views.js";
 import { todoErrors } from "./error.js";
 import { writeTodoOverview, removeTodoOverview } from "./overview.js";
 import { changeFromRow, conflict, fromRow, itemRows, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
@@ -28,9 +29,36 @@ export abstract class TodoStoreBase {
     return itemRows(this.db.all("SELECT * FROM todo_items ORDER BY created_at")).map(fromRow);
   }
 
+  /** The active picker and unfiltered "all" view share the six-part view cursor. Only the requested rows leave SQLite. */
+  private activePage(day: string, request: PageRequest) {
+    const cursor = cursorKey(request, 6), size = pageSize(request);
+    const active = "status IN ('open','doing','waiting') AND archived_at IS NULL";
+    const follow = "CASE WHEN status='waiting' THEN waiting_json ->> '$.follow_up_on' END";
+    const counts = this.db.get(`SELECT
+      count(*) FILTER (WHERE ${active} AND (status='doing' OR planned_date<=? OR due_date<=? OR (${follow})<=?)) AS today,
+      count(*) FILTER (WHERE status='waiting' AND archived_at IS NULL) AS waiting,
+      count(*) FILTER (WHERE status='open' AND archived_at IS NULL AND planned_date IS NULL AND due_date IS NULL) AS unscheduled,
+      count(*) FILTER (WHERE ${active} AND due_date>? AND due_date<=?) AS upcoming,
+      count(*) FILTER (WHERE ${active}) AS "all",
+      count(*) FILTER (WHERE status IN ('done','cancelled') AND archived_at IS NULL) AS closed FROM todo_items`,
+      [day, day, day, day, addDays(day, 7)]) as Record<TodoView, number>;
+    const order = `CASE WHEN important=1 THEN '0' ELSE '1' END, coalesce(due_date,'9999-99-99'),
+      coalesce(planned_date,'9999-99-99'), coalesce(${follow},'9999-99-99'), created_at, id`;
+    const rows = itemRows(this.db.all(`SELECT * FROM todo_items WHERE ${active}
+      ${cursor ? `AND (${order}) > (?,?,?,?,?,?)` : ""} ORDER BY ${order} LIMIT ?`, [...(cursor ?? []), size + 1])).map(fromRow);
+    return { ...finishPage(rows, size, row => sortKey("all", row), row => row), total: counts.all, counts };
+  }
+
+  relatedStatuses(ids: readonly string[]): Pick<TodoItem, "id" | "status">[] {
+    if (!ids.length) return [];
+    return this.db.all("SELECT id, status FROM todo_items WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+      [JSON.stringify(ids)]) as Pick<TodoItem, "id" | "status">[];
+  }
+
   /** Counts need the whole view index. Read bodies only for the returned ids, and searchable text only for a text search. */
   listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest) {
     const words = query.trim().toLocaleLowerCase();
+    if (view === "all" && !words) return this.activePage(day, request);
     const rows = this.db.all(`SELECT id, status, archived_at, important, due_date, planned_date, waiting_json, completed_at, updated_at, created_at
       ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as readonly (ViewRow | SearchRow)[];
     const candidates: ViewItem[] = [];

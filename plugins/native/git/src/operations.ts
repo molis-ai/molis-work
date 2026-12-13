@@ -206,14 +206,15 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   const check = async (client: PluginVcsClient = vcs) => {
     const now = await readGitSummary({ ...context, vcs: client }, workspaceId);
     if (now.revision !== revision) throw gitChanged("git.error.changed-during-review");
+    if (operation.action === "merge" || operation.action === "pull") await clean(client);
   };
   const where2: PluginReviewField[] = [{ label_text: gitText("git.review.repository"), value: root },
     summary.branch ? field("git.review.field.branch", summary.branch) : worded("git.review.field.branch", gitText("git.branch.detached", { commit: summary.head_commit?.slice(0, 8) ?? "" }))];
   if (summary.conflicted.length && !["commit", "resolve", "merge-abort"].includes(operation.action)) throw gitRefusal("git.error.unresolved-conflicts");
   // Merging needs a clean start: Git refuses when local changes would be overwritten, and a half-merged state is harder to read.
   // Untracked files do not count: Git merges around them, and refuses by itself if one would be overwritten.
-  const clean = async () => { if (summary.merging) throw gitRefusal("git.error.merge-in-progress");
-    if (summary.staged.length || (await statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "--untracked-files=no"])).trim()) throw gitRefusal("git.error.uncommitted-before-merge"); };
+  const clean = async (client: PluginVcsClient = vcs) => { if (summary.merging) throw gitRefusal("git.error.merge-in-progress");
+    if (summary.staged.length || (await statusWithoutHelpers(client, workspaceId, ["--porcelain=v1", "--untracked-files=no"])).trim()) throw gitRefusal("git.error.uncommitted-before-merge"); };
   switch (operation.action) {
     case "commit": {
       // The message goes to Git as written: only its edges are trimmed, and Git is told not to tidy it (`--cleanup=verbatim`).
@@ -278,7 +279,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (!summary.branch) throw gitRefusal("git.error.pr-detached");
       if (!summary.upstream || summary.ahead > 0) throw gitRefusal("git.error.pr-push-first");
       const base = operation.base.trim(), title = operation.title.trim(), body = operation.body.trim();
-      if (!base || !/^[\w./-]+$/.test(base)) throw gitRefusal("git.error.pr-base-missing");
+      try { await runGit(vcs, where, ["check-ref-format", "--branch", base]); } catch { throw gitRefusal("git.error.pr-base-missing"); }
       if (base === summary.branch) throw gitRefusal("git.error.pr-base-current");
       // GitHub takes a pull request title of at most 256 characters: a longer one is refused with that reason, never cut.
       if (!title || [...title].length > 256) throw gitRefusal("git.error.pr-title");
@@ -324,7 +325,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         } };
     }
     case "resolve": {
-      const file = operation.path.trim(), content = operation.content;
+      const file = operation.path, content = operation.content;
       if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
       if (hasConflictBlock(content)) throw gitRefusal("git.error.resolution-has-markers");
       const reviewed = await readConflictSnapshot(context, workspaceId, file);
@@ -370,7 +371,8 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
   if (!targets.length) throw gitRefusal("git.error.remote-missing", { remote: operation.remote });
   if (!summary.branch) throw gitRefusal("git.error.push-detached");
   if (!summary.head_commit) throw gitRefusal("git.error.push-no-commits");
-  if (summary.upstream && summary.ahead === 0) throw gitRefusal("git.error.push-nothing");
+  const sameTarget = summary.upstream === `${operation.remote}/${summary.branch}`;
+  if (sameTarget && summary.ahead === 0) throw gitRefusal("git.error.push-nothing");
   const name = operation.remote, branch = summary.branch, commit = summary.head_commit;
   const setUpstream = operation.set_upstream || !summary.upstream;
   const fetch = await configured(vcs, workspaceId, `remote.${name}.fetch`);
@@ -382,8 +384,8 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
   return { tool: "git-push", action_text: gitText("git.host.sum-push", { branch, name }),
     boundary_text: gitText(setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: client => checkPush(client),
     fields: [...where2, worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
-      worded("git.review.field.commits", summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
-      ...(summary.behind ? [worded("git.review.field.note", gitText("git.review.value.behind", { count: summary.behind }))] : [])],
+      worded("git.review.field.commits", sameTarget && summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
+      ...(sameTarget && summary.behind ? [worded("git.review.field.note", gitText("git.review.value.behind", { count: summary.behind }))] : [])],
     async execute(writer) {
       await checkPush(writer);
       let out;

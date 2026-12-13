@@ -65,7 +65,7 @@ export interface LingguangState {
   picks: Set<string>;
   /** The spark open in the editor, and the copy the Host last gave for it (what a save is judged against). */
   selected: Spark | null;
-  editorBase: { record: Spark } | null;
+  editorBase: { record: Spark; submitted?: { title: string; body: string } } | null;
   conversation: Conversation | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   listSeq: number;

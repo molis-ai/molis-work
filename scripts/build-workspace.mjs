@@ -18,7 +18,7 @@
 // Workspace planning and compilation share the local machine slot with the root build, tests and health checks.
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainScript } from "./script-paths.mjs";
@@ -120,9 +120,9 @@ export function distDigest(directory, baseRoot = root) {
       if (entry.isDirectory()) {
         walk(absolute, depth + 1, outputName);
       } else {
-        const stat = statSync(absolute);
         const rel = path.relative(baseRoot, absolute).split(path.sep).join("/");
-        lines.push(`${rel} ${stat.size} ${Math.round(stat.mtimeMs)}`);
+        // Restored outputs can have the same length and modification time as a different build.
+        lines.push(JSON.stringify([rel, sha(readFileSync(absolute))]));
       }
     }
   };
@@ -148,11 +148,11 @@ const writeRecords = (records) => {
 };
 
 /** Why a package must be built, or null when its last build still stands. */
-export function staleReason(entry, digest, record) {
+export function staleReason(entry, digest, record, baseRoot = root) {
   if (!entry.scripts.build) return null;
   if (!record) return "no build recorded";
   if (record.input !== digest) return "inputs changed";
-  if (record.output !== distDigest(entry.directory)) return "dist/ changed or missing";
+  if (record.output !== distDigest(entry.directory, baseRoot)) return "dist/ changed or missing";
   return null;
 }
 

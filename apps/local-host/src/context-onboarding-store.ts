@@ -72,6 +72,8 @@ export interface ContextSource {
   };
   excluded?: string[];
   references?: ContextReference[]; skipped?: number; issues?: { path: string; reason: string }[]; error?: string;
+  /** A permission change stopped history reads. Keep the partial references for inspection and relist on retry. */
+  sessions_interrupted?: true;
   /** Secret-like files held before model synthesis until the person chooses strip, raw, or exclude (C2). */
   held_secrets?: HeldSecretMaterial[];
   /** Already-read references retained for unchanged files when scope expands (ONB-40, C7). */

@@ -34,7 +34,7 @@ export interface AgentCapabilityRegistrar<Context> {
 
 export interface AgentCapabilityPorts<Context> {
   /** Protected original of the current plugin Action; never read from capability arguments. */
-  originalInput?(context: Context, caller?: HostPluginCaller): import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput | undefined;
+  originalInput?(context: Context, caller?: HostPluginCaller): import("./original-inputs.js").SupplementAuthority | undefined;
   /** The Agent Host serving this context. */
   agentHost(context: Context): AgentHost;
   /**

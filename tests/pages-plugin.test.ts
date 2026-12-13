@@ -1446,6 +1446,12 @@ test("表格能加行加列，最后一格才算走到头，删到只剩一格�
   const gone = dropped.apply(deleteTableRow(dropped)!);
   assert.equal(gone.doc.child(0).type.name, "paragraph");
 
+  const uneven = pagesSchema.node("table", null, [row(cell("甲")), row(cell("1"), cell("2"))]);
+  const short = inCell(EditorState.create({ doc: pagesSchema.node("doc", null, [uneven]) }), "甲");
+  const kept = short.apply(deleteTableColumn(short)!);
+  assert.equal(kept.doc.firstChild!.type.name, "table");
+  assert.equal(kept.doc.firstChild!.child(1).textContent, "2");
+  assert.equal(kept.apply(deleteTableColumn(kept, 0)!).doc.firstChild!.type.name, "paragraph");
   const narrowed = inCell(base, "乙").apply(deleteTableColumn(inCell(base, "乙"))!);
   assert.equal(narrowed.doc.child(0).child(0).childCount, 1);
   assert.equal(narrowed.doc.child(0).textContent, "甲1");

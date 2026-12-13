@@ -10,7 +10,7 @@
 
 ## 协议
 
-请求 `{"id", "op", "params"}`，回复 `{"id", "ok": true, "result"}` 或 `{"id", "ok": false, "error": {"code", "message"}}`。坐标一律是全局屏幕点（左上为原点，和辅助功能、CGEvent 同一套）。
+请求 `{"id", "op", "params"}`，回复 `{"id", "ok": true, "result"}` 或 `{"id", "ok": false, "error": {"code", "message", "partial"?}}`。输入失败时，若已部分生效，错误带 `"partial": true`，此时先核对原应用。明确没有产生作用才报 `false`，缺省时由宿主按派发阶段判断。坐标一律是全局屏幕点（左上为原点，和辅助功能、CGEvent 同一套）。
 
 | op | 做什么 |
 | --- | --- |
@@ -18,7 +18,7 @@
 | `permissions.request` | 弹系统提示并打开系统设置里对应的面板（`accessibility` / `screen_recording` / `input_monitoring`） |
 | `apps.running`、`apps.installed` | 正在运行的应用、常见位置里装着的应用（bundle id 与名字） |
 | `app.open`、`app.state` | 打开或切到前台；应用当前的窗口、前窗、弹出层 |
-| `observe.tree`、`observe.screenshot`、`observe.menus` | 前窗的辅助功能树（密码值不出进程）；只含该应用、密码框涂黑的截图；菜单 |
+| `observe.tree`、`observe.screenshot`、`observe.menus` | 前窗的辅助功能树（密码值不出进程）；只截目标应用，采集前后任一次发现与系统报告的密码框相交均拒绝并返回 `capture.password`，不返回图片。辅助功能未报告的控件不在此保证内；菜单 |
 | `probe.point`、`focused.field`、`document` | 某点最上层的窗口与元素；焦点输入框；前窗的文件 |
 | `input.pointer`、`input.hover`、`input.scroll`、`input.drag` | 鼠标；注入前核落点 |
 | `input.key`、`input.text`、`input.menu` | 键盘、文字（先经辅助功能插入）、按菜单路径选 |

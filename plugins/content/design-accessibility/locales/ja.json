@@ -3,7 +3,7 @@
   "owner": "ab5074d0-0b24-4126-88f0-451866f53709",
   "locale": "ja",
   "messages": {
-    "design-accessibility.skill.accessibility-review.name": "アクセシビリティの確認",
+    "design-accessibility.skill.accessibility-review.name": "アクセシビリティレビュー",
     "design-accessibility.skill.accessibility-review.argument-hint": "確認するページ、コンポーネント、スクリーンショット、コード",
     "design-accessibility.skill.design-critique.name": "デザインレビュー",
     "design-accessibility.skill.design-critique.argument-hint": "確認する画面、操作の流れ、デザインと解決したい課題",
@@ -11,7 +11,7 @@
     "design-accessibility.skill.design-handoff.argument-hint": "引き継ぐ画面や機能とデザイン案、プロトタイプ",
     "design-accessibility.skill.design-system.name": "デザインシステム",
     "design-accessibility.skill.design-system.argument-hint": "変更する画面、追加するコンポーネント、確認するディレクトリ",
-    "design-accessibility.skill.ux-copy.name": "画面の文言",
+    "design-accessibility.skill.ux-copy.name": "UI ライティング",
     "design-accessibility.skill.ux-copy.argument-hint": "作成・修正したい文言、または該当する画面",
     "design-accessibility.directory.name": "デザインとアクセシビリティ",
     "design-accessibility.directory.summary": "デザインレビュー、アクセシビリティ監査（WCAG 2.1 AA）、デザインハンドオフ、デザインシステム、UI 文言の 5 つのスキルを収録しています。パーソナルアシスタント、Coding の UI タスク、Pages で利用できます。",

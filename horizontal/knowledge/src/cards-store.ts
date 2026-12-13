@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { KNOWLEDGE_RECEIPT_DAYS, type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
   normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, rollbackPreservingError, searchQueryPlan, searchTokens,
   withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
@@ -9,8 +9,8 @@ import {
 
 /**
  * Project knowledge's own records (specs/project-knowledge §4.3): one card per piece, with what organizing wrote and what the
- * person edited, how much organizing each project used per day, and who read which piece's original text (receipts, kept 30
- * days). No piece's text is kept. The records are the Home's facts, in `home.db` (113-4 ②); the cards' own words are indexed beside
+ * person edited, how much organizing each project used per day, and who read which piece's original text (receipts, kept until
+ * project deletion). No piece's text is kept. The records are the Home's facts, in `home.db` (113-4 ②); the cards' own words are indexed beside
  * the system search in the rebuildable `search.db`, with the same tokenizing (113-5 ⑥, `D2-04`: one full-text store, no `knowledge.db`).
  */
 export const KNOWLEDGE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/knowledge", schema: `
@@ -184,12 +184,10 @@ function fillIndexWhenBehind(index: DatabaseSync, read: <T>(work: (db: DatabaseS
   }
 }
 
-/** One receipt, then what the project keeps: the last 30 days. */
+/** Keep receipts until the owning project is deleted. A new read does not expire earlier evidence. */
 function addReceipt(db: DatabaseSync, receipt: KnowledgeReadReceipt): void {
   db.prepare("INSERT INTO knowledge_receipts (project_id, at, kind, object_id, body) VALUES (?, ?, ?, ?, ?)")
     .run(receipt.project_id, receipt.at, receipt.subject.kind, receipt.subject.id, JSON.stringify(receipt));
-  const since = new Date(Date.parse(receipt.at) - KNOWLEDGE_RECEIPT_DAYS * 86_400_000).toISOString();
-  db.prepare("DELETE FROM knowledge_receipts WHERE project_id = ? AND at < ?").run(receipt.project_id, since);
 }
 
 function receiptsOf(db: DatabaseSync, projectId: string, options: { subject?: ActionSubject; limit: number; offset: number }): { receipts: KnowledgeReadReceipt[]; total: number } {

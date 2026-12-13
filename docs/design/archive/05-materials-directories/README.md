@@ -1,6 +1,6 @@
 # 目录实现片与指定文件夹片定样（第 05 批）
 
-状态：已定（用户 2026-11-08 看实物定）。A 选 **A3 选项就是确认**，B 选 **B1 就地指定**，都是原来推荐的方案；决定、理由和否掉的方案记在 spec 第 3 节「定样」。另外两个方案留在原型里作对照。产品未实现；合同和规则见 [`specs/shared-sources-and-surfaces/spec.md`](../../../specs/shared-sources-and-surfaces/spec.md) 第 3 节「永久删除怎么做」和「另一台设备上的引用」。
+状态：已定（用户 2026-11-08 看实物定）。A 选 **A3 选项就是确认**，B 选 **B1 就地指定**，都是原来推荐的方案；决定、理由和否掉的方案记在 spec 第 3 节「定样」。另外两个方案留在原型里作对照。产品未实现；合同和规则见 [`specs/shared-sources-and-surfaces/spec.md`](../../../../specs/shared-sources-and-surfaces/spec.md) 第 3 节「永久删除怎么做」和「另一台设备上的引用」。
 
 - **A 永久删除项目：** 项目的默认输出目录里还有文件时，设置页的删除确认框要问一句删还是留。
 - **B 指定文件夹：** 另一台设备上的引用，要在这台电脑上指定对应的文件夹才读得到。这一组定第 3 节列的六个状态。
@@ -28,7 +28,7 @@ node docs/design/05-materials-directories/export.mjs
 每个画面都能从地址直接打开，例如 `#g=b&o=b1&st=refused&d=plain&l=zh&t=light`。
 
 - **画面是什么做的：**
-  - 控件、令牌和图标取自组件板（[`../kit/`](../kit/README.md) 和 `export.mjs` 从这次构建取的同一套）。
+  - 控件、令牌和图标取自组件板（[`../kit/`](../../kit/README.md) 和 `export.mjs` 从这次构建取的同一套）。
   - A 组的设置页和删除确认框是产品自己的标记（`createProjectSettingsFolds`），样式是产品的设置页样式表，英文来自产品词典。新加的部分写进这个确认框里。
   - B 组的资料面板按 03 定下的方案 A 搭：按来源分组，最上面是「最近用过」（[`../workbench-shared-paths/`](../workbench-shared-paths/README.md)）。
   - 工作台的外框是简化的：两张纸和一个输入条，标签条和底栏的其他部分没有画。

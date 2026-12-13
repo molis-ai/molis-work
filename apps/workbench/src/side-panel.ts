@@ -407,7 +407,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     focusTab();
   };
   const summon=(id,toggle)=>offered(id)&&(open&&current()===id&&toggle?setOpen(false):setOpen(true,{tab:id,focus:'content'}),save(),1);
-  const keyed=keys=>{const tab=[...strip.querySelectorAll('[data-side-keys]')].find(button=>button.dataset.sideKeys===keys);return tab&&summon(tab.dataset.sideTab,panel.contains(document.activeElement));};
+  const keyed=keys=>{const matches=[...strip.querySelectorAll('[data-side-keys]')].filter(button=>button.dataset.sideKeys===keys&&offered(button.dataset.sideTab));const tab=matches.length===1&&matches[0];return tab&&summon(tab.dataset.sideTab,panel.contains(document.activeElement));};
   // ⌘\ / Ctrl+\ by the character typed (on a German or JIS layout that key types something else), heard last: a key an editor
   // took (Pages clears formatting with it) is the editor's, and a terminal keeps Ctrl+\ for itself.
   addEventListener('keydown',e=>{

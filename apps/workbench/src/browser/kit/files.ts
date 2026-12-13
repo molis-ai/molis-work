@@ -101,9 +101,15 @@ const DIFF_WORDS = { insert: "workbench.settings-web-service.add", delete: "comm
 const diff = (view: DiffView) => renderDiff({ view, sides: false, fold_context: 3, labels: DIFF_WORDS,
   primitives: { escape: esc, icon: name => icon(name as Parameters<typeof icon>[0]), text: readText } });
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// References are JSON values. Names are for display and can be shared by several providers.
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  return Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) =>
+    Object.hasOwn(b, key) && same(value, (b as Record<string, unknown>)[key]));
+}
 const here = (kit: Kit, ref: KitPackFile["references"][number]) => kit.catalog.entries.some(entry => entry.kind === ref.kind
-  && ((entry.kind === "skill" ? same(entry.skill.ref, ref.ref) : "ref" in entry && same(entry.ref, ref.ref)) || entry.name === ref.name));
+  && (entry.kind === "skill" ? same(entry.skill.ref, ref.ref) : "ref" in entry && same(entry.ref, ref.ref)));
 
 function importDetails(rows: PreviewRow[], result: ImportResult): string {
   const byPrompt = new Map(rows.map(row => [promptKey(row), row.title]));

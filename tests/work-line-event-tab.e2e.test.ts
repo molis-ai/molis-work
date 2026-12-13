@@ -431,8 +431,24 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await evaluate(`${EVENT}.focus()`);
   await evaluate(key("key: 'Escape'"));
   await waitFor(`${INFO_TAB}.getAttribute('aria-selected') === 'true' && document.querySelector('[data-work-lists]').hidden && !document.querySelector('[data-assistant-panel]').hidden`);
+  assert.equal(await evaluate(`document.activeElement === ${INFO_TAB}`), true, "Escape puts keyboard focus back on the information tab");
   await evaluate(key("key: 'Escape'"));
   await waitFor("document.querySelector('[data-assistant-panel]').hidden");
+
+  // On a desktop the account bar opens notices. Start from another focus target so simply
+  // hiding the popup without restoring keyboard focus cannot satisfy either assertion.
+  for (const [name, trigger, popup] of [
+    ["composer add menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]"],
+    ["notices", "[data-bar-notices]", "[data-assistant-notices]"],
+  ] as const) {
+    const button = `document.querySelector('${trigger}')`, panel = `document.querySelector('${popup}')`;
+    await waitFor(`${button}?.checkVisibility() && ${panel}?.hidden`);
+    await evaluate(`${INPUT}.focus(); ${button}.click()`);
+    await waitFor(`${panel}.checkVisibility() && document.activeElement !== ${button}`);
+    await evaluate(`${panel}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+    await waitFor(`${panel}.hidden`);
+    assert.equal(await evaluate(`document.activeElement === ${button}`), true, "Escape returns focus to the button for " + name);
+  }
   // The list's mark inside the input opens the conversation on that list; Enter on a row opens its event.
   await evaluate(press(`[data-work-counts] [data-work-list="${list}"]`));
   await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${LIST_TAB}.getAttribute('aria-selected') === 'true'`);

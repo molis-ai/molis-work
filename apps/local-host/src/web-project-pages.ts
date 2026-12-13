@@ -1,5 +1,6 @@
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { hostLog } from "./host-log.js";
+import { projectSettingForms } from "./web-catalog-settings.js";
 import { installedPluginStages } from "./project-plugin-http.js";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
@@ -7,7 +8,6 @@ import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui"
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
-import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionError, type BoundActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -17,7 +17,8 @@ import { lookingForArea, type MolisWorkWebView, type WebViewOptions } from "./we
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { installedStageSection, renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebJson as sendJson, sendPageActionError } from "./web-http.js";
+import { sendPageReadError } from "./web-owner-unavailable.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureProjectPlugins } from "./project-plugins.js";
 import { projectHomeStageLocation, renderProjectRuntimeStages, stageErrorsOf, type RuntimeStageOwner, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
@@ -121,7 +122,9 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
       html: installedStageSection({ pluginId: key, label: pageItem.label,
         prefix: view.route_prefix, installation: owner.installation, html: body }), before_global_search: "", after_global_search: "" } };
   }
-  return { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage ? [item.stage] : [])],
+  const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);
+  return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
+    plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
     plugin_directory: mergePluginDirectories(installed.map(item => item.directory), builtin.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
 }
@@ -177,7 +180,9 @@ export function createLocalProjectPagesHttp(ports: {
   ): Promise<boolean> {
     const open = PROJECT_SETTINGS_SECTIONS.get(url.pathname) ?? null;
     if (request.method === "GET" && open) {
-      const view = await readWebView();
+      let view: MolisWorkWebView;
+      try { view = await readWebView(); }
+      catch (error) { return sendPageReadError(request, response, error); }
       if (!view.project) {
         sendJson(response, 404, { error: "找不到这个 Molis Work 项目" });
         return true;
@@ -187,7 +192,7 @@ export function createLocalProjectPagesHttp(ports: {
       let guidance;
       if (open === "guidance") {
         try { guidance = await actions.invoke(pinnedProjectGuidanceRead, {}); }
-        catch (error) { sendJson(response, actionHttpStatus(error), actionErrorBody(error)); return true; }
+        catch (error) { sendPageActionError(response, error); return true; }
       }
       const html = renderMolisWorkProjectSettingsHub(
         { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } },
@@ -214,14 +219,16 @@ export function createLocalProjectPagesHttp(ports: {
       return true;
     }
     const { owner } = match;
-    const view = await readWebView(match);
+    let view: MolisWorkWebView;
+    try { view = await readWebView(match); }
+    catch (error) { return sendPageReadError(request, response, error); }
     if (!pageStillShown(match, view)) {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
     }
     const stageError = stageErrorsOf(view)?.[match.plugin_id];
     if (stageError) {
-      sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
+      sendPageActionError(response, stageError);
       return true;
     }
     const rawStage = view.stage_data?.[match.plugin_id];
@@ -260,7 +267,9 @@ export function createLocalProjectPagesHttp(ports: {
     if (!isRoot && match) response.setHeader(PLUGIN_ROUTE_OWNER_HEADER, match.plugin_id);
     if (match?.rejected) { sendJson(response, 404, { error: "页面不存在" }); return true; }
     const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
-    let view = await readWebView(match);
+    let view: MolisWorkWebView;
+    try { view = await readWebView(match); }
+    catch (error) { return sendPageReadError(request, response, error); }
     if (!isRoot && match) {
       if (!pageStillShown(match, view)) {
         sendJson(response, 404, { error: "页面不存在" });
@@ -268,7 +277,7 @@ export function createLocalProjectPagesHttp(ports: {
       }
       const stageError = stageErrorsOf(view)?.[match.plugin_id];
       if (stageError) {
-        sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
+        sendPageActionError(response, stageError);
         return true;
       }
       const routeError = asStagePayload(view.stage_data?.[match.plugin_id])?.route_error;

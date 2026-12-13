@@ -17,8 +17,22 @@ test("setHtmlIfChanged keeps the nodes when a repaint brings nothing new", { tim
   browser = await ChromeHarness.start(directory, { executable });
   const page = await browser.page();
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: 'import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser"; import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";'
-    + " globalThis.probe = { setHtmlIfChanged, renderNote };" }, bundle: true, write: false, format: "iife", platform: "browser", minify: true });
+    + ' import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record"; globalThis.probe = { setHtmlIfChanged, renderNote, markRecordText };' }, bundle: true, write: false, format: "iife", platform: "browser", minify: true });
   await page.evaluate(bundle.outputFiles[0]!.text);
+  const ranges = await page.evaluate(`(() => {
+    const box = document.createElement("div"); document.body.append(box);
+    box.textContent = "x[1] İZ";
+    const old = new AbortController(), current = new AbortController();
+    const selected = () => [...(CSS.highlights.get("molis-record-text") ?? [])].map(String);
+    probe.markRecordText(box, "[1]", { signal: old.signal });
+    const first = selected();
+    probe.markRecordText(box, "z", { signal: current.signal });
+    old.abort();
+    const next = selected();
+    current.abort();
+    return [first, next, selected()];
+  })()`);
+  assert.deepEqual(ranges, [["[1]"], ["Z"], []]);
   const result = await page.evaluate<Record<string, unknown>>(`(() => {
     const box = document.createElement("div"); document.body.append(box);
     // What Jelly and Todo paint: notes whose words carry quotes (escaped by the renderer, written back plain by the page).

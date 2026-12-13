@@ -47,7 +47,7 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 | [src/palette.ts](src/palette.ts) | 把基线写回 CSS 文字：`renderShellTokens(theme)`（面、字色、状态、阴影、遮罩）、`renderShapeTokens()`（圆角、焦点、动效、图标尺寸）、`renderControlMetrics()`（控件高度，只在早层声明）；14 色相与插件表只留 `id`、`label`、`role` 给组件板，不存值 |
 | [src/icons.ts](src/icons.ts) | 导航、动作、对象的 Lucide 库与 sprite；status-* 转到共享环刻 |
 | [src/state-ring-client.ts](src/state-ring-client.ts) | 环刻的浏览器增强；静态呈现、状态映射与几何在 Plugin SDK 的 `/ui`（[state-ring.ts](../plugin-sdk/src/ui/state-ring.ts)） |
-| [src/typeface.ts](src/typeface.ts)、[fonts/](fonts) | `FONT_STACK`（系统无衬线优先，Inter / Noto Sans SC 仅作离线后备）、`MONO_FONT_STACK`、字重角色变量，都从 `resources/fonts/system-sans.json` 算出来；字体文件路径 `interVariableFontFilePath()`、`notoSansScFontFilePath()` 给 Local Host |
+| [src/typeface.ts](src/typeface.ts)、[fonts/](fonts) | `FONT_STACK`（Inter Variable 优先，后续字体按语言与本机可用字体回退）、`MONO_FONT_STACK`、字重角色变量，都从 `resources/fonts/system-sans.json` 算出来；字体文件路径 `interVariableFontFilePath()`、`notoSansScFontFilePath()` 给 Local Host |
 | [src/visual-foundation.ts](src/visual-foundation.ts) | 主题/密度/分层样式入口 |
 | [src/styles/](src/styles) | 工作台、设置、标题栏等表面层 |
 | [src/styles/craft-finish.ts](src/styles/craft-finish.ts) | Soft Workbench 终层（模块名沿用）：桌面与工作面、外壳控件、抬升/圆角/动效 token、提示气泡、`molisCraft` 的完成、落地、轮到你、前进返回与对象走过去。按 `BLIND-27` 已重新合为单文件，保留原先的完整样式级联顺序。配套的浏览器行为（`CRAFT_FINISH_CLIENT_SCRIPT`、`window.molisCraft`）在 [src/browser/craft-finish.ts](src/browser/craft-finish.ts)，构建时由 esbuild 打包为 `dist/craft-finish-client.js` |
@@ -106,7 +106,7 @@ node --import tsx apps/desktop/launchers/web/server.ts --port 4182 --home /tmp/m
   - 令牌的值只在 `resources/` 的基线文件里，`palette.ts`、`typeface.ts`、`styles/foundation.ts`、`styles/craft-finish.ts` 的令牌声明处不写值（FSS-56，`tests/ui-baseline.test.ts`）；公开令牌名是 `tests/fixtures/baseline-token-names.json` 冻结的 194 个，加令牌同时改规格、基线皮肤和这份名单。基线坏了宿主起不来，这是构建缺陷，由这个测试在 CI 里挡住。
   - 随产品发行的文件在 `resources/registry.json` 有一行，`resources/`、`fonts/` 下没有行的文件失败（`fonts/README.md`、`registry.json` 自己除外）；换字体文件要同时改它的 `sha256`；`route` 和 `apps/local-host/src/web-assets.ts` 的字面量一致（FSS-58，`tests/ui-resources.test.ts`）。
   - 服务端 HTML 的文字和属性值使用本包 `escapeHtml`，先处理 `&`，并覆盖单双引号；受信 HTML 槽与 JSON 脚本编码由各自合同处理。
-  - 生产只从包名（或 `/floating`、`/unsaved-inputs`）导入，不深入 `src/`；改源码后编进 `dist`，预览和测试读的是包导出。`/floating` 必须保持叶子：不 import 任何东西、不碰 Node（`tests/design-system-floating.test.ts` 看住）。
+  - 生产从包名或公开的 `/unsaved-inputs` 导入，浮层工具从 `@molis-ai/molis-work-plugin-sdk/browser` 导入。改源码后编进 `dist`，预览和测试读的是包导出。浮层工具保持浏览器可用（`tests/design-system-floating.test.ts` 看住）。
   - 「呈现形态」用 SDK `renderPresentationForm` 画同一对象的名字片、行、卡片和速览。形态样式在 `src/styles/presentation.ts`，组件板按宽度把同一段速览装进浮层或底部单。主人颜色按规范插件 id 选现成语义色，只给插件色块和色带。组件板上的控件用于本页定位和速览。变更这条路径跑 `node scripts/run-tests.mjs tests/presentation-forms.test.ts`。
   - 控件、焦点与动效按[设计指南](../../docs/design/DESIGN.md#interaction)实现。`--motion-*` 是旧别名，新规则引用 `--dur-*` 与 `--ease-*`。
   - 进入工作台之前的页面用到的部件（`mw-wordmark`、`mw-caption`、`mw-steps`、`mw-progress-track`、`mw-bar-context`、`mw-bar-status`、`mw-file-kind/row/group`、`mw-brief`、按钮上的 `mw-btn__key`）在这里定义，规格板的「到达」一节各有标本；页面（`apps/workbench/src/arrival/`）只排版，不重画。打字与飞入动效是一段脚本（`ARRIVAL_MOTION_CLIENT_SCRIPT`），在减少动态效果与自动化下静止。

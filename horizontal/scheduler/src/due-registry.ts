@@ -277,7 +277,7 @@ export class DueTimer {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
   private closed = false;
-  private readonly putOff = new Map<string, { readonly until: number; readonly wait: number }>();
+  private readonly putOff = new Map<string, { readonly entry: DueEntryRecord; readonly until: number; readonly wait: number }>();
 
   constructor(private readonly registry: DueRegistry, private readonly options: {
     readonly wake: (entry: DueEntryRecord) => Promise<void>;
@@ -292,6 +292,9 @@ export class DueTimer {
     if (this.closed) return;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+    for (const [key, retry] of this.putOff) {
+      if (!this.registry.stillDue(retry.entry)) this.putOff.delete(key);
+    }
     const next = this.registry.nextExcept(new Set(this.putOff.keys()));
     let earliest = next === null ? Infinity : Date.parse(next);
     for (const entry of this.putOff.values()) earliest = Math.min(earliest, entry.until);
@@ -340,7 +343,7 @@ export class DueTimer {
             } catch (error) {
               if (this.closed && woken) break;
               const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
-              this.putOff.set(key, { until: now.getTime() + wait, wait });
+              this.putOff.set(key, { entry, until: now.getTime() + wait, wait });
               this.options.failed?.(entry, error);
             }
           }

@@ -45,6 +45,7 @@ export const MATERIALS_STAGE_FACTORY_SCRIPT = String.raw`(host) => {
     let current='',disposed=false;
     const show=async(id)=>{
       const at=id.indexOf(':'),request=current=id;
+      delete root.dataset.assistantContext;
       if(at<1){reader.close();delete root.dataset.assistantContext;body.innerHTML='<p class="side-files-problem">'+esc(readText("workbench.materials-stage.outside"))+'</p>';return;}
       const path=id.slice(at+1).split('/'),subject={kind:'workspace_file',id};
       title.textContent=path.at(-1)||readText("workbench.settings-agent-diagnostics.file");meta.textContent=path.slice(0,-1).join(' / ');

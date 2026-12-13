@@ -101,6 +101,9 @@ test("113 P 0a PW-6 PW-4 RAC-454 the project's Runtime pick is the person's own 
     const coding = await consumer("coding", "a"), codingOfB = await consumer("coding-b", "b");
     assert.equal(await coding.invoke(settings.runtime, [], control), null, "no pick is the Home default");
     assert.equal(hasSelection("a"), false, "reading leaves the project's database as it was");
+    const longId = "r".repeat(201);
+    assert.equal(await host.actionClient(a).invoke(user, settings.selectRuntime, [longId]), longId);
+    assert.equal(await coding.invoke(settings.runtime, [], control), longId);
     assert.equal(await host.actionClient(a).invoke(user, settings.selectRuntime, ["engine-b"]), "engine-b");
     assert.equal(await coding.invoke(settings.runtime, [], control), "engine-b");
     assert.equal(hasSelection("a"), true);

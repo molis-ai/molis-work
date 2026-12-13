@@ -103,5 +103,6 @@ test("S1 a question set a plugin's model wrote is checked before anyone is asked
   assert.match(questionSetFlaw([{ ...shown[6]!, default: [0] }]) ?? "", /nothing is prefilled/);
   assert.match(questionSetFlaw([{ ...shown[6]!, ref_kinds: [] }]) ?? "", /distinct kinds/);
   assert.match(questionSetFlaw([{ ...shown[0]!, options: [] }]) ?? "", /carry options/);
+  for (const id of ["dueDate", "2nd", "repeat-count"]) assert.equal(questionSetFlaw([{ ...shown[2]!, index: 0, id }]), null);
   assert.match(questionSetFlaw([{ ...shown[2]!, id: "Bad Id" }]) ?? "", /id must be unique/);
 });

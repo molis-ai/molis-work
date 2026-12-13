@@ -80,6 +80,7 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
     // Binding the page (watch, attach) waits on the project check, and the panel sends what follows (visible, a queued
     // navigate) right behind it: each message waits for the bindings sent before it, so none finds no page and is dropped.
     let bound: Promise<void> = Promise.resolve();
+    let inputTail: Promise<void> = Promise.resolve();
     const bind = async (message: Extract<BrowserClientMessage, { type: "watch" | "attach" }>) => {
       if (typeof message.project_id !== "string" || !await options.projectExists(message.project_id)) { send(ws, { type: "error", message: readErrorWord("common.error.not-found", socketLocale) }); return; }
       // The panel closed while the project was being checked: its close already released what it held, and a binding that
@@ -177,18 +178,25 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
           case "key":
           case "text":
           case "compose":
-            if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
-            await takeoverFirst(activePage);
-            if (closed) return;
-            if (!authority?.valid()) {
-              ws.close();
-              return;
-            }
-            await activePage.input(message);
+          case "copy": {
+            // An immediate copy follows the input that created its selection, even across async page calls.
+            const next = inputTail.then(async () => {
+              if (closed || page !== activePage || !authority?.valid()) return;
+              if (message.type === "copy") {
+                const text = await activePage.selectedText();
+                if (!closed && page === activePage && authority?.valid()) send(ws, { type: "copied", text, request_id: message.request_id });
+                return;
+              }
+              if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
+              await takeoverFirst(activePage);
+              if (closed || page !== activePage) return;
+              if (!authority?.valid()) { ws.close(); return; }
+              await activePage.input(message);
+            });
+            inputTail = next.catch(() => undefined);
+            await next;
             return;
-          case "copy":
-            listener.copied?.(await activePage.selectedText());
-            return;
+          }
           case "dialog":
             await activePage.answerDialog(String(message.id), !!message.accept, message.prompt_text);
             return;

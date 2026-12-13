@@ -67,13 +67,15 @@ test("Feed rule edits and deletion produce independent deltas", () => {
     assert.ok(first);
     b.replica.receive({ ...first, revision: 1 });
     a.replica.receive({ ...first, revision: 1 });
-    const updated = a.rules.prepareUpdate(projectId, rule.rule_id, { name: "新规则" });
+    const judgment = { capability_id: "judge.release", provider_id: "system.functions" };
+    const updated = a.rules.prepareUpdate(projectId, rule.rule_id, { name: "新规则", judgment });
     a.rules.saveUpdate(updated, rule.revision);
     const second = a.replica.next();
     assert.ok(second);
     b.replica.receive({ ...second, revision: 2 });
     a.replica.receive({ ...second, revision: 2 });
     assert.equal(b.rules.get(projectId, rule.rule_id).name, "新规则");
+    assert.deepEqual(b.rules.get(projectId, rule.rule_id).judgment, judgment);
     a.rules.delete(projectId, rule.rule_id);
     const deleted = a.replica.next();
     assert.ok(deleted);

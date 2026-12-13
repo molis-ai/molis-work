@@ -10,8 +10,13 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-test("Form never applies a rejected model answer or pays again on resending its original card", async t => {
-  const oldTitle = "First model — not authorized to save", newTitle = "The current model";
+for (const [scenario, description] of [
+  ["before-write", "Form never applies a rejected model answer or pays again on resending its original card"],
+  ["changed", "Form checks the model binding again after a temporary write failure and a later configuration change"],
+  ["unchanged", "Form retries only the failed write under the original binding and consumes the card once"],
+] as const) test(description, async t => {
+  const afterWriteError = scenario !== "before-write";
+  const oldTitle = "First model question", newTitle = "The current model";
   const calls: string[] = [];
   const first = await loopbackModel(t, () => {
     calls.push("first");
@@ -29,9 +34,9 @@ test("Form never applies a rejected model answer or pays again on resending its 
   const action = { ...draft, capability_id: "form-binding.draft" };
   const prompt = plugin.manifest.prompts!.find(item => item.prompt_id === "form.draft-questions")!;
   let store: ReturnType<typeof openFormStore>;
+  let failedAtSave = false;
   let switchBeforeWrite: (() => Promise<void>) | undefined;
-  // Put the real draft handler and its declared prompt in an isolated Host fixture. The only interception
-  // changes the configured loopback binding after delivery, just before the normal guarded store write.
+  // Use the real action and two loopback connections. Interrupt only the guarded store write.
   const fixture: PluginDefinition = {
     manifest: { plugin_uuid: id, name: "Form binding", summary: "Submit a form draft under the active model binding.",
       publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -44,8 +49,13 @@ test("Form never applies a rejected model answer or pays again on resending its 
       const handlers = createFormActionHandlers({
         ...stores,
         modelAvailability: () => model.availability(),
-        complete: (prompt, { output, signal, text_materials }) => model.complete(prompt, { output, signal, text_materials }),
+        complete: model.complete.bind(model),
         async write(caller, run) {
+          if (afterWriteError && !failedAtSave) {
+            await caller.beforeEffect();
+            failedAtSave = true;
+            throw new Error("Temporary storage failure");
+          }
           const change = switchBeforeWrite;
           switchBeforeWrite = undefined;
           await change?.();
@@ -70,6 +80,33 @@ test("Form never applies a rejected model answer or pays again on resending its 
   const ask = await bound.invoke(action, input);
   assert.equal(ask.status, "needs_input");
   const send = () => bound.invoke(action, { ...input, interaction: { interaction_id: ask.interaction.interaction_id, values: { q0: ["0"] } } });
+  if (afterWriteError) {
+    await assert.rejects(send(), /Temporary storage failure/);
+    assert.equal(failedAtSave, true, "the first model answer passed the final binding check before the write failed");
+    const titles = () => store.get(formId).questions.map(item => item.title);
+    assert.deepEqual(titles(), []);
+    assert.deepEqual(calls, ["first", "first"]);
+    if (scenario === "unchanged") {
+      const edit = store.update(formId, { title: "Edited locally" });
+      assert.equal((await send()).status, "done");
+      assert.deepEqual(titles(), [oldTitle]);
+      assert.equal(store.get(formId).title, edit.title);
+      await assert.rejects(send(), { code: "form.invalid" });
+      assert.deepEqual(titles(), [oldTitle]);
+      assert.deepEqual(calls, ["first", "first"]);
+      return;
+    }
+    assert.notEqual(new URL(first).origin, new URL(second).origin);
+    await configure(second);
+    const retry = await send().then(reply => reply.status, error => error.code);
+    const result = { retry, titles: titles(), calls: [...calls] };
+    const fresh = await bound.invoke(action, input);
+    assert.equal(fresh.status, "done");
+    assert.equal(titles().at(-1), newTitle, "a new draft now uses the other endpoint");
+    assert.deepEqual(calls, ["first", "first", "second"]);
+    assert.deepEqual(result, { retry: "actions.configuration_changed", titles: [], calls: ["first", "first"] });
+    return;
+  }
   switchBeforeWrite = () => configure(second);
   await assert.rejects(send(), { code: "actions.configuration_changed" });
   assert.equal(switchBeforeWrite, undefined, "the completed answer reached the write boundary");

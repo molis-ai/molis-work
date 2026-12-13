@@ -3,6 +3,8 @@
   "owner": "320281a5-951e-4d88-8059-982a0578e75e",
   "locale": "ja",
   "messages": {
+    "form.ai.ask-title": "質問を作成する前の確認",
+    "form.ai.answer-note": "回答を送信すると、質問の作成を続けます。",
     "form.error.sync-record-invalid": "フォームの同期データが無効です。",
     "form.action.delete": "削除",
     "form.action.new": "新規フォーム",

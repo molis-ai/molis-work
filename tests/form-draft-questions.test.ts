@@ -44,17 +44,21 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
   const heard: string[] = [], outputs: unknown[] = [], attachments: AgentOnDemandTextMaterial[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
+  const released: number[] = [];
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
     complete: async (prompt, request) => {
       heard.push(promptCallData(prompt).text);
       outputs.push(request.output);
       attachments.push(...(request.text_materials ?? []));
-      return answer(await replies.shift());
+      const generation = heard.length;
+      return { ...answer(await replies.shift()), ...(request.retain_for_retry ? { retry: {
+        async recheck() { assert.fail("only a failed write can be retried"); }, release() { released.push(generation); },
+      } } : {}) };
     } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
-  return { forms, form, heard, outputs, attachments, notices, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
+  return { forms, form, heard, outputs, attachments, notices, released, call: (input: Record<string, unknown>, actor_id = caller.actor_id) => draft.handle({ ...caller, actor_id }, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
 }
 
 test("AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws", async t => {
@@ -119,6 +123,8 @@ test("AC-26 BP form drafted questions kept: a second follow-up after an answer i
   const second = await again.call({ interaction: { interaction_id: first.interaction_id, values: { q0: { picked: [], other: "合作伙伴" }, q1: ["0"] } } });
   assert.equal(second.status, "needs_input", "asked again after an answer: shown, not refused");
   assert.notEqual(second.interaction.interaction_id, first.interaction_id);
+  assert.deepEqual(again.released, [2]);
+  await assert.rejects(again.call({ interaction: { interaction_id: first.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), { code: "form.invalid" });
   assert.equal(again.forms.get(again.form.id).questions.length, 0, "asking writes nothing");
   const done = await again.call({ interaction: { interaction_id: second.interaction.interaction_id, values: { q0: ["1"], q1: ["1"] } } });
   assert.equal(done.status, "done"); assert.equal(done.form.questions.length, 3);
@@ -197,38 +203,61 @@ test("LOGIC-05 questions the form cannot store leave the answers in place, so th
   assert.equal(done.form.questions.length, 3);
 });
 
-for (const reason of ["save error", "cancellation"]) test("LOGIC-05 a failed save keeps the answers until the questions are actually stored: " + reason, async t => {
+for (const reason of ["save error", "cancellation", "changed answer", "expired"] as const)
+test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async t => {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
   const replies = [ASK, DONE, { status: "done", questions: [{ title: "第二次调用的题目", type: "text" }] }];
   let failWrite = true;
+  const events: string[] = [];
   const controller = new AbortController();
   const stores = ownFormStores(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     write: async (caller, run) => {
       if (failWrite) {
         failWrite = false;
-        if (reason === "save error") throw new Error("落库失败");
+        if (reason !== "cancellation") throw new Error("落库失败");
         controller.abort();
       }
       return stores.write(caller, run);
     },
-    complete: async () => answer(replies.shift()) });
+    complete: async (_, request) => ({ ...answer(replies.shift()), ...(request.retain_for_retry ? { retry: {
+      async recheck() { events.push("rechecked"); }, release() { events.push("released"); },
+    } } : {}) }) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
   const call = (input: Record<string, unknown>, signal?: AbortSignal) => draft.handle({ ...caller, signal,
     beforeEffect: async () => signal?.throwIfAborted() }, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted>;
+  if (reason === "expired") t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { interaction } = await call({});
   const values = { q0: ["0"], q1: ["0"] };
   await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }, controller.signal),
-    reason === "save error" ? /落库失败/ : { name: "AbortError" });
+    reason === "cancellation" ? { name: "AbortError" } : /落库失败/);
   assert.deepEqual(forms.get(form.id).questions, []);
+  assert.deepEqual(events, []);
+  if (reason === "expired") {
+    t.mock.timers.tick(24 * 60 * 60 * 1000 + 1);
+    await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }), { code: "form.invalid" });
+    assert.deepEqual(events, ["released"]);
+    assert.deepEqual(forms.get(form.id).questions, []);
+    assert.equal(replies.length, 1);
+    return;
+  }
+  if (reason === "changed answer") {
+    const changed = await call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["1"], q1: ["0"] } } });
+    assert.equal(changed.status, "done");
+    assert.deepEqual(events, ["released", "released"]);
+    assert.deepEqual(forms.get(form.id).questions.map(row => row.title), ["第二次调用的题目"]);
+    assert.equal(replies.length, 0);
+    return;
+  }
   const done = await call({ interaction: { interaction_id: interaction.interaction_id, values } });
   assert.equal(done.status, "done");
   assert.deepEqual(forms.get(form.id).questions.map(row => row.title), DONE.questions.map(row => row.title));
   assert.equal(replies.length, 1, "retry the write without paying for another generation");
+  assert.deepEqual(events, ["rechecked", "released"]);
 });
 
 test("AC-26 「AI 生成题目」 is a well-formed metered model action that waits for the model off the project's queue", () => {
@@ -317,6 +346,19 @@ test("two submissions of the same follow-up generate and store one set of questi
   assert.equal(f.heard.length, 2);
   assert.equal(f.forms.get(f.form.id).questions.length, 3);
   assert.equal(f.notices.length, 1);
+});
+
+test("an interaction belongs to the original requester, form and prompt", async t => {
+  const f = await fixture(t, [ASK, DONE]);
+  const { interaction } = await f.call({});
+  const input = { interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } };
+  await assert.rejects(f.call(input, "someone-else"), { code: "form.invalid" });
+  await assert.rejects(f.call({ ...input, id: f.forms.create({ title: "Different" }).id }), { code: "form.invalid" });
+  await assert.rejects(f.call({ ...input, prompt: "Changed request" }), { code: "form.invalid" });
+  assert.equal(f.heard.length, 1);
+  assert.deepEqual(f.forms.get(f.form.id).questions, []);
+  assert.equal((await f.call(input)).status, "done");
+  assert.deepEqual(f.released, [2]);
 });
 
 test("opening other forms leaves an unanswered question usable", async t => {

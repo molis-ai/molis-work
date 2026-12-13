@@ -3,6 +3,8 @@
   "owner": "320281a5-951e-4d88-8059-982a0578e75e",
   "locale": "en",
   "messages": {
+    "form.ai.ask-title": "A few details before drafting",
+    "form.ai.answer-note": "Submit your answers to continue drafting questions.",
     "form.error.sync-record-invalid": "The form contains invalid sync data.",
     "form.action.delete": "Delete",
     "form.action.new": "New form",

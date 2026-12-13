@@ -33,7 +33,7 @@ export function createFormPlugin(): PluginDefinition {
     const model = context.services?.model;
     const ports: FormActionPorts = { ...stores, fixed,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { complete: (prompt, request) => model.complete(prompt, { output: request.output, signal: request.signal, text_materials: request.text_materials }) } : {}) };
+      ...(model ? { complete: model.complete.bind(model) } : {}) };
     return { views: [formUiContribution],
       actions: [...createFormActionHandlers(ports), ...createFormContentHandlers(stores, model)],
       routes: formRoutes(context) };

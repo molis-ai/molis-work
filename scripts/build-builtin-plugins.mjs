@@ -3,6 +3,7 @@
 // `apps/local-host/dist/builtin-plugins/<plugin_uuid>/index.mjs` plus static pre-start metadata in
 // `meta.json` so every built-in runs in the same confined ExtensionHost process as installed plugins.
 import { build } from "esbuild";
+import { checkCatalogActionSchemas } from "@molis-ai/molis-work-kernel";
 import { manifestSvgIconPaths, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -155,7 +156,8 @@ async function writePlugin(package_name, definition, code, readLocale, pkgDir, w
       throw new Error(`${package_name}: the Host must pin ${method.stdio.package} before it can run via stdio`);
     }
   }
-  catalog.push({ package_name, manifest, localeDigests, iconDataUris, workbench: workbench && {
+  const checkedSchemas = checkCatalogActionSchemas(JSON.parse(JSON.stringify(manifest.actions ?? [])));
+  catalog.push({ package_name, manifest, checkedSchemas, localeDigests, iconDataUris, workbench: workbench && {
     contributions: workbench.contributions.map(({ descriptor }) => ({ descriptor })),
     hasClient: Boolean(workbench.clientFactory), clientMounts: workbench.clientMounts,
   } });

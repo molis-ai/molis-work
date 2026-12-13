@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { hash } from "node:crypto";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -169,6 +170,11 @@ export function compileActionSchema(schema: ActionSchema): ValidateFunction {
 interface CheckedSchema { validate?: ValidateFunction }
 const known = new Map<string, CheckedSchema>();
 const checkedSnapshots = new WeakMap<ActionSchema, CheckedSchema>();
+type ActionContracts = readonly { action: { input_schema: ActionSchema; output_schema?: ActionSchema } }[];
+const actionSchemas = (definitions: ActionContracts) =>
+  definitions.flatMap(({ action }) => action.output_schema ? [action.input_schema, action.output_schema] : [action.input_schema]);
+const dialectOf = (schema: ActionSchema) => schema.$schema === "https://json-schema.org/draft/2020-12/schema" ? "2020" as const : "draft7" as const;
+const schemaKey = (schema: ActionSchema) => dialectOf(schema) + JSON.stringify(schema);
 const KNOWN_LIMIT = 4096;
 /** What a checked schema's generated code is replaced with: the check needs the generation (where a schema is refused), not the function. */
 const CHECKED = "return function validate() { return true; }";
@@ -180,6 +186,22 @@ const CHECKED = "return function validate() { return true; }";
  */
 export function createActionSchemaCompiler(): (schema: ActionSchema) => ActionValidator {
   return schemaCompiler().check;
+}
+
+/** The build checks the exact JSON it ships, with the same compiler as a live registration. */
+export function checkCatalogActionSchemas(definitions: ActionContracts): string {
+  const schemas = actionSchemas(definitions);
+  const check = createActionSchemaCompiler();
+  for (const schema of schemas) check(schema);
+  return hash("sha256", JSON.stringify(schemas));
+}
+
+/** Only the Host's build supplies the check result. Changed contents go through the ordinary registration check. */
+export function freezeCatalogActions(definitions: ActionContracts, checkedDigest: string): void {
+  freezeActionDeclaration(definitions);
+  const schemas = actionSchemas(definitions);
+  if (hash("sha256", JSON.stringify(schemas)) !== checkedDigest) return;
+  for (const schema of schemas) checkedSnapshots.set(schema, {});
 }
 
 /** Keep the checked contract, not the registration's Ajv instance and its code generation scope. */
@@ -201,7 +223,6 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
   const options = { allErrors: true, strict: false, strictSchema: true, strictNumbers: true, validateFormats: true,
     code: { optimize: false, process: (source: string, env?: { root: { schema: unknown } }) => env && env.root.schema === checking ? CHECKED : source } };
   const instances: Partial<Record<"draft7" | "2020", Ajv | Ajv2020>> = {};
-  const dialectOf = (schema: ActionSchema) => schema.$schema === "https://json-schema.org/draft/2020-12/schema" ? "2020" as const : "draft7" as const;
   const remember = (key: string, entry: CheckedSchema) => {
     known.set(key, entry);
     if (known.size > KNOWN_LIMIT) known.delete(known.keys().next().value!);
@@ -212,25 +233,26 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
       const immutable = immutableDeclarations.has(schema);
       const checked = immutable && checkedSnapshots.get(schema);
       if (checked) return lazyValidator(schema, checked);
-      const dialect = dialectOf(schema), key = dialect + JSON.stringify(schema);
+      const key = schemaKey(schema);
       let entry = known.get(key);
       if (!entry) {
         checking = schema;
-        try { compileFresh(schema, dialect); } finally { checking = undefined; }
+        try { compileFresh(schema); } finally { checking = undefined; }
         entry = remember(key, {});
       }
       if (immutable) checkedSnapshots.set(schema, entry);
       return lazyValidator(schema, entry);
     },
     compile(schema) {
-      const dialect = dialectOf(schema), key = dialect + JSON.stringify(schema), entry = known.get(key);
+      const key = schemaKey(schema), entry = known.get(key);
       if (entry?.validate) return entry.validate;
-      const validate = compileFresh(schema, dialect);
+      const validate = compileFresh(schema);
       if (entry) entry.validate = validate; else remember(key, { validate });
       return validate;
     },
   };
-  function compileFresh(schema: ActionSchema, dialect: "draft7" | "2020"): ValidateFunction {
+  function compileFresh(schema: ActionSchema): ValidateFunction {
+    const dialect = dialectOf(schema);
     let ajv = instances[dialect];
     if (!ajv) {
       ajv = dialect === "2020" ? new Ajv2020(options) : new Ajv(options);
@@ -254,15 +276,17 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
 }
 
 /**
- * Check a set of definitions' contracts ahead of their registration, yielding to the event loop after each, so that registering
+ * Check a set of definitions' contracts ahead of their registration, yielding after each fresh compile, so that registering
  * them (which checks synchronously, and refuses an invalid schema there) finds them checked. A schema that does not compile is
  * left for that registration to refuse.
  */
-export async function precompileActionSchemas(definitions: readonly { action: { input_schema: ActionSchema; output_schema?: ActionSchema } }[]): Promise<void> {
+export async function precompileActionSchemas(definitions: ActionContracts): Promise<void> {
   const compile = createActionSchemaCompiler();
-  for (const schema of definitions.flatMap(definition => [definition.action.input_schema, definition.action.output_schema])) {
-    if (!schema) continue;
-    try { compile(schema); } catch { /* The registration that uses it refuses it. */ }
+  for (const schema of actionSchemas(definitions)) {
+    try {
+      if (checkedSnapshots.has(schema) || known.has(schemaKey(schema))) continue;
+      compile(schema);
+    } catch { /* The registration that uses it refuses it. */ }
     await new Promise<void>(resolve => setImmediate(resolve));
   }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler, freezeActionDeclaration } from "../packages/kernel/dist/action-schema.js";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, checkCatalogActionSchemas, freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 const rootId = "https://schema.test/record";
@@ -50,6 +50,24 @@ function recordSchema($schema: string, minimum: number): ActionSchema {
     $defs: { value: { $id: valueId, type: "integer", minimum } },
     type: "object", properties: { value: { $ref: valueId } }, required: ["value"] };
 }
+
+test("a catalog check covers only its exact schemas and still validates values on first use", () => {
+  const definitions = [{ action: { input_schema: recordSchema(dialects[0]!, 2), output_schema: { type: "string" } } }];
+  const digest = checkCatalogActionSchemas(definitions);
+  const shipped = structuredClone(definitions);
+  freezeCatalogActions(shipped, digest);
+  const compile = createActionSchemaCompiler();
+  const { input_schema, output_schema } = shipped[0]!.action;
+  assert.equal(compile(input_schema)({ value: 1 }), false);
+  assert.equal(compile(input_schema)({ value: 2 }), true);
+  assert.equal(compile(output_schema)(2), false);
+  assert.equal(compile(output_schema)("ok"), true);
+
+  const changed = [{ action: { input_schema, output_schema: { $ref: "https://schema.test/missing" } } }];
+  freezeCatalogActions(changed, digest);
+  assert.throws(() => compile(changed[0]!.action.output_schema), invalidSchema);
+  assert.throws(() => checkCatalogActionSchemas(changed), invalidSchema);
+});
 
 for (const dialect of dialects) {
   test(`${dialect}: independent schemas may reuse ids without lending references or changing old validators`, () => {

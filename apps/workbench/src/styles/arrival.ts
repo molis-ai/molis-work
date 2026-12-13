@@ -71,6 +71,23 @@ export const ARRIVAL_STYLES = String.raw`
   .arrival-bar .bar-end .mw-btn--lg[hidden] { display: none; }
   /* A link that cannot go (nothing matches the search) looks and acts like a disabled button. */
   .arrival-bar .mw-btn[aria-disabled="true"] { opacity: .42; cursor: not-allowed; pointer-events: none; }
+  /* The chooser's left block: the workspace switcher. Its kind, storage words and icon are the account client's. */
+  .mw-workspace-switcher { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 264px; min-height: 40px; padding: 4px 10px 4px 6px; border: 1px solid transparent; border-radius: var(--r-row, 10px); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+  .mw-workspace-switcher:hover { background: var(--control-fill); border-color: var(--control-border); }
+  .mw-workspace-switcher:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  .mw-workspace-switcher__icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--rail); color: var(--ink-soft); box-shadow: 0 0 0 1px var(--line); }
+  .mw-workspace-switcher__icon svg { width: 16px; height: 16px; stroke-width: 1.7; }
+  .mw-workspace-switcher__copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .mw-workspace-switcher__copy strong { font-size: 12.5px; font-weight: var(--weight-title, 600); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mw-workspace-switcher__copy small { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mw-workspace-switcher__caret { display: inline-flex; flex: none; color: var(--muted); }
+  .mw-workspace-switcher__caret svg { width: 14px; height: 14px; }
+  /* Narrow windows keep the name and the way in; the storage line and the caret step aside before the Assistant is squeezed. */
+  @media (max-width: 760px) {
+    .mw-workspace-switcher { max-width: 196px; }
+    .mw-workspace-switcher__copy small { display: none; }
+  }
+  @media (max-width: 560px) { .mw-workspace-switcher__caret { display: none; } }
 
   /* ───────── Chooser: the directory on the desk, the brief on the sheet ───────── */
   .chooser { --side-w: clamp(296px, 24vw, 344px); }
@@ -100,8 +117,6 @@ export const ARRIVAL_STYLES = String.raw`
   .chooser-dir .mw-dir-row--meta { height: auto; min-height: 40px; padding-block: 6px; border-radius: var(--r-row, 10px); }
   .chooser-none { padding: 20px 8px; color: var(--muted); font-size: 13px; }
   .chooser-none[hidden] { display: none; }
-  .chooser-foot { display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--faint); font-size: 12px; }
-  .chooser-foot svg { width: 14px; height: 14px; }
   .chooser-detail { padding: 0; }
   .chooser-error { padding: 24px 8px 8px; justify-items: start; text-align: left; }
   .chooser-error > p { margin: 0 0 14px; }
@@ -340,7 +355,6 @@ export const ARRIVAL_STYLES = String.raw`
     .stage-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .stage-split > .stage-side { max-height: 36vh; overflow: auto; }
     .chooser-dir { min-height: 104px; }
-    .chooser-foot { display: none; }
     .chooser-personal-search { min-height: 44px; }
   }
   @media (max-width: 900px) {
@@ -353,6 +367,11 @@ export const ARRIVAL_STYLES = String.raw`
     html body.immersive-workbench.arrival-page .arrival-bar .bar-center { grid-column: 1 / -1; grid-row: 1; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-start { grid-column: 1; grid-row: 2; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-end { grid-column: 2; grid-row: 2; justify-self: stretch; flex-wrap: wrap; justify-content: flex-end; }
+    /* The switcher gives way first: its name truncates rather than run under the primary action. */
+    .arrival-bar .bar-start, .arrival-bar .bar-end { min-width: 0; }
+    .mw-workspace-switcher { max-width: 100%; }
+    .arrival-bar .bar-end .mw-btn { min-width: 0; }
+    .arrival-bar .bar-end .mw-btn [data-slot="button-label"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .arrival-bar .mw-steps { display: none; }
     .arrival-bar .bar-end .mw-btn--secondary:has(svg) [data-slot="button-label"] { display: none; }
     .arrival-bar .bar-end .mw-btn--secondary:has(svg) { min-width: 38px; padding-inline: 0; }

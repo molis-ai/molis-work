@@ -45,7 +45,7 @@ test("the chooser is the arrival frame: titlebar, stage, and the resident bar, o
 test("the personal space comes first, then projects by when they were last opened, then the rest in catalogue order", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2), "local-1": hoursAgo(30) } }));
   assert.deepEqual(rowIds(html), ["personal", "local-2", "local-1", "demo-1"]);
-  assert.match(html, /个人[\s\S]*?项目 · 按最近打开/);
+  assert.match(html, /随时开始[\s\S]*?项目 · 按最近打开/);
 });
 
 test("the project last opened is preselected, so Enter continues where the person was", () => {
@@ -74,7 +74,7 @@ test("a Home with no project opens on the personal space and offers the first pr
   const html = renderMolisWorkProjectIndex([], "", arrival());
   assert.deepEqual(rowIds(html), ["personal"]);
   assert.match(html, /data-selected="personal"[^>]*data-projects="0"/);
-  assert.match(html, /data-act="enter" href="\/projects\/personal\/"[\s\S]*?进入个人空间/);
+  assert.match(html, /data-act="enter" href="\/projects\/personal\/"[\s\S]*?进入日常工作区/);
   assert.match(html, /欢迎来到 Molis Work/);
   assert.match(html, /<template data-tpl="nobody">[\s\S]*?从一个真实项目开始[\s\S]*?带入材料新建[\s\S]*?<\/template>/);
 });
@@ -123,7 +123,38 @@ test("in English the page says nothing in Chinese except what a person named", (
   const text = visibleText(html).replace(/工作台|Molis Work 示例项目|另一份项目/g, "");
   assert.deepEqual(text.match(/\p{Script=Han}+/gu), null);
   assert.match(text, /New project/);
-  assert.match(text, /Personal space/);
+  assert.match(text, /Daily workspace/);
+});
+
+test("the bar's left block switches workspace instead of previewing the chosen project", () => {
+  const html = renderMolisWorkProjectIndex(projects, "", arrival());
+  const start = /<div class="bar-start">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  assert.match(start, /<button type="button" class="mw-workspace-switcher" data-workspace-switcher data-personal-action="spaces" aria-label="切换工作空间"/);
+  assert.match(start, /data-personal-status>本地工作空间</, "the kind is the account client's to keep current");
+  assert.match(start, /data-workspace-sub>仅存本机 · 不同步</);
+  assert.match(start, /data-workspace-icon[^>]*>[\s\S]*?icon-home/);
+  assert.match(start, /icon-switch/, "the caret says it switches");
+  assert.doesNotMatch(html, /mw-bar-context/, "the selected project is not repeated in the bar");
+});
+
+test("the daily workspace draws an inbox, not a person", () => {
+  const html = renderMolisWorkProjectIndex(projects, "", arrival());
+  assert.match(rowOf(html, "personal"), /data-mark="[^"]*icon-inbox/);
+  assert.doesNotMatch(rowOf(html, "personal"), /icon-user/);
+});
+
+test("a team workspace offers only its projects, and says where one starts when it has none", () => {
+  const empty = renderMolisWorkProjectIndex([], "", arrival({ space_kind: "team" }));
+  assert.deepEqual(rowIds(empty), []);
+  assert.match(empty, /data-selected=""[^>]*data-projects="0"/);
+  assert.match(empty, /data-act="enter" aria-disabled="true"/);
+  assert.doesNotMatch(empty, /row-personal/);
+  assert.match(empty, /从一个真实项目开始/);
+  assert.doesNotMatch(empty, /随时开始/, "no personal group is drawn for a team");
+  const withProjects = renderMolisWorkProjectIndex(projects, "", arrival({ space_kind: "team", opened: { "local-2": hoursAgo(2) } }));
+  assert.deepEqual(rowIds(withProjects), ["local-2", "local-1", "demo-1"]);
+  assert.match(withProjects, /data-selected="local-2"/);
+  assert.doesNotMatch(withProjects, /row-personal/);
 });
 
 test("the sheet keeps the desk's frame fixed while the directory and the brief scroll inside it", () => {

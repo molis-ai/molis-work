@@ -476,7 +476,7 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     assert.match(page, /从一个真实项目开始/);
     assert.match(page, /带入材料新建/);
     assert.match(page, /\/onboarding\?mode=new-project&amp;start=blank|\/onboarding\?mode=new-project&start=blank/);
-    assert.match(page, /进入个人空间/);
+    assert.match(page, /进入日常工作区/);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

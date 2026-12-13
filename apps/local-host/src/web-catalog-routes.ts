@@ -24,6 +24,7 @@ import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { redirectSettingsAddress } from "./web-settings-arrival.js";
 import { handleComponentBoardHttp } from "./web-catalog-board.js";
 import { handleLocalRuntimeSettingsHttp, serviceProcessId } from "./web-runtime-settings.js";
@@ -165,6 +166,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
       eventCursor,
+      space_kind: serverOptions.homeDirectory ? readStorageSpace(serverOptions.homeDirectory)?.kind : undefined,
     }));
     return true;
   } },

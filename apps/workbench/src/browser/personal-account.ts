@@ -148,6 +148,12 @@ const init = () => {
     if (action === 'cancel') { try { await cancelAttempt(); } catch(error) { reportRequestFailure(error); } return; }
     if (busy) return;
     if (action === 'spaces') {
+      if (!identity) {
+        // The switcher is the way in before login: a local workbench opens its sign-in card, a unified page runs the login flow.
+        if (document.body.hasAttribute('data-local-workbench')) menu.querySelector<HTMLButtonElement>('[data-unified-account-link]')?.click();
+        else menu.querySelector<HTMLButtonElement>('[data-personal-action="login"]')?.click();
+        return;
+      }
       menuController.close();
       await openTeamSpaceSwitcher(space==='team'?'team':space==='account'?'personal':'local', async target => {
         setBusy(true);

@@ -67,26 +67,17 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     assistant?.setProject({ id: state.selected, title: nameOf(state.selected) });
   };
 
-  /* ───────── The bar's left block and the way in ───────── */
+  /* ───────── The way in ───────── */
   const paintBar = () => {
     const id = state.selected, row = id ? rowOf(id) : null;
-    const context = $('.bar-start', bar);
     const enter = $('[data-act="enter"]', bar);
     if (!id || !row) {
-      context.innerHTML = '<div class="mw-bar-context" data-slot="bar-context"><span class="mw-bar-context__mark"><svg aria-hidden="true"><use href="#icon-search"></use></svg></span><span class="mw-bar-context__text"><strong></strong><small></small></span></div>';
-      $('strong', context).textContent = globalThis.t.text("workbench.chooser-client.no-matching-projects");
-      $('small', context).textContent = globalThis.t.text("workbench.chooser-client.assistant-works-personal-space");
       enter.setAttribute('aria-disabled', 'true'); enter.removeAttribute('href');
       return;
     }
-    context.innerHTML = '<div class="mw-bar-context" data-slot="bar-context"><span class="mw-bar-context__mark"></span><span class="mw-bar-context__text"><strong></strong><small></small></span></div>';
-    $('.mw-bar-context__mark', context).innerHTML = row.dataset.mark || '';
-    $('strong', context).textContent = nameOf(id);
-    $('small', context).textContent = globalThis.t.text("workbench.chooser-client.previewing-enter-open");
     enter.removeAttribute('aria-disabled');
     enter.setAttribute('href', row.dataset.href);
     $('[data-slot="button-label"]', enter).textContent = id === PERSONAL ? globalThis.t.text("workbench.chooser-client.open-personal-space") : globalThis.t.text("workbench.chooser-client.open-project");
-    arrival.arrive(context.firstElementChild, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 250 });
   };
 
   /* ───────── A project's brief ───────── */
@@ -217,7 +208,14 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     });
     none.hidden = any || !query;
     const visible = visibleRows();
-    if (!visible.length) { if (state.selected) state.previous = state.selected; state.selected = null; paintSelection(); aboutSelection(); paintBar(); showNone(state.query); return; }
+    if (!visible.length) {
+      if (state.selected) state.previous = state.selected;
+      state.selected = null; paintSelection(); aboutSelection(); paintBar();
+      // Nothing to look at: a query says so, and an empty workspace keeps the guide the Host drew.
+      if (state.query.trim()) showNone(state.query);
+      else show(fill(data.emptyView === 'team' ? 'team-none' : 'nobody', {}), { animate: false });
+      return;
+    }
     if (!state.selected || !visible.some((row) => row.dataset.id === state.selected)) {
       const back = visible.find((row) => row.dataset.id === state.previous) || visible[0];
       state.selected = null;
@@ -307,7 +305,9 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
   arrival.arrive($('.chooser-search'), [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: base });
   arrival.arrive(bar, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 640, delay: cold ? 60 : 0 });
   // With no project yet, the sheet says where to begin; when the list could not be read that is not known, and the personal space is what is there to look at.
-  if (!data.projects.length && first === PERSONAL && !data.loadError) show(fill('nobody', {}), { animate: false });
+  paintBar();
+  if (!first) { /* a team workspace with no project: the Host drew the way to start one */ }
+  else if (!data.projects.length && first === PERSONAL && !data.loadError) show(fill('nobody', {}), { animate: false });
   else loadBrief(first, { immediate: true });
 })();
 `;

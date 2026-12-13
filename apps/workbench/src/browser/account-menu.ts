@@ -151,6 +151,14 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       el.textContent = uiText.text(expired ? "workbench.account-menu.login-expired" : space === 'team' ? "workbench.spaces.team" : space === 'account' ? "workbench.account-menu.personal-space" : "workbench.account-menu.local-space");
       if (expired) el.title = uiText.text("workbench.account-menu.login-expired-toast"); else el.removeAttribute('title');
     });
+    // The arrival bar's workspace switcher says the same kind, with what that kind means for storage and sync.
+    const workspaceIcon = expired ? "alert" : space === 'team' ? "globe" : space === 'account' ? "cloud" : "home";
+    const workspaceSub = expired ? "workbench.account-menu.login-expired"
+      : space === 'team' ? "workbench.chooser.workspace-team-sub"
+        : space === 'account' ? "workbench.chooser.workspace-cloud-sub"
+          : identity ? "workbench.chooser.workspace-local-signed-sub" : "workbench.chooser.workspace-local-sub";
+    document.querySelectorAll<HTMLElement>('[data-workspace-sub]').forEach(el => { el.textContent = uiText.text(workspaceSub); });
+    document.querySelectorAll<SVGUseElement>('[data-workspace-icon] use').forEach(el => el.setAttribute('href', '#icon-' + workspaceIcon));
     document.querySelectorAll('[data-account-compact-label]').forEach(el => { el.textContent = uiText.text(identity ? "workbench.account-menu.account" : "workbench.account-menu.sign"); });
     links.forEach(a => { a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute('aria-label', a.title); });
     const menuName = requiredElement(menu,'[data-menu-name]'); menuName.textContent = name; menuName.translate = !identity;

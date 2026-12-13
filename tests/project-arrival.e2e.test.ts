@@ -26,7 +26,7 @@ import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
 const LONG_NAME = "一个名字特别特别长的项目——用来确认目录里的名字不会顶到右边的计数和状态，也不会把整行撑破";
 /** Words the page itself says, in Chinese: none of them may show in English. */
-const CHINESE_CHROME = ["新建项目", "进入项目", "进入个人空间", "预览中", "回车进入", "搜索项目", "按最近打开", "当前目标", "最近打开", "还没打开过", "项目和文档保存在这台电脑", "暂停标题动画", "后台任务", "个人空间"];
+const CHINESE_CHROME = ["新建项目", "进入项目", "进入日常工作区", "日常工作区", "本地工作空间", "仅存本机", "搜索项目", "按最近打开", "当前目标", "最近打开", "还没打开过", "暂停标题动画", "后台任务"];
 /** What someone might type into the search and find nothing: long enough to test the sheet's wrapping and its buttons. */
 const LONG_QUERY = "没有这个项目的名字，也没有任何和它沿着相近的叫法".repeat(2);
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -100,7 +100,9 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
   assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "目录交互验证");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail .mw-brief__desc').textContent"), /真实浏览器里走一遍/, "the sentence kept at creation introduces it");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /当前目标/);
-  assert.match(await evaluate<string>("document.querySelector('.arrival-bar .mw-bar-context').textContent"), /目录交互验证[\s\S]*预览中 · 回车进入/);
+  // The bar's left block is the workspace switcher, not a second copy of the selected project (its name is on the sheet and the row).
+  assert.match(await evaluate<string>("document.querySelector('[data-workspace-switcher]').textContent"), /本地工作空间[\s\S]*仅存本机/);
+  assert.equal(await evaluate<boolean>("Boolean(document.querySelector('.arrival-bar .mw-bar-context'))"), false);
   assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] .mw-btn__key').textContent"), "↵");
   // The row says what the brief found, so looking down the list needs no clicking.
   assert.match(await evaluate<string>("document.querySelector('#row-' + CSS.escape(" + JSON.stringify(projectId) + ") + ' .mw-dir-row__count')?.textContent ?? ''"), /^\d+\/\d+$/);
@@ -248,7 +250,7 @@ test("the arrow keys move through the directory and the brief and the bar follow
   assert.equal(await evaluate(selected), others[0], "down moves to the next project");
   await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === 'Coding 开发沙盒'");
   await settled();
-  assert.match(await evaluate<string>("document.querySelector('.arrival-bar .mw-bar-context strong').textContent"), /Coding 开发沙盒/);
+  assert.match(await evaluate<string>("document.querySelector('.arrival-bar .bar-start').textContent"), /本地工作空间/, "the switcher keeps the bar's left block");
   assert.equal(await evaluate("document.activeElement.dataset.id"), others[0], "focus travels with the selection");
   // Progress a plugin publishes with nothing in it draws no focus and no count (M2): what to start with is that plugin's to say on its page.
   assert.equal(await evaluate<boolean>("Boolean(document.querySelector('#chooser-detail .mw-brief__focus'))"), false, "a project with no progress shows no zero");
@@ -256,8 +258,8 @@ test("the arrow keys move through the directory and the brief and the bar follow
   assert.equal(await evaluate(selected), others[2]);
   await press("Home");
   assert.equal(await evaluate(selected), "personal");
-  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
-  assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入个人空间");
+  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
+  assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入日常工作区");
   await press("ArrowDown");
   assert.equal(await evaluate(selected), projectId);
   await navigate(() => press("Enter"));
@@ -475,7 +477,7 @@ test("the personal space opens from the chooser without a project in view", { ti
   await open("/");
   await settled();
   await click("#row-personal");
-  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
+  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
   await settled();
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /不属于任何项目的资料和工作/);
   assert.doesNotMatch(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /当前目标|还没有项目描述/);
@@ -519,7 +521,7 @@ test("in English the chooser lays out cleanly too: longer words, the same room",
     assert.deepEqual(CHINESE_CHROME.filter(word => bodyText.includes(word)), [], "no word of the page is left in Chinese");
     await assertLayoutClean(evaluate, where("project in view"));
     await click("#row-personal");
-    await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === 'Personal space'");
+    await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === 'Daily workspace'");
     await settled();
     await assertLayoutClean(evaluate, where("personal space in view"));
     await click(`#row-${others[1]}`);
@@ -552,8 +554,8 @@ test("UIC-14: the Assistant in the bar speaks for the project in view, and keeps
   await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");
   await command("Input.insertText", { text: "先看看沙盒的测试" }, sessionId);
   await click("#row-personal");
-  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
-  assert.match(await placeholder(), /个人空间/);
+  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
+  assert.match(await placeholder(), /日常工作区/);
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "");
   await click(`#row-${projectId}`);
   await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '目录交互验证'");
@@ -616,11 +618,11 @@ test("a project list that could not be read still opens on the personal space, w
     await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
     await waitFor("document.querySelector('.chooser-error') && document.querySelector('#chooser-detail .mw-brief')");
     await settled();
-    assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "个人空间", "the personal space is what there is to look at");
+    assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "日常工作区", "the personal space is what there is to look at");
     assert.doesNotMatch(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /从一个真实项目开始/, "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('.chooser-error').textContent"), /项目列表暂时读不到/);
     assert.equal(await evaluate("!!document.querySelector('.chooser-error [data-act=reload-list]')"), true, "with a way to try again");
-    assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入个人空间");
+    assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入日常工作区");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
   }
 });
@@ -664,7 +666,7 @@ test("every state of the chooser lays out cleanly at every width, in light and d
       await settled();
       await assertLayoutClean(evaluate, where("project in view"));
       await click("#row-personal");
-      await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
+      await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
       await settled();
       await assertLayoutClean(evaluate, where("personal space in view"));
       // The long name, in the directory and as the sheet's title.

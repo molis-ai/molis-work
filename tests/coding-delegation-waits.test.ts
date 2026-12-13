@@ -100,3 +100,20 @@ test("a wait keeps the original's material receipts and adds only the new event,
   const queued = { task: original.text, material_notice_offsets: original.material_notice_offsets };
   assert.deepEqual(wakeBodyOf(view({ by: "app" }), last, false, { body: queued }), { ...queued, queued_wait_id: "w1" });
 });
+
+test("a resumed external check keeps its state and reason without recycling a local caption as evidence", () => {
+  const requests = ["文件已经写入", "The file was written", "書き込み済み"].map(note => {
+    const waiting = view({ reason: "Watch my file", conditions: [{
+      kind: "external", ref: "molis.file-present@1", label: note, last: { ...command.last, note },
+    }] }, {});
+    const next = wakeBodyOf(waiting, { origin_run_id: "registered", origin_task: "Use the final value." });
+    assert.ok("task" in next);
+    assert.ok(!next.task.includes(note));
+    return requestData(next.task, "resume_event");
+  });
+  for (const data of requests) {
+    assert.equal(data.reason, "Watch my file");
+    assert.deepEqual(data.conditions, [{ kind: "external", ref: "molis.file-present@1", status: "satisfied" }]);
+    assert.deepEqual(data, requests[0]);
+  }
+});

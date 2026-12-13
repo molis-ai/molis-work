@@ -63,7 +63,8 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
     throw codingFailure("coding.server.start-unknown");
   const { reason, mode, until, state, conditions } = view.wait;
   return continuedBody(last, { event: "wait", reason, mode, until, state, continued_by_person: person,
-    conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, note: last.note })) });
+    // An external check's note is the Host's display explanation. The SDK delivers the actual observation on wake.
+    conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, ...(kind !== "external" && last.note ? { note: last.note } : {}) })) });
 };
 /**
  * The next round of a round that stopped on something (a wait, a question asked before a restart): started the way `last`

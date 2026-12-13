@@ -3,6 +3,22 @@
   "owner": "8ec73dcc-695e-4f2b-a589-a873223a5ecd",
   "locale": "ja",
   "messages": {
+    "gitlab.issue.search": "GitLab · Issue を検索",
+    "gitlab.issue.search.help": "GitLab のプロジェクト ID とキーワードで Issue を検索します。",
+    "gitlab.merge.search": "GitLab · マージリクエストを検索",
+    "gitlab.merge.search.help": "GitLab のプロジェクト ID とキーワードでマージリクエストを検索します。",
+    "gitlab.issue.read": "GitLab · Issue またはマージリクエストを読む",
+    "gitlab.issue.read.help": "プロジェクト ID と内部番号で説明とコメントを読みます。",
+    "gitlab.file.read": "GitLab · リポジトリのファイルを読む",
+    "gitlab.file.read.help": "指定したリビジョンの GitLab ファイルを Base64 で読みます。",
+    "gitlab.issue.create": "GitLab · Issue を作成",
+    "gitlab.issue.create.help": "指定した GitLab プロジェクトに Issue を作成します。",
+    "gitlab.issue.comment": "GitLab · コメントを追加",
+    "gitlab.issue.comment.help": "グローバル ID で指定した GitLab の Issue またはマージリクエストにコメントします。",
+    "gitlab.issue.state": "GitLab · Issue を閉じる・再開する",
+    "gitlab.issue.state.help": "プロジェクトパスと内部番号を指定して GitLab の Issue を閉じるか再開します。",
+    "gitlab.merge.state": "GitLab · マージリクエストを閉じる・再開する",
+    "gitlab.merge.state.help": "プロジェクトパスと内部番号を指定して GitLab のマージリクエストを閉じるか再開します。",
     "gitlab.connection.auth-help": "read_api または read_user 権限を持つ GitLab PAT を入力してください。既定のホストは gitlab.com です。",
     "gitlab.connection.inbound": "Feed で Issue と MR を取得",
     "gitlab.connection.summary": "リポジトリ、Issue、MR。",
@@ -14,7 +30,7 @@
     "gitlab.guide.oauth-link": "GitLab OAuth アプリを見る",
     "gitlab.guide.token-note": "read_api または read_user 権限を持つ PAT を作成してください。",
     "gitlab.setup.create-gitlab-personal-access-token": "GitLab Personal Access Token を作成",
-    "gitlab.permission.network.reason": "GitLab のアカウント情報と最新の更新を読み取ります",
+    "gitlab.permission.network.reason": "GitLab のアカウントデータを読み、承認された外部操作を実行します",
     "gitlab.permission.secret.reason": "安全に保存された GitLab の接続資格情報を使用します"
   }
 }

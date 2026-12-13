@@ -3,6 +3,24 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "zh",
   "messages": {
+    "github.pull.search": "GitHub · 搜索拉取请求",
+    "github.pull.search.help": "搜索此账号可见的 GitHub 拉取请求。",
+    "github.issue.read": "GitHub · 读取议题或拉取请求",
+    "github.issue.read.help": "读取 GitHub 议题或拉取请求的说明和讨论评论。",
+    "github.file.read": "GitHub · 读取仓库文件",
+    "github.file.read.help": "按分支、标签或提交读取 GitHub 文件，返回 Base64 内容。",
+    "github.issue.create": "GitHub · 新建议题",
+    "github.issue.create.help": "在指定节点 ID 的 GitHub 仓库中新建议题。",
+    "github.issue.comment": "GitHub · 添加评论",
+    "github.issue.comment.help": "在指定的 GitHub 议题或拉取请求下发表评论。",
+    "github.issue.close": "GitHub · 关闭议题",
+    "github.issue.close.help": "按节点 ID 关闭指定的 GitHub 议题。",
+    "github.issue.reopen": "GitHub · 重新打开议题",
+    "github.issue.reopen.help": "按节点 ID 重新打开指定的 GitHub 议题。",
+    "github.pull.close": "GitHub · 关闭拉取请求",
+    "github.pull.close.help": "按节点 ID 关闭指定的 GitHub 拉取请求。",
+    "github.pull.reopen": "GitHub · 重新打开拉取请求",
+    "github.pull.reopen.help": "按节点 ID 重新打开指定的 GitHub 拉取请求。",
     "github.issue.search": "搜索 Issue",
     "github.issue.description": "搜索所选 GitHub 账号能看到的 Issue。",
     "github.repository.read": "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库",
@@ -20,7 +38,7 @@
     "github.guide.token-note": "创建包含 notifications 和 read:user 权限的 PAT 后粘贴到这里。",
     "github.setup.create-a-personal-access-token": "创建 Personal Access Token",
     "github.setup.register-an-oauth-app": "注册 OAuth App",
-    "github.permission.network.reason": "读取 GitHub 账号信息与未读通知",
+    "github.permission.network.reason": "读取 GitHub 账号数据，并执行你确认的外部操作",
     "github.permission.secret.reason": "使用已安全保存的 GitHub 连接凭据"
   }
 }

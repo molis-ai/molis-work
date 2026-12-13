@@ -3,6 +3,12 @@
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
   "locale": "en",
   "messages": {
+    "huggingface.model.search": "Hugging Face · Search models",
+    "huggingface.model.search.help": "Find the first page of matching Hugging Face models.",
+    "huggingface.dataset.search": "Hugging Face · Search datasets",
+    "huggingface.dataset.search.help": "Find the first page of matching Hugging Face datasets.",
+    "huggingface.card.read": "Hugging Face · Read a repository card",
+    "huggingface.card.read.help": "Read model or dataset card metadata and the dataset description when available.",
     "huggingface.connection.auth-help": "Use a Hugging Face access token. The integration checks the account with whoami, then reads its models.",
     "huggingface.connection.inbound": "Feed reads the models in the account",
     "huggingface.connection.summary": "Models, datasets and Spaces.",

@@ -3,6 +3,10 @@
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
   "locale": "ja",
   "messages": {
+    "clickup.task.search": "ClickUp · タスクを検索",
+    "clickup.task.search.help": "ClickUp ワークスペースのタスクをステータス、担当者、タグで絞り込みます。",
+    "clickup.task.read": "ClickUp · タスクを読む",
+    "clickup.task.read.help": "ClickUp のタスクとコメントを読みます。",
     "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で作成した API token を入力してください。Authorization ヘッダーに Bearer なしで送信されます。",
     "clickup.connection.inbound": "Feed でタスクとドキュメントを取得",
     "clickup.connection.summary": "タスクとドキュメント。",

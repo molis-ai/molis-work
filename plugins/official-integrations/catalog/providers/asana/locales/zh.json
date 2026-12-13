@@ -3,6 +3,12 @@
   "owner": "e13d1e0b-e5de-4316-bf55-485216f244a2",
   "locale": "zh",
   "messages": {
+    "asana.task.search": "Asana · 搜索任务",
+    "asana.task.search.help": "按关键词搜索 Asana 工作区，最新创建的任务排在前面。",
+    "asana.task.read": "Asana · 读取任务",
+    "asana.task.read.help": "读取 Asana 任务和评论。",
+    "asana.task.create": "Asana · 新建任务",
+    "asana.task.create.help": "在指定的 Asana 工作区新建任务，可添加说明。",
     "asana.connection.auth-help": "Asana PAT。拉指派给当前用户且未完成的任务。",
     "asana.connection.inbound": "Feed 拉任务与项目",
     "asana.connection.summary": "任务与项目。",
@@ -11,9 +17,13 @@
     "asana.guide.mcp-link": "查看 Asana 官方 MCP",
     "asana.guide.mcp-note": "Asana MCP 的授权与普通 REST API 授权分开；Molis Work 暂未接入。",
     "asana.guide.oauth-link": "查看 Asana OAuth 应用",
-    "asana.oauth.note": "在应用中启用所需的用户、工作区和任务读取权限。",
+    "asana.oauth.note": "启用用户、工作区和任务读取权限。读写评论分别需要 stories:read 和 stories:write，新建或修改任务需要 tasks:write。",
     "asana.setup.create-asana-personal-access-token": "创建 Asana Personal Access Token",
-    "asana.permission.network.reason": "读取 Asana 账号信息与最新动态",
-    "asana.permission.secret.reason": "使用已安全保存的 Asana 连接凭据"
+    "asana.permission.network.reason": "读取 Asana 账号数据，并执行你确认的外部操作",
+    "asana.permission.secret.reason": "使用已安全保存的 Asana 连接凭据",
+    "asana.task.update": "Asana · 修改任务",
+    "asana.task.update.help": "修改一条 Asana 任务的标题、完成状态、负责人或截止日期。",
+    "asana.task.comment": "Asana · 评论任务",
+    "asana.task.comment.help": "在指定的 Asana 任务下发表评论。"
   }
 }

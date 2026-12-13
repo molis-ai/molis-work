@@ -3,6 +3,10 @@
   "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "ja",
   "messages": {
+    "sentry.issue.search": "Sentry · エラーを検索",
+    "sentry.issue.search.help": "組織内の Sentry エラーを検索し、最初のページを表示します。",
+    "sentry.issue.read": "Sentry · エラーとスタックを読む",
+    "sentry.issue.read.help": "Sentry のエラーと最新イベントのスタックフレームを読みます。",
     "sentry.cli.note": "この接続先はSentry公式クラウドサービス（sentry.io）に接続します。",
     "sentry.connection.auth-help": "event:read と org:read 権限を持つ Sentry User/Org Auth Token を入力してください。",
     "sentry.connection.inbound": "Feed でエラー一覧を取得",

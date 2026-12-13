@@ -3,6 +3,10 @@
   "owner": "721b0957-0220-4f6a-84ad-dcf67e5d34df",
   "locale": "en",
   "messages": {
+    "cloudflare.zone.list": "Cloudflare · List zones",
+    "cloudflare.zone.list.help": "List zones for a Cloudflare account ID.",
+    "cloudflare.worker.list": "Cloudflare · List Workers",
+    "cloudflare.worker.list.help": "List Workers for a Cloudflare account ID.",
     "cloudflare.connection.auth-help": "Use a Cloudflare API Token. The identity check calls /user/tokens/verify. Do not use the Global API Key email header. Listing domains also requires Zone.Read.",
     "cloudflare.connection.inbound": "Feed reads the domain list",
     "cloudflare.connection.summary": "Workers, Pages and DNS.",

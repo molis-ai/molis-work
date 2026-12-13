@@ -3,6 +3,10 @@
   "owner": "74a19c1b-b3ed-4089-870a-762768491521",
   "locale": "zh",
   "messages": {
+    "supabase.project.list": "Supabase · 查询项目",
+    "supabase.project.list.help": "按组织标识查看 Supabase 项目、所在区域和状态。",
+    "supabase.table.schema": "Supabase · 查询表结构",
+    "supabase.table.schema.help": "读取 Supabase 项目数据 API 公开的表结构。",
     "supabase.cli.note": "需要 Supabase CLI 2.118.0 或更新版本。",
     "supabase.connection.auth-help": "Supabase Management API access token。拉项目列表。",
     "supabase.connection.inbound": "Feed 读取项目列表",

@@ -3,6 +3,12 @@
   "owner": "4714ab28-e190-42f8-ac23-ce576136ddd7",
   "locale": "en",
   "messages": {
+    "jira.task.search": "Jira · Search tasks",
+    "jira.task.search.help": "Search Jira issues using JQL.",
+    "jira.task.read": "Jira · Read a task",
+    "jira.task.read.help": "Read a Jira issue and comments by key.",
+    "jira.task.create": "Jira · Create a task",
+    "jira.task.create.help": "Create a Jira issue with a project ID, issue type ID and summary.",
     "jira.connection.auth-help": "Enter the Atlassian site, email and API token in site|email|token format. Leave https:// off the Cloud site.",
     "jira.connection.inbound": "Feed retrieves issues and projects",
     "jira.connection.summary": "Issues and projects.",
@@ -16,7 +22,11 @@
     "jira.oauth.site-url": "Atlassian site",
     "jira.setup.create-atlassian-api-token": "Create Atlassian API token",
     "jira.setup.view-jira-cloud-authentication-guide": "View Jira Cloud authentication guide",
-    "jira.permission.network.reason": "Read your Jira account info and latest updates",
-    "jira.permission.secret.reason": "Use your securely stored Jira connection credentials"
+    "jira.permission.network.reason": "Read Jira account data and perform the external actions you approve",
+    "jira.permission.secret.reason": "Use your securely stored Jira connection credentials",
+    "jira.task.update": "Jira · Submit a task edit",
+    "jira.task.update.help": "Queue an assignee or due date change for one issue. Requires Jira bulk change permission.",
+    "jira.task.transition": "Jira · Submit a status change",
+    "jira.task.transition.help": "Queue a transition for one issue by transition ID. Requires Jira bulk change permission."
   }
 }

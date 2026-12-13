@@ -252,7 +252,7 @@ export interface ExternalSessionHistoryAuthorizeInput {
 }
 
 export interface ExternalSessionHistoryAuthorization {
-  /** Changes when the project's permit or the person's tool and directory read scope changes. */
+  /** Shared across pages. Covers the project's permit, tool scope, directory links and attribution decisions. */
   readonly scope_revision: string;
   /** Also covers the selected sessions' current project attribution. */
   readonly revision: string;

@@ -175,9 +175,9 @@ export class AssistantService {
       },
       start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
       followed: async projectId => new Set((await Promise.all(
-        store.list(actorId)
+        store.list(actorId, { archived: "any", limit: -1 })
           .filter(work => workPartition(work) === projectId)
-          .map(work => this.jobs.followedJobIds(work)),
+          .map(work => this.jobs.followedJobKeys(work)),
       )).flat()),
     });
   }

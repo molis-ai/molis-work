@@ -343,3 +343,103 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
     await chmod(created.database_path, 0o644).catch(() => {});
   }
 });
+
+test("BL-b47 ⑤ C-1 & C-2: PluginRuntime lifecycle saves avoid redundant repository.get calls, and Host state_machines.get reads single-key without full-table scan", async t => {
+  // C-1: Every lifecycle operation in PluginRuntime reads the record once under its lock and saves via saveFrom without a second repository.get.
+  const id = "31a83c54-2b10-4b26-8453-4271be7be312";
+  const inner = new MemoryPluginRuntimeRepository();
+  let gets = 0;
+  const counted = {
+    get: (installId: string) => { gets += 1; return inner.get(installId); },
+    list: () => inner.list(),
+    save: (next: PluginInstanceRecord, manifest?: PluginManifest) => inner.save(next, manifest),
+  };
+  let changes = 0;
+  const runtime = new PluginRuntime(counted, undefined, { owners: HOST_CODE_OWNERS, installationChanged: () => { changes += 1; } });
+  const initialManifest = manifestOf(id, [machineOf(id)]);
+  const upgradedManifest = { ...initialManifest, name: "Upgraded " + id };
+
+  gets = 0;
+  runtime.install({ definition: definitionOf(initialManifest, () => [machineOf(id)]), deployment: "local" });
+  assert.equal(gets, 1, "install reads repository.get once and does not re-read inside lifecycleGuarded");
+
+  gets = 0;
+  await runtime.start(id);
+  assert.equal(gets, 1, "start reads repository.get once");
+
+  gets = 0;
+  await runtime.stop(id);
+  assert.equal(gets, 1, "stop reads repository.get once");
+
+  gets = 0;
+  await runtime.upgrade({ install_id: id, definition: definitionOf(upgradedManifest, () => [machineOf(id)]) });
+  assert.equal(gets, 1, "disabled upgrade reads repository.get once");
+
+  await runtime.start(id);
+  gets = 0;
+  await runtime.reportCrash(id, "plugin.process_crashed");
+  assert.equal(gets, 1, "reportCrash reads repository.get once");
+
+  gets = 0;
+  await runtime.recover(id);
+  assert.equal(gets, 1, "recover reads repository.get once");
+
+  gets = 0;
+  await runtime.uninstall(id, { retain_private_data: false });
+  assert.equal(gets, 1, "uninstall reads repository.get once");
+  assert.equal(changes > 0, true, "installationChanged notifications still fire on state/manifest transitions");
+
+  // C-2: state_machines.get (and plugin-filtered list) on MolisWorkLocalHost queries only the target primary-key row.
+  const home = await mkdtemp(join(tmpdir(), "molis-state-machines-single-key-"));
+  t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
+  // Initialize Home once through MolisWorkLocalHost before seeding plugin_runtime_installs.
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const targetId = "44d7e6f0-90b5-4c09-8d32-89b9d62259a2";
+  const siblingId = "77c3b201-56e8-4b4e-8f8a-20d97d810c11";
+  {
+    const { db } = openHomePluginStore(home);
+    try {
+      const repo = new SqlitePluginRuntimeRepository(db);
+      const seedRuntime = new PluginRuntime(repo, undefined, { owners: HOST_CODE_OWNERS });
+      seedRuntime.install({ definition: definitionOf(manifestOf(targetId, [machineOf(targetId)]), undefined), deployment: "local" });
+      seedRuntime.install({ definition: definitionOf(manifestOf(siblingId, [machineOf(siblingId)]), undefined), deployment: "local" });
+    } finally {
+      db.close();
+    }
+  }
+  releaseHeldHomeSqlite(home);
+
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  // Corrupt the unrelated sibling's record_json AFTER Host boot so any full-table scan in state_machines.get throws SyntaxError.
+  {
+    const { db } = openHomePluginStore(home);
+    try {
+      db.prepare("UPDATE plugin_runtime_installs SET record_json = '{corrupt-unrelated-row' WHERE install_id = ?").run(siblingId);
+    } finally {
+      db.close();
+    }
+  }
+  releaseHeldHomeSqlite(home);
+
+  const caller: ActionCallContext = { actor_id: "local-person", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  try {
+    const gotPlugin = await host.homeActionClient().invoke(caller, stateMachineActions.get, { machine_id: targetId + ".item" }) as StateMachineGetResult;
+    assert.deepEqual(gotPlugin.entry?.machines, [machineOf(targetId)], "single-key get reads target plugin without touching corrupt sibling row");
+    assert.equal(gotPlugin.entry?.install_id, targetId);
+
+    const mismatchedInstall = await host.homeActionClient().invoke(caller, stateMachineActions.get, { machine_id: targetId + ".item", install_id: "wrong-install" }) as StateMachineGetResult;
+    assert.deepEqual(mismatchedInstall, { entry: null });
+
+    const gotPlatform = await host.homeActionClient().invoke(caller, stateMachineActions.get, { machine_id: "platform.plugin-runtime.lifecycle" }) as StateMachineGetResult;
+    assert.equal(gotPlatform.entry?.owner, "platform", "platform machine lookup skips plugin table scan");
+
+    const filteredList = await host.homeActionClient().invoke(caller, stateMachineActions.list, { plugin_id: targetId }) as StateMachineListResult;
+    assert.deepEqual(filteredList.entries.map(entry => entry.owner_id), [targetId], "plugin_id filtered list also uses single-key lookup");
+
+    // Control check: an unfiltered full list DOES scan all rows and encounters the corrupt sibling row.
+    await assert.rejects(host.homeActionClient().invoke(caller, stateMachineActions.list, {}), SyntaxError);
+  } finally {
+    await host.close();
+  }
+});

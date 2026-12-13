@@ -6,6 +6,7 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
+import { followedJobKey } from "./assistant-jobs.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -220,6 +221,11 @@ interface ReportRoundPorts {
  * found ended. A job some conversation started and follows is that conversation's news, not reported here.
  */
 export class AssistantReportRounds {
+  /** Exact `(provider_id, job_id)` ownership key used by `followed` deduplication. */
+  static followedKey(providerId: string, jobId: string): string {
+    return followedJobKey(providerId, jobId);
+  }
+
   constructor(private readonly ports: ReportRoundPorts) {}
 
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
@@ -227,9 +233,9 @@ export class AssistantReportRounds {
     const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
       .filter(task => !this.ports.store.noticeReceipts.has(this.ports.actorId, task.key));
     if (!unseen.length) return "none";
-    // A job a conversation started and follows returns to it (assistant-jobs.ts): its provider may not know who started it.
+    // A job a conversation started and follows returns to it (assistant-jobs.ts), matched by exact `(provider_id, job_id)`.
     const followed = await this.ports.followed(report.project_id);
-    const news = unseen.filter(task => !followed.has(task.row.subject.id)).slice(0, REPORT_BATCH_LIMIT);
+    const news = unseen.filter(task => !followed.has(AssistantReportRounds.followedKey(task.row.source.provider_id, task.row.subject.id))).slice(0, REPORT_BATCH_LIMIT);
     if (!news.length) return "none";
     // The conversation is the report's own, titled by what this batch reports. Like any conversation whose first round did not start,
     // one opened for an earlier try (busy, refused, or the Host stopped before it began) stays as it was and the next try goes on in

@@ -43,16 +43,24 @@ export function assertLifecycleStep(from: PluginLifecycleState | undefined, to: 
   }
 }
 
+export interface LifecycleGuardedRepository extends PluginRuntimeRepository {
+  /** Validate and save `record` against a `previous` record the caller already read under its lock, avoiding a redundant `get`. */
+  saveFrom(previous: PluginInstanceRecord | null | undefined, record: PluginInstanceRecord, manifest?: PluginManifest): void;
+}
+
 /** The Runtime's own view of its repository: every record it saves is a declared lifecycle step from the record it replaces. */
-export function lifecycleGuarded(repository: PluginRuntimeRepository, changed?: () => void): PluginRuntimeRepository {
+export function lifecycleGuarded(repository: PluginRuntimeRepository, changed?: () => void): LifecycleGuardedRepository {
+  const saveFrom = (previous: PluginInstanceRecord | null | undefined, record: PluginInstanceRecord, manifest?: PluginManifest) => {
+    assertLifecycleStep(previous?.state, record.state);
+    repository.save(record, manifest);
+    if (previous?.state !== record.state || previous.manifest_digest !== record.manifest_digest) changed?.();
+  };
   return {
     get: installId => repository.get(installId),
     list: () => repository.list(),
+    saveFrom,
     save(record: PluginInstanceRecord, manifest?: PluginManifest) {
-      const previous = repository.get(record.install_id);
-      assertLifecycleStep(previous?.state, record.state);
-      repository.save(record, manifest);
-      if (previous?.state !== record.state || previous.manifest_digest !== record.manifest_digest) changed?.();
+      saveFrom(repository.get(record.install_id), record, manifest);
     },
   };
 }

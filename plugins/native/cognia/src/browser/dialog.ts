@@ -96,6 +96,12 @@ export function showDrafts(page: CogniaPage): void {
   page.submit.hidden = true;
 }
 
+export function showStructureInvalid(page: CogniaPage, rawText: string): void {
+  page.draft = null;
+  show(page, "cognia.draft.title", "drafts", `<p class="cognia-hint">${tx(page, "cognia.ai.structure-invalid")}</p><pre class="cognia-body">${esc(rawText)}</pre>`, "cognia.dialog.close");
+  page.submit.hidden = true;
+}
+
 /** Asking the model: `query` searches the domain for the answer; otherwise the chosen materials (fixed versions) are synthesized. */
 export function showAi(page: CogniaPage, action: "synthesize" | "synthesize-current" | "query", refs: readonly { id: string; revision: number | undefined }[]): void {
   const query = action === "query";

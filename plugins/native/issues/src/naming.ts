@@ -8,7 +8,10 @@ import { ISSUE_TYPES, type IssueNamingInput, type IssueType } from "./action-sch
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
 
 /** `type: null`: the model named no type Issue knows, and the person chooses it. */
-export type IssueNaming = { status: "named"; title: string; type: IssueType | null } | { status: "needs_input"; question: string };
+export type IssueNaming =
+  | { status: "named"; title: string; type: IssueType | null }
+  | { status: "needs_input"; question: string }
+  | { kept: "structure_invalid"; raw_text: string };
 
 // Within the page's own wait, so the action answers before the page gives up on it.
 const TIMEOUT_MS = 90_000, OUTPUT_TOKENS = 4_000;
@@ -52,5 +55,5 @@ export async function nameIssue(model: PluginModelClient | undefined, input: Iss
       return { naming, validate: () => result.validateResult() };
     }
   }
-  throw issueNamingErrors.model_reply_invalid(`${uiText.text("issues.naming.incomplete-answer")}\n${result.text}`);
+  return { naming: { kept: "structure_invalid", raw_text: result.text }, validate: () => {} };
 }

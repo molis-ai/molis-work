@@ -234,7 +234,12 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["dataset:read", "dataset:write"] }, actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), { code: "actions.forbidden" });
   const abort = new AbortController();
   const pending = f.client.invoke({ ...f.caller, signal: abort.signal }, actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
-  if (mode === "success") { assert.equal((await pending).dataset.columns.at(-1)!.name, "截止日期"); return; }
+  if (mode === "success") {
+    const resolved = await pending;
+    assert.ok("dataset" in resolved);
+    assert.equal(resolved.dataset.columns.at(-1)!.name, "截止日期");
+    return;
+  }
   const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
     : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found" });
   if (mode === "edit") {
@@ -242,7 +247,9 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     await entered.promise;
     const edited = (await f.bound.invoke(actions.update, { id: dataset.id, title: "Concurrent edit" })).dataset;
     released.resolve();
-    const done = (await pending).dataset;
+    const resolved = await pending;
+    assert.ok("dataset" in resolved);
+    const done = resolved.dataset;
     assert.deepEqual([done.title, done.columns.length, done.columns.at(-1)!.name, done.version], ["Concurrent edit", 2, "截止日期", edited.version + 1]);
     return;
   }
@@ -291,7 +298,9 @@ test("B-D2: an AI column name of any length is the model's answer and is added; 
   let reply = JSON.stringify({ name: "🟢".repeat(81) });
   const f = await fixture(t, async () => reply);
   const { dataset } = await f.bound.invoke(actions.create, {});
-  const added = (await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" })).dataset;
+  const addedResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" });
+  assert.ok("dataset" in addedResult);
+  const added = addedResult.dataset;
   assert.equal(added.columns.at(-1)!.name, "🟢".repeat(81));
   reply = JSON.stringify({ name: " " });
   await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), { code: "dataset.invalid", message: /没有返回有效列名/ });
@@ -303,17 +312,21 @@ test("B5 (Q7): the AI column name comes only from the structured answer; prose i
   const f = await fixture(t, async (_prompt, options) => { asked = options?.structured; return reply; });
   const { dataset } = await f.bound.invoke(actions.create, {});
   reply = JSON.stringify({ name: "截止日期" });
-  assert.equal((await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" })).dataset.columns.at(-1)!.name, "截止日期");
+  const namedResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
+  assert.ok("dataset" in namedResult);
+  assert.equal(namedResult.dataset.columns.at(-1)!.name, "截止日期");
   assert.equal((asked as { name?: string } | undefined)?.name, "column_name", "the model is asked for the structure, not for formatted text");
-  // A model that writes a name and then explains it: no first line is cut out as the name, and what it wrote reaches the person.
+  // P1-20: A model that writes prose outside the structure adds no column and preserves the paid raw text structurally.
   reply = "截止日期\n这个列名概括了请求里的计划截止时间。";
-  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: Error & { code?: string }) =>
-    error.code === "dataset.invalid" && error.message.includes(reply));
+  const malformed = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
+  assert.deepEqual(malformed, { kept: "structure_invalid", raw_text: reply });
   const kept = (await f.bound.invoke(actions.get, { id: dataset.id })).dataset;
   assert.deepEqual(kept.columns.map(column => column.name), [...dataset.columns.map(column => column.name), "截止日期"]);
   // The person moves to a Japanese table: the structured name is added as the model gave it.
   reply = JSON.stringify({ name: "締切日" });
-  assert.equal((await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "予定の締め切り日" })).dataset.columns.at(-1)!.name, "締切日");
+  const jaResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "予定の締め切り日" });
+  assert.ok("dataset" in jaResult);
+  assert.equal(jaResult.dataset.columns.at(-1)!.name, "締切日");
 });
 
 test("B-D2: a table received from a workflow keeps its whole title", async t => {

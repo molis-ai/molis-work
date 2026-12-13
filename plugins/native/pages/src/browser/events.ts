@@ -13,11 +13,13 @@ const uiText = globalThis.t;
 
 function bindFields(page: PagesPage) {
   const { titleInput, titleEl, searchInput, goalSelect } = page;
-  let beforeTitle: string | undefined;
-  titleInput.addEventListener("beforeinput", event => { beforeTitle = event.isTrusted ? titleInput.value : undefined; });
+  let beforeTitle: { value: string; start: number } | undefined;
+  titleInput.addEventListener("beforeinput", event => {
+    beforeTitle = event.isTrusted ? { value: titleInput.value, start: titleInput.selectionStart ?? titleInput.value.length } : undefined;
+  });
   titleInput.addEventListener("input", event => {
-    const input = beforeTitle !== undefined && event.isTrusted && event instanceof InputEvent
-      ? {before: beforeTitle, end: titleInput.selectionEnd ?? titleInput.value.length, inserted: event.data ?? ""} : undefined;
+    const input = beforeTitle !== undefined && event.isTrusted
+      ? { before: beforeTitle.value, start: beforeTitle.start, end: titleInput.selectionEnd ?? titleInput.value.length, inserted: event instanceof InputEvent ? event.data : null } : undefined;
     beforeTitle = undefined;
     if (titleEl) titleEl.textContent = titleInput.value || uiText.text("pages.doc.name");
     if (page.editor && page.host.realtime) page.Editor.publishTitle(page.editor, titleInput.value, input);

@@ -5,6 +5,8 @@ const date=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const id=(v:unknown)=>typeof v==='string'&&!!v.trim();
 const nullableText=(v:unknown)=>v===null||typeof v==='string';
 const evidence=/^molis-work-evidence\/sha256\/[a-f0-9]{64}$/;
+const researchRef=/^research:\S+$/;
+const validContentRef=(ref:string)=>evidence.test(ref)||researchRef.test(ref);
 const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
 const materialColumns='material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at'.split(' ');
 /**
@@ -18,7 +20,7 @@ export function feedContentReplicationDefinition():ProjectReplicaDefinition{
   {name:'feed_item_events',columns:'event_id item_id type payload_json at'.split(' '),keys:['event_id']},
  ],journalTypes:[],receiptOperations:[],sequenceFields:[],validate,
  // A copy may lack the column (decision 105): its rows keep this device's value, whose body is already here.
- contentRefs(rows){return [...new Set(rows.feed_materials!.flatMap(r=>typeof r.content_ref==='string'?[r.content_ref]:[]))].sort();},
+ contentRefs(rows){return [...new Set(rows.feed_materials!.flatMap(r=>typeof r.content_ref==='string'&&evidence.test(r.content_ref)?[r.content_ref]:[]))].sort();},
  restore(rows,local){const previous=new Map(local.feed_items!.map(r=>[r.item_id,r]));return {...rows,feed_items:rows.feed_items!.map(r=>{const old=previous.get(r.item_id);if(!old)return r;const revision=Math.max(Number(r.revision),Number(old.revision)+1);if(!Number.isSafeInteger(revision))invalid();return {...r,revision};})};},
  };
 }
@@ -37,7 +39,7 @@ function validate(rows:ProjectReplicaRows):void{
  }
  for(const r of rows.feed_materials!){
   strings(r,['title','source_name','preview']);if(!id(r.material_id)||!items.has(String(r.item_id))||['canonical_url','content_hash','content_ref','content_type'].some(k=>!nullableText(r[k]))||!date(r.imported_at)||!date(r.updated_at)||['published_at','captured_at'].some(k=>r[k]!==null&&!date(r[k]))||![0,1].includes(r.content_available as number)||r.character_count!==null&&(!Number.isSafeInteger(r.character_count)||Number(r.character_count)<0))invalid();
-  if(r.content_ref!==null&&!evidence.test(String(r.content_ref))||r.content_available===1&&r.content_ref===null)invalid();jsonObject(r.provenance_json);
+  if(r.content_ref!==null&&!validContentRef(String(r.content_ref))||r.content_available===1&&r.content_ref===null)invalid();jsonObject(r.provenance_json);
  }
  const events=['created','updated','read','restored','saved','promoted','archived','inbox','deleted'].map(v=>'feed_item.'+v);
  for(const r of rows.feed_item_events!){if(!id(r.event_id)||!id(r.item_id)||!events.includes(String(r.type))||!date(r.at))invalid();jsonObject(r.payload_json);}

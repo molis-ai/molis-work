@@ -165,6 +165,7 @@
     "dataset.permission.dataset-read.reason": "Read data tables, columns, rows, and saved versions in the current project",
     "dataset.permission.dataset-write.reason": "Create, edit, import, or delete data tables, and save or roll back versions",
     "dataset.permission.model-invoke.reason": "Call your configured text model when you explicitly ask AI to suggest a column name",
-    "dataset.permission.storage-private.reason": "Store the current project’s data tables and saved versions on this computer"
+    "dataset.permission.storage-private.reason": "Store the current project’s data tables and saved versions on this computer",
+    "dataset.ai.structure-invalid": "The model did not return a column name in the expected format, so no column was added. Model reply: {text}"
   }
 }

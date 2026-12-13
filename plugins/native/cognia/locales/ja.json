@@ -231,6 +231,9 @@
     "cognia.permission.model-invoke.reason": "設定済みのテキストモデルを使って、選んだ資料をまとめたり出典付きで質問に答えたりします。",
     "cognia.permission.storage-private.reason": "Cognia のナレッジベース、資料の固定バージョン、確認用の下書きをこの端末に保存します。",
     "cognia.confirm.delete-domain-action": "分野を削除",
-    "cognia.confirm.delete-source-action": "取り込み元を削除"
+    "cognia.confirm.delete-source-action": "取り込み元を削除",
+    "cognia.ai.structure-invalid": "モデルが所定の形式で回答しなかったため、下書きは保存されませんでした。モデルの回答全文：",
+    "cognia.error.model-empty-reply": "モデルから本文が返されなかったため、下書きは保存されませんでした。もう一度お試しください。",
+    "cognia.error.model-pick-invalid": "モデルが該当する資料を選べなかったため、下書きは保存されませんでした。"
   }
 }

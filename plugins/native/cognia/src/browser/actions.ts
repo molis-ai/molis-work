@@ -43,6 +43,8 @@ async function changeDomain(page: CogniaPage, rename: boolean): Promise<void> {
     if (!await page.host.confirm({ title: uiText.text("cognia.confirm.delete-domain"), confirmLabel: uiText.text("cognia.confirm.delete-domain-action"), tone: "danger" })) return;
     await page.api(`/domains/${encodeURIComponent(id)}/delete`, {});
     filter(page, "domain").value = "";
+    page.selected.clear();
+    countSelected(page);
   }
   await load(page);
 }
@@ -76,6 +78,8 @@ function askModel(page: CogniaPage, action: "synthesize" | "synthesize-current" 
 const HANDLERS: Record<string, Handler> = {
   "clear-filters": async (page) => {
     for (const name of ["search", "domain", "source"] as const) q<HTMLInputElement>(page, `[data-cognia-${name}]`).value = "";
+    page.selected.clear();
+    countSelected(page);
     await load(page);
   },
   import: async (page) => showImport(page),
@@ -132,6 +136,10 @@ export function installActions(page: CogniaPage): void {
   page.root.addEventListener("change", (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target instanceof HTMLInputElement && target.matches("[data-cognia-select]")) select(page, target);
-    if (target?.matches("[data-cognia-domain],[data-cognia-source]")) void load(page).catch((error: unknown) => notice(page, messageOf(error)));
+    if (target?.matches("[data-cognia-domain],[data-cognia-source]")) {
+      page.selected.clear();
+      countSelected(page);
+      void load(page).catch((error: unknown) => notice(page, messageOf(error)));
+    }
   });
 }

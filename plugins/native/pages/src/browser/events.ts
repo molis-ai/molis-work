@@ -13,9 +13,14 @@ const uiText = globalThis.t;
 
 function bindFields(page: PagesPage) {
   const { titleInput, titleEl, searchInput, goalSelect } = page;
-  titleInput.addEventListener("input", () => {
+  let beforeTitle: string | undefined;
+  titleInput.addEventListener("beforeinput", event => { beforeTitle = event.isTrusted ? titleInput.value : undefined; });
+  titleInput.addEventListener("input", event => {
+    const input = beforeTitle !== undefined && event.isTrusted && event instanceof InputEvent
+      ? {before: beforeTitle, end: titleInput.selectionEnd ?? titleInput.value.length, inserted: event.data ?? ""} : undefined;
+    beforeTitle = undefined;
     if (titleEl) titleEl.textContent = titleInput.value || uiText.text("pages.doc.name");
-    if (page.editor && page.host.realtime) page.Editor.publishTitle(page.editor, titleInput.value);
+    if (page.editor && page.host.realtime) page.Editor.publishTitle(page.editor, titleInput.value, input);
     queueSave(page);
   });
   titleInput.addEventListener("keydown", (event) => {

@@ -8,6 +8,15 @@ import { isInvalidateTopic } from "./manifest-refresh.js";
 import { SYNC_COLLECTION_FIELDS, SYNC_DECLARATION_FIELDS } from "./plugin-sync.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
 
+const REFRESH_KEYS = {
+  "query-invalidates": "common.plugin-refresh.query-invalidates",
+  "unsubscribed-trigger": "common.plugin-refresh.unsubscribed-trigger",
+  "undeclared-refresh-action": "common.plugin-refresh.undeclared-refresh-action",
+  "short-refresh-interval": "common.plugin-refresh.short-refresh-interval",
+  "invalidate-without-receiver": "common.plugin-refresh.invalidate-without-receiver",
+  "unknown-invalidate-topic": "common.plugin-refresh.unknown-invalidate-topic",
+} as const;
+
 /** Build tools use the same file and field locations as other author diagnostics. The presenter resolves the message. */
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
   readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval"
@@ -108,7 +117,7 @@ export function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string
   if (!isRecord(manifest)) return [];
   const notes = [...agentFieldAdvisories(manifest.agent, manifest.prompts), ...syncFieldAdvisories(manifest.sync), ...evolutionFieldAdvisories(manifest)];
   const note = (code: Exclude<ManifestAdvisory["code"], "unknown-agent-field" | "unknown-sync-field" | "unknown-evolution-field">, path: string, file: string = PLUGIN_PACKAGE_FILES.manifest) => {
-    notes.push({ code, file, path, message: { owner: PLATFORM_TEXT_OWNER, key: `common.plugin-refresh.${code}` } });
+    notes.push({ code, file, path, message: { owner: PLATFORM_TEXT_OWNER, key: REFRESH_KEYS[code] } });
   };
   const actions = list(manifest.actions);
   const actionIds = new Set(actions.map(definition => record(definition)?.capability_id));

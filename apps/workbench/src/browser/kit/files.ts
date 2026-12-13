@@ -4,7 +4,7 @@ import type { KitPack, KitPackFile, PluginPackageExport } from "@molis-ai/molis-
 import { renderMenuGroup, renderMenuItem, type NowMenu } from "@molis-ai/molis-work-design-system/capability-pack";
 import { renderDiff, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { icon, renderAlert, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, badge, button, esc, goTo, itemsOf, KIND_GLYPH, KIND_WORD, readText, note, post, section, sourceTitle, type Kit } from "./common.js";
+import { act, badge, button, esc, goTo, itemsOf, KIND_GLYPH, kindName, readText, note, post, section, sourceTitle, type Kit } from "./common.js";
 
 // 「导出这个包」 and 「导入」 (contract-design §4.9, §5): a pack leaves as one file whose parts each go back their own owner's way — a
 // content package as kept, to the plugin install review; the person's prompt edits, previewed and applied row by row; and
@@ -99,7 +99,7 @@ export function handPackage(importing: Importing): boolean {
 const DIFF_WORDS = { insert: "workbench.settings-web-service.add", delete: "common.control.delete", same: "workbench.kit.diff-same", reveal: "workbench.kit.diff-reveal", identical: "workbench.kit.diff-identical", coarse: "workbench.kit.diff-coarse", partial: "workbench.kit.diff-partial",
   mismatch: "workbench.kit.diff-mismatch", created: "workbench.kit.diff-created", removed: "workbench.kit.diff-removed", comment_before: "workbench.kit.diff-comment-line", comment_after: "workbench.kit.diff-comment-line" };
 const diff = (view: DiffView) => renderDiff({ view, sides: false, fold_context: 3, labels: DIFF_WORDS,
-  primitives: { escape: esc, icon: name => icon(name as Parameters<typeof icon>[0]), text: (text, values) => readText(String(text), values as Record<string, string | number>) } });
+  primitives: { escape: esc, icon: name => icon(name as Parameters<typeof icon>[0]), text: readText } });
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const here = (kit: Kit, ref: KitPackFile["references"][number]) => kit.catalog.entries.some(entry => entry.kind === ref.kind
@@ -133,7 +133,7 @@ export function importPanel(kit: Kit, project: string, importing: Importing): st
     const found = here(kit, ref), categories = ref.needs?.connector_categories ?? [];
     const state = found ? renderStatusMark({ label: readText("workbench.kit.reference-present"), tone: "idle", state: "ready" }) : renderStatusMark({ label: readText("workbench.kit.reference-missing"), tone: "hold", state: "unavailable" });
     const fix = !found && categories.length ? goTo(readText("workbench.settings-skills.connect"), "/settings/connections" + (project ? "?project=" + encodeURIComponent(project) : "")) : "";
-    return `<li class="mw-item"><span class="mw-mark" aria-hidden="true">${icon(KIND_GLYPH[ref.kind])}</span><span><strong>${esc(ref.name)}</strong><small>${esc(readText(KIND_WORD[ref.kind]))} · ${esc(ref.source_title)}</small></span><span class="mw-item__end">${state}${fix}</span></li>`;
+    return `<li class="mw-item"><span class="mw-mark" aria-hidden="true">${icon(KIND_GLYPH[ref.kind])}</span><span><strong>${esc(ref.name)}</strong><small>${esc(kindName(ref.kind))} · ${esc(ref.source_title)}</small></span><span class="mw-item__end">${state}${fix}</span></li>`;
   }).join("");
   const rows = (importing.preview?.rows ?? []).map(row => {
     const status = row.status === "applicable" ? badge(readText("workbench.kit.same-default"), "success")

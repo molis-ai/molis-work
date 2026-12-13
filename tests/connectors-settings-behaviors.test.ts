@@ -32,6 +32,8 @@ import { renderConnectorRequest } from "../apps/workbench/dist/settings-connecto
 import { renderConnectionAccount } from "../apps/workbench/dist/settings-connector-account.js";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
+import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.
 const HOST_CONNECTOR_DIRECTORY = (await listConnectorSettingsCards("connectors-settings-behaviors-test-home"));
@@ -435,6 +437,21 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
   assert.doesNotMatch(render({ ...base, source: "external" }), /data-connection-manage=/);
 });
 
+// PRM-10 4a: the platform's sentence is whole, and the plugin in it is whichever one takes the account's sources, as it is called now.
+test("the next step names the plugin that takes the account's sources by its current name, and says none can when none does", () => {
+  const connection = { connection_id: "33333333-3333-4333-8333-333333333333", service_id: "github", display_name: "GitHub", account_label: null,
+    auth_method: "token", source: "managed", state: "connected", enabled: true } as const;
+  const taker = (name: string) => ({ plugin_id: "7d1c2a54-5b0e-4d8f-9a63-0f2b6c1e8a47", name, chosen: false, uses: [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], ui: { views: [] } });
+  const render = (plugin_directory: ReturnType<typeof taker>[]) => renderConnectorsSettings({ connectors: HOST_CONNECTOR_DIRECTORY.filter(row => row.connector_id === "github"),
+    connector_connections: [connection], plugin_directory }, { readText: text => text, escapeHtml: value => String(value ?? ""), icon: () => "" });
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const before = render([taker("Alpha Reader")]), after = render([taker("Beta Reader")]), none = render([]);
+    assert.ok(before.includes(uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: "Alpha Reader" })), locale);
+    assert.ok(after.includes(uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: "Beta Reader" })) && !after.includes("Alpha Reader"), locale);
+    assert.ok(none.includes(uiText.text("workbench.settings-connectors.no-plugin-takes-sources")) && !none.includes("Beta Reader"), locale);
+  });
+});
+
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
   const host = new UiHost();
   host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
@@ -655,6 +672,26 @@ test("catalog Slack whoami hits auth.test and appears in Functions only while bo
   });
 });
 
+
+test("BL-927: the next step follows the source provider's name and route, and disappears on disconnect", () => {
+  const entry = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "notion")!;
+  const source = { plugin_id: "2c8db557-53b1-4eae-b880-efea01733714", name: "North Star", chosen: true,
+    uses: [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], ui: { views: [] } };
+  const connection = { connection_id: "source-link", service_id: "notion", display_name: "Work", account_label: null,
+    source: "managed" as const, auth_method: "oauth" as const, enabled: true };
+  const render = (providers: typeof source[], state: "connected" | "disconnected") => runWithLocale("en", () => renderConnectorsSettings({
+    connectors: [{ ...entry, source_available: true, uses: ["source_pull"] }], plugin_directory: providers,
+    connector_connections: [{ ...connection, state }],
+  }, { readText: value => value, escapeHtml: value => String(value ?? ""), icon: () => "" })
+    .split('data-connector-next>')[1]?.split('</section>')[0] ?? "");
+  const connected = render([source], "connected");
+  assert.ok(connected.includes(`data-connector-next-link="${source.plugin_id}"`));
+  assert.match(connected, /data-connector-project-label="[^"]*North Star/);
+  const missing = render([], "connected");
+  assert.ok(missing.length > 0);
+  assert.doesNotMatch(missing, /data-connector-next-link/);
+  assert.equal(render([source], "disconnected"), "");
+});
 
 test("SCAF-06 Connector next steps follow the active connection method and Feed slot", () => {
   const entry = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "notion")!;

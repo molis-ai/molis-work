@@ -1,10 +1,24 @@
 import { escapeHtml as esc, icon, renderButton, renderStatusMark, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { NextMark, SourceRow } from "./types.js";
 
-const uiText = globalThis.t;
+const TURN_WORD = { blocked: "work-brief.turn.blocked", idle: "work-brief.turn.idle", moving: "work-brief.turn.moving", waiting: "work-brief.turn.waiting" } as const;
+const NEXT_WORD = {
+  done: "work-brief.next.state.done",
+  failed: "work-brief.next.state.failed",
+  handed: "work-brief.next.state.handed",
+  later: "work-brief.next.state.later",
+  running: "work-brief.next.state.running",
+  stale: "work-brief.next.state.stale",
+  unknown: "work-brief.next.state.unknown",
+} as const;
+const SECTION_WORD = {
+  attention: "work-brief.sec.attention",
+  changes: "work-brief.sec.changes",
+  next: "work-brief.sec.next",
+  now: "work-brief.sec.now",
+  sources: "work-brief.sec.sources",
+} as const;
 
-/** Small shared pieces of the brief page: words, buttons that carry an action, the marks of a source and of a next step. */
-export const text = (key: string, values?: Record<string, string | number>) => uiText.text(`work-brief.${key}`, values);
 /** A stored text reference (a source's name, a card's outcome) in the language shown: the page's own reader, so the page bundles none of its own. */
 export const said = globalThis.say;
 export const when = (iso: string | null | undefined) => (iso ? globalThis.format.date(iso, "datetime") : "");
@@ -24,8 +38,8 @@ export function choices(label: string, action: string, items: readonly { value: 
     attrs: { "data-wb-act": action, "data-wb-value": item.value } })).join("")}</div>`;
 }
 
-export const section = (key: string, body: string) =>
-  `<section class="wb-sec" aria-labelledby="wb-${key}"><h3 class="wb-h" id="wb-${key}">${esc(text(`sec.${key}`))}</h3>${body}</section>`;
+export const section = (key: keyof typeof SECTION_WORD, body: string) =>
+  `<section class="wb-sec" aria-labelledby="wb-${key}"><h3 class="wb-h" id="wb-${key}">${esc(globalThis.t.text(SECTION_WORD[key]))}</h3>${body}</section>`;
 
 export const plainMark = (name: Parameters<typeof icon>[0]) => `<span class="mw-mark">${icon(name)}</span>`;
 
@@ -41,16 +55,16 @@ const TURN = { idle: { tone: "idle", state: "ready" }, moving: { tone: "progress
 
 /** How a source read, or whose turn it is at when it read well. Unreadable and unauthorized never show as "fine" or as zero. */
 export function sourceMark(row: Pick<SourceRow, "read" | "turn">): string {
-  if (row.read === "unreadable") return renderStatusMark({ label: text("read.unreadable"), tone: "blocked", state: "unavailable" });
-  if (row.read === "unauthorized") return renderStatusMark({ label: text("read.unauthorized"), tone: "attention", state: "reauth" });
-  if (row.read === "stale") return renderStatusMark({ label: text("read.stale"), tone: "quiet", state: "stale" });
-  if (row.read === "none" && row.turn === "idle") return renderStatusMark({ label: text("read.none"), tone: "quiet", state: "idle" });
-  return renderStatusMark({ label: text(`turn.${row.turn}`), ...TURN[row.turn] });
+  if (row.read === "unreadable") return renderStatusMark({ label: globalThis.t.text("work-brief.read.unreadable"), tone: "blocked", state: "unavailable" });
+  if (row.read === "unauthorized") return renderStatusMark({ label: globalThis.t.text("work-brief.read.unauthorized"), tone: "attention", state: "reauth" });
+  if (row.read === "stale") return renderStatusMark({ label: globalThis.t.text("work-brief.read.stale"), tone: "quiet", state: "stale" });
+  if (row.read === "none" && row.turn === "idle") return renderStatusMark({ label: globalThis.t.text("work-brief.read.none"), tone: "quiet", state: "idle" });
+  return renderStatusMark({ label: globalThis.t.text(TURN_WORD[row.turn]), ...TURN[row.turn] });
 }
 
 const NEXT = { later: { tone: "quiet", state: "paused" }, handed: { tone: "progress", state: "generating" }, running: { tone: "progress", state: "running" },
   done: { tone: "done", state: "done" }, failed: { tone: "blocked", state: "failed" }, stale: { tone: "quiet", state: "stale" },
   unknown: { tone: "attention", state: "unavailable" } } as const;
-export const nextMark = (state: NextMark["state"]) => renderStatusMark({ label: text(`next.state.${state}`), ...NEXT[state] });
+export const nextMark = (state: NextMark["state"]) => renderStatusMark({ label: globalThis.t.text(NEXT_WORD[state]), ...NEXT[state] });
 /** A step whose drafted action was not available when the brief was saved: kept and shown, never run (WBR-03). */
-export const unavailableMark = () => renderStatusMark({ label: text("next.unavailable"), tone: "quiet", state: "unavailable" });
+export const unavailableMark = () => renderStatusMark({ label: globalThis.t.text("work-brief.next.unavailable"), tone: "quiet", state: "unavailable" });

@@ -61,8 +61,8 @@ export function renderRoleDiff(left: CharacterRoleContent, right: CharacterRoleC
   const changed = { title: left.title !== right.title, work_style: left.instructions !== right.instructions, capabilities: !sameRoleCapabilities(left, right) };
   const contentKeys = sections ?? (["title", ...SECTIONS] as const).filter(section => changed[section]);
   const render = (value: CharacterRoleContent, heading: string) => `<section><h4>${esc(heading)}</h4>${contentKeys.map(section => {
-    const label = section === "work_style" ? "workbench.roles.way" : section === "capabilities" ? "workbench.roles.tools" : "workbench.characters.name";
-    return `<p><strong>${esc(say(label))}</strong><br><span translate="no">${fields[section](value).map(esc).join("<br>")}</span></p>`;
+    const label = say(section === "work_style" ? "workbench.roles.way" : section === "capabilities" ? "workbench.roles.tools" : "workbench.characters.name");
+    return `<p><strong>${esc(label)}</strong><br><span translate="no">${fields[section](value).map(esc).join("<br>")}</span></p>`;
   }).join("")}</section>`;
   return `<div class="roles-diff">${render(left, labels[0])}${render(right, labels[1])}</div>`;
 }

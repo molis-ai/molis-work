@@ -33,7 +33,8 @@
     "./tooling/gates/lint/no-handwritten-action-input.grit",
     "./tooling/gates/lint/no-window-dialog.grit",
     "./tooling/gates/lint/no-compat-name.grit",
-    "./tooling/gates/lint/no-hardcoded-locale-format.grit"
+    "./tooling/gates/lint/no-hardcoded-locale-format.grit",
+    "./tooling/gates/lint/no-hand-joined-ui-list.grit"
   ],
   "linter": {
     "enabled": true,

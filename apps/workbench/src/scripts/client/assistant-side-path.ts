@@ -120,27 +120,42 @@ export const ASSISTANT_SIDE_PATH_PART = String.raw`  /* 还等你处理: everyth
       else if (sdk?.children.length) {
         const rows = sdk.children.map(child => {
           const row = el("div", "assistant-subtask"), mark = el("span", "assistant-subtask-mark");
-          const phase = child.state === "reconcile-required" ? "reconcile-required" : child.state === "cancelled" ? "stopped" : child.state;
           mark.append(spinner(child.state === "completed" ? "round-ended" : child.state === "reconcile-required" ? "verify" : child.state));
           const name = el("button", "assistant-subtask-name", child.role_name || child.role_id); name.type = "button"; name.title = child.task;
           name.id = subtaskEntryId(work.work_id, child.parent_run.run_id, child.subagent_id);
           name.addEventListener("click", event => { event.stopPropagation(); openSubtask(work.work_id, child.parent_run.run_id, child.subagent_id); });
-          row.append(mark, name, el("span", "assistant-subtask-state", globalThis.t.text("workbench.subtask-conversation.phase." + phase)));
+          row.append(mark, name, el("span", "assistant-subtask-state", subtaskPhaseLabel(child.state)));
           return row;
         });
         step("workflow", sdk.children.some(child => child.state === "running") ? "attention" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), ...rows);
       }
+      const FOLLOW_LAST = {
+        failed: "workbench.assistant-followup.last-failed",
+        missed: "workbench.assistant-followup.last-missed",
+        skipped: "workbench.assistant-followup.last-skipped",
+        started: "workbench.assistant-followup.last-started",
+      };
+      const FOLLOW_NEXT = {
+        daily: "workbench.assistant-followup.next-daily",
+        none: "workbench.assistant-followup.next-none",
+        weekly: "workbench.assistant-followup.next-weekly",
+      };
+      const FOLLOW_ENDED = {
+        daily: "workbench.assistant-followup.ended-daily",
+        none: "workbench.assistant-followup.ended-none",
+        weekly: "workbench.assistant-followup.ended-weekly",
+      };
       if (scheduled.length) step("clock", "later", globalThis.t.text("workbench.assistant-followup.later"), ...scheduled.map((followUp) => {
         const at = (value) => ({ kind: "date", style: "datetime", at: value, time_zone: followUp.time_zone });
         const schedule = followUp.enabled && followUp.next_at
-          ? globalThis.t.text("workbench.assistant-followup.next-" + followUp.repeat, { at: at(followUp.next_at) })
-          : globalThis.t.text("workbench.assistant-followup.ended-" + followUp.repeat);
+          ? globalThis.t.text(FOLLOW_NEXT[followUp.repeat], { at: at(followUp.next_at) })
+          : globalThis.t.text(FOLLOW_ENDED[followUp.repeat]);
         const row = card({ icon: "clock", title: followUp.label, sub: schedule,
           actions: followUp.enabled ? [sideAct(globalThis.t.text("workbench.assistant-followup.cancel"), followUp.label, async () => { await api("/followups/remove", "POST", { followup_id: followUp.followup_id }); await reload(); }, true)] : [] });
         const content = row.querySelector(".assistant-item-text");
         content.querySelector(".assistant-item-title").translate = false;
         if (followUp.last) {
-          content.append(el("span", "assistant-item-sub", globalThis.t.text("workbench.assistant-followup.last-" + followUp.last.outcome, { at: at(followUp.last.due_at) })));
+          content.append(el("span", "assistant-item-sub", globalThis.t.text(FOLLOW_LAST[followUp.last.outcome], { at: at(followUp.last.due_at) })));
           if (followUp.last.detail) {
             const detail = el("span", "assistant-item-sub", savedAssistantText(followUp.last.detail, globalThis.say.text));
             if (typeof followUp.last.detail.original === "string") { detail.translate = false; detail.style.whiteSpace = "pre-wrap"; }

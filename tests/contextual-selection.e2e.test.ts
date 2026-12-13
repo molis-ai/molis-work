@@ -16,12 +16,13 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
 test("selecting a real passage automatically highlights the choice from the registered judgment without running it", { timeout: 120_000 }, async t => {
   const calls: { state: string; questions: Record<string, unknown>; choice: string }[] = [];
+  let preferred: "find" | "counter" = "find";
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const { state, questions } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     const criteria = questions?.next?.criteria;
-    const choice = Object.keys(criteria ?? {}).find(key => JSON.parse(criteria[key]).offer_id === "find");
+    const choice = Object.keys(criteria ?? {}).find(key => JSON.parse(criteria[key]).offer_id === preferred);
     if (!choice) { res.writeHead(400).end(); return; }
     calls.push({ state, questions, choice });
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -56,11 +57,15 @@ test("selecting a real passage automatically highlights the choice from the regi
   const next = (index: number) => (calls[index]!.questions.next as { instructions: string }).instructions;
   const active = '.mw-ctx:not([hidden]) button[data-key][data-emphasis="true"]';
   const action = SEARCH_FRAGMENT_CHOICES.find(choice => choice.offer_id === "find")!;
-  for (const [i, locale, width] of [[0, "zh", 1440], [1, "en", 1024], [2, "ja", 390], [3, "zh", 1440]] as const) {
-    const words = pageText(locale, "workbench");
+  const screens = [["zh", 1440], ["en", 1024], ["ja", 390]] as const;
+  let passageHint: string | undefined;
+  const examples = [...screens, screens[0], ...screens];
+  for (const [i, [locale, width]] of examples.entries()) {
+    preferred = i < 4 ? "find" : "counter";
+    const words = pageText(locale, "pages");
     if (i === 0) prompts.save(key, mine, editor);
     if (i === 3) prompts.reset(key, editor);
-    const text = `Prototype${i}`;
+    const text = preferred === "find" ? `Prototype${i}` : `The new design reduced queue time by ${i}%.`;
     const store = openPagesStore(homeDirectory, projectId!);
     let id: string;
     try {
@@ -88,20 +93,29 @@ test("selecting a real passage automatically highlights the choice from the regi
     await waitFor(button);
     assert.equal(calls.length, i + 1);
     assert.equal(await evaluate(button + ".dataset.key"), calls[i]!.choice);
-    assert.equal(await evaluate(button + ".firstChild.textContent.trim()"), words("workbench.contextual.find.title"));
+    assert.equal(await evaluate(button + ".firstChild.textContent.trim()"), words(preferred === "find" ? "workbench.contextual.find.title" : "pages.offer.counter"));
     const material = parseFencedMaterials<{ source: string; selection: { text: string }[]; options: { key: string; hint: string }[] }>(calls[i]!.state);
     assert.equal(material.source, "workbench.selection");
     const hint = material.options.find(entry => entry.key === calls[i]!.choice)?.hint;
-    assert.equal(hint, action.hint);
-    assert.equal(await evaluate(button + ".title"), words("workbench.contextual.find.hint"));
+    assert.ok(hint);
+    if (preferred === "find") {
+      assert.equal(hint, action.hint);
+      assert.equal(await evaluate(button + ".title"), words("workbench.contextual.find.hint"));
+    } else {
+      assert.equal(await evaluate(button + ".title"), words("pages.offer.counter.hint"));
+      passageHint ??= hint;
+      assert.equal(hint, passageHint, "the registered Pages action keeps one meaning across locales");
+      assert.ok(hint.includes("counterexamples"));
+      assert.equal(next(i), next(4), "the passage judgment keeps the same instructions in every language");
+    }
     assert.deepEqual(material.selection.map(p => p.text), [text]);
     assert.ok(!JSON.stringify(calls[i]!.questions).includes(text));
-    assert.ok(next(i).includes(i === 3 ? original : mine));
+    assert.ok(next(i).includes(i >= 3 ? original : mine));
     if (i === 1 || i === 2) assert.equal(next(i), next(0));
     if (i === 3) assert.equal(next(i), next(0).replace(mine, original));
     const history = prompts.uses(key);
     assert.equal(history.length, calls.length);
-    assert.equal(history[0]?.user_revision, i === 3 ? null : 1);
+    assert.equal(history[0]?.user_revision, i >= 3 ? null : 1);
     assert.equal(prompts.uses(`${pagesId}/pages.writing-assistant`).length, 0);
     assert.equal(writingRequests, 0);
     for (const theme of ["light", "dark"]) {
@@ -114,9 +128,9 @@ test("selecting a real passage automatically highlights the choice from the regi
         range.selectNodeContents(node.firstChild);
         return range.getBoundingClientRect().right <= node.getBoundingClientRect().right;
       })()`), "the word label fits the button");
-      if (process.env.BL_SCREENSHOT_DIR && i < 3) {
+      if (process.env.BL_SCREENSHOT_DIR && i !== 3) {
         const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
-        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/selection-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
+        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/selection-${preferred}-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
       }
     }
   }

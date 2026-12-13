@@ -1,3 +1,4 @@
+import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readMaterialUploads } from "../apps/local-host/dist/material-documents.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -51,7 +52,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const real = options.feed ? await realFeed(t, home) : undefined;
   const actions = new ActionService();
   let authorized = true, permitted = true, dispatches = 0, clock = 0;
-  const prompts: string[] = [];
+  const prompts: PromptCall[] = [];
   const entry: InboxActionEntry = { entry_id: "entry", entry_key: attentionEntryKey({ owner_plugin_uuid: feedId, entry_id: "entry" }), owner_plugin_uuid: feedId, project_id: "board", subject_type: "feed_item", subject_id: "item",
     reason: "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {}, created_at: "2026-09-26T00:00:00Z", updated_at: "2026-09-26T00:00:00Z", completed_at: null };
   const material: PagesInputSnapshot = { entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: entry.entry_key, item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
@@ -63,7 +64,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   actions.registerProvider({ provider: { provider_id: pagesId, kind: "plugin", title: "Pages", project_id: "project" }, definitions: PAGES_ACTIONS,
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),
       ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: true }),
-      async complete(prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; prompts.push(typeof prompt === "string" ? prompt : prompt.data); return { text: generatedParagraphs.join("\n\n"), validateResult: () => {} }; } }) });
+      async complete(prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; prompts.push(prompt); return { text: generatedParagraphs.join("\n\n"), validateResult: () => {} }; } }) });
   const notices: { keys: readonly string[]; statuses: string[] }[] = [];
   const pages = createInboxPagesHandlers({
     resultsChanged: keys => notices.push({ keys, statuses: allGenerations(store).map(record => record.status) }),
@@ -275,7 +276,9 @@ test("RAC-2281 materials far past the old 100000-character and prompt budgets re
     { ...material("\"".repeat(150_000) + "乙".repeat(100_000)), entry_id: "entry-b", item_id: "item-b" }];
   const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2281, inputs)) as { document: { body: unknown } };
   assert.equal(f.dispatches(), 1);
-  assert.ok(f.prompts[0]!.includes(JSON.stringify(inputs)), "the prompt carries every material whole");
+  assert.equal(f.prompts[0]!.data, generationInput(2281, inputs).instructions);
+  assert.deepEqual(f.prompts[0]!.materials, { source: "pages.generate-from-materials", title: "材料整理", inputs });
+  assert.ok(promptCallData(f.prompts[0]!).text.includes(JSON.stringify(inputs)), "the prompt carries every material whole");
   assert.deepEqual(f.store.generation("rac-2281")!.inputs.map(item => item.body), inputs.map(item => item.body), "the record keeps them whole");
   assert.ok(JSON.stringify(made.document.body).includes("😀材料".repeat(80_000)), "and so does the document");
 });
@@ -299,7 +302,9 @@ test("RAC-2289 a failed request with a long stored snapshot is taken over and ge
   await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
     { request_id: record.request_id, request_hash: record.request_hash, title: "材料整理", instructions: "按要求整理。", inputs: [material("短材料")] });
   assert.equal(f.dispatches(), 1, "the model is asked once");
-  assert.ok(f.prompts[0]!.includes(JSON.stringify([long])), "with the stored snapshot, whole");
+  assert.equal(f.prompts[0]!.data, record.instructions);
+  assert.deepEqual(f.prompts[0]!.materials, { source: "pages.generate-from-materials", title: record.title, inputs: [long] });
+  assert.ok(promptCallData(f.prompts[0]!).text.includes(JSON.stringify([long])), "with the stored snapshot, whole");
   assert.equal(f.store.generation(record.request_id)!.status, "completed");
 });
 

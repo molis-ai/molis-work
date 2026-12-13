@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
 import assert from "node:assert/strict";
@@ -86,10 +87,18 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     await assert.rejects(generate(store, record), /尚未配置/);
     assert.equal(store.generation(record.request_id)?.status, "failed");
     let calls = 0;
-    let finish!: (value: string) => void;
-    const first = generate(store, record, async input => { const prompt = input.data; calls++; assert.match(prompt, /SUMMARY_EXPORT/); return new Promise(resolve => { finish = resolve; }); });
+    const started = Promise.withResolvers<void>(), answer = Promise.withResolvers<string>();
+    const first = generate(store, record, async input => {
+      calls++;
+      assert.equal(input.data, record.instructions);
+      assert.deepEqual(input.materials, { source: "pages.generate-from-materials", title: record.title, inputs: record.inputs });
+      assert.match(promptCallData(input).text, /SUMMARY_EXPORT/);
+      started.resolve();
+      return answer.promise;
+    });
+    await Promise.race([started.promise, first]);
     await assert.rejects(generate(store, record, async () => "duplicated"), /仍在生成/);
-    finish("# 观察\n\n有边界的内容。");
+    answer.resolve("# 观察\n\n有边界的内容。");
     const saved = await first;
     assert.match(JSON.stringify(saved.document.body), /原帖未核验/);
     store.update(saved.document.id, { title: "用户改过的标题" });
@@ -145,7 +154,10 @@ test("Multi-material document retains every source and a project-scoped return l
   try {
     const record = request();
     const multi = { ...record, inputs: [...record.inputs, { ...record.inputs[0]!, entry_id: "entry-2", item_id: "item-2", body: "第二个来源只支持有限推断", url: "https://example.com/second" }] };
-    const result = await generate(store, multi, async input => { const prompt = input.data;
+    const result = await generate(store, multi, async input => {
+      assert.equal(input.data, record.instructions);
+      assert.deepEqual(input.materials, { source: "pages.generate-from-materials", title: record.title, inputs: multi.inputs });
+      const prompt = promptCallData(input).text;
       assert.match(prompt, /第二个来源只支持有限推断/); return "两条材料支持范围不同。[材料 1][材料 2]";
     });
     const body = JSON.stringify(result.document.body);

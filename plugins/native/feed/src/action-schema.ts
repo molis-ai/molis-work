@@ -26,7 +26,7 @@ export const updateSourceInput = object({ source_id: sourceId, name: text, descr
 export type UpdateFeedSourceInput = Omit<InferActionInput<typeof updateSourceInput>, "source_id">;
 
 export const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] } as const;
-const match = { type: "object", description: "新建和启用时至少要有一个条件", properties: { contains: { type: "string" }, source_id: text, source_kind: text } } as const;
+const match = { type: "object", description: "A new or enabled rule needs at least one nonblank condition in contains, source_id or source_kind.", properties: { contains: { type: "string" }, source_id: text, source_kind: text } } as const;
 export type FeedOutRuleMatch = InferActionInput<typeof match>;
 export const ruleFields = { name: { type: "string", minLength: 1 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } } as const;

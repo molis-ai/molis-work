@@ -12,7 +12,7 @@
 
 所有对外读写及对话能力由插件的 `actions.ts` 声明，项目 Runtime 注册，`createLingguangPlugin` 是唯一装配入口。HTTP、工作流内容交接与授权 MCP 适配器共用动作服务；页面通过 `/projects/<id>/api/plugins/<plugin_uuid>/sparks` 的 Manifest 路由调用，项目身份由 Host 绑定。
 
-`lingguang.conversation` 是头脑风暴的登记指令。插件只维护一份英文正文，回复语言由宿主提供。所选灵光、已有对话中的用户与模型原话、本次消息按顺序组成 `lingguang-conversation` 的 `fencedMaterials` 数据，排除本地占位记录。长内容通过 `text_materials` 整份交给当次调用，数据通道只留下来源与 `material_id`。灵光创建入口的 `intake.describe` 和 `examples` 用英文给模型说明适用情境，按钮仍从 `lingguang.intake.capture.verb` 取当前语言。
+`lingguang.conversation` 是头脑风暴的登记指令。插件只维护一份英文正文，回复语言由宿主提供。`PromptCall.data` 的 `message` 保留本次消息，超出窗口时由宿主按需提供全文。所选灵光和已有对话中的用户与模型原话按顺序组成 `lingguang-conversation` 资料快照，排除本地占位记录。运行时给 `materials` 加围栏。长资料传来源和 `material_id`，同次调用的 `text_materials` 提供快照全文。灵光创建入口的 `intake.describe` 和 `examples` 用英文给模型说明适用情境，按钮仍从 `lingguang.intake.capture.verb` 取当前语言。
 
 “交给助理”单独传递用户选中的内容。页面把用户的要求放在请求栏，当前灵光和最近六句真实对话作为标有来源、可预览的资料。资料上的标题和发言人称呼保留界面用语，“只带过去”不会代用户发送。
 
@@ -20,7 +20,7 @@
 
 编辑页的“转为待办”是带数据的按钮（`data-context-intake="todo"`，带屏幕上的灵光 id、标题和正文），工作台把它交给 Todo 声明的「记成待办」创作入口，由 Todo 自己起草、新建并记下来源（标题加正文作为依据原文）；灵光不认识 Todo 的输入，本身保留。“转成 Jelly 笔记”经放置服务交给 Jelly 的内容站点，笔记里记着它来自这条灵光。
 
-灵光是收想法的唯一地方（2026-10-01，`specs/archive/post-merge-review/spec.md` PMR-22）。“导入文件”“读取链接”经 Host 的文件与网页读取（`lingguang.material.read`、`lingguang.source.read`；文字提取与图片识别；音视频不转写），读到的文字由用户记成一条灵光；读取本身不保存灵光。材料、链接与对话路由声明 `stream: "ndjson"`，逐行回报进度，关掉进度框即停止。上传的文件只在提取期间留在内存里（提取器的临时目录随后清除），不保存原始副本；留存的只有用户记成灵光的文字。正文上限 20 万字，头脑风暴给模型时每条只带开头一部分。
+灵光是收想法的唯一地方（2026-10-01，`specs/archive/post-merge-review/spec.md` PMR-22）。“导入文件”“读取链接”经 Host 的文件与网页读取（`lingguang.material.read`、`lingguang.source.read`；文字提取与图片识别；音视频不转写），读到的文字由用户记成一条灵光；读取本身不保存灵光。材料、链接与对话路由声明 `stream: "ndjson"`，逐行回报进度，关掉进度框即停止。上传的文件只在提取期间留在内存里（提取器的临时目录随后清除），不保存原始副本；留存的只有用户记成灵光的文字。头脑风暴给模型提供每条所选灵光的完整正文。
 
 工作台使用项目路由，自动保存携带版本检查，发送期间防止重复提交。数据保留原 SQLite 表和稳定 ID。对外客户端的正式授权产品仍随系统动作服务迁移推进。
 
@@ -41,7 +41,7 @@
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `lingguang.<原因>`，状态由错误种类决定，Lingguang 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 编辑基于实际填入字段的那份记录；列表刷新只更新目录，不能确认未显示的外部编辑。连续排队的本人保存只推进同一次打开的编辑基准，外部更新后保存仍冲突并保留输入。
-  - 失败或取消不保存半轮消息；生成期间材料变化时拒绝过期结果。
+  - 失败或取消不保存半轮消息。生成期间灵光被编辑、被丢弃或新增对话时，只要对话仍在且仍有授权，就把本轮消息和回复一起追加到末尾。
   - 对话回复声明 `scheduling: "concurrent"`，等模型时不占项目的串行队列。
   - 保留原表与稳定 ID；旧 `stub` 历史标为本地记录。
   - 同一 `request_id` 只代表一次保存：重试同样的内容返回第一次保存的那条（人把它移到别的项目后也一样），换了内容拒绝（`lingguang.request_conflict`），不静默丢掉新内容。请求表结构不变：请求键是 id 加输入指纹。

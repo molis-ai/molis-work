@@ -39,8 +39,10 @@ export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
   actor_id: string;
   thread_round?: AssistantThreadRound;
-  /** What the next plugin round is told of the work so far, once, after the Assistant handed it over. Never shown as the work. */
-  handover_brief?: string;
+  /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
+  report?: { pending?: import("./assistant-task-reports.js").ReportNotice[] };
+  /** The next plugin round needs the handover. Read it with that send's current access, never cache document contents here. */
+  pending_handover?: true;
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
@@ -97,14 +99,18 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 
 export interface StoredRound {
   run_id: string;
-  /** This run's initial task included the Host's handover brief; its first user turn displays `text`. */
+  /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;
   /** Set for a round run in the work's plugin session; the others ran in the Assistant's own session. */
   executor?: "plugin";
   /** The Character that carried it, as frozen at its start. */
   character?: AssistantCharacter;
-  /** Who wrote `text` when it was not the person: the Host (a timed round: its wrapper and the standing request), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
+  /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
+  /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
+  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" }
+    | { kind: "handback"; title: string; results: string[]; pending: number }
+    | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin">[] };
   text: string;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
@@ -189,6 +195,12 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
+// The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
+// wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
+function objectTitlePrefix(partition: PartitionId, id: string) {
+  return "object-title:" + Buffer.from(JSON.stringify([partition, id])).toString("base64url") + ":";
+}
+
 export class AssistantStore {
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
   readonly relations: AssistantRelations;
@@ -249,11 +261,12 @@ export class AssistantStore {
   }
 
   create(input: { actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("工作分区与项目引用不一致");
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
+      ...(input.report ? { report: structuredClone(input.report) } : {}),
       executor: input.executor ?? { kind: "assistant" },
       session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
@@ -264,15 +277,14 @@ export class AssistantStore {
     return work;
   }
 
-  /**
-   * The person's open conversation in a project that a surface opened and in which no round has started yet (one statement, however many
-   * conversations there are): a report whose round could not start is retried in it rather than in another one.
-   */
-  unstartedFrom(actorId: string, surface: string, projectId: string): StoredWork | null {
-    const row = this.db.prepare(`SELECT body FROM assistant_works w WHERE actor_id=? AND archived=0 AND json_extract(body,'$.origin.surface')=?
-      AND json_extract(body,'$.scope.project_id')=? AND NOT EXISTS (SELECT 1 FROM assistant_rounds r WHERE r.work_id=w.work_id) ORDER BY updated_at DESC LIMIT 1`)
-      .get(actorId, surface, projectId);
-    return row ? readStoredWork(row.body) : null;
+  /** A pending receipt belongs to the accepted run, even after archiving, executor changes or a later user turn. */
+  pendingReports(actorId: string, projectId: string): Array<{ work: StoredWork; first?: "report" | "ordinary" }> {
+    return this.db.prepare(`SELECT w.body,
+      (SELECT CASE WHEN json_extract(r.body,'$.report_only')=1 THEN 'report' ELSE 'ordinary' END
+        FROM assistant_rounds r WHERE r.work_id=w.work_id ORDER BY position LIMIT 1) AS first
+      FROM assistant_works w WHERE w.actor_id=? AND json_extract(w.body,'$.scope.project_id')=?
+        AND json_type(w.body,'$.report.pending')='array' ORDER BY w.updated_at DESC`).all(actorId, projectId)
+      .map(({ body, first }) => ({ work: readStoredWork(body), ...(first === "report" || first === "ordinary" ? { first } : {}) }));
   }
 
   get(actorId: string, workId: string): StoredWork {
@@ -302,7 +314,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
     if (Object.hasOwn(patch, "session_id")) {
@@ -318,8 +330,9 @@ export class AssistantStore {
     return next;
   }
 
-  addRound(workId: string, round: StoredRound): void {
-    const position = Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
+  addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
+    // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
+    const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
     this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(round)));
     this.#changed(workId);
   }
@@ -421,12 +434,21 @@ export class AssistantStore {
     return this.preferences.get(actorId, key);
   }
 
-  /** The title last seen for an object with this identifier, whatever its kind (titles are kept as `object-title:<kind>:<id>`). */
-  objectTitleById(actorId: string, id: string): string | null {
-    if (!id || id.length > 200) return null;
-    const escaped = id.replace(/[\\%_]/g, character => `\\${character}`);
-    const row = this.db.prepare("SELECT value FROM assistant_settings WHERE actor_id=? AND key LIKE ? ESCAPE '\\' LIMIT 1").get(actorId, `object-title:%:${escaped}`);
-    return row ? String(row.value) : null;
+  rememberObjectTitle(actorId: string, partition: PartitionId, object: { kind: string; id: string }, title: string): void {
+    const key = objectTitlePrefix(partition, object.id) + object.kind;
+    if (title && this.setting(actorId, key) !== title) this.setSetting(actorId, key, title);
+  }
+
+  objectTitle(actorId: string, partition: PartitionId, object: { kind: string; id: string }): string | null {
+    return this.setting(actorId, objectTitlePrefix(partition, object.id) + object.kind);
+  }
+
+  /** No kind in an approval field: all known kinds in the partition must agree with the work's own context. */
+  approvalTitle(actorId: string, partition: PartitionId, id: string, local?: { kind: string; title?: string }): string | null {
+    const prefix = objectTitlePrefix(partition, id);
+    const rows = this.db.prepare("SELECT key, value FROM assistant_settings WHERE actor_id=? AND key GLOB ? LIMIT 2").all(actorId, prefix + "*");
+    if (rows.length > 1 || (local && rows.length && rows[0]!.key !== prefix + local.kind)) return null;
+    return local?.title ?? (rows.length ? String(rows[0]!.value) : null);
   }
 
   setSetting(actorId: string, key: string, value: string): void {

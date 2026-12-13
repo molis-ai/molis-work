@@ -58,7 +58,7 @@
 - **真页面按新语言重拼。** 随各自批次处理。既有页面在改版前沿用原来的设计，新的排法由场景和对应产品决定约束。示例中的字号、设置分组与标签用法只说明当时的页面。
 - **板上还按旧拼法的标本。** 「数字与小趋势」的数字卡（`.mw-stat`）仍带框和徽标，与新语言不一致，下一轮改。
 - **单个控件的 12 条审计发现**（按压缩放 .97 与 .985 不一致、`molisBusy` 0 毫秒就置灰、徽标 999px 圆角与 6px 规则不符、写死的 130 / 250 毫秒等）没有改。
-- **已先行定样、产品接线仍归原批次的四样。** `.mw-stage-list-detail`、`.mw-selection-bar`、`[data-dimmed]`、`[data-window-active]` 这里只做了静态渲染与样式；拖拽调宽、`attachListDetailStage`、合同 `stage_layout` 与产品接线仍归 [`91-0c`](../post-anticorruption-roadmap/reference/batches/91.md#batch-91-item-0c) 与 [91B](../post-anticorruption-roadmap/reference/batches/91b.md)。
+- **先行定样的四个部件。** `.mw-stage-list-detail`、`.mw-selection-bar`、`[data-dimmed]`、`[data-window-active]` 在这里交付静态渲染与样式。按 [12-12 的调整](../product-experience-polish/spec.md#workbench-directory)，[91-0c](../post-anticorruption-roadmap/reference/batches/91.md#batch-91-item-0c) 保留可选组件和接入指引。工作台目录、调宽和产品接线由 [91B](../post-anticorruption-roadmap/reference/batches/91b.md) 分项负责，发布与引用归 [111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a)。
 - **定样稿的局限。** 「现在」的工作页与数据页是按常见拼法合成的对照，只有设置页抄自真页面；定样只有中文，没有窄屏版式。
 - **`docs/design/kit/`** 没有重新生成，新零件还不在原型底盘里。
 

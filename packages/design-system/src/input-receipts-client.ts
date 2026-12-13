@@ -36,7 +36,7 @@ const MARK = {
 } as const;
 
 /** The browser receipt and the Host delivery note read the same fixed words for the same ledger values. */
-export const RECEIPT_TEXT_KEYS = { FACT, QUESTION, STEP, MARK } satisfies ReceiptWords;
+export const RECEIPT_TEXT_KEYS = { FACT, QUESTION, STEP, MARK } as const satisfies ReceiptWords;
 
 /** What the receipt reads of a run-view turn (`AgentTurnView`) and its round: the round's run id and the questions it waits on. */
 export interface InputReceiptTurn { turn_id: string; kind: string; text: string; steer?: AgentTurnSteer }
@@ -106,22 +106,16 @@ export interface InputReceipts {
  *
  * The tray of what is still open is `createInputTray`, made from these receipts' own pieces.
  */
-export function createInputReceipts(readText: InputReceiptParts["readText"], tray: (parts: InputReceiptParts) => InputReceipts["tray"], correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: ReceiptWords, board: typeof readBoard): InputReceipts {
-  const { FACT, QUESTION, STEP, MARK } = words;
+export function createInputReceipts(readText: InputReceiptParts["readText"], tray: (parts: InputReceiptParts) => InputReceipts["tray"], correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard): InputReceipts {
+  const { FACT, QUESTION, STEP, MARK }: ReceiptWords = words;
   type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
   type Shown = { at: Surface; root: HTMLDetailsElement; said: string; turn: InputReceiptTurn; round?: InputReceiptRound; act?: InputReceiptActions; form?: HTMLFormElement; problem?: string; fix?: { key: string; text: string } };
   // What each surface drew: its receipts, which one is each input's latest, and the corrections it has seen of each input.
   const surfaces = new WeakMap<Element, Surface>();
-  let pending: string[] = [];
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => {
     const node = document.createElement(tag); node.className = cls; node.textContent = text; return node;
   };
-  // What changed in one go is read out together, one sentence per line, through the page's one announcer.
-  const say = (words: string) => {
-    if (!pending.length) queueMicrotask(() => {
-      window.molisAnnounce?.(pending.join("\n")); pending = [];
-    });
-    pending.push(words); };
+  const say = (words: string) => window.molisAnnounce?.(words);
   const row = (list: HTMLElement, term: string, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };
   /** Both ends of a correction, as drawn on the same surface: the input this one corrects, and the latest one correcting it. */
   const ends = ({ at, turn }: Shown) => [at.byInput.get(turn.steer!.about ?? ""), at.byInput.get(at.fixes.get(turn.steer!.id)?.at(-1) ?? "")] as const;

@@ -840,17 +840,20 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
     const sent = await sendAsPerson(service, { text: "帮我跟进今天的工作", request_id: "req-timed-1" }, { project_ref: project });
     const workId = sent.work.work_id;
     await until(async () => (await service.read(workId)).work.state === "completed", "first round");
-    // The person asks for a standing request; when its time comes the Host starts a round with its own wrapper around those words.
+    // The Host marks its scheduled opening separately so the display label never becomes a claim by the person.
     const standing = "以后周报都先写风险";
     await service.followUps.save({ work_id: workId, text: standing, at: new Date(Date.now() + 700).toISOString(), label: "每天汇总" });
     await until(async () => { const view = await service.read(workId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "timed round");
     const rounds = store.rounds(workId);
     assert.deepEqual(rounds.map(round => round.written_by ?? "person"), ["person", "host"], "the timed round is marked as the Host's when it is written");
-    assert.match(rounds[1]!.text, /每天汇总.*以后周报都先写风险/);
+    assert.deepEqual(rounds[1]!.opening, { kind: "scheduled", label: "每天汇总" });
+    assert.equal(rounds[1]!.text, standing);
+    const shown = (await service.read(workId)).rounds[1]!.text;
+    assert.match(shown, /每天汇总.*以后周报都先写风险/);
 
-    // Its text, copied whole, and the standing request inside it are the Host's words: only suggested, whatever the model quotes.
+    // Neither the whole visible opening nor the scheduled request alone is evidence that the person said it in this turn.
     const tools = (await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, workId)))!;
-    await suggestedCard(tools.remember!({ text: rounds[1]!.text, scope: "personal", said: rounds[1]!.text }, memoryToolControl()));
+    await suggestedCard(tools.remember!({ text: shown, scope: "personal", said: shown }, memoryToolControl()));
     await suggestedCard(tools.remember!({ text: standing, scope: "personal", said: standing }, memoryToolControl()));
     assert.deepEqual(await service.memory.memories(null), [], "nothing the timed round said was kept as the person's");
     assert.ok((await memory.candidates(person, { work_id: workId })).every(item => item.basis === "inferred"), "each waits as the Assistant's suggestion");

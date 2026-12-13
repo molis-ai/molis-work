@@ -62,7 +62,7 @@ export class MolisWorkWebServiceManager {
   }
 
   async confirm(input: { plan_id: string; decision: "confirmed" | "declined" }, assertCurrent: () => void = () => {}): Promise<MolisWorkWebServiceResult> {
-    return serializeRuntimeConfirmation(this.plistPath, async () => {
+    return serializeRuntimeConfirmation([this.plistPath], async () => {
       const { prepared, authority } = await this.confirmation(input, assertCurrent);
       const result = await this.applyPlan(prepared, input.decision, authority);
       authority.current(); authority.effect();
@@ -73,7 +73,7 @@ export class MolisWorkWebServiceManager {
   /** A Web server cannot bootout itself and then run the following start command. */
   async confirmFromWeb(input: { plan_id: string; decision: "confirmed" | "declined" }, servingProcessId: number,
     assertCurrent: () => void = () => {}): Promise<{ result: MolisWorkWebServiceResult | MolisWorkWebServiceRestartPending; afterResponse?: () => Promise<void> }> {
-    return serializeRuntimeConfirmation(this.plistPath, async () => {
+    return serializeRuntimeConfirmation([this.plistPath], async () => {
     const { prepared, authority } = await this.confirmation(input, assertCurrent);
     if (input.decision === "confirmed" && prepared.publicPlan.action === "restart" && prepared.publicPlan.status === "ready") {
       const detection = await this.detect(); authority.current();
@@ -84,7 +84,7 @@ export class MolisWorkWebServiceManager {
         let dispatched = false;
         return {
           result: { status: "restarting", action: "restart", previous_process_id: servingProcessId, message: "正在重启常驻服务，等待新进程就绪…" },
-          afterResponse: () => serializeRuntimeConfirmation(this.plistPath, async () => {
+          afterResponse: () => serializeRuntimeConfirmation([this.plistPath], async () => {
             if (dispatched) return;
             authority.current();
             dispatched = true;

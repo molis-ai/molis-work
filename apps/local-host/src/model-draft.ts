@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { AGENT_TEXT_MATERIAL_CHARS, type AgentOnDemandTextMaterial, type AgentDraftTextRequest, type AgentDraftTextResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
@@ -36,7 +36,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     };
     const data = fencedMaterials({ source: "draft", purpose: deliver(input.purpose, "Draft purpose"), material: deliver(input.material, "Draft material") }, "DRAFT_" + randomUUID());
     const prompt = preparePrompt(home, { owner_id: plugin_id, prompt_id: input.prompt, data, caller: plugin_id,
-      internal: [DRAFT_RESULT], accompanying: [MATERIALS_NOTICE], declared: pluginPrompts(declaration) });
+      internal: [DRAFT_RESULT], material_notice_offsets: [0], declared: pluginPrompts(declaration) });
     const structured = typeof input.output === "object" ? pluginModelStructure(structuredClone(input.output)) : undefined;
     await lifetime.wait(Promise.resolve(execution.beforeDispatch?.()));
     lifetime.assertActive();

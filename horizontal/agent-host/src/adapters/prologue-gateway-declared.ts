@@ -1,14 +1,24 @@
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS } from "../gateway-prompts.js";
 import type { PackParameterBranches } from "@prologue/sdk";
 import { actionSchemaForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
 
+/** This tool has exactly one target, fixed by the plugin that started the read-only round. */
+export const ROUND_REPORT_TOOL = "report-round";
+
+/** Carry the declared effect alongside its projection. A title or a tool result cannot select a label. */
+export function actionEffect(view: ActionView): OwnedPrompt {
+  return actionReads(view) ? ACTION_EFFECTS.read : isIrreversible(view.action.effect) ? ACTION_EFFECTS.irreversible : ACTION_EFFECTS.change;
+}
+
 /** Model labels never come from the localized provider, action, parameter or review titles. */
 export function actionDescription(view: ActionView): string {
-  const effect = actionReads(view) ? "Read only" : isIrreversible(view.action.effect) ? "Irreversible change" : "Change";
+  const effect = actionEffect(view).body;
   const id = `${view.provider.provider_id} / ${view.capability_id}`;
-  return [`${effect} [${id}]`, view.action.description, view.action.agent_scenario?.instructions].filter(Boolean).join("\n");
+  return [`${effect} [${id}]`, view.action.description, view.action.agent_scenario?.title, view.action.agent_scenario?.instructions].filter(Boolean).join("\n");
 }
 
 export function mayRunDirect(view: ActionView, permitted: boolean | undefined): boolean {
@@ -25,20 +35,20 @@ export function actionReads(view: ActionView): boolean {
  * capability would run on what is left. Open, it reaches the gateway, which refuses it with the contract (suggest-action likewise).
  */
 export const CAPABILITY_PARAMETERS = { type: "object", properties: {
-  capability_id: { type: "string", description: "The exact capability id in the current catalog." },
-  provider_id: { type: "string", description: "The provider id on the same entry. A display name cannot identify a provider." },
-  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: "Use the exact input_schema from find-capabilities. For an object schema, put the named fields inside input and use {} when it has no properties. Use a positional array only if the schema declares an array. Leave input out if the schema requires an empty array." },
+  capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
+  provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
+  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: CAPABILITY_FIELDS.input.body },
 }, required: ["capability_id", "provider_id"], additionalProperties: true };
 
 /** What suggest-action takes: the button's words beside the same identity and input. */
 export const SUGGEST_PARAMETERS = { type: "object", properties: {
-  title: { type: "string", description: "The button's words, verb first, at most 40 characters, e.g. \"Add three items to the plan\"." },
-  summary: { type: "string", description: "What clicking does in the person's words: which object, which key values, dates with their day and time zone." },
-  capability_id: { type: "string", description: "The exact capability id in the current catalog." },
-  provider_id: { type: "string", description: "The provider id on the same entry. A display name cannot identify a provider." },
-  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: "The full prepared JSON value matching input_schema from find-capabilities. For an object schema, put every required field inside input, including a field named title. The button title and summary do not supply business fields." },
-  editable: { type: "array", items: { type: "string" }, description: "Top-level input fields the person may adjust before running it." },
-  missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: "Required fields you could not fill, each with the question to ask." },
+  title: { type: "string", description: SUGGEST_FIELDS.title.body },
+  summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
+  capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
+  provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
+  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: SUGGEST_FIELDS.input.body },
+  editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
+  missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body },
 }, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };
 
 /**
@@ -71,18 +81,35 @@ export function declaredCapabilities(gateway: Gateway) {
     if (tool === "suggest-action") return !!gateway.client.offer;
     return gateway.operate && !reads && (tool === "change-capability" || row.direct);
   };
-  const branch = ({ view }: { view: ActionView }): Record<string, unknown> =>
-    ({ ...actionSchemaForModel(view.action.input_schema), title: view.capability_id, description: actionDescription(view) });
+  // One bounded projection at a time. Match the entire declared branch when the SDK hands back
+  // the request. No text parsing, and no plugin schema can add a label to this table.
+  // The report is bound before discovery. It keeps its effect when find-capabilities rebuilds the other tools.
+  const report = gateway.report && actionEffect(gateway.report.view);
+  const effects = new Map<string, OwnedPrompt>();
+  if (report) effects.set(ROUND_REPORT_TOOL, report);
   const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
-    const rows = [...found.values()];
+    effects.clear();
+    if (report) effects.set(ROUND_REPORT_TOOL, report);
     const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];
-    // Drop the oldest found until everything fits in one request.
-    for (let from = 0; from < rows.length; from++) {
-      const per = new Map(tools.map(tool => [tool, rows.slice(from).filter(row => fits(tool, row)).map(branch)
-        .filter(one => JSON.stringify(one).length <= PER_BRANCH).slice(-PER_TOOL)] as const));
-      if ([...per.values()].flat().reduce((bytes, one) => bytes + JSON.stringify(one).length, 0) <= PER_REQUEST) return per;
+    const per = new Map(tools.map(tool => [tool, [] as Record<string, unknown>[]] as const));
+    // Keep the newest suffix that fits all declaring tools. Project a given schema only once,
+    // including when a large catalog would previously have rebuilt it on every eviction.
+    let remaining = PER_REQUEST;
+    for (const row of [...found.values()].reverse()) {
+      const destinations = tools.filter(tool => per.get(tool)!.length < PER_TOOL && fits(tool, row));
+      if (!destinations.length) continue;
+      const { view } = row;
+      const description = actionDescription(view);
+      const branch = { ...actionSchemaForModel(view.action.input_schema), title: view.capability_id, description };
+      const size = JSON.stringify(branch).length;
+      if (size > PER_BRANCH) continue;
+      const cost = size * destinations.length;
+      if (cost > remaining) break;
+      remaining -= cost;
+      for (const tool of destinations) per.get(tool)!.unshift(branch);
+      effects.set(description, actionEffect(view));
     }
-    return new Map();
+    return per;
   };
   /** Found by find-capabilities and usable now (one that cannot run has no schema to call it with). */
   const note = (view: ActionView): void => {
@@ -99,5 +126,5 @@ export function declaredCapabilities(gateway: Gateway) {
     const list = answer.get(tool as Tool);
     return list?.length ? { input: list } : undefined;
   };
-  return { note, parameterBranches };
+  return { note, parameterBranches, effects };
 }

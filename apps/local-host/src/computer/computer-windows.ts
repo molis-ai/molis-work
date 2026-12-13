@@ -6,7 +6,7 @@
 type Helper = { call<T>(op: string, payload?: Record<string, unknown>): Promise<T> };
 
 // R8 third-party format fallback: macOS AX often exposes only a localized menu title. Window titles must also match this app’s window list.
-const WINDOW_MENU = /^(window|窗口|ウインドウ)$/iu;
+const WINDOW_MENU = /^(window|窗口|視窗|ウインドウ)$/iu;
 
 export async function windowMenuHint(helper: Helper, pid: number, menus: readonly string[], windows: readonly string[]): Promise<string> {
   const menu = menus.find(title => WINDOW_MENU.test(title.trim()));

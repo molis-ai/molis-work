@@ -184,7 +184,7 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
     id: CONNECTOR_SETUP_CHECKER, version: "1", params,
     checkParams: input => {
       if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1
-        || !isUuid(idOf(input))) return "需要本会话准备接入后得到的 authorization_id";
+        || !isUuid(idOf(input))) return "$.authorization_id";
       return undefined;
     },
     authorize: async (scope, input) => {

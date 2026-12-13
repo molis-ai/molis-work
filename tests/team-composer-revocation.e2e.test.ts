@@ -115,7 +115,8 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     const comments = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID, commentsOwner);
     const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PLUGIN_ID, openItem: document.id })}`;
     const openComments = async (title = "Shared page") => {
-      await page.command("Page.navigate", { url: pagesUrl });
+      const { errorText } = await page.command<{ errorText?: string }>("Page.navigate", { url: pagesUrl });
+      assert.equal(errorText, undefined, "a cancelled reload would still show the original drafts");
       await documentFrame.waitFor(`document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(title)}`);
       await page.wait(`document.querySelector('[data-side-tab="${commentsTab}"]:not([hidden])')`);
       assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
@@ -149,6 +150,12 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       assert.ok(Date.now() < deadline, "the side view stored its active thread and typed drafts in the team Home");
       await new Promise(resolve => setTimeout(resolve, 25));
     }
+    // The room withholds acknowledgements, so Pages can ask to leave even with drafts stored locally.
+    await page.command("Page.enable");
+    t.after(browser.on("Page.javascriptDialogOpening", (dialog, session) => {
+      if (session !== page.sessionId || dialog.type !== "beforeunload") return;
+      void page.command("Page.handleJavaScriptDialog", { accept: true }).catch(error => t.diagnostic(String(error)));
+    }));
     await openComments("Shared page"+ownTitle);
     await documentFrame.waitFor(`document.querySelector('[data-pages-title]').value === ${JSON.stringify("Shared page"+ownTitle)}
       && document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);

@@ -1,3 +1,4 @@
+import { fragmentCandidateKey } from "@molis-ai/molis-work-kernel/contextual";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,11 +22,13 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   readonly titles: ReadonlyMap<T, string>;
   readonly descriptions: ReadonlyMap<T, string>;
   readonly providers: ReadonlyMap<T, string>;
+  readonly fragments: ReadonlyMap<string, { readonly title: string; readonly hint: string }>;
   readonly verbs: ReadonlyMap<T, { readonly intake?: string; readonly attach?: string }>;
 } {
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
   const providers = new Map<T, string>();
+  const fragments = new Map<string, { title: string; hint: string }>();
   const verbs = new Map<T, { intake?: string; attach?: string }>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
@@ -53,17 +56,24 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const owner = kind === "system" ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(view.provider);
     const resolve = manifestWordResolver(reader, locale);
     const system = kind === "system" ? SYSTEM_LIBRARY_WORDS[`${provider_id}/${view.capability_id}`] : undefined;
-    const title = view.action.title_text ?? (system && { key: system.title });
-    const description = view.action.description_text ?? (system?.description && { key: system.description });
+    const title = view.action.title_text ?? system?.title;
+    const description = view.action.description_text ?? system?.description;
     if (title) titles.set(view, resolveManifestText(owner, view.action.title, title, resolve));
     if (description) descriptions.set(view, resolveManifestText(owner, view.action.description, description, resolve));
     if (view.provider.title_text !== undefined) {
       providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));
+    }
+    for (const choice of view.action.fragment_offer_choices ?? []) {
+      if (!choice.title_text && !choice.hint_text) continue;
+      fragments.set(fragmentCandidateKey({ provider_id, capability_id: view.capability_id }, choice), {
+        title: resolveManifestText(owner, choice.title, choice.title_text, resolve),
+        hint: resolveManifestText(owner, choice.hint, choice.hint_text, resolve),
+      });
     }
     const { intake, attach } = view.action;
     const intakeVerb = intake && "verb_text" in intake && intake.verb_text ? resolveManifestText(owner, intake.verb, intake.verb_text, resolve) : undefined;
     const attachVerb = attach?.verb_text ? resolveManifestText(owner, attach.verb, attach.verb_text, resolve) : undefined;
     if (intakeVerb !== undefined || attachVerb !== undefined) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }) });
   }
-  return { titles, descriptions, providers, verbs };
+  return { titles, descriptions, providers, verbs, fragments };
 }

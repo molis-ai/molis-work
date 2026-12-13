@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewRequest, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASKBOARD_PROMPT, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { PROMPT_TABLES_SQL, PromptRegister, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -16,15 +16,16 @@ import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type Dispatch = { system: Array<{ text: string }>; messages: unknown[]; tools: Array<{ name: string }> };
 const key = ({ owner_id, prompt_id }: typeof WORK_POLICIES[number]) => `${owner_id}/${prompt_id}`;
 
-// A real SDK loopback replay verifies exactly what reached the model. It makes no claim about how a provider would answer.
-test("both work agents resolve the same independently editable policies at dispatch across languages", { timeout: 100_000 }, async t => {
+const expected = ["work.advice", "work.intent", "work.delivery", "work.design", "work.continuity"];
+
+async function policyRuntime(t: TestContext, answer: () => Response) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-policies-"));
   const db = new DatabaseSync(":memory:");
   db.exec(PROMPT_TABLES_SQL);
@@ -36,7 +37,7 @@ test("both work agents resolve the same independently editable policies at dispa
   const requests: Dispatch[] = [];
   const endpoint = await loopbackModel(t, answeringEndingReviews(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    return cogniaModelResponse("Recorded.");
+    return answer();
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const host = new AgentHost({ reviews: queue, prompts: register });
@@ -47,6 +48,25 @@ test("both work agents resolve the same independently editable policies at dispa
     }) });
   host.register(adapter);
   t.after(async () => { await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  return { adapter, editor, home, host, queue, register, requests };
+}
+
+function completed(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, ref: AgentRunView["ref"]): Promise<AgentRunView> {
+  return new Promise(resolve => {
+    const off = adapter.observe(ref, value => {
+      if (["completed", "failed", "cancelled", "stopped", "reconcile-required", "awaiting-input"].includes(value.phase)) {
+        queueMicrotask(() => off());
+        resolve(value);
+      }
+    });
+  });
+}
+
+// A real SDK loopback replay verifies exactly what reached the model. It makes no claim about how a provider would answer.
+test("both work agents resolve the same independently editable policies at dispatch across languages", { timeout: 100_000 }, async t => {
+  const { home, register, editor, adapter, requests, host } = await policyRuntime(t, () => cogniaModelResponse("Recorded."));
+  assert.deepEqual(WORK_POLICIES.map(part => part.prompt_id).sort(), [...expected].sort());
+  for (const id of expected) assert.equal(register.definition("system:agent-host", id).class, "editable");
   const scenarios = [
     "讨论两个方案，先检查现有条件。不要修改原文件。",
     "You can use a spreadsheet if useful. Only explain the costs. Reply in French.",
@@ -69,11 +89,7 @@ test("both work agents resolve the same independently editable policies at dispa
       manifest, prompts, authorizedDirectories: [home], reply_language: lang,
       actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
     });
-    const view = await new Promise<AgentRunView>(resolve => {
-      const off = adapter.observe(handle.ref, value => {
-        if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
-      });
-    });
+    const view = await completed(adapter, handle.ref);
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(requests.length, before + 1);
     const wire = requests[before]!, system = wire.system.map(block => block.text).join("\n");
@@ -96,7 +112,7 @@ test("both work agents resolve the same independently editable policies at dispa
     assert.deepEqual(view.frozen.host_tools, manifest.roles.find(role => role.role_id === role_id)!.host_tools);
     return { prefix: wire.system[0]!.text, tools: wire.tools };
   };
-  const initial = [];
+  const initial: Awaited<ReturnType<typeof run>>[] = [];
   for (const which of fixtures.keys()) {
     const baseline = await run(which, 0);
     initial.push(baseline);
@@ -114,3 +130,89 @@ test("both work agents resolve the same independently editable policies at dispa
     for (const which of fixtures.keys()) assert.deepEqual(await run(which, index + which + 1), initial[which]);
   }
 });
+
+// Replay a scripted sequence of choices through the real SDK. The model replies below are fixtures.
+// The changing measurements, action order, review, files, cross-turn history and receipts are observed.
+test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a specific approved remedy in one session",
+  { timeout: 75_000 }, async t => {
+    const path = "timings.txt", target = "workers.txt";
+    const first = "queue=0ms parse=93ms", second = "queue=97ms parse=1ms";
+    const advice = "Shorter waits make sense. Parsing takes 93 ms and the queue is empty, so more workers would add cost. I would keep two and revisit that if queuing dominates. You decide.";
+    const revised = "I now recommend four workers. The new trace attributes 97 ms to queuing and only 1 ms to parsing.";
+    const read = (name: string) => () => cogniaScriptedResponse({ name: "read", input: { path: name } });
+    const choices = [
+      read(path), () => cogniaModelResponse(advice),
+      read(path), () => cogniaModelResponse(revised),
+      read(target), () => cogniaScriptedResponse({ name: "write", input: { path: target, text: "4\n" } }),
+      () => cogniaModelResponse("Set the worker count to four."),
+    ];
+    const { adapter, home, host, queue, register, requests } = await policyRuntime(t, () => {
+      const next = choices.shift();
+      assert.ok(next, "unexpected extra model call");
+      return next();
+    });
+    const root = join(home, "bench");
+    await mkdir(root);
+    await writeFile(join(root, path), first);
+    await writeFile(join(root, target), "2\n");
+    const owner = { project_id: "policy", plugin_id: codingManifest.plugin_uuid, install_id: "fixture", actor_id: "owner" };
+    const directory = { canonical_path: root, realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, directory, title: "Slow export" });
+    const reviews: string[] = [];
+    const pending = Promise.withResolvers<AgentReviewRequest>();
+    let edit = false;
+    t.after(queue.observe(request => {
+      reviews.push(request.document.kind);
+      pending.resolve(request);
+    }));
+    const run = async (task: string, lang: "en" | "ja" | "zh") => {
+      const start = requests.length;
+      const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task }, {
+        manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: replyLanguage(lang),
+      });
+      const terminal = completed(adapter, handle.ref);
+      if (edit) {
+        const request = await Promise.race([pending.promise, terminal.then(() => null)]);
+        assert.ok(request, "the fixture retains the Host's file review");
+        const { document } = request;
+        assert.equal(document.kind, "text-edit");
+        assert.equal(document.target_path, target);
+        assert.equal(document.before_text, "2\n");
+        assert.equal(document.after_text, "4\n");
+        assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+        await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: owner.actor_id });
+      }
+      const view = await terminal;
+      assert.equal(view.phase, "completed", view.stop_reason);
+      const wires = requests.slice(start);
+      assert.equal(wires.length, edit ? 3 : 2);
+      for (const wire of wires) {
+        const system = wire.system.map(part => part.text).join("\n");
+        assert.ok(system.endsWith(replyLanguageLine(replyLanguage(lang).name)));
+        for (const id of expected) assert.equal(system.split(register.inForce("system:agent-host", id).body).length, 2, id);
+        assert.ok(!system.includes(task));
+        assert.ok(JSON.stringify(wire.messages).includes(task));
+      }
+      assert.deepEqual(view.activity.map(call => call.name), edit ? ["read", "write"] : ["read"]);
+      return { view, wires };
+    };
+    const diagnosis = await run("Investigate the slow export in timings.txt. You can double capacity if necessary. Discuss the remedy only.", "en");
+    assert.ok(JSON.stringify(diagnosis.wires[1]!.messages).includes(first));
+    assert.ok(diagnosis.view.turns.some(turn => turn.text === advice));
+    assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+    await writeFile(join(root, path), second);
+    const follow = await run("実行はまだです。更新した測定結果で判断は変わりますか。", "ja");
+    assert.ok(JSON.stringify(follow.wires[0]!.messages).includes(advice));
+    assert.ok(JSON.stringify(follow.wires[1]!.messages).includes(second));
+    assert.ok(follow.view.turns.some(turn => turn.text === revised));
+    assert.deepEqual(reviews, []);
+    assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+    edit = true;
+    const accepted = await run("确定改成四个，只改 workers.txt。是否换解析器留在讨论。", "zh");
+    assert.ok(JSON.stringify(accepted.wires[0]!.messages).includes(revised));
+    assert.deepEqual(reviews, ["text-edit"]);
+    assert.equal(await readFile(join(root, target), "utf8"), "4\n");
+    assert.equal(await readFile(join(root, path), "utf8"), second);
+    assert.equal(choices.length, 0);
+    for (const id of expected) assert.equal(register.uses(`system:agent-host/${id}`).length, 3);
+  });

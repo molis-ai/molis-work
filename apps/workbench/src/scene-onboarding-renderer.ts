@@ -1,24 +1,34 @@
 import { renderRadioGroup, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
 import { readEventStream } from "./browser/event-stream.js";
-import { sceneReviewPage, renderSceneReview } from "./browser/scene-review-view.js";
+import { SCENE_WORD, sceneReviewPage, renderSceneReview } from "./browser/scene-review-view.js";
 import { sceneSettingValues } from "./browser/scene-setting-values.js";
 import { sceneOnboarding } from "./browser/scene-onboarding.js";
-import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives } from "./onboarding-renderer.js";
+import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives, SceneSettingOwner } from "./onboarding-renderer.js";
 import { CONTROL_CLIENT_SCRIPT } from "./scripts/control.js";
 
-/** The preview may switch settings without navigating. Only load the labels declared by each settings owner. */
-function sceneSettingText(packsFor: OnboardingRenderPrimitives["catalogTextPacks"]) {
-  return SHIPPED_WORKBENCH_PARTS.flatMap(({ manifest }) => {
+/**
+ * The preview may switch settings without navigating. Only load the labels each settings owner declares: a built-in's from the catalog,
+ * an installed package's from its own language files (`options.settingOwners`), so every owner's setting is named alike.
+ */
+function sceneSettingText(owners: readonly SceneSettingOwner[]) {
+  return owners.flatMap(({ manifest, packs: all }) => {
     const entries = manifest.settings_entries?.entries;
     if (!entries?.length) return [];
     const keys = new Set(entries.flatMap(entry => [entry.title, entry.summary].flatMap(ref => ref && "key" in ref ? [ref.key] : [])));
-    const packs = packsFor(manifest).map(pack => ({ ...pack, messages: Object.fromEntries(
+    const packs = all.map(pack => ({ ...pack, messages: Object.fromEntries(
       Object.entries(pack.messages).filter(([key]) => keys.has(key)),
     ) })).filter(pack => Object.keys(pack.messages).length);
     return packs.length ? [{ slot: "scene:" + manifest.plugin_uuid, producer: manifest.plugin_uuid, packs }] : [];
   });
 }
+
+/**
+ * The scene page's program: its functions are sent as their source, so the table of words they read by state goes with them.
+ */
+export const SCENE_ONBOARDING_CLIENT = CONTROL_CLIENT_SCRIPT + ";{const SCENE_WORD=" + JSON.stringify(SCENE_WORD) + ";(" + sceneOnboarding.toString()
+  + ")(globalThis.molisWorkRequest," + readEventStream.toString() + ",(key,args)=>globalThis.t.text(key,args),ref=>globalThis.say.text(ref),"
+  + sceneReviewPage.toString() + "," + renderSceneReview.toString() + "," + sceneSettingValues.toString() + ");}";
 
 export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderOptions, p: OnboardingRenderPrimitives) {
   const title = t.text("workbench.scene.title");
@@ -31,8 +41,8 @@ export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderO
     <p class="cx-error ob-error" data-scene-error role="alert" hidden></p>
     <aside data-scene-aside aria-label="${t("workbench.scene.all")}"></aside></section></div></div></div></main>`;
   const start = `<a class="mw-btn mw-btn--ghost arrival-back" href="${p.escapeHtml(exit)}">${p.icon("back")}${t("common.control.back")}</a>`;
-  return { ownerText: sceneSettingText(p.catalogTextPacks), title: title + " · Molis Work", stage, start,
-    scripts: CONTROL_CLIENT_SCRIPT + ";(" + sceneOnboarding.toString() + ")(globalThis.molisWorkRequest," + readEventStream.toString() +
-      ",(key,args)=>globalThis.t.text(key,args),ref=>globalThis.say.text(ref)," + sceneReviewPage.toString() + "," + renderSceneReview.toString() + "," +
-      sceneSettingValues.toString() + ");" };
+  const shipped = SHIPPED_WORKBENCH_PARTS.flatMap(({ manifest }) =>
+    manifest.settings_entries?.entries.length ? [{ manifest, packs: p.catalogTextPacks(manifest) }] : []);
+  return { ownerText: sceneSettingText([...shipped, ...(options.settingOwners ?? [])]), title: title + " · Molis Work", stage, start,
+    scripts: SCENE_ONBOARDING_CLIENT };
 }

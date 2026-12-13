@@ -315,23 +315,29 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
     async recordDecision(pending, receipt) {
       if (!pending.origin?.session) throw new Error("审查缺少会话归属，不能保存决定");
       await remember(pending.origin.session, pending.ref.id, receipt);
-      if (receipt.status === "rejected") deps.state.actionReviews.get(pending.origin.session)?.releaseEffect(pending.effectRef ? deps.runtime.effects.get(pending.effectRef) : undefined);
-      // Save the existing Host decision and durable steer before denying the
-      // pending: the next model boundary must not race ahead of the feedback.
-      // Failure keeps the original delivery_error path; never claim receipt.
-      if (receipt.status === "rejected" && receipt.note?.trim()) {
-        const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
-        if (!active || !active.live()) throw new Error("原执行已结束，修改意见尚未交给 Agent");
-        const request = queue.get(receipt.review_id)!;
-        const document = request.document;
-        const target = document.kind === "text-edit" ? document.target_path
-          : document.kind === "command" ? [document.command, ...document.args].join(" ")
-          : document.kind === "tool-operation" ? `${document.tool}：${document.summary}`
-          : document.kind === "mcp" ? `${document.server} / ${document.tool}` : request.kind;
-        await active.steer(hostNote(REJECTED_EDIT, {
-          source: "review", review_id: receipt.review_id, target, feedback: receipt.note,
-        }), REJECTED_EDIT);
+      if (receipt.status !== "rejected") return;
+      const action = deps.state.actionReviews.get(pending.origin.session)?.releaseEffect(
+        pending.effectRef ? deps.runtime.effects.get(pending.effectRef) : undefined);
+      // The SDK already reports a bare refusal of its own tool. Steering again could keep a declined
+      // permission open after the round lost authority. Host actions need their bound identity, and
+      // a person's note always needs an explicit handoff.
+      if (receipt.source?.kind !== "person" || (!action && !receipt.note?.trim())) return;
+      // Deliver once to the original live run before denying. A second session-level input could race
+      // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
+      const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
+      if (!active || !active.live()) {
+        if (receipt.note?.trim()) throw new Error("原执行已结束，修改意见尚未交给 Agent");
+        return;
       }
+      const request = queue.get(receipt.review_id)!;
+      const document = request.document;
+      const target = document.kind === "text-edit" ? document.target_path
+        : document.kind === "command" ? [document.command, ...document.args].join(" ")
+        : document.kind === "tool-operation" ? { tool: document.tool, ...action }
+        : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
+      await active.steer(hostNote(REJECTED_EDIT, {
+        source: "review-rejected", review_id: receipt.review_id, target, reason: receipt.note,
+      }), REJECTED_EDIT);
     },
   });
 }

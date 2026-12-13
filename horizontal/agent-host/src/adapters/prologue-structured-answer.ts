@@ -1,3 +1,4 @@
+import { TOOL_PROMPTS } from "../tool-prompts.js";
 import { listBuiltInProtocols, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec } from "@prologue/sdk";
 import { checkPrologueLocalStructure, type PrologueStructuredRequest } from "../inference.js";
 
@@ -17,7 +18,7 @@ export type StructuredRoute =
 const PROTOCOL_KNOBS: ReadonlyMap<string, readonly string[]> = new Map(listBuiltInProtocols().map(described => [described.protocol, described.supports]));
 
 /** The one tool the model is given on the `tool` route. Model-visible text, English (batch 127). */
-const SUBMIT_ANSWER = { name: "submit_answer", description: "Submit your final answer. Call this tool exactly once; its arguments are the answer." } as const;
+const SUBMIT_ANSWER = { name: "submit_answer", description: TOOL_PROMPTS.submitAnswer.body } as const;
 
 export function structuredRoute(protocol: string, request: PrologueStructuredRequest, options: { readonly tool?: boolean } = {}): StructuredRoute {
   const knobs = PROTOCOL_KNOBS.get(protocol) ?? [];

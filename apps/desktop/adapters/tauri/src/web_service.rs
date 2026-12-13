@@ -18,6 +18,32 @@ use std::time::{Duration, Instant};
 pub(crate) struct WebServiceState {
     pub(crate) owned_child: Arc<Mutex<Option<std::process::Child>>>,
     pub(crate) shutting_down: Arc<AtomicBool>,
+    pub(crate) startup_failure: Arc<Mutex<Option<String>>>,
+}
+
+impl WebServiceState {
+    pub(crate) fn record_startup_failure(&self, failure: Option<String>) {
+        if let Ok(mut slot) = self.startup_failure.lock() {
+            *slot = failure;
+        }
+    }
+
+    pub(crate) fn startup_failure(&self) -> Option<String> {
+        self.startup_failure
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+}
+
+/// C-06: auto-install and service-sync child processes receive only the allowlisted desktop
+/// service environment (stripping `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `RUBYOPT`, `PERL5OPT`,
+/// credentials, and relative `PATH` entries).
+fn scrubbed_cli_command(program: &Path, home: &Path) -> Command {
+    let mut command = Command::new(program);
+    set_service_environment(&mut command, std::collections::BTreeMap::new())
+        .env("MOLIS_WORK_HOME", home);
+    command
 }
 
 /// Match the resident Host's first-ready budget (mcp-web-startup.ts). Cold starts
@@ -424,7 +450,7 @@ fn install_program(
         || "absent".to_owned(),
         |i| format!("{}@{}", i.version, i.content_digest.unwrap_or_default()),
     );
-    let output = Command::new(&node)
+    let output = scrubbed_cli_command(&node, home)
         .arg(&installer)
         .arg("install")
         .arg("--home")
@@ -510,7 +536,7 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
     }
     // Only refresh/restart a LaunchAgent that already exists and belongs to this Home.
     // Never silently install and bootstrap a KeepAlive LaunchAgent when service is "absent".
-    let Ok(status_output) = Command::new(&cli)
+    let Ok(status_output) = scrubbed_cli_command(&cli, home)
         .args(["service", "status", "--home"])
         .arg(home)
         .arg("--json")
@@ -529,7 +555,7 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
     if !should_sync_managed_service(&detection) {
         return false;
     }
-    let Ok(output) = Command::new(&cli)
+    let Ok(output) = scrubbed_cli_command(&cli, home)
         .args(["service", "install", "--home"])
         .arg(home)
         .args(["--confirm", "--json"])
@@ -543,7 +569,7 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
         return false;
     }
     if service_command_status(&output.stdout).as_deref() == Some("unchanged") {
-        return Command::new(&cli)
+        return scrubbed_cli_command(&cli, home)
             .args(["service", "restart", "--home"])
             .arg(home)
             .stdin(Stdio::null())
@@ -1730,5 +1756,63 @@ mod shutdown_tests {
             elapsed >= Duration::from_millis(180),
             "SIGKILL must not fire before the graceful budget ({elapsed:?})"
         );
+    }
+
+    #[test]
+    fn p1_27_c06_auto_install_and_sync_cli_commands_scrub_dangerous_env_vars() {
+        let home = Path::new("/tmp/molis-c06-cli-home");
+        // Set non-shared probe names simulating injected startup/secret env vars on the parent process.
+        std::env::set_var("RUBYOPT", "-r/tmp/p1_27_evil.rb");
+        std::env::set_var("PERL5OPT", "-Mp1_27_evil");
+        std::env::set_var("NODE_OPTIONS", "--require=/tmp/p1_27_evil.js");
+        std::env::set_var("LD_PRELOAD", "/tmp/p1_27_evil.so");
+        std::env::set_var("MW_P1_27_CLI_SECRET", "top-secret");
+
+        let output = super::scrubbed_cli_command(Path::new("/usr/bin/env"), home)
+            .output()
+            .expect("env subprocess succeeds");
+
+        for name in [
+            "RUBYOPT",
+            "PERL5OPT",
+            "NODE_OPTIONS",
+            "LD_PRELOAD",
+            "MW_P1_27_CLI_SECRET",
+        ] {
+            std::env::remove_var(name);
+        }
+
+        assert!(output.status.success());
+        let seen: std::collections::BTreeMap<String, String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        assert_eq!(
+            seen.get("MOLIS_WORK_HOME").map(String::as_str),
+            Some("/tmp/molis-c06-cli-home")
+        );
+        for forbidden in [
+            "RUBYOPT",
+            "PERL5OPT",
+            "NODE_OPTIONS",
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "MW_P1_27_CLI_SECRET",
+        ] {
+            assert!(
+                !seen.contains_key(forbidden),
+                "scrubbed_cli_command must drop {forbidden}"
+            );
+        }
+        if let Some(path_value) = seen.get("PATH") {
+            for segment in path_value.split(':') {
+                assert!(
+                    segment.starts_with('/'),
+                    "scrubbed PATH must contain only absolute entries, got {segment:?}"
+                );
+            }
+        }
     }
 }

@@ -114,6 +114,13 @@ test("BLIND-11 policy wire format belongs to a space, ignores unknown fields and
   const selection = { plugin_uuid: "760f271d-1119-4e07-ad4c-bf38070f77d8", collection_id: "drafts"};
   const policy = { spaceId: "space_a", revision: 2, selections: [selection] };
   assert.deepEqual(parseSpaceSyncPolicy(policy, "space_a"), policy);
+  const selections = Array.from({ length: 1000 }, (_, i) => ({ ...selection, collection_id: String(i) }));
+  selections.push({ ...selection, collection_id: "集".repeat(167) });
+  const many = { ...policy, selections };
+  assert.deepEqual(parseSpaceSyncPolicy(many, "space_a"), many);
+  assert.throws(() => parseSpaceSyncPolicy({ ...many, selections: [...selections, selections[1000]] }, "space_a"), hasCode("sync.invalid"));
+  const escaped = { ...selection, collection_id: "\\".repeat(1250) };
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [escaped] }, "space_a"), hasCode("sync.invalid"));
   assert.throws(() => parseSpaceSyncPolicy(policy, "space_b"), hasCode("sync.scope"));
   // BLIND-11 (Postel): known fields are read and any other field is ignored, so it never names a different collection.
   assert.deepEqual(parseSpaceSyncPolicy({ ...policy, userId: "alice", selections: [{ ...selection, schema_version: 8, future: {} }] }, "space_a"), policy);

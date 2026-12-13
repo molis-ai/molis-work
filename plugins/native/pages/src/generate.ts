@@ -8,10 +8,32 @@ import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/
 import type { PagesStores } from "./store.js";
 import { pagesErrors } from "./error.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
+import { MAX_BODY_CHARS, pagesBodyChars } from "./document.js";
 import { pagesNodeJSON } from "./schema.js";
 
 /** One of the appendix's words in the asker's language; where no language is in scope, the key, which names it in every language. */
 const appendixWord = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
+
+function appendix(record: PagesGenerationRecord) {
+  const paragraph = (text: string) => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] });
+  const heading = (level: number, text: string) => ({ type: "heading", attrs: { level }, content: [{ type: "text", text }] });
+  const link = (key: string, href: string) => ({ type: "paragraph", content: [
+    { type: "text", text: appendixWord(key), marks: [{ type: "link", attrs: { href } }] },
+  ] });
+  return [{ type: "horizontal_rule" }, heading(2, appendixWord("pages.generate.appendix.heading")),
+    paragraph(appendixWord("pages.generate.appendix.lead")), ...record.inputs.flatMap((item, index) => {
+      const page = item.entry_plugin_uuid === PAGES_PLUGIN_ID;
+      const back = objectLink(record.project_id, { surface: item.entry_plugin_uuid, id: item.entry_id });
+      return [
+        heading(3, appendixWord("pages.generate.appendix.material", { index: index + 1, title: item.title })),
+        paragraph(appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })),
+        ...(item.provenance.some(ref => ref.truncated === true) ? [paragraph(appendixWord("pages.generate.appendix.excerpt"))] : []),
+        ...(item.url && /^https?:\/\//u.test(item.url) ? [link("pages.generate.appendix.open-package", item.url)] : []),
+        link(page ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox", back),
+        paragraph(item.body),
+      ];
+    })];
+}
 
 function isConfigurationChanged(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "actions.configuration_changed";
@@ -24,6 +46,11 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   if (existing && existing.request_hash !== record.request_hash) throw pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成");
   if (existing?.status === "completed" && existing.document_id) return { document: stores.read(store => store.get(existing.document_id!)), replayed: true };
   signal?.throwIfAborted();
+  // Preflight the same serialized content that will be saved, including links, escapes and the smallest non-empty answer.
+  const materials = appendix(existing ?? record);
+  if (pagesBodyChars({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }, ...materials] }) > MAX_BODY_CHARS) {
+    throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
+  }
   const request = await stores.write(caller, store => store.beginGeneration(record));
   if (request.status === "completed" && request.document_id) return { document: stores.read(store => store.get(request.document_id!)), replayed: true };
   const releaseAttempt = () => { stores.read(store => store.releaseGenerationAttempt(request)); };
@@ -62,19 +89,10 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     const output = result.text.trim();
     // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
     if (!output) throw pagesErrors.invalid("模型返回的文稿是空的");
-    // The appendix after the model's text is Pages' own words, in the language of the person who asked; the materials' titles, labels and
-    // bodies are put in as they are (decision 91).
-    const appendix = request.inputs.map((item, index) => {
-      const link = item.url && /^https?:\/\//.test(item.url) ? `\n[${appendixWord("pages.generate.appendix.open-package")}](${item.url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
-      const back = objectLink(request.project_id, { surface: item.entry_plugin_uuid, id: item.entry_id });
-      const boundary = item.provenance.some(ref => ref.truncated === true) ? `\n${appendixWord("pages.generate.appendix.excerpt")}` : "";
-      return `### ${appendixWord("pages.generate.appendix.material", { index: index + 1, title: item.title })}\n${appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })}${boundary}${link}\n[${appendixWord(item.entry_plugin_uuid === PAGES_PLUGIN_ID ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox")}](${back})\n\n${item.body}`;
-    }).join("\n\n");
-    const markdown = `${output}\n\n---\n\n## ${appendixWord("pages.generate.appendix.heading")}\n\n${appendixWord("pages.generate.appendix.lead")}\n\n${appendix}`;
-    const blocks = blocksFromMarkdown(markdown);
-    body = { type: "doc", content: blocks
-      ? blocks.map(pagesNodeJSON)
-      : markdown.split(/\n\n+/).map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })) };
+    // Markdown is the model's format alone. Names, source labels and bodies are literal text nodes.
+    const generated = blocksFromMarkdown(output)?.map(pagesNodeJSON)
+      ?? output.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] }));
+    body = { type: "doc", content: [...generated, ...materials] };
   } catch (error) { return fail(error); }
   // A rejected guard must not be caught as a model/storage failure and retried as another write.
   await refusedEnds();

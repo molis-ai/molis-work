@@ -215,12 +215,26 @@ export async function inspectRelease(
   if (!nodeModulesState?.isDirectory() || nodeModulesState.isSymbolicLink()) return "repairable";
   if (usesBundledNode && (!states.at(-1)?.isFile() || (process.platform !== "win32" && !(states.at(-1)!.mode & 0o100)))) return "repairable";
   // Check the same dependency tree the installer copied, including nested versions.
+  async function present(source: string, installed: string): Promise<boolean> {
+    const copied = await lstatOrNull(installed);
+    if (!copied) return false;
+    if (!(await fs.stat(source)).isDirectory()) return copied.isFile();
+    if (!copied.isDirectory()) return false;
+    const [original, actual] = await Promise.all([fs.readdir(source, { withFileTypes: true }), fs.readdir(installed, { withFileTypes: true })]);
+    const byName = new Map(actual.map(item => [item.name, item]));
+    for (const item of original) {
+      if (item.isFile()) {
+        if (!byName.get(item.name)?.isFile()) return false;
+      } else if (!await present(path.join(source, item.name), path.join(installed, item.name))) return false;
+    }
+    return true;
+  }
   async function complete(root: string, packages: readonly RuntimeDependencyPackage[]): Promise<boolean> {
     for (const dependency of packages) {
       const target = path.join(root, "node_modules", ...dependency.name.split("/"));
       if (!(await lstatOrNull(target))?.isDirectory()) return false;
       for (const entry of await runtimeDependencyReleaseEntries(dependency.directory)) {
-        if (!await lstatOrNull(path.join(target, entry))) return false;
+        if (!await present(path.join(dependency.directory, entry), path.join(target, entry))) return false;
       }
       if (dependency.nests && !await complete(target, dependency.nests)) return false;
     }

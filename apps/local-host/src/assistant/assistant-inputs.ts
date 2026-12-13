@@ -1,4 +1,5 @@
-import { CONTINUATION_RESUME, PARKED_ANSWER, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { roundMaterialId } from "./assistant-method-materials.js";
+import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -39,6 +40,8 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
 }
 
 export interface SendIntent { schedule_label?: string; resume_wait?: true; reask?: true;
+  /** Host-only, from the same scoped read as the supplied role bodies. */
+  roles?: readonly PromptMaterial[];
   event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
   id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
@@ -182,13 +185,13 @@ export class AssistantInputs {
     const derived = intent.byHost || !original || attached || !!event;
     const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
     const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
-    const payload = this.compose(event ? "" : text, materials, context, intent.bindings, event?.event, key.key);
+    const payload = this.compose(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
     const [first, ...rest] = instructions;
     const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
     const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
       ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
       ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
-      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories));
+      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use)));
     // A round that ended as the words arrived does not take them; they wait in its session for the next round.
     return receipt?.delivered === "queued" ? "queued" : "steered";
   }
@@ -197,12 +200,38 @@ export class AssistantInputs {
    * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 91): the
    * runtime keeps a supplement as it is, it does not cut it to a material's size.
    */
-  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, bindings?: string,
-    event?: NonNullable<ReturnType<typeof inputEvent>>["event"], key?: string): MaterialText {
+  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
+    { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"]; key?: string;
+      roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
     if (!context?.selection && !materials.length && !bindings && !event) return { text };
     const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
     const evidence = supplementMaterial(data, key);
-    return text ? joinMaterialText(text, "\n\n", evidence) : evidence;
+    const task = text ? joinMaterialText(text, "\n\n", evidence) : evidence;
+    if (!roles?.length) return task;
+
+    // The fenced line ends in the material array. Only Host-selected roles contribute spans. An identical quote
+    // elsewhere (including in the person's original or another attachment) must not select a page for this role.
+    const offset = task.material_notice_offsets![0]!;
+    const line = task.text.indexOf("\n", offset + MATERIALS_NOTICE.body.length + 1) + 1;
+    let at = line + JSON.stringify({ ...data, materials: [] }).length - 2;
+    const selected = new Map(roles.map(item => [item.material_id, item]));
+    const spans: TaskPromptDelivery["spans"][number][] = [];
+    for (const [index, entry] of data.materials.entries()) {
+      const size = JSON.stringify(entry).length;
+      const material = materials[index]!;
+      if (material.method?.kind === "role") {
+        const mark = selected.get(roundMaterialId("role", material.material_id));
+        if (!mark || !material.text) throw assistantErrors.invalid("角色资料已变化，请重新选择");
+        const { start, end, use } = mark;
+        const original = material.text;
+        // sentMaterial keeps text last. Measure the extra escaping inside the outer JSON string.
+        const head = JSON.stringify({ ...entry, text: original.slice(0, start) }).length - 2;
+        const tail = JSON.stringify(original.slice(end)).length;
+        spans.push({ start: at + head, end: at + size - tail, use });
+      }
+      at += size + 1;
+    }
+    return { ...task, delivery: { text: task.text, offset, spans } };
   }
 }
 

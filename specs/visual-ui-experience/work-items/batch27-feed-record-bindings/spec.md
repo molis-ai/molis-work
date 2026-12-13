@@ -10,32 +10,14 @@
 
 允许路径为本 spec、[Feed 夹具](../../../../tests/fixtures/feed-library.ts)、[集成 Home 夹具](../../../../tests/fixtures/integration-home.ts)，以及下列测试。
 
-- [Feed 同步授权](../../../../tests/feed-sync-authority.test.ts)、[Feed 连接器](../../../../tests/feed-connectors.test.ts)、[Feed 并发](../../../../tests/feed-sync-concurrency.test.ts)、[目录连接器信任](../../../../tests/catalog-trust-boundaries.test.ts)、[连接器设置](../../../../tests/connectors-settings-behaviors.test.ts)、[账号 live](../../../../tests/live-feed-accounts.e2e.test.ts)。
+- [Feed 同步授权](../../../../tests/feed-sync-authority.test.ts)、[Feed 连接器](../../../../tests/feed-connectors.test.ts)、[Feed 并发](../../../../tests/feed-sync-concurrency.test.ts)、[目录连接器信任](../../../../tests/catalog-trust-boundaries.test.ts)、[连接器设置](../../../../tests/connectors-settings-behaviors.test.ts)。
 - [Feed 与 Inbox 生命周期](../../../../tests/feed-inbox-lifecycle.test.ts)、[研究来源授权](../../../../tests/feed-research-authority.test.ts)、[Inbox 自动场景](../../../../tests/inbox-automatic-scenes.test.ts)。
 
 账号来源由连接 owner 按测试安装、Feed 插件、项目、槽和记录取当前连接。槽用 `integrationKeyOf` 取得的服务，记录用 `source_id`。夹具经 `pluginBindingScope` 与 `withConnectorConnections` 安排绑定、读当前状态和修订。账号只有连接器取得的引用进 Integration，Feed 来源不保存账号 id、凭据引用或令牌。直驱 Listener 的测试继续使用原有 Feed、Listener 与 Signal；provider 替身可替换外部响应，账号仍须绑定。公开 RSS、研究来源等继续走它们自己的测试路径。删掉来源服务和调度器的空转 Home 参数，账号同步夹具则显式接收隔离 Home。复制或伪造旧敏感字段来验证拒绝及过滤的安全样例保留。
 
-手动 live 测试需要同时设置 `MOLIS_WORK_LIVE_ACCOUNTS=1` 和 `MOLIS_WORK_LIVE_FEED_HOME`。后者指向按约定新建并用文件密钥后端准备的临时 Home，分别使用 GitHub、Gmail 的现行 OAuth 入口连接专用测试账号。准备进程退出后再运行。测试确认路径和密钥后端，在对应服务中选唯一可用的 OAuth 连接。来源与项目库随本次运行生成，测试结束释放自己的绑定。操作者回收准备的 Home。普通测试用公开 OAuth 登记入口和合成 HTTP 响应准备账号，复用同一选择、绑定和读取路径。
+### 双账号验证现状
 
-### 手动账号验证
-
-在已整体构建的工作树，用终端启动一次隔离的准备进程。
-
-```sh
-molis_live_feed_home=$(mktemp -d /tmp/molis-live-feed-home-XXXXXXXX)
-MOLIS_WORK_SECRET_BACKEND=file MOLIS_WORK_ENCRYPTION_KEY='' \
-  node dist/web/server.js --home "$molis_live_feed_home" --port 0
-```
-
-打开准备进程打印的回环地址，按现行连接设置为 GitHub 和 Gmail 各准备一个专用 OAuth 测试账号。注册自定义 OAuth 应用时使用连接设置显示的回调地址，GitHub 也可用现行设备授权。连接就绪后停止准备进程，在同一终端运行测试。内置 provider 在临时 Home 内仍可按正常 OAuth 规则续期，Feed 的上游读取只发 GET。
-
-```sh
-node scripts/machine-slot.mjs run browser --label 'Feed live OAuth verification' -- \
-  env MOLIS_WORK_LIVE_ACCOUNTS=1 MOLIS_WORK_LIVE_FEED_HOME="$molis_live_feed_home" \
-  node scripts/run-tests.mjs --jobs 1 tests/live-feed-accounts.e2e.test.ts
-```
-
-退出后由准备者删除这次创建的临时目录。两条真实账号用例分别以 `completed` 为成功，普通运行的两条跳过不计证据。
+原来的双账号浏览器用例已删除。当前可在隔离环境运行 `node scripts/run-tests.mjs tests/feed-connectors.test.ts`，检查临时 Home 限制、按记录取连接和合成响应，不需要准备 OAuth 账号。早期离线结果仅作历史证据。真实 GitHub 和 Gmail 双账号读回尚未核实，需要有效的账号验证入口和单独的实账号授权。
 
 ## 开工前检查
 
@@ -62,7 +44,7 @@ node scripts/machine-slot.mjs run browser --label 'Feed live OAuth verification'
 1. **BFR-01** 账号来源经 Connector owner 的按记录绑定取当前账号。供给 provider 的记录与连接正确，来源不写账号标识或凭据。无绑定或其他记录的绑定不会触发 provider。
 2. **BFR-02** 保留原 Listener、Signal、Feed、游标、Inbox、记录和重放断言。撤权、断连、暂停、取消、上游失败，以及在途只改变绑定而旧账号仍有效时，原同步不能提交结果或失败记录。允许后续授权的同步恢复一次。
 3. **BFR-03** [人工] 去掉无效 Home 参数，所有必要调用方迁移。逐条核查 `git grep connection_id -- tests/` 的来源配置读写。安全拒绝样本及真实连接、绑定合同字段仍有效。
-4. **BFR-04** 账号 live 只在双重显式设置并通过临时目录检查后运行。离线以 GitHub、Gmail 的真实 OAuth 登记和内置拉取路径连接合成响应，确认请求只读、来源结果成功、用例绑定已释放。覆盖 `/tmp` 与规范路径、普通 Home 及符号链接拒绝。真实账号的 live 结果分开记录。
+4. **BFR-04** 历史验收将实账号读回单列。离线以 GitHub、Gmail 的真实 OAuth 登记和内置拉取路径连接合成响应，确认请求只读、来源结果成功、用例绑定已释放。覆盖 `/tmp` 与规范路径、普通 Home 及符号链接拒绝。真实账号的 live 结果分开记录。
 5. **BFR-05** [人工] 本片在公共槽内整体构建、运行所改的定向测试，再对照 `origin/main` 跑健康门禁和 `git diff --check`。既有夹具消费者、包 README 必跑用例及 Full 由整批验证。
 
 ## 子分支证据

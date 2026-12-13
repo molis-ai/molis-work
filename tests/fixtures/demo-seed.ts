@@ -117,8 +117,8 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
     const project = molisWorkHostProjectReference({ projectId, databasePath });
     const caller = { ...await host.localPersonContext(project), actor_id: DEMO_ACTOR };
     const client = host.actionClient(project);
-    const existing = await client.invoke(caller, { capability_id: "goals.list" }, {}) as { items?: Array<{ goal_id?: string }> };
-    if (!existing.items?.some(goal => goal.goal_id === "V1")) {
+    const existing = await client.invoke(caller, { capability_id: "goals.list" }, {}) as { goals: Array<{ goal_id: string }> };
+    if (!existing.goals.some(goal => goal.goal_id === "V1")) {
       const act: GoalsDemoAct = <Result>(capability: string, _version: number, input: unknown) =>
         client.invoke(caller, { capability_id: capability }, input) as Promise<Result>;
       const result = await seedGoalsDemo({

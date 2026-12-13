@@ -17,7 +17,7 @@ const ref = (id: string) => ({ skill_id: id });
 export function skillLineSection(say: Say): string {
   const review = say("workbench.catalog-skill-packs.write-the-weekly-review"), notes = say("workbench.catalog-skill-selection.meeting-notes");
   const line = (picks: Parameters<typeof renderSkillLine>[0]["picks"]) => renderSkillLine({ picks, round: "specimen", words: words(say) });
-  return section("skill-line", say("workbench.catalog-skill-selection.skill-line"), `<div class="mw-catalog__specimens">
+  return section("skill-line", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-selection.one-picked-by-ai"), line([{ ref: ref("review"), name: review, picked: "auto" }]))}
     ${specimen(say("workbench.catalog-skill-selection.named-and-picked"), line([{ ref: ref("notes"), name: notes, picked: "named" }, { ref: ref("review"), name: review, picked: "auto" }]))}
     ${specimen(say("workbench.catalog-skill-selection.none-used"), line([]))}
@@ -37,7 +37,7 @@ export function skillWhySection(say: Say): string {
   const empty = renderSkillWhy({ groups: [{ label: say("workbench.skill-picks.others"), actions: [], empty: say("workbench.skill-picks.no-others") }] });
   // The same panel drawn a second time on the board names its own items (UIC-04: no described item's id twice on a page).
   const failed = why.replaceAll('"skill-why-', '"skill-why-failed-') + `<div class="mw-alert" role="alert"><p>${say("workbench.skill-picks.failed")}</p><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm">${say("common.control.retry")}</button></div>`;
-  return section("skill-why", say("workbench.catalog-skill-selection.skill-why"), `<div class="mw-catalog__specimens">
+  return section("skill-why", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-selection.why-and-what-to-do"), panel(why))}
     ${specimen(say("workbench.catalog-skill-selection.use-another"), panel(others))}
     ${specimen(say("workbench.catalog-skill-selection.no-other"), panel(empty))}

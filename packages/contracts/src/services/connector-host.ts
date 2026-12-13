@@ -13,7 +13,8 @@ export const CONNECTOR_PROVIDER_ID = "system.connectors";
 export interface ConnectorRawEvent {
   raw_event_id: string;
   provider_dedupe_id: string;
-  occurred_at: string;
+  /** Provider event time. A poll without source time still has an observation timestamp. */
+  occurred_at: string | null;
   observed_at: string;
   payload: Record<string, unknown>;
   /** Only set at a safe provider checkpoint; Listener advances it after Signal acceptance. */

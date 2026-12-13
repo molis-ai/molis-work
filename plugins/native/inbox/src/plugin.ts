@@ -34,23 +34,21 @@ const FEED = {
 } as const satisfies Record<string, ActionReference>;
 
 type DocumentGeneratorRefs = Record<DocumentGenerationRole, ActionReference>;
-
-/** Discover a single document-generation role (e.g. `generations.list`, which does not require write/model permissions). */
-async function discoverDocumentGeneratorRole(discover: () => Promise<readonly ActionView[]>, wanted: DocumentGenerationRole): Promise<ActionReference> {
-  let unavailable: ActionView | undefined;
-  for (const view of await discover()) {
-    if (documentGenerationRoleOf(view.action) !== wanted) continue;
-    if (view.availability.available) return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-    unavailable ??= view;
+/** A results-only caller can still read a provider when it cannot generate documents. */
+async function documentListReference(discover: () => Promise<readonly ActionView[]>): Promise<ActionReference> {
+  const views = await discover();
+  try { return discoverDocumentGenerator(views)["generations.list"]; }
+  catch (error) {
+    const list = views.find(view => documentGenerationRoleOf(view.action) === "generations.list" && view.availability.available);
+    if (!list) throw error;
+    return { capability_id: list.capability_id, provider_id: list.provider.provider_id };
   }
-  if (unavailable && !unavailable.availability.available) throw new ActionError(unavailable.availability.code, unavailable.availability.reason);
-  throw new ActionError("actions.connection_required", "当前项目没有可用的文稿生成插件");
 }
 
-/** Discover the project's full document-generation provider by typed role protocol (Audit #10). */
-async function discoverDocumentGenerator(discover: () => Promise<readonly ActionView[]>, activeRole: DocumentGenerationRole): Promise<DocumentGeneratorRefs> {
+/** Select the whole document protocol once for a request, including its replay and failure receipts. */
+function discoverDocumentGenerator(views: readonly ActionView[]): DocumentGeneratorRefs {
   const byProvider = new Map<string, Partial<Record<DocumentGenerationRole, ActionView>>>();
-  for (const view of await discover()) {
+  for (const view of views) {
     const role = documentGenerationRoleOf(view.action);
     if (!role) continue;
     const group = byProvider.get(view.provider.provider_id) ?? {};
@@ -60,14 +58,14 @@ async function discoverDocumentGenerator(discover: () => Promise<readonly Action
   let unavailable: ActionView | undefined;
   for (const group of byProvider.values()) {
     if (!DOCUMENT_GENERATION_ROLES.every(role => group[role])) continue;
-    const active = group[activeRole]!;
-    if (active.availability.available) {
+    const blocked = DOCUMENT_GENERATION_ROLES.map(role => group[role]!).find(view => !view.availability.available);
+    if (!blocked) {
       return Object.fromEntries(DOCUMENT_GENERATION_ROLES.map(role => [role, {
         capability_id: group[role]!.capability_id,
         provider_id: group[role]!.provider.provider_id,
       }])) as DocumentGeneratorRefs;
     }
-    unavailable ??= active;
+    unavailable ??= blocked;
   }
   if (unavailable && !unavailable.availability.available) throw new ActionError(unavailable.availability.code, unavailable.availability.reason);
   throw new ActionError("actions.connection_required", "当前项目没有可用的文稿生成插件");
@@ -100,10 +98,7 @@ export function createInboxPlugin(): PluginDefinition {
     const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
     const listEntries = ({ cursor, page_size = INBOX_PAGE_SIZE }: PageRequest) => {
       const page = attention.listWaiting({ cursor, page_size });
-      // Attention gives a continuation for every full page, including an exactly full last one.
-      const next = page.next_cursor;
-      const hasMore = next !== null && attention.listWaiting({ cursor: next, page_size: 1 }).items.length > 0;
-      return { items: page.items.map(recordOf), next_cursor: hasMore ? next : null };
+      return { items: page.items.map(recordOf), next_cursor: page.next_cursor, ...(page.unavailable?.length && { partial: true }) };
     };
     const waitingEntries = () => {
       const items: InboxActionEntry[] = [];
@@ -155,8 +150,8 @@ export function createInboxPlugin(): PluginDefinition {
         },
       },
       judgmentActions: () => directory.discover(),
-      entry: entryKey => { const entry = entryOf(entryKey), { revision, status, reason, detail, subject_type, subject_id } = entry; return { entry_key: attentionEntryKey(entry), revision, status, reason, detail, subject_type, subject_id }; },
-      entries: () => waitingEntries().map(({ entry_key, revision, status, reason, detail, subject_type, subject_id }) => ({ entry_key, revision, status, reason, detail, subject_type, subject_id })),
+      entry: entryKey => { const entry = entryOf(entryKey), { owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id } = entry; return { entry_key: attentionEntryKey(entry), owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id }; },
+      entries: () => waitingEntries().map(({ entry_key, owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id }) => ({ entry_key, owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id })),
       content: itemId => ask<InboxFeedContent>(FEED.content, { item_id: itemId }),
       recordEvent: async (caller, judgment) => {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.
@@ -179,48 +174,53 @@ export function createInboxPlugin(): PluginDefinition {
       }
       return { items, sources };
     };
-    const docGen = (role: DocumentGenerationRole) => discoverDocumentGenerator(() => directory.discover(), role);
-    const pages = createInboxPagesHandlers({
-      resultsChanged: keys => invalidate(["self"], keys),
-      generation: async requestId => (await ask<{ record: InboxPagesGeneration | null }>((await docGen("generations.get"))["generations.get"], { request_id: requestId })).record,
-      generations: async () => {
-        // The provider pages its records; Inbox's results read every page under the same role reference.
-        const list = await discoverDocumentGeneratorRole(() => directory.discover(), "generations.list");
-        const records: InboxPagesGeneration[] = [];
-        let cursor: string | null = null;
-        do {
-          const page: Page<InboxPagesGeneration> = await ask<Page<InboxPagesGeneration>>(list, { cursor });
-          records.push(...page.items);
-          cursor = page.next_cursor;
-        } while (cursor !== null);
-        return records;
-      },
-      readDocument: async id => (await ask<{ document: InboxPagesDocument }>((await docGen("document.get"))["document.get"], { id })).document,
-      generate: async input => ask((await docGen("generate")).generate, { ...input, inputs: [...input.inputs] }),
-      generateReference: async () => (await docGen("generate")).generate,
-      readMaterial: async (entryKey, caller): Promise<InboxPagesInputSnapshot> => {
-        await caller.validate_permissions?.(["inbox:read"]);
-        caller.signal?.throwIfAborted();
-        const entry = entryOf(entryKey);
-        if (entry.subject_type !== "feed_item") throw inboxErrors.invalid("只支持整理有原始内容的 Feed 材料");
-        if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "事项已不在待处理列表中");
-        const material = await ask<{ item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }>(FEED.material, { item_id: entry.subject_id });
-        if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
-        caller.signal?.throwIfAborted();
-        // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
-        return { entry_plugin_uuid: inboxManifest.plugin_uuid, entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
-          source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
-      },
-      recheckSource: async (entryKey, caller) => {
-        await caller.validate_permissions?.(["inbox:read"]);
-        caller.signal?.throwIfAborted();
-        await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entryOf(entryKey).subject_id);
-        caller.signal?.throwIfAborted();
-      },
-    });
+    const pagesForRequest = () => {
+      let selected: Promise<DocumentGeneratorRefs> | undefined;
+      const docGen = () => selected ??= directory.discover().then(discoverDocumentGenerator);
+      return createInboxPagesHandlers({
+        resultsChanged: keys => invalidate(["self"], keys),
+        generation: async requestId => (await ask<{ record: InboxPagesGeneration | null }>((await docGen())["generations.get"], { request_id: requestId })).record,
+        generations: async () => {
+          // The provider pages its records; Inbox's results read every page under the same role reference.
+          const list = await documentListReference(() => directory.discover());
+          const records: InboxPagesGeneration[] = [];
+          let cursor: string | null = null;
+          do {
+            const page: Page<InboxPagesGeneration> = await ask<Page<InboxPagesGeneration>>(list, { cursor });
+            records.push(...page.items);
+            cursor = page.next_cursor;
+          } while (cursor !== null);
+          return records;
+        },
+        readDocument: async id => (await ask<{ document: InboxPagesDocument }>((await docGen())["document.get"], { id })).document,
+        generate: async input => ask((await docGen()).generate, { ...input, inputs: [...input.inputs] }),
+        generateReference: async () => (await docGen()).generate,
+        readMaterial: async (entryKey, caller): Promise<InboxPagesInputSnapshot> => {
+          await caller.validate_permissions?.(["inbox:read"]);
+          caller.signal?.throwIfAborted();
+          const entry = entryOf(entryKey);
+          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("只支持整理有原始内容的 Feed 材料");
+          if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "事项已不在待处理列表中");
+          const material = await ask<{ item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }>(FEED.material, { item_id: entry.subject_id });
+          if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
+          caller.signal?.throwIfAborted();
+          // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
+          return { entry_plugin_uuid: inboxManifest.plugin_uuid, entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
+            source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
+        },
+        recheckSource: async (entryKey, caller) => {
+          await caller.validate_permissions?.(["inbox:read"]);
+          caller.signal?.throwIfAborted();
+          const entry = entryOf(entryKey);
+          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("只支持整理有原始内容的 Feed 材料");
+          await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entry.subject_id);
+          caller.signal?.throwIfAborted();
+        },
+      });
+    };
     const content: InboxContentPorts = {
       entries: waitingEntries, entry: entryOf, briefs,
-      readSubject: async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context,
+      readSubject: async (subject, caller, owner) => (await resolveActionSubject(subjects, caller, subject, undefined, owner ? { plugin_id: owner } : undefined)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
       admit: async (itemId, caller) => {
@@ -246,7 +246,10 @@ export function createInboxPlugin(): PluginDefinition {
         return saved;
       },
     };
-    const actions = [...createInboxActionHandlers({ ...sceneRuntime.ports, ...pages,
+    const actions = [...createInboxActionHandlers({ ...sceneRuntime.ports,
+      preparePages: (input, caller) => pagesForRequest().preparePages(input, caller),
+      generatePages: (input, caller) => pagesForRequest().generatePages(input, caller),
+      pagesResults: caller => pagesForRequest().pagesResults(caller),
       listEntries,
       entry: key => {
         try { return recordOf(entryOf(key)); }
@@ -258,13 +261,13 @@ export function createInboxPlugin(): PluginDefinition {
         const directoryOnce = () => (discovered ??= subjects.discover(caller));
         return readInboxStageSubjects(entries, { briefs: ids => briefs(caller, ids),
           feedAvailability: () => own.availability(FEED.briefs),
-          subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce())).context,
+          subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce(), { plugin_id: entry.owner_plugin_uuid })).context,
         });
       },
       setStatus: async (entryKey, status, caller, seenRevision) => {
         const entry = entryOf(entryKey);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
-        if ((status === "open" || status === "in_progress") && entry.subject_type === "feed_item") {
+        if ((status === "open" || status === "in_progress") && entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") {
           const admission = await ask<{ admissible: boolean }>(FEED.admission, { item_id: entry.subject_id })
             .catch(error => { if (feedMissing(error)) throw inboxErrors.invalid("Feed 未启用，无法确认这条消息能否重新打开"); throw error; });
           if (!admission.admissible) throw inboxErrors.invalid("请先恢复这条已忽略的 Feed 消息");

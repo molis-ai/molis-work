@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { fencedMaterialText, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, type OwnedPrompt, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 
@@ -11,20 +11,22 @@ const mark = Symbol("Host supplement");
 /** Only the Host holds this mark. JSON sent through actions cannot name instructions or authorize manual Skills. */
 export interface SupplementContext {
   readonly clauses: readonly SupplementClause[];
+  /** Selected, editable role bodies frozen with this complete supplement, independent of later edits. */
+  readonly roles?: readonly PromptUse[];
   readonly named: readonly SkillSelection[];
   readonly categories: readonly string[];
 }
 type Marked = AgentInputSend & { [mark]?: SupplementContext };
 
 export function hostSupplement(input: AgentInputSend, prompts: readonly OwnedPrompt[], named: readonly SkillSelection[] = [],
-  categories?: ReadonlySet<string>): AgentInputSend {
-  if (!prompts.length && !named.length && !categories?.size) return input;
+  categories?: ReadonlySet<string>, roles?: readonly PromptUse[]): AgentInputSend {
+  if (!prompts.length && !named.length && !categories?.size && !roles?.length) return input;
   const clauses = prompts.map(({ owner_id, prompt_id, body, class: kind }): SupplementClause => {
     if (kind !== "internal") throw agentErrors.capability_unavailable("补充材料只能引用已登记的内部指令");
     return { owner_id, prompt_id, class: kind, hash: promptHash(body) };
   });
   const marked: Marked = { ...input, key: input.key ?? `host.${randomUUID()}`, source: "host",
-    [mark]: { clauses, named: structuredClone(named), categories: [...(categories ?? [])] } };
+    [mark]: { clauses, ...(roles?.length ? { roles: structuredClone(roles) } : {}), named: structuredClone(named), categories: [...(categories ?? [])] } };
   return marked;
 }
 

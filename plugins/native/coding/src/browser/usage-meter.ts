@@ -1,16 +1,7 @@
+import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
-
-interface TokenCounts { readonly input: number; readonly output: number; readonly cached_input?: number }
-
-interface UsageTotal {
-  readonly rounds: number;
-  readonly tokens: TokenCounts;
-  readonly digests?: { readonly calls: number; readonly tokens: TokenCounts };
-  readonly cost_usd?: number;
-  readonly uncertain_rounds?: number;
-}
 
 /** What the session read says about spending (src/usage.ts, routes-sessions.ts write it). */
 export interface UsageData {
@@ -109,9 +100,14 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
   const usage = section(panel, uiText.text("coding.meter.usage")), list = el("dl");
   const row = (key: string, value: string) => list.append(el("dt", "", key), el("dd", "", value));
   row(uiText.text("coding.meter.rounds"), n(total.rounds));
-  row(uiText.text("coding.usage-line.input"), n(total.tokens.input) + " tokens");
-  row(uiText.text("coding.usage-line.output"), n(total.tokens.output) + " tokens");
-  if (total.tokens.cached_input !== undefined) row(uiText.text("coding.usage-line.cached_input"), n(total.tokens.cached_input) + " tokens");
+  const labels = { input: "coding.usage-line.input", output: "coding.usage-line.output", cached_input: "coding.usage-line.cached_input" };
+  const qualifiers = { partial: "coding.usage-line.partial", estimated: "coding.usage-line.estimated", "partial-estimated": "coding.usage-line.partial-estimated" };
+  for (const key of ["input", "output", "cached_input"] as const) {
+    const source = total.coverage[key], value = total.tokens[key];
+    const amount = source === "unknown" || value === undefined ? uiText.text("coding.usage-line.unknown", { label: "" }).trim()
+      : n(value) + " tokens" + (source === "reported" ? "" : uiText.text(qualifiers[source]));
+    row(uiText.text(labels[key]), amount);
+  }
   if (total.digests) row(uiText.text("coding.meter.digests"), uiText.text("coding.meter.digests-value", { calls: total.digests.calls, tokens: n(total.digests.tokens.input + total.digests.tokens.output) }));
   row(uiText.text("coding.usage-line.cost_usd"), total.cost_usd !== undefined ? "$" + total.cost_usd.toFixed(4) : uiText.text("coding.meter.cost-unknown"));
   usage.append(list);
@@ -125,7 +121,7 @@ function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, d
   const budget = data.budget, spent = spentOf(data);
   const limit = section(panel, uiText.text("coding.meter.budget")), form = el("form", "coding-meter-budget"), input = el("input", "mw-input"), save = el("button", "mw-btn mw-btn--secondary", uiText.text("coding.meter.save"));
   input.type = "number";
-  input.min = "0.1";
+  input.min = "0.0001";
   input.step = "any";
   input.inputMode = "decimal";
   input.placeholder = uiText.text("coding.meter.no-budget");
@@ -139,8 +135,8 @@ function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, d
     const value = input.value.trim();
     const parsed = value ? Number(value) : null;
     const tokens = parsed !== null ? Math.round(parsed * 1e4) : null;
-    if (value && (parsed === null || !Number.isFinite(parsed) || tokens === null || !Number.isSafeInteger(tokens) || tokens < 1000 || tokens > 1e10)) {
-      status(uiText.text(parsed !== null && Number.isFinite(parsed) && tokens !== null && tokens < 1000 ? "coding.meter.budget-min" : "coding.server.budget-range"), true);
+    if (value && (parsed === null || !Number.isFinite(parsed) || tokens === null || !Number.isSafeInteger(tokens) || tokens < 1 || tokens / 1e4 !== parsed)) {
+      status(uiText.text("coding.server.budget-range"), true);
       return;
     }
     save.disabled = true;

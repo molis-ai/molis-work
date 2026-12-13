@@ -139,7 +139,7 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     state.controller?.abort();
     const controller = new AbortController();
     state.controller = controller;
-    const cached = force ? null : readCache(id);
+    const cached = readCache(id);
     if (cached && cached.html) { setBrief(cached.html, id); paintRow(cached.summary); }
     else show(fill('loading', { name: nameOf(id), id }), { animate: false });
     // Moving down the list asks the Host for nothing until the person stops on a project (it opens the project to read it).
@@ -157,10 +157,15 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
       if (!cached || cached.html !== result.html) setBrief(result.html, id, { animate: !cached });
     } catch (error) {
       if (controller.signal.aborted || state.selected !== id) return;
-      if (cached && cached.html) return;
       const node = fill('error', { name: nameOf(id), id });
       molisWorkRequest.show($('.mw-empty p',node),error,globalThis.t.text("workbench.chooser-client.project-didn-t-answer-time-can-still-open"));
-      show(node, { animate: false });
+      if (cached?.html) {
+        const hint = $('.mw-empty', node);
+        const when = new Date(cached.at).toLocaleString(locale());
+        $('p', hint).textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: when });
+        hint.setAttribute("role", "status");
+        detail.prepend(hint);
+      } else show(node, { animate: false });
     }
   };
 

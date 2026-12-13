@@ -84,7 +84,7 @@ export function compositionSection(say: CatalogSay): string {
     [say("workbench.catalog-board.cp.rule-flow"), say("workbench.catalog-board.cp.rule-flow-body")],
     [say("workbench.catalog-board.cp.rule-flat"), say("workbench.catalog-board.cp.rule-flat-body")],
   ] as const).map(([title, body]) => `<li><strong>${escapeHtml(title)}</strong><span>${escapeHtml(body)}</span></li>`).join("")}</ol>`;
-  return section("composition", escapeHtml(say("workbench.catalog-board.cp.title")), `<div class="mw-catalog__specimens">
+  return section("composition", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.cp.do-spec")), good)}
       ${specimen(escapeHtml(say("workbench.catalog-board.cp.dont-spec")), bad)}
       ${specimen(escapeHtml(say("workbench.catalog-board.cp.rules-spec")), rules)}
@@ -96,7 +96,7 @@ export function compositionLevelsSection(say: CatalogSay): string {
   const row = renderRails({ label: say("workbench.catalog-board.cp.lv-paper"), groups: [{ label: say("workbench.catalog-board.cp.g-next"), rows: [{ state: "idle", name: say("workbench.catalog-board.cp.r-review"), end: say("workbench.catalog-board.cp.d-11") }, { state: "idle", name: say("workbench.catalog-board.cp.r-faq"), end: say("workbench.catalog-board.cp.d-12") }] }] });
   const current = renderRails({ label: say("workbench.catalog-board.cp.lv-current"), groups: [{ label: say("workbench.catalog-board.cp.g-doing"), rows: [{ state: "running", name: say("workbench.catalog-board.cp.r-copy"), end: say("workbench.catalog-board.cp.d-9"), current: true }, { state: "waiting", name: say("workbench.catalog-board.cp.r-quote"), end: say("workbench.catalog-board.cp.d-10") }] }] });
   const level = (title: string, description: string, body: string) => `<div class="mw-comp-level"><p><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></p><div class="mw-comp-level__body">${body}</div></div>`;
-  return section("composition-levels", escapeHtml(say("workbench.catalog-board.cp.levels-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.levels-spec")), `<div class="mw-comp-levels">
+  return section("composition-levels", say, `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.levels-spec")), `<div class="mw-comp-levels">
       ${level(say("workbench.catalog-board.cp.lv-well"), say("workbench.catalog-board.cp.lv-well-body"), renderWell({ label: say("workbench.catalog-board.cp.set-text"), rows: [{ name: say("workbench.catalog-board.cp.set-font"), value: say("workbench.catalog-board.cp.v-skin") }, { name: say("workbench.catalog-board.cp.set-density"), value: say("workbench.catalog-board.cp.v-standard") }] }))}
       ${level(say("workbench.catalog-board.cp.lv-paper"), say("workbench.catalog-board.cp.lv-paper-body"), row)}
       ${level(say("workbench.catalog-board.cp.lv-current"), say("workbench.catalog-board.cp.lv-current-body"), current)}
@@ -110,13 +110,13 @@ export function compositionSettingsSection(say: CatalogSay): string {
   const page = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.set-title") })}<div class="mw-comp-settings">
       ${well(say("workbench.catalog-board.cp.set-text"), [[say("workbench.catalog-board.cp.set-font"), say("workbench.catalog-board.cp.v-skin")], [say("workbench.catalog-board.cp.set-mono"), "JetBrains Mono"], [say("workbench.catalog-board.cp.set-density"), say("workbench.catalog-board.cp.v-standard")]])}
       ${well(say("workbench.catalog-board.cp.set-display"), [[say("workbench.catalog-board.cp.set-theme"), say("workbench.catalog-board.cp.v-system")], [say("workbench.catalog-board.cp.set-lang"), say("workbench.catalog-board.cp.v-lang")]])}</div>`, "mw-comp-stage--narrow");
-  return section("composition-settings", escapeHtml(say("workbench.catalog-board.cp.wells-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.wells-spec")), page)}</div>`);
+  return section("composition-settings", say, `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.wells-spec")), page)}</div>`);
 }
 
 /** How to interpret the sample measurements. */
 export function compositionBudgetSection(say: CatalogSay): string {
   const rows = BUDGET_KEYS.map(key => `<tr><th scope="row">${escapeHtml(say(BUDGET_LABELS[key]))}</th><td>≤ ${COMPOSITION_BUDGET[key]}</td><td>${escapeHtml(say(BUDGET_REASONS[key]))}</td></tr>`).join("");
-  return section("composition-budget", escapeHtml(say("workbench.catalog-board.cp.budget-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.budget-spec")), `<table class="mw-comp-budget"><tbody>${rows}</tbody></table><p class="mw-comp-note">${escapeHtml(say("workbench.catalog-board.cp.budget-note"))}</p>`)}</div>`);
+  return section("composition-budget", say, `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.budget-spec")), `<table class="mw-comp-budget"><tbody>${rows}</tbody></table><p class="mw-comp-note">${escapeHtml(say("workbench.catalog-board.cp.budget-note"))}</p>`)}</div>`);
 }
 
 export const COMPOSITION_BOARD_STYLES = `

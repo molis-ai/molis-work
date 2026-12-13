@@ -66,7 +66,7 @@ function objectSchema(schema: ActionSchema | undefined): boolean { return schema
 function envelope(schema: ActionSchema, field: string, action: ActionReference): Record<string, unknown> {
   return { ...(schema.$schema ? { $schema: schema.$schema } : {}), type: "object", properties: {
     [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${field}`, ...actionSchemaForModel(schema) },
-  }, required: [field] };
+  }, required: [field], additionalProperties: false };
 }
 
 /**

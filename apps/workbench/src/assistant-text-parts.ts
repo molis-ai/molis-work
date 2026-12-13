@@ -63,7 +63,9 @@ export function assistantInlineHtml(text: string, ports: AssistantTextPorts): st
     else if (token.startsWith("[")) { const at = token.indexOf("]("); html += link(token.slice(1, at), token.slice(at + 2, -1)); }
     else if (/^https?:/i.test(token)) html += link(token, token);
     else if (token.startsWith("「")) {
-      const name = token.slice(1, -1), index = ports.objects.findIndex(one => one.title === name && one.open);
+      const name = token.slice(1, -1);
+      const matches = ports.objects.flatMap((one, i) => one.title === name && one.open ? [i] : []);
+      const index = matches.length === 1 ? matches[0]! : -1;
       html += index < 0 ? escapeHtml(token) : `<button class="assistant-inline-object" type="button" data-assistant-object="${index}" aria-label="${escapeHtml(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${escapeHtml(name)}</button>`;
     } else html += inside("em", 1);
     last = match.index + token.length;

@@ -20,7 +20,7 @@ export function languageSection(say: Say): string {
     [say("workbench.catalog.language.rule-motion-only-explains-change"), say("workbench.catalog.language.rule-motion-only-explains-change-body")],
     [say("workbench.catalog.language.rule-normal-things-get-one-line"), say("workbench.catalog.language.rule-normal-things-get-one-line-body")],
   ].map(([title, body]) => `<li><strong>${title}</strong><span>${body}</span></li>`).join("");
-  return section("language", say("workbench.catalog.language.principles"), `<div class="mw-catalog__specimens">
+  return section("language", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog.language.every-screen-answers-three-questions"), `<div class="mw-lang-three">${cards}</div>`)}
     ${specimen(say("workbench.catalog.language.five-pairing-rules"), `<ol class="mw-lang-rules">${list}</ol>`)}
   </div>`);
@@ -68,7 +68,7 @@ export function pairingSection(say: Say): string {
     `<td style="background:var(${surface});color:var(${ink})" data-lang-contrast data-lang-low-label="${say("workbench.catalog.language.contrast-low")}"><span>${sample}</span><small></small></td>`).join("")}</tr>`).join("");
   const tiles = ownerHues.map(([hue, glyph]) =>
     `<span class="mw-lang-tile" style="--h:var(--hue-${hue});--s:var(--hue-${hue}-soft)"><i>${icon(glyph)}</i><span>${hue}</span></span>`).join("");
-  return section("pairing", say("workbench.catalog.language.pairing"), `<div class="mw-catalog__specimens">
+  return section("pairing", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog.language.roles-together-one-ink-blue-per-screen"), stage)}
     ${specimen(say("workbench.catalog.language.colour-temperature"), `<div class="mw-lang-scroll"><table class="mw-table mw-lang-table"><thead><tr><th>${say("workbench.catalog.language.colour")}</th><th>${say("workbench.catalog.language.meaning")}</th><th>${say("workbench.catalog.language.use-for")}</th><th>${say("workbench.catalog.language.never-for")}</th></tr></thead><tbody>${table}</tbody></table></div>`)}
     ${specimen(say("workbench.catalog.language.text-on-surfaces"), `<div class="mw-lang-scroll"><table class="mw-lang-matrix"><thead><tr><th></th>${surfaces.map(([, name]) => `<th scope="col">${name}</th>`).join("")}</tr></thead><tbody>${matrix}</tbody></table></div>`)}
@@ -91,7 +91,7 @@ export function zonesSection(say: Say): string {
     [say("workbench.catalog.language.zone-bottom-bar"), say("workbench.catalog.language.what-next"), say("workbench.catalog.language.surface-lifted-from-desk"), say("workbench.catalog.language.motion-menus-rise-amber-ring")],
     [say("workbench.catalog.language.zone-floating-layer"), say("workbench.catalog.language.one-temporary-thing"), say("workbench.catalog.language.surface-popover-lift-3"), say("workbench.catalog.language.motion-grows-from-control")],
   ].map(([zone, answers, surface, motion]) => `<tr><td><strong>${zone}</strong></td><td>${answers}</td><td>${surface}</td><td>${motion}</td></tr>`).join("");
-  return section("zones", say("workbench.catalog.language.zones"), `<div class="mw-catalog__specimens">
+  return section("zones", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog.language.four-zones-on-the-desk"), diagram)}
     ${specimen(say("workbench.catalog.language.which-surface-and-motion-per-zone"), `<div class="mw-lang-scroll"><table class="mw-table mw-lang-table"><thead><tr><th>${say("workbench.catalog.language.zone")}</th><th>${say("workbench.catalog.language.answers")}</th><th>${say("workbench.catalog.language.surface-and-lift")}</th><th>${say("workbench.catalog.language.motion")}</th></tr></thead><tbody>${table}</tbody></table></div>
       <p class="mw-catalog__hint">${say("workbench.catalog.language.bottom-bar-work-line-note")}</p>`)}

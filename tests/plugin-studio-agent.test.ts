@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { pluginStudioAgentPort } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, pluginStudioAgentPort } from "@molis-ai/molis-work-app-local-host";
 import {
   PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
-  pluginStudioActionProvider, StudioDrafts,
+  pluginStudioActionProvider, StudioDrafts, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -31,7 +32,7 @@ test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
 
 function studio(home: string) {
   const partition = () => join(realpathSync(home), "projects", "personal");
-  const runtime = studioProbeRuntime();
+  const runtime = studioProbeRuntime(home);
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
     homeDirectory: home, agentHost: runtime.host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
@@ -48,8 +49,10 @@ test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, wit
     const { draft } = await call("plugin_builder.drafts.create", { title: "Reading list" }) as { draft: { build_uuid: string } };
     await call("plugin_builder.settings.save", { settings: { custom_instructions: ["Call it a shelf, not a list."], agent: { max_turns: 12 } } });
 
-    const first = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Make me a reading list" }) as { session_id: string; run_id: string };
-    const second = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Add a done checkbox" }) as { session_id: string };
+    const [first, second] = await Promise.all([
+      call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Make me a reading list" }),
+      call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Add a done checkbox" }),
+    ]) as { session_id: string; run_id: string }[];
     assert.equal(sessions.length, 1, "the draft keeps one conversation");
     assert.equal(second.session_id, first.session_id);
     assert.equal(sessions[0]!.plugin_id, PLUGIN_STUDIO_AGENT_OWNER);
@@ -66,6 +69,52 @@ test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, wit
     assert.ok(tools.tools.length > 0 && tools.tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID));
     const built = await tools.client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid: draft.build_uuid }) as { ok: boolean };
     assert.equal(typeof built.ok, "boolean");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("Advanced Settings are a round snapshot of a registered internal base, never a second default or an editable role", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
+  try {
+    const { host, call, person, starts } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Pocket" }) as { draft: { build_uuid: string } };
+    const prompts = homePrompts(home);
+    const registered = () => prompts.inForce(PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_STANDARDS_PROMPT_ID);
+    const shipped = registered();
+    const note = "自分で記入\r\n{{language}} 🧩";
+    const changed = "采用我给的整段内容。";
+    await call("plugin_builder.settings.save", { settings: { roles: { [PLUGIN_STUDIO_ROLE_ID]: {
+      custom_instructions: [note], standards: { "dark-mode": { text: changed } }, agent: { max_turns: 17 },
+    } } } });
+    const send = async (locale: "zh" | "ja" | "en") => {
+      await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }, { ...person, locale });
+      const round = starts.at(-1)!;
+      return round.role!.prompts.find(prompt => prompt.prompt_id === PLUGIN_STUDIO_STANDARDS_PROMPT_ID)!;
+    };
+    const preview = await call("plugin_builder.settings.get", { role_id: PLUGIN_STUDIO_ROLE_ID }) as StudioSettingsView;
+    const first = await send("zh");
+    assert.equal(first.body, preview.prompt);
+    assert.equal(first.hash, promptHash(first.body));
+    assert.ok(first.body.includes(note) && first.body.includes(changed));
+    assert.equal(starts[0]!.budget?.max_turns, 17);
+    assert.deepEqual(await send("ja"), first);
+    assert.deepEqual(registered(), shipped);
+    await call("plugin_builder.settings.reset", {});
+    const reset = await send("en");
+    assert.equal(reset.body, shipped.body);
+    assert.equal(reset.hash, shipped.use.hash);
+    assert.notEqual(reset.hash, first.hash);
+    assert.equal(first.body, preview.prompt, "reset did not rewrite an earlier round");
+
+    const fake = { ...prompts.definition(PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_STANDARDS_PROMPT_ID), body: "Unregistered" };
+    const role = prompts.definition(PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_ROLE_ID);
+    for (const [declaration, code] of [[fake, "prompts.not_found"], [role, "prompts.invalid"]] as const) {
+      await assert.rejects(host.start("prologue", starts[0]!, {
+        manifest: PLUGIN_STUDIO_AGENT, authorizedDirectories: [starts[0]!.directory!.canonical_path],
+        prompts: [declaration], base_settings: { declaration, body: "Try to replace a role" },
+      }), { code });
+    }
+    assert.equal(starts.length, 3);
+    assert.deepEqual(prompts.uses(shipped.use.key), [], "the probe runtime never dispatched an actual model request");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

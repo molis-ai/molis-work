@@ -25,12 +25,8 @@ const PANE_PART = String.raw`  const readText = host.translate;
   const panes = host.paneMessages;
   const post=(path,body,signal,page)=>molisWorkRequest(host.route(path),{body,signal,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:globalThis.t.text("workbench.context-actions.can-t-do-that-right-now-try-again")});
   const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID() : "cx-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-  // Cut to at most n UTF-16 units (the Host counts units too) without ending on half of a two-unit character; inside the limit as it is.
-  const cutWhole = (s, n) => s.length <= n ? s : s.slice(0, n).replace(/[\ud800-\udbff]$/u, "");
   const quoted = (focus) => focus.selection_text ?? focus.targets.map((target) => target.text).join("\n\n");
-  // The selection's name in the Assistant, 「<label> · <object title>」: the Assistant takes a material's title of at most 200 units
-  // (its card check refuses the whole card past that), so a longer one is cut on a whole character and ends in "…". The object keeps its own title.
-  const selectionTitle = (label, focus) => { const whole = label + (focus.object.title ? " · " + focus.object.title : ""); return whole.length <= 200 ? whole : cutWhole(whole, 199) + "…"; };
+  const selectionTitle = (label, focus) => label + (focus.object.title ? " · " + focus.object.title : "");
   // What is in hand, for the Assistant's strip: the passage and the object it is from, never words written for the person.
   const inHand = (focus) => ({ new: true, source: { surface: focus.plugin_id, title: focus.object.title || "" }, object: focus.object,
     materials: [{ title: selectionTitle(globalThis.t.text("workbench.context-actions.selection"), focus), text: quoted(focus) }] });
@@ -93,9 +89,9 @@ const PANE_PART = String.raw`  const readText = host.translate;
         }
         const level = Number(heading.tagName.slice(1));
         while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
-        stack.push({ level, text: cutWhole(heading.textContent.trim(), 120) });
+        stack.push({ level, text: heading.textContent.trim() });
       });
-      return stack.map((item) => item.text).filter(Boolean).slice(-6);
+      return stack.map((item) => item.text).filter(Boolean);
     };
     const own = (node) => {
       const el = node && (node.nodeType === 1 ? node : node.parentElement);

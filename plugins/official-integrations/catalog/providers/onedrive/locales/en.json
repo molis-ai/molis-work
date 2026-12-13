@@ -3,6 +3,8 @@
   "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
   "locale": "en",
   "messages": {
+    "onedrive.file.search": "Search OneDrive files",
+    "onedrive.file.search.description": "Search files in the selected account's OneDrive.",
     "onedrive.cli.powershell": "Install PowerShell and Microsoft.Graph.Authentication first. The connection uses your current local CLI sign-in.",
     "onedrive.connection.auth-help": "Use a Microsoft Graph token with Files.Read.",
     "onedrive.connection.inbound": "Project sources can read OneDrive files",

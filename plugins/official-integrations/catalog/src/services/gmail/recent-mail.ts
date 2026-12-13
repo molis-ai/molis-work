@@ -1,20 +1,8 @@
-import { Buffer } from "node:buffer";
+import { messageText, type GmailPart } from "./message-text.js";
 import type { MailboxDriver, MailboxFile } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { gmailSays } from "./words.js";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me/";
-
-interface GmailPart { mimeType?: string; filename?: string; body?: { data?: string }; parts?: GmailPart[]; headers?: { name: string; value: string }[] }
-function messageText(part: GmailPart, depth = 0): string {
-  if (depth > 12 || part.filename) return "";
-  if (part.parts?.length) {
-    const text = part.parts.map(p => messageText(p, depth + 1)).filter(Boolean);
-    return part.mimeType === "multipart/alternative" ? text[0] ?? "" : text.join("\n\n");
-  }
-  if (!part.body?.data || !["text/plain", "text/html"].includes(part.mimeType ?? "")) return "";
-  const decoded = Buffer.from(part.body.data, "base64url").toString("utf8");
-  return part.mimeType === "text/html" ? decoded.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/giu, "").replace(/<[^>]+>/gu, " ").replace(/&nbsp;/gu, " ").replace(/&amp;/gu, "&").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">") : decoded;
-}
 
 /** Gmail's recent mail: the 20 newest messages of the last 7 or 30 days, outside spam and trash, body text only (attachments are not read). */
 export const GMAIL_MAILBOX_DRIVER: MailboxDriver = Object.freeze({

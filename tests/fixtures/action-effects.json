@@ -22,7 +22,12 @@
     "account.tenant.create",
     "account.tenant.leave",
     "account.tenant.update",
-    "slack.message.send"
+    "dropbox.file.rename",
+    "google-calendar.event.create",
+    "outlook.draft.create",
+    "outlook.event.create",
+    "slack.message.send",
+    "zoom.meeting.create"
   ],
   "destructive": [
     "characters.members.state",

@@ -3,6 +3,8 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "zh",
   "messages": {
+    "google-drive.file.search": "搜索云端硬盘文件",
+    "google-drive.file.search.description": "搜索 Google 云端硬盘中的文件名和内容，排除文件夹和回收站。",
     "google-drive.connection.auth-help": "查看列表可使用 drive.metadata.readonly；导入 Google Docs 正文需要 drive.readonly 或 drive.file。",
     "google-drive.connection.inbound": "项目资料可读 Drive 文件",
     "google-drive.connection.summary": "Drive、Docs、Sheets、Slides。",

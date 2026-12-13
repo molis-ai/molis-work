@@ -3,6 +3,8 @@
   "owner": "2f165fab-7877-43f1-8028-2516e71e3bff",
   "locale": "ja",
   "messages": {
+    "dropbox.file.rename": "Dropbox のファイル名を変更",
+    "dropbox.file.rename.description": "変更前と変更後のフルパスを指定し、同じ Dropbox フォルダ内で名前を変更します。",
     "dropbox.connection.auth-help": "Dropbox アプリで発行したアクセストークンを入力してください。ルートフォルダの一覧を読み取り専用で取得します。",
     "dropbox.connection.inbound": "プロジェクト資料から Dropbox ファイルを読み取り",
     "dropbox.connection.summary": "クラウドファイル。",
@@ -13,7 +15,7 @@
     "dropbox.guide.oauth-link": "Dropbox OAuth ガイドを見る",
     "dropbox.guide.token-note": "Dropbox App Console でアプリを作成し、アクセストークンを取得して貼り付けてください。",
     "dropbox.setup.open-dropbox-app-console": "Dropbox App Console を開く",
-    "dropbox.permission.network.reason": "Dropbox のアカウント情報と最新の更新を読み取ります",
+    "dropbox.permission.network.reason": "Dropbox のファイルを確認し、許可を得て同じフォルダ内で名前を変更します",
     "dropbox.permission.secret.reason": "安全に保存された Dropbox の接続資格情報を使用します"
   }
 }

@@ -5,11 +5,11 @@ import { comparePageKeys, pageFields, pageResult, pageWindow, finishPage } from 
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, outlineDocumentKey, type OutlineDocument, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
 import { createInput, id, identity, text, updateInput, version, color, outlineSlide, slideFields } from "./action-schema.js";
 import { fixedDeckContent, type PptStore, type PptStores } from "./store.js";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -26,9 +26,10 @@ const record = object(recordFields);
 const fixedOrdinal = { type: "integer", minimum: 0 } as const;
 const changed = object({ presentation: record });
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
-const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
-type OutlineDocument = { id: string; title: string; updated_at: string | null };
-/** Exactly one source: pasted text, or a Pages document read with the caller's own authority. */
+const pageSource = { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } as const;
+const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 },
+  page_id: { ...id, maxLength: 200 }, page_source: pageSource, replace: { type: "boolean" } }, ["id"]);
+/** Exactly one source: pasted text, or a document read with the caller's own authority. */
 type OutlineInput = InferActionInput<typeof outlineInput>;
 const recordChange = { invalidates: indexedTopics, result_subject: { id: "presentation.id", revision: "presentation.version" } };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
@@ -62,14 +63,14 @@ export const pptActions = {
     "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes and colors. Images and charts are excluded.", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
   outline: define<{ presentation: PptRecord; slide_count: number }>()("outline", "按文字生成大纲",
-    "Make slides locally from either text or a document the caller can read by page_id. A leading # heading supplies a title only for an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
+    "Make slides locally from text or a document. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. A leading # heading supplies a title only for an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
   outlineAi: define<{ presentation: PptRecord; slide_count: number }>()("outline_ai", "AI 整理成大纲",
-    "Send either pasted text or one document the caller can read by page_id to the configured text model. Append the new slides unless replacement was requested and the deck is still current. Pass read_version to protect concurrent edits. An invalid outline returns the full reply and leaves the deck unchanged.", "local_write",
+    "Send pasted text or one readable document to the configured text model. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. Append the new slides unless replacement was requested and the deck is still current. Pass read_version to protect concurrent edits. An invalid outline returns the full reply and leaves the deck unchanged.", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<Page<OutlineDocument> & { unavailable_reason: string | null }>()("outline_pages", "可做成大纲的文档",
-    "Page through documents available for an outline under the caller’s permissions. If no document provider is available or access is missing, return an empty list and the reason.", "query", object(pageFields, []),
-    object({ ...pageResult, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] } })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
+    "Page through documents available for an outline under the caller’s permissions. Use id and page_source together to select a document. If no document provider is available or access is missing, return an empty list and the reason.", "query", object(pageFields, []),
+    object({ ...pageResult, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] }, page_source: pageSource, provider_title: text })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
@@ -87,9 +88,9 @@ export interface PptActionPorts extends PptStores {
   modelAvailability?(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
   complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
-  /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
+  /** Discover and read content with the caller's own authority. */
   listPages?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
-  readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
+  readPage?(pageId: string, caller: ActionCallContext, source?: OutlineDocument["page_source"]): Promise<{ title: string; body: string }>;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
 const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
@@ -110,12 +111,13 @@ function applyOutline(store: PptStore, input: OutlineInput, asked: number, outli
 }
 
 export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBinding[] {
-  // The text an outline is made from: what was pasted, or a Pages document as Markdown with its title as the deck title.
+  // The text an outline is made from: what was pasted, or a document as Markdown with its title as the deck title.
   const outlineSource = async (input: OutlineInput, caller: ActionCallContext): Promise<string> => {
-    if ((input.text === undefined) === (input.page_id === undefined)) throw pptErrors.invalid("请给出一段文字，或选一篇文档");
+    if ((input.text === undefined) === (input.page_id === undefined) || (input.page_source && !input.page_id))
+      throw pptErrors.invalid("请给出一段文字，或选一篇文档");
     if (input.text !== undefined) return input.text;
     if (!ports.readPage) throw new ActionError("actions.connection_required", "当前项目没有可用的文档内容站，无法读取文档");
-    const page = await ports.readPage(input.page_id!, caller);
+    const page = await ports.readPage(input.page_id!, caller, input.page_source);
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
@@ -188,7 +190,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       let documents: OutlineDocument[];
       try { documents = await ports.listPages(caller); }
       catch (error) { (caller.execution_signal ?? caller.signal)?.throwIfAborted(); return { ...empty, unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
-      const key = (doc: OutlineDocument) => [doc.updated_at ?? "", doc.id] as const;
+      const key = (doc: OutlineDocument) => [doc.updated_at ?? "", outlineDocumentKey(doc)] as const;
       const remaining = documents.filter(doc => !after || comparePageKeys(key(doc), after) > 0);
       remaining.sort((a, b) => comparePageKeys(key(a), key(b)));
       return { ...finishPage(remaining, size, key), unavailable_reason: null };
@@ -209,7 +211,8 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => {
         result.validateResult();
-        if (result.json_invalid) throw pptErrors.invalid(t.text("ppt.actions.invalid-outline") + "\n" + result.text);
+        if (result.json_invalid) throw pptErrors.invalid("The model returned an invalid slide outline.",
+          { json_invalid: true, text: result.text }, { key: "ppt.actions.invalid-outline" });
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
     }, () => modelAvailability()),

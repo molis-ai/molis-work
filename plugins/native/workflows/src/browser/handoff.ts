@@ -1,7 +1,7 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { usesBriefPreset } from "../template-fields.js";
-import type { WorkflowVerdict } from "../model.js";
+import type { WorkflowHandoff, WorkflowVerdict } from "../model.js";
 import { MOD, ico, kindName, when } from "./dom.js";
 import { adoptList, adoptRuns, openRun, readList, readRuns, remember } from "./nav.js";
 import { settle } from "./refresh.js";
@@ -48,19 +48,32 @@ function keptHtml(step: Run["steps"][number]) {
     + kept.map(handoff => `<p class="wf-record__label">${esc(when(handoff.at))}</p>${dataHtml(handoff.output)}`).join("") + "</div></details>";
 }
 
+function ruleHtml({ rule, actor }: WorkflowHandoff) {
+  if (!rule) return "";
+  const row = (heading: string, value: string) =>
+    `<p class="wf-record__label" data-testid="handoff-rule-label">${esc(heading)}</p><pre class="wf-rule" data-testid="handoff-rule">${esc(value)}</pre>`;
+  if (typeof rule === "string") {
+    const heading = actor === "ai" ? uiText.text("workflows.handoff.instruction")
+      : actor === "judgment" ? uiText.text("workflows.kind.judgment") : uiText.text("workflows.handoff.rule");
+    return row(heading, rule);
+  }
+  if ("body_template" in rule) {
+    return row(uiText.text("workflows.handoff.rule"), uiText.text("workflows.handoff.template", { title: rule.title_template || "{title}", body: rule.body_template }));
+  }
+  // The record identifies the selection. The editable prompt may have changed what that preset did.
+  return usesBriefPreset(rule) ? row(uiText.text("workflows.handoff.preset"), uiText.text("workflows.example.one-page-brief")) : "";
+}
+
 function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   const { ui } = page;
   const step = run.steps[index]!, chain = run.chain;
   if (step.handoff) {
     const handoff = step.handoff, next = label(page, chain.stations[index + 1]!);
-    const rule = typeof handoff.rule !== "object" ? handoff.rule
-      : "body_template" in handoff.rule ? uiText.text("workflows.handoff.template", { title: handoff.rule.title_template || "{title}", body: handoff.rule.body_template })
-      : usesBriefPreset(handoff.rule) ? uiText.text("workflows.example.instructions") : "";
     const who = handoff.actor === "ai" ? uiText.text("workflows.handoff.ai-done", { next }) : handoff.actor === "function" ? uiText.text("workflows.handoff.rule-done", { next })
       : handoff.actor === "judgment" ? uiText.text("workflows.handoff.judged", { choice: handoff.verdict?.choice || "", next }) : uiText.text("workflows.handoff.manual-done", { next });
     return `<details class="wf-record mw-disclosure"${handoff.actor === "ai" ? " open" : ""}><summary><span class="wf-handoff__kind" data-kind="${handoff.kind}">${esc(kindName(handoff.kind))}</span><span>${esc(who)}</span><span class="wf-muted">${esc(when(handoff.at))}</span></summary>`
       + `<div class="wf-record__body"><p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.ai-output")) : esc(uiText.text("workflows.handoff.handed-content"))}</p>${dataHtml(handoff.output)}`
-      + (rule ? `<p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.instruction")) : handoff.actor === "judgment" ? esc(uiText.text("workflows.kind.judgment")) : esc(uiText.text("workflows.handoff.rule"))}</p><pre class="wf-rule">${esc(rule)}</pre>` : "")
+      + ruleHtml(handoff)
       + (handoff.verdict ? `<p class="wf-record__label">${esc(uiText.text("workflows.handoff.judgment"))}</p><p class="wf-verdict">${verdictHtml(handoff.verdict)}</p>` : "")
       + `<button class="mw-btn mw-btn--ghost" type="button" data-wf-step="${index + 1}"><span>${esc(uiText.text("workflows.handoff.see-run", { next }))}</span>${ico("arrow")}</button></div></details>`;
   }

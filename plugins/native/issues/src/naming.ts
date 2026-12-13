@@ -60,5 +60,6 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
       return { naming, validate: () => result.validateResult() };
     }
   }
-  throw issueNamingErrors.model_reply_invalid(`${uiText.text("issues.naming.incomplete-answer")}\n${result.text}`);
+  throw issueNamingErrors.model_reply_invalid("The model returned an invalid issue naming reply.",
+    { json_invalid: true, text: result.text }, { key: "issues.naming.incomplete-answer" });
 }

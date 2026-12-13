@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -349,11 +349,18 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
   let reply = "";
   const f = await serveHomeRuntime(t, { completeText: async () => reply });
   const space = await f.personal([builtinPluginUuid("issues")]);
-  const post = (path: string, body: unknown) => f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
+  const base = `/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
+  const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
+  const explanation = registeredBuiltinText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"];
+  assert.ok(explanation);
+  const logs: HostLogEntry[] = [];
+  t.after(captureHostLog(logs));
+  const marker = crypto.randomUUID();
   const draft_id = crypto.randomUUID(), description = " Save stalls\nwhen I edit a note. ";
   assert.ok((await post("prepare", { draft_id, description })).ok);
 
   for (const original of [
+    `  报告未完成。\r\n\t${marker}  <b>TypeError: 詳細</b>\n\n  `,
     JSON.stringify({ ...named, type: "other" }),
     JSON.stringify({ ...named, status: "needs_input" }),
     JSON.stringify({ ...named, title: " \n " }),
@@ -363,12 +370,17 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
     reply = original;
     for (const [path, body] of [["name-draft", { draft_id }], ["suggest-name", { description }]] as const) {
       const response = await post(path, body);
-      assert.ok(!response.ok);
-      const failure = await response.json() as { code: string; error: string };
+      assert.equal(response.status, 502);
+      const failure = await response.json() as { code: string; error: string; details?: unknown };
       assert.equal(failure.code, "issues.model_reply_invalid");
-      assert.ok(failure.error.endsWith(original), failure.error);
+      assert.equal(failure.error, explanation);
+      assert.deepEqual(failure.details, { json_invalid: true, text: original });
     }
   }
+  assert.ok(!JSON.stringify(logs).includes(marker), "the model answer must stay out of the Host log");
+  const list = await f.request(`${base}/list`);
+  assert.equal(list.status, 200);
+  assert.deepEqual(((await list.json()) as IssueListResult).items, [], "a rejected reply never saves an issue");
   reply = JSON.stringify({ status: "named", title: named.title });
   assert.deepEqual(await (await post("name-draft", { draft_id })).json(), { status: "needs_type", title: named.title });
   reply = JSON.stringify(named);

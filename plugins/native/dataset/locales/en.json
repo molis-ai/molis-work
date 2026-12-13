@@ -14,6 +14,7 @@
     "dataset.agent-prompt.dataset-name-column.title": "Suggest a column name",
     "dataset.agent-prompt.dataset-name-column.used-by-1": "Dataset generated column",
     "dataset.ai.by-name": "Add this column name",
+    "dataset.ai.invalid-reply": "The AI reply couldn’t be used as a column name. No column was added. You can edit your request and try again.",
     "dataset.ai.no-model": "No text model is available yet. Check Settings › Models or Settings › Service connections to continue.",
     "dataset.ai.open-settings": "Open model settings",
     "dataset.ai.prompt-label": "Column name or AI instruction",

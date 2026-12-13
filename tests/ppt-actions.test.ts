@@ -216,8 +216,15 @@ test("B10: the host checks the slide outline and PPT surfaces the whole reply wh
     ["prose around a valid outline", `  这是大纲。\n${JSON.stringify(outline)}\n请查收。  \n`],
   ] as const) await t.test(reason, async () => {
     reply = raw;
-    await assert.rejects(generate(), (error: Error & { code?: string }) =>
-      error.code === "ppt.invalid" && error.message.endsWith(raw));
+    await assert.rejects(generate(), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "ppt.invalid");
+      assert.equal(error.kind, "invalid");
+      assert.equal(error.text_key, "ppt.actions.invalid-outline");
+      assert.deepEqual(error.details, { json_invalid: true, text: raw });
+      assert.ok(!error.message.includes(raw));
+      return true;
+    });
     assert.deepEqual((await f.bound.invoke(actions.get, { id: draft.id })).presentation, presentation);
   });
 });
@@ -281,6 +288,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   await both.invoke(pagesActions.update, { id: page.id, markdown: "## 进展\n\n- 上线灰度\n" });
   const listed = await both.invoke(actions.outlinePages, {});
   assert.deepEqual(listed.items.map(doc => doc.title), ["周会纪要"]);
+  const source = listed.items[0]!.page_source;
   const { presentation } = await both.invoke(actions.create, {});
   const outlined = await both.invoke(actions.outline, { id: presentation.id, page_id: page.id });
   // An untitled deck takes the document's title; its sections become slides.
@@ -289,6 +297,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.deepEqual(outlined.presentation.slides[0]!.bullets, ["上线灰度"]);
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id }), { code: "ppt.invalid" });
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_id: page.id }), { code: "ppt.invalid" });
+  await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "ppt.invalid" });
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
   const unreadable = await pptOnly.invoke(actions.outlinePages, {});
@@ -296,6 +305,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.ok(unreadable.unavailable_reason);
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
+  await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id, page_source: source }), { code: "actions.forbidden" });
   assert.equal(calls, 0, "neither local formatting nor a denied document read can invoke the text model");
   const { document: other } = await both.invoke(pagesActions.create, { title: "另一份纪要" });
   const first = await both.invoke(actions.outlinePages, { page_size: 1 });

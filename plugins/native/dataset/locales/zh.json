@@ -14,6 +14,7 @@
     "dataset.agent-prompt.dataset-name-column.title": "拟列名",
     "dataset.agent-prompt.dataset-name-column.used-by-1": "Dataset 生成列",
     "dataset.ai.by-name": "按列名加列",
+    "dataset.ai.invalid-reply": "AI 的回复无法用作列名，未添加列。你可以修改要求后重试。",
     "dataset.ai.no-model": "还没有可用的文字模型，到「设置 › 模型」或「设置 › 服务连接」检查一下就可以继续。",
     "dataset.ai.open-settings": "打开模型设置",
     "dataset.ai.prompt-label": "列名或给 AI 的说明",

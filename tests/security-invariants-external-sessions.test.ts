@@ -1774,7 +1774,8 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
     const wsDir = path.join(root, "ws-p1");
     const claudeDir = path.join(userHome, ".claude", "projects", "p1");
     const piDir = path.join(userHome, ".pi", "agent", "sessions", "p1");
-    for (const d of [homeDir, userHome, wsDir, claudeDir, piDir]) await mkdir(d, { recursive: true });
+    const geminiDir = path.join(userHome, ".gemini", "tmp", "hash1", "chats");
+    for (const d of [homeDir, userHome, wsDir, claudeDir, piDir, geminiDir]) await mkdir(d, { recursive: true });
 
     const join2 = (...parts: string[]) => parts.join("");
     const cookieVal = join2("nested_cookie_", "secret_987654321");
@@ -1815,6 +1816,30 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
     ];
     await writeFile(piFile, `${piLines.join("\n")}\n`);
 
+    const geminiFile = path.join(geminiDir, "session-gemini-redact.json");
+    await writeFile(
+      geminiFile,
+      JSON.stringify({
+        sessionId: "gemini-redact-multiline",
+        cwd: wsDir,
+        summary: "Gemini multiline toolCall redaction",
+        messages: [
+          { type: "user", timestamp: "2026-11-10T09:00:00Z", content: "Inspect gemini response" },
+          {
+            type: "gemini",
+            timestamp: "2026-11-10T09:00:01Z",
+            content: "Fetched headers",
+            toolCalls: [{
+              name: "http_fetch",
+              status: "success",
+              args: { url: "https://example.test/api" },
+              resultDisplay: JSON.stringify({ headers: { cookie: { sid: cookieVal } }, ok: true }, null, 2),
+            }],
+          },
+        ],
+      }),
+    );
+
     const perms = testSessionsPermissions();
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
     let holdOpen: ((sig: AbortSignal) => Promise<void>) | null = null;
@@ -1826,6 +1851,22 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
     const svc = new SessionsService(homeDir, {
       ...base,
       permissions: perms.permissions,
+      commands: {
+        ...base.commands,
+        run: async (entryId, argv) => {
+          if (entryId === "droid") {
+            return { exit_code: 0, stdout: JSON.stringify([{ id: "droid-s1", title: "Droid Session", cwd: wsDir, updatedAt: NOW_ISO }]), stderr: "", truncated: false };
+          }
+          return base.commands.run(entryId, argv, AbortSignal.any([]));
+        },
+      },
+      suggester: {
+        promptFingerprint: () => "p1-25-test",
+        suggest: async (input, _signal, beforeDispatch) => {
+          await beforeDispatch?.();
+          return { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: "match", evidence: [] })) };
+        },
+      },
       files: {
         ...base.files,
         open: async (r, rel, sig) => {
@@ -1844,6 +1885,8 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
         sources: [
           { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
           { entry_id: "pi-agent", allowed: true, directories: { mode: "all" } },
+          { entry_id: "gemini-cli", allowed: true, directories: { mode: "all" } },
+          { entry_id: "droid", allowed: true, directories: { mode: "all" } },
         ],
       }, PERSON);
       await svc.waitForDiscoveryIdle();
@@ -1851,6 +1894,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       const personList = await svc.list({ view: "all" }, PERSON);
       const claudeKey = personList.sessions.find(s => s.tool.entry_id === "claude-code")!.session_key;
       const piKey = personList.sessions.find(s => s.tool.entry_id === "pi-agent")!.session_key;
+      const geminiKey = personList.sessions.find(s => s.tool.entry_id === "gemini-cli")!.session_key;
 
       // 1. P0-03: scene_binding & non-human principal on user audience are refused on personal-only ops and require project AI read permit.
       for (const indirect of [sceneCaller, pluginPageCaller]) {
@@ -1874,6 +1918,13 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
           assert.ok(step.text.includes("[REDACTED]"), `${label}/${who}: JSON cookie replaced with [REDACTED]`);
         }
       }
+
+      // Gemini CLI multi-line pretty-printed JSON merged into toolCalls must redact nested secrets via entry_segments.
+      const geminiHist = await svc.historyRead({ session_key: geminiKey }, agentCaller);
+      const geminiStep = geminiHist.entries.find(e => e.role === "tool_step");
+      assert.ok(geminiStep, "gemini-cli tool_step entry present");
+      assert.equal(geminiStep.text.includes(cookieVal), false, "gemini-cli pretty-printed nested JSON cookie must be redacted");
+      assert.ok(geminiStep.text.includes("[REDACTED]"), "gemini-cli nested cookie replaced with [REDACTED]");
 
       // 2. P1-25: no 30s TTL cache — rewriting the file with identical byte length is reflected immediately on next read.
       const v1Line = `${JSON.stringify({ sessionId: "redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z", message: { role: "user", content: "FRESH_TOKEN_AAA" } })}\n`;
@@ -1919,6 +1970,69 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       await assert.rejects(pendingPersonRead, (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_changed");
       assert.equal(personSignalAborted, true, "onRevoked must immediately abort the adapter signal of in-flight source historyRead");
       holdOpen = null;
+
+      // 5. C-09 post-query revoke -> immediate re-grant during beforeEffect must block both attributionSuggest write and toolSearch return.
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      // Create an unlinked session so attributionSuggest has an uncached group to suggest and persist.
+      const unlinkedWs = path.join(root, "ws-unlinked");
+      await mkdir(unlinkedWs, { recursive: true });
+      await writeFile(
+        path.join(claudeDir, "suggest-revoke-regrant.jsonl"),
+        `${JSON.stringify({ sessionId: "suggest-revoke-regrant", cwd: unlinkedWs, timestamp: "2026-11-10T09:05:00Z", message: { role: "user", content: "Suggest me" } })}\n`,
+      );
+      await svc.discoveryRun({ entry_id: "claude-code" }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      const unfiledKey = (await svc.list({ view: "unfiled" }, PERSON)).sessions.find(s => s.title.includes("Suggest me"))!.session_key;
+      let suggestBeforeEffectCalls = 0;
+      await assert.rejects(
+        svc.attributionSuggest(
+          { session_keys: [unfiledKey] },
+          {
+            ...PERSON,
+            beforeEffect: async () => {
+              suggestBeforeEffectCalls += 1;
+              // Second beforeEffect runs AFTER queryModelForGroups returns and BEFORE upsertSuggestion.
+              if (suggestBeforeEffectCalls === 2) {
+                const grant = perms.service.listGrantsSync({ scopeKey: "home", capabilityPrefix: "sessions:scope:claude-code:" }).find(g => g.effect === "allow")!;
+                await perms.service.revoke(PERSON, grant.grantId);
+                await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+              }
+            },
+          },
+        ),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_changed",
+        "attributionSuggest must fail on revoke -> immediate re-grant in post-query beforeEffect window",
+      );
+      assert.equal(suggestBeforeEffectCalls, 2);
+      const afterSuggest = (await svc.list({ view: "unfiled" }, PERSON)).sessions.find(s => s.session_key === unfiledKey)!;
+      assert.equal(afterSuggest.attribution.state, "unfiled");
+      if (afterSuggest.attribution.state === "unfiled") {
+        assert.equal(afterSuggest.attribution.suggestion ?? null, null, "revoked attributionSuggest must not persist suggestion");
+      }
+
+      // toolSearch revoke -> immediate re-grant during beforeEffect must also fail closed via revocationCount.
+      await svc.scopeSet({ sources: [{ entry_id: "droid", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      const droidSource = (await svc.list({ view: "all" }, PERSON)).sources.find(s => s.entry_id === "droid")!;
+      let toolSearchBeforeEffectCalled = false;
+      await assert.rejects(
+        svc.toolSearch(
+          { entry_id: "droid", location_key: droidSource.location_key, query: "Droid" },
+          {
+            ...PERSON,
+            beforeEffect: async () => {
+              toolSearchBeforeEffectCalled = true;
+              const grant = perms.service.listGrantsSync({ scopeKey: "home", capabilityPrefix: "sessions:scope:droid:" }).find(g => g.effect === "allow")!;
+              await perms.service.revoke(PERSON, grant.grantId);
+              await svc.scopeSet({ sources: [{ entry_id: "droid", allowed: true, directories: { mode: "all" } }] }, PERSON);
+            },
+          },
+        ),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_changed",
+        "toolSearch must fail on revoke -> immediate re-grant during beforeEffect",
+      );
+      assert.equal(toolSearchBeforeEffectCalled, true);
     } finally {
       svc.close();
       perms.close();

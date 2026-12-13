@@ -102,6 +102,20 @@ test("SCS-07 SCS-08 home is personal before reads and ranks visible current cata
   await assert.rejects(plugin.compose(), { code: "actions.forbidden" });
   assert.ok(Object.values(plugin.counts).every(count => count === 0));
 
+  for (const [label, indirectCaller] of [
+    ["scene_binding", { ...person, scene_binding: { scene_id: "s1", binding_id: "b1" } }],
+    ["delegated_by", { ...person, delegated_by: ownerId("alpha") }],
+    ["calling_plugin_uuid", { ...person, calling_plugin_uuid: ownerId("alpha") }],
+    ["host_plugin", { ...person, host_plugin: { plugin_id: ownerId("alpha"), install_id: "alpha-project" } }],
+    ["plugin_install_id", { ...person, plugin_install_id: "alpha-project" }],
+    ["plugin principal on user audience", { ...person, principal: { kind: "plugin" as const, plugin_uuid: ownerId("alpha") } }],
+    ["missing principal on user audience", { actor_id: person.actor_id, project_id: person.project_id, audience: "user" as const }],
+  ] as const) {
+    const indirect = harness([a, b], [], { caller: indirectCaller });
+    await assert.rejects(indirect.compose(), { code: "actions.forbidden" }, `home compose rejects ${label}`);
+    assert.ok(Object.values(indirect.counts).every(count => count === 0), `home compose performs zero reads for ${label}`);
+  }
+
   const cold = harness([], []);
   assert.deepEqual((await cold.compose()).groups, [{ kind: "attention", state: "ok", items: [] }]);
   const h = harness([a, b, hidden, uninstalled], []);

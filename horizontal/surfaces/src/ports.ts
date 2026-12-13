@@ -70,7 +70,8 @@ interface SurfaceCallPorts {
 }
 
 export interface SurfaceComposePorts extends SurfaceCallPorts {
-  readonly caller: Pick<ActionCallContext, "actor_id" | "project_id" | "audience" | "plugin_install_id" | "calling_plugin_uuid" | "allowed_actions">;
+  readonly caller: Pick<ActionCallContext, "actor_id" | "project_id" | "audience" | "plugin_install_id" | "calling_plugin_uuid" | "allowed_actions">
+    & Partial<Pick<ActionCallContext, "principal" | "delegated_by" | "scene_binding" | "host_plugin">>;
   readonly signal?: AbortSignal;
   /** The workbench shares the position's read deadline with its final display-field projection. */
   readonly deadline?: ReturnType<typeof startDeadline>;

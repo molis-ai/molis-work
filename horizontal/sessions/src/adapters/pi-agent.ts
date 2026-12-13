@@ -83,17 +83,18 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
       const toolCallId = typeof msg.toolCallId === "string" ? msg.toolCallId : undefined;
       const toolName = typeof msg.toolName === "string" ? msg.toolName : "tool";
       const isError = msg.isError === true;
-      const resultText = typeof msg.content === "string"
-        ? msg.content
+      const resultParts = typeof msg.content === "string"
+        ? (msg.content ? [msg.content] : [])
         : Array.isArray(msg.content)
-          ? msg.content.filter(isRecord).map(c => (typeof c.text === "string" ? c.text : "")).filter(Boolean).join("\n")
-          : "";
+          ? msg.content.filter(isRecord).map(c => (typeof c.text === "string" ? c.text : "")).filter(Boolean)
+          : [];
+      const resultText = resultParts.join("\n");
       if (toolCallId && toolCallIndex.has(toolCallId)) {
         const prevIdx = toolCallIndex.get(toolCallId)!;
         const prev = entries[prevIdx]!;
         const combined = resultText ? `${prev.text}\n${resultText}` : prev.text;
-        if (resultText) {
-          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), resultText];
+        if (resultParts.length > 0) {
+          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), ...resultParts];
         }
         entries[prevIdx] = {
           ...prev,
@@ -101,7 +102,8 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
           step: { name: prev.step?.name ?? toolName, status: isError ? "failed" : "ok" },
         };
       } else {
-        push({ role: "tool_step", at, text: resultText || "(tool result)", step: { name: toolName, status: isError ? "failed" : "ok" } });
+        const idx = push({ role: "tool_step", at, text: resultText || "(tool result)", step: { name: toolName, status: isError ? "failed" : "ok" } });
+        if (resultParts.length > 1) entrySegments[idx] = resultParts;
       }
       continue;
     }

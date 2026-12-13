@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { EXTERNAL_TOOLS, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   EXTERNAL_SESSION_SUGGEST_MAX_GROUPS,
   sessionsErrors,
@@ -24,7 +24,7 @@ import type {
 import { isLocationActiveForTool, isSessionInScopeWithMaps, resolveDerivedSnapshot, resolveLocalToolRoot } from "./runtime-view.js";
 import type { ActiveSessionOperations } from "./session-queries.js";
 import { suggestBatches } from "./suggest-input.js";
-import { materializeSuggestion, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
+import { materializeSuggestion, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 // R8 external model-context budget: attribution uses the first person messages in the representative session.
 const OPENING_MAX_MESSAGES = 3;
@@ -38,6 +38,12 @@ interface PreparedGroup {
   input_digest: string;
 }
 
+interface SourceRevocationBaseline {
+  readonly entry_id: ExternalToolId;
+  readonly location_key: string;
+  readonly revocations: number;
+}
+
 interface InitialSuggestionPlan {
   inScopeOrder: string[];
   uncachedGroups: PreparedGroup[];
@@ -45,6 +51,7 @@ interface InitialSuggestionPlan {
   projectMaterials: SessionSuggestProjectMaterial[];
   projectIdsByRef: string[];
   scopeMap: Map<string, ExternalSessionReadScope>;
+  sourceRevocations: readonly SourceRevocationBaseline[];
 }
 
 function computeGroupInputDigest(
@@ -185,7 +192,17 @@ function prepareSuggestionGroups(
       uncachedGroups.push(group);
     }
 
-    return { inScopeOrder: inScopeRows.map(r => r.session_key), uncachedGroups, cachedKeys, projectMaterials, projectIdsByRef, scopeMap };
+    const sourceRevocations = [...new Map(
+      uncachedGroups
+        .flatMap(group => group.sessions)
+        .map(row => [`${row.entry_id}\0${row.location_key}`, {
+          entry_id: row.entry_id,
+          location_key: row.location_key,
+          revocations: store.decisions.revocationCount("home", sessionScopeCapability(row.entry_id, row.location_key)),
+        }] as const),
+    ).values()];
+
+    return { inScopeOrder: inScopeRows.map(r => r.session_key), uncachedGroups, cachedKeys, projectMaterials, projectIdsByRef, scopeMap, sourceRevocations };
   });
 }
 
@@ -309,18 +326,26 @@ export async function runAttributionSuggest(
   const initial = await prepareSuggestionGroups(input, promptFingerprint, store, ports);
   if (initial.inScopeOrder.length === 0) return { suggestions: [] };
 
-  const tracked = activeOps && initial.uncachedGroups.length > 0
-    ? [...new Map(
-        initial.uncachedGroups
-          .flatMap(group => group.sessions)
-          .map(row => [`${row.entry_id}\0${row.location_key}`, { entry_id: row.entry_id, location_key: row.location_key }] as const),
-      ).values()].map(target => activeOps.track({ ...target, project_id: null }, signal))
+  const tracked = activeOps && initial.sourceRevocations.length > 0
+    ? initial.sourceRevocations.map(target => activeOps.track({ entry_id: target.entry_id, location_key: target.location_key, project_id: null }, signal))
     : [];
   const querySignal = tracked.length > 0 ? AbortSignal.any([signal, ...tracked.map(item => item.revocationSignal)]) : signal;
+  const assertSuggestScopesCurrent = () => {
+    const revoked = tracked.find(item => item.revocationSignal.aborted);
+    if (revoked) throw revoked.revocationSignal.reason;
+    for (const target of initial.sourceRevocations) {
+      if (store.decisions.revocationCount("home", sessionScopeCapability(target.entry_id, target.location_key)) !== target.revocations) {
+        throw sessionsErrors.scope_changed("读取范围在生成建议期间已变化，请按当前范围重试");
+      }
+    }
+  };
 
   const beforeDispatch = async () => {
+    assertSuggestScopesCurrent();
     await caller.beforeEffect?.();
+    assertSuggestScopesCurrent();
     await ports.projects.read(snapshot => {
+      assertSuggestScopesCurrent();
       querySignal.throwIfAborted();
       caller.assert_authority_current?.();
       const { dirMap, workspaces } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
@@ -333,18 +358,78 @@ export async function runAttributionSuggest(
       }
     });
   };
-  let draftByGroup: Map<number, SessionSuggestDraftItem>;
-  let failed: SuggestFailures;
   try {
-    if (tracked.length > 0) {
+    if (initial.sourceRevocations.length > 0) {
+      assertSuggestScopesCurrent();
       const liveScopes = new Map(store.decisions.readScopes().map(scope => [`${scope.entry_id}\0${scope.location_key}`, scope]));
-      for (const group of initial.uncachedGroups) for (const row of group.sessions) {
-        if (!liveScopes.get(`${row.entry_id}\0${row.location_key}`)?.allowed) {
+      for (const target of initial.sourceRevocations) {
+        if (!liveScopes.get(`${target.entry_id}\0${target.location_key}`)?.allowed) {
           throw sessionsErrors.scope_changed("读取范围在生成建议前已变化，请按当前范围重试");
         }
       }
     }
-    ({ items: draftByGroup, failed } = await queryModelForGroups(suggester ?? null, initial, ports, querySignal, beforeDispatch));
+    const { items: draftByGroup, failed } = await queryModelForGroups(suggester ?? null, initial, ports, querySignal, beforeDispatch);
+    assertSuggestScopesCurrent();
+
+    await caller.beforeEffect?.();
+    assertSuggestScopesCurrent();
+    const nowIso = (ports.clock ?? (() => new Date()))().toISOString();
+
+    return await ports.projects.read(postSnapshot => {
+      assertSuggestScopesCurrent();
+      querySignal.throwIfAborted();
+      caller.assert_authority_current?.();
+      const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
+      const postScopeMap = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
+
+      const freshByKey = new Map<string, ExternalSessionSuggestion>();
+      for (const key of initial.cachedKeys) {
+        const suggestion = materializeSuggestion(store.decisions.getSuggestion(key), projectMap);
+        if (suggestion) freshByKey.set(key, suggestion);
+      }
+      store.inTransaction(() => {
+        for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
+          const group = initial.uncachedGroups[idx]!;
+          const reason_code = failed.get(idx);
+          const sanitized = sanitizeDraftItem(draftByGroup.get(idx), failed.has(idx), initial.projectIdsByRef, projectMap);
+          for (const sessionRow of group.sessions) {
+            const liveRow = store.getSession(sessionRow.session_key);
+            if (!liveRow || !isSessionInScopeWithMaps(liveRow, postScopeMap, dirMap, workspaces, ports, false)) {
+              freshByKey.delete(sessionRow.session_key);
+              continue;
+            }
+            const stored = {
+              session_key: liveRow.session_key,
+              status: sanitized.status,
+              project_id: sanitized.status === "ready" ? sanitized.chosenProjectId : null,
+              alternatives: sanitized.alternativeIds,
+              reason: sanitized.reason,
+              ...(reason_code ? { reason_code } : {}),
+              evidence: sanitized.evidence,
+              input_digest: group.input_digest,
+              prompt_fingerprint: promptFingerprint,
+              created_at: nowIso,
+            };
+            store.decisions.upsertSuggestion(stored);
+            const materialized = materializeSuggestion(stored, projectMap);
+            if (materialized) freshByKey.set(liveRow.session_key, materialized);
+          }
+        }
+
+        for (const [sessionKey] of [...freshByKey.entries()]) {
+          const liveRow = store.getSession(sessionKey);
+          if (!liveRow || !isSessionInScopeWithMaps(liveRow, postScopeMap, dirMap, workspaces, ports, false)) {
+            freshByKey.delete(sessionKey);
+          }
+        }
+      });
+
+      return {
+        suggestions: initial.inScopeOrder
+          .map(key => ({ session_key: key, suggestion: freshByKey.get(key) }))
+          .filter((item): item is { session_key: string; suggestion: ExternalSessionSuggestion } => item.suggestion !== undefined),
+      };
+    });
   } catch (error) {
     const revoked = tracked.find(item => item.revocationSignal.aborted);
     if (revoked) throw revoked.revocationSignal.reason;
@@ -352,62 +437,4 @@ export async function runAttributionSuggest(
   } finally {
     for (const item of tracked) item.release();
   }
-
-  await caller.beforeEffect?.();
-  const nowIso = (ports.clock ?? (() => new Date()))().toISOString();
-
-  return ports.projects.read(postSnapshot => {
-    signal.throwIfAborted();
-    caller.assert_authority_current?.();
-    const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
-    const postScopeMap = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
-
-    const freshByKey = new Map<string, ExternalSessionSuggestion>();
-    for (const key of initial.cachedKeys) {
-      const suggestion = materializeSuggestion(store.decisions.getSuggestion(key), projectMap);
-      if (suggestion) freshByKey.set(key, suggestion);
-    }
-    store.inTransaction(() => {
-      for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
-        const group = initial.uncachedGroups[idx]!;
-        const reason_code = failed.get(idx);
-        const sanitized = sanitizeDraftItem(draftByGroup.get(idx), failed.has(idx), initial.projectIdsByRef, projectMap);
-        for (const sessionRow of group.sessions) {
-          const liveRow = store.getSession(sessionRow.session_key);
-          if (!liveRow || !isSessionInScopeWithMaps(liveRow, postScopeMap, dirMap, workspaces, ports, false)) {
-            freshByKey.delete(sessionRow.session_key);
-            continue;
-          }
-          const stored = {
-            session_key: liveRow.session_key,
-            status: sanitized.status,
-            project_id: sanitized.status === "ready" ? sanitized.chosenProjectId : null,
-            alternatives: sanitized.alternativeIds,
-            reason: sanitized.reason,
-            ...(reason_code ? { reason_code } : {}),
-            evidence: sanitized.evidence,
-            input_digest: group.input_digest,
-            prompt_fingerprint: promptFingerprint,
-            created_at: nowIso,
-          };
-          store.decisions.upsertSuggestion(stored);
-          const materialized = materializeSuggestion(stored, projectMap);
-          if (materialized) freshByKey.set(liveRow.session_key, materialized);
-        }
-      }
-
-      for (const [sessionKey] of [...freshByKey.entries()]) {
-        const liveRow = store.getSession(sessionKey);
-        if (!liveRow || !isSessionInScopeWithMaps(liveRow, postScopeMap, dirMap, workspaces, ports, false)) {
-          freshByKey.delete(sessionKey);
-        }
-      }
-    });
-
-    return {
-      suggestions: initial.inScopeOrder
-        .map(key => ({ session_key: key, suggestion: freshByKey.get(key) }))
-        .filter((item): item is { session_key: string; suggestion: ExternalSessionSuggestion } => item.suggestion !== undefined),
-    };
-  });
 }

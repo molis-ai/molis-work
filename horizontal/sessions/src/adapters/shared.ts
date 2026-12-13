@@ -765,17 +765,18 @@ function appendMessageBlocks(
     if (blockType === "tool_result") {
       const toolUseId = typeof block.tool_use_id === "string" ? block.tool_use_id : undefined;
       const isError = block.is_error === true;
-      const resultText = typeof block.content === "string"
-        ? block.content
+      const resultParts = typeof block.content === "string"
+        ? (block.content ? [block.content] : [])
         : Array.isArray(block.content)
-          ? block.content.filter(isRecord).map(c => (typeof c.text === "string" ? c.text : "")).filter(Boolean).join("\n")
-          : "";
+          ? block.content.filter(isRecord).map(c => (typeof c.text === "string" ? c.text : "")).filter(Boolean)
+          : [];
+      const resultText = resultParts.join("\n");
       if (toolUseId && toolUseIndex.has(toolUseId)) {
         const prevIdx = toolUseIndex.get(toolUseId)!;
         const prev = entries[prevIdx]!;
         const combined = resultText ? `${prev.text}\n${resultText}` : prev.text;
-        if (resultText) {
-          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), resultText];
+        if (resultParts.length > 0) {
+          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), ...resultParts];
         }
         entries[prevIdx] = {
           ...prev,
@@ -783,12 +784,13 @@ function appendMessageBlocks(
           step: { name: prev.step?.name ?? "tool", status: isError ? "failed" : "ok" },
         };
       } else {
-        push({
+        const idx = push({
           role: "tool_step",
           at,
           text: resultText || "(tool result)",
           step: { name: "tool", status: isError ? "failed" : "ok" },
         });
+        if (resultParts.length > 1) entrySegments[idx] = resultParts;
       }
     }
   }

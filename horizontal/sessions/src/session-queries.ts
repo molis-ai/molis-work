@@ -467,7 +467,12 @@ export async function runToolSearch(
       signal.throwIfAborted();
       caller.assert_authority_current?.();
       const currentScope = store.decisions.getReadScope(precheck.tool.id, input.location_key);
-      if (!isSourceCurrentlyAllowed(currentScope ?? undefined, precheck.tool, ports) || currentScope!.connection_id !== precheck.connectionId) {
+      const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(precheck.tool.id, input.location_key));
+      if (
+        !isSourceCurrentlyAllowed(currentScope ?? undefined, precheck.tool, ports)
+        || currentScope!.connection_id !== precheck.connectionId
+        || currentScopeRevocations !== precheck.scopeRevocations
+      ) {
         throw sessionsErrors.scope_changed("读取范围在搜索期间已变化");
       }
 

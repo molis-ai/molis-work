@@ -5,7 +5,7 @@ import { observationErrors } from "./errors.js";
 import { usesViewOf, type StoredObservationSettings } from "./management-state.js";
 import type { ObservationEnvironment } from "./records.js";
 
-function isPersonCaller(caller: ActionCallContext): boolean {
+export function isPersonCaller(caller: ActionCallContext): boolean {
   return (
     caller.audience === "user"
     && caller.actor_id === LOCAL_PERSON_ACTOR_ID

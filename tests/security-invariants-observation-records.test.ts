@@ -605,6 +605,8 @@ test("P0-03 observation access enforces isDirectHuman across management, use, sc
     ["scene_binding", person({ project_id: "proj-a", scene_binding: { scene_id: "s1", binding_id: "b1" } })],
     ["plugin principal on user audience", person({ project_id: "proj-a", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } })],
     ["calling_plugin_uuid", person({ project_id: "proj-a", calling_plugin_uuid: UNNAMED_TEST_PLUGIN })],
+    ["host_plugin", person({ project_id: "proj-a", host_plugin: { plugin_id: UNNAMED_TEST_PLUGIN, install_id: "inst-1" } })],
+    ["delegated_by", person({ project_id: "proj-a", delegated_by: UNNAMED_TEST_PLUGIN })],
   ] as const) {
     // Management actions require direct human.
     await assert.rejects(service.invoke(indirect, observationActions.settingsSet, { uses: { assistant: false } }), refused("observation.forbidden"), `${label}: settingsSet`);
@@ -616,6 +618,10 @@ test("P0-03 observation access enforces isDirectHuman across management, use, sc
     await assert.rejects(service.invoke(indirect, observationActions.recordsQuery, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), `${label}: cross-project query`);
     await assert.rejects(service.invoke(indirect, observationActions.evidenceGet, { use: "assistant", record_id: recB }), refused("observation.forbidden"), `${label}: cross-project evidence`);
     await assert.rejects(service.invoke(indirect, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), `${label}: Home evidence`);
+    // With project_id: null, indirect user callers must fail closed BEFORE querying records (no observation.not_found existence oracle).
+    const homeIndirect = { ...indirect, project_id: null };
+    await assert.rejects(service.invoke(homeIndirect, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), `${label}: null-project existing evidence`);
+    await assert.rejects(service.invoke(homeIndirect, observationActions.evidenceGet, { use: "assistant", record_id: "nonexistent-record-id" }), refused("observation.forbidden"), `${label}: null-project missing evidence (no oracle)`);
   }
 });
 

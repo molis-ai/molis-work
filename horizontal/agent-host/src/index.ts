@@ -8,6 +8,7 @@ import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-w
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch, promptDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
+export type PromptMaterial = import("./model-dispatch.js").MaterialSpan & { readonly material_id: string };
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
@@ -64,6 +65,7 @@ export { takeImagesIn } from "./adapters/prologue-run-start.js";
 export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
 export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
+export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial } from "./supplement-context.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
@@ -276,6 +278,8 @@ export interface AgentStartAuthority {
   project_prompts?: readonly AgentPromptText[];
   /** Fixed directives for this start alone. Placed in the dynamic tail, before the language and never inherited by a child. */
   round_instructions?: readonly OwnedPrompt[];
+  /** Body locations from the Host's scoped reads. These never come from an AgentStartRequest. */
+  prompt_materials?: readonly PromptMaterial[];
   /**
    * The language this round replies in, with the language's own name. Only the Host gives it, like `call_id`: no start request carries a
    * language, so a Plugin cannot set it. The Agent Host says it in its one fixed sentence (`replyLanguageLine`), and the language is

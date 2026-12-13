@@ -81,7 +81,6 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     /** The roles Plugins running in this scope offer, with one read of the project's and the Home's install records. */
     roles(project: LocalHostProjectReference, view?: "model"): Promise<ScopedRole[]>;
     readRole(installId: string, pluginId: string, roleId: string): RoleMaterial;
-    recordRoleUse(material: RoleMaterial, caller: string): void;
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
     skills(project: LocalHostProjectReference, view?: "model"): Promise<SkillCatalogEntry[]>;
     /** The bodies of the Skills the person named for one round, in one `skills.body.read@1`. */

@@ -1,10 +1,10 @@
-import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { promptBody, type PromptMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { HANDBACK, ROUND_CONTEXT, ROUND_KNOWLEDGE, ROUND_METHODS } from "./assistant-round-prompts.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
-import { methodKey, roleData, type MethodHandoff } from "./assistant-method-materials.js";
+import { methodKey, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -48,9 +48,11 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
   }
 }
 
+const roleMaterialId = (id: string) => `role-${id}`;
+
 /** A role is a scoped material. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
-  const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
+  const part = { material_id: roleMaterialId(material.material_id), title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
   return planTextMaterial(part, maxChars);
 }
@@ -89,15 +91,15 @@ async function readWorkItemContextMaterial(
  * What the person chose with “/”: each body goes with this round, said as their choice. The Skills they chose are this round's named
  * list, read together in one catalog read; role material is read from the Plugin that offers it.
  */
-async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole" | "readSkills">, work: StoredWork, materials: AssistantMaterial[]): Promise<{ chosen: AssistantMaterial[]; handoffs: MethodHandoff[]; categories: Set<string>; bindings?: string }> {
-  const handoffs: MethodHandoff[] = [], categories = new Set<string>();
-  if (!materials.some(item => item.kind === "method")) return { chosen: [...materials], handoffs, categories };
+async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole" | "readSkills">, work: StoredWork, materials: AssistantMaterial[]): Promise<{ chosen: AssistantMaterial[]; handoff: MethodHandoff; roles: PromptMaterial[]; categories: Set<string>; bindings?: string }> {
+  const roles: PromptMaterial[] = [], categories = new Set<string>();
+  const checks: Array<() => void> = [];
   // A work an executor carries hands its Skills over by reference (§2.3): the executor's round reads them, as itself, not this one.
   const handedOver = work.executor.kind === "plugin";
   const refs = handedOver ? [] : [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[methodKey(item.method), item.method.ref] as const] : [])).values()];
   const names = new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" && item.method.name ? [[skillSelectionKey(item.method.ref), item.method.name] as const] : []));
   const read = refs.length ? await reads.readSkills(work, refs, names, categories) : undefined;
-  if (read) handoffs.push(read.handoff);
+  if (read) checks.push(read.handoff.assertCurrent);
   const out: AssistantMaterial[] = [];
   for (const material of materials) {
     const chosen = material.kind === "method" ? material.method : undefined;
@@ -109,12 +111,17 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
       continue;
     }
     const role = await reads.readRole(work, chosen);
-    handoffs.push(role.handoff);
-    out.push({ ...material, title: "Selected plugin role", method: { kind: "role", plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title,
-      effective: role.effective, user_revision: role.user_revision }, text: roleData(role) });
+    checks.push(role.assertCurrent);
+    const { kind, plugin_id, role_id, effective, user_revision, body, use } = role;
+    const { text, span } = promptBody({ source: "plugin", kind, plugin_id, role_id, effective, user_revision }, body, use);
+    roles.push({ material_id: roleMaterialId(material.material_id), ...span });
+    out.push({ ...material, title: "Selected plugin role", method: { kind, plugin_id, role_id, name: role.name, plugin_title: role.plugin_title,
+      effective, user_revision }, text });
   }
   const bindings = read?.skills.flatMap(({ ref, connections }) => connections ? [{ ref, connections }] : []) ?? [];
-  return { chosen: out, handoffs, categories,
+  // Skill catalog acceptance and use of a role prompt have different lifetimes. Only the runtime knows which pages it sends.
+  const handoff = { assertCurrent() { for (const check of checks) check(); }, accepted() { read?.handoff.accepted(); } };
+  return { chosen: out, roles, handoff, categories,
     ...(bindings.length ? { bindings: JSON.stringify({ source: "skill-bindings", bindings }) } : {}) };
 }
 

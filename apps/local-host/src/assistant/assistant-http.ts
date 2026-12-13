@@ -244,7 +244,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
-      recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
       recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async (project, view) => (await skillReader(project, [])).invoke(skillCatalogActions.list, { ...(view ? { view } : {}), applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
       readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>

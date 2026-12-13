@@ -204,7 +204,7 @@ export class AssistantWorkReads {
    * this read. The same Plugin's role found twice (the Plugin runs both in the project and in the Home) is one identity in two places
    * and refused; the person stops one of them.
    */
-  async readRole(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
+  async readRole(work: Pick<StoredWork, "project_ref">, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("这个角色已不再提供，请重新选择");
     const { roles } = await this.offered(work.project_ref, "model");
@@ -219,7 +219,7 @@ export class AssistantWorkReads {
       if (current.user_revision !== material.user_revision || current.body !== material.body) throw assistantErrors.invalid("角色资料的用户修订已变化，请重新选择");
     };
     return { ...roleMethod(scoped), body: material.body, effective: material.effective, user_revision: material.user_revision,
-      handoff: { assertCurrent, accepted: () => port.recordRoleUse(material, `assistant:${work.work_id ?? "read"}`) } };
+      use: material.use, assertCurrent };
   }
 
   /**

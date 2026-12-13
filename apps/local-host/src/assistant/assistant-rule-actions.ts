@@ -1,5 +1,5 @@
 import { addFollowUpInput, addRuleInput, roleInput } from "./assistant-action-schema.js";
-import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptReadResult } from "@molis-ai/molis-work-service-agent-host";
 import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { checkedRoleSelection } from "./assistant-send-materials.js";
@@ -89,9 +89,9 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       const source = work ? assistant.reads.workRecord(work) : { project_ref: await assistant.partitionOf(undefined) };
       if (!source) throw assistantErrors.not_found(readErrorWord("common.error.not-found"));
       const role = await assistant.reads.readRole(source, checkedRoleSelection(input));
-      await context.beforeEffect(); context.signal?.throwIfAborted(); context.assert_authority_current?.(); role.handoff.assertCurrent();
-      return { plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title, body: role.body, notice: UNTRUSTED_MATERIALS_NOTICE,
-        kind: role.kind, effective: role.effective, user_revision: role.user_revision };
+      await context.beforeEffect(); context.signal?.throwIfAborted(); context.assert_authority_current?.(); role.assertCurrent();
+      return promptReadResult({ plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title,
+        kind: role.kind, effective: role.effective, user_revision: role.user_revision }, role.body, role.use, role.assertCurrent);
     }),
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.remove, async (input, context) => {
       const id = input.followup_id, work = callingWork(context);

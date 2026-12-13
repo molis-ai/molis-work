@@ -52,7 +52,7 @@ function baseInput(input: DraftInput): Record<string, unknown> {
   const { target, material } = input;
   const base: Record<string, unknown> = { ...(input.prepared?.input ?? {}) };
   const properties = isRecord(target.input_schema.properties) ? target.input_schema.properties : {};
-  if (target.material_field && !present(base[target.material_field])) {
+  if (!input.prepared && target.material_field && !present(base[target.material_field])) {
     const value = materialValue(target.input_schema, target.material_field, material.text);
     if (value !== undefined) base[target.material_field] = value;
   }

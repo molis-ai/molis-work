@@ -35,7 +35,7 @@ function isPeerScopedEnd(error: unknown): boolean {
  * the record (title, type). A capture always creates a new record whose id is the draft id, so its undo can only ever
  * take back that record. Its writer is the caller's actor, never anything in the input or the model's answer.
  *
- * Ruling A7: held drafts have no undocumented time expiry or count cap — drafts stay until saved, cancelled, or activation stops.
+ * Held drafts have no undocumented time expiry or count cap — drafts stay until saved, cancelled, or activation stops.
  */
 export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();

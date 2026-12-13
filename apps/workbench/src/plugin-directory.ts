@@ -103,7 +103,7 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
     ...(view.group && (UI_VIEW_GROUPS as readonly string[]).includes(view.group) ? { group: view.group } : {}),
     ...(view.hue && (UI_VIEW_HUES as readonly string[]).includes(view.hue) ? { hue: view.hue } : {}),
-    // Every plugin's navigator view may declare a rail placement equally (Ruling A5: zero built-in runtime privilege).
+    // Every plugin's navigator view may declare a rail placement equally (zero built-in runtime privilege).
     // A view's `pinned_default` is not carried: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
     ...(view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
     ...(station && createTitle ? { creates: { station, title: createTitle, ...(createLabel ? { label: createLabel } : {}) } } : {}),

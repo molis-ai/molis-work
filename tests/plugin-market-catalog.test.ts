@@ -133,7 +133,6 @@ test("P1-10 pluginMarketCards builds from runtime directory so external plugins 
       plugin_id: externalUuid,
       name: "External Board",
       summary: "Custom project board from an outside author",
-      chosen: false,
       ui: {
         icon: "board",
         views: [{ view_id: "board", slot: "stage" as const, title: "External Board", icon: "board" }],

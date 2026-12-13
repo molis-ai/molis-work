@@ -818,7 +818,7 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
   finally { restore?.(); }
 }
 
-/** Subscribes a live run to owner-level non-delegation revocations in `UnifiedPermissionService` (`C-09`, `ai-05`, `P1-17`). */
+/** Subscribes a live run to owner-level non-delegation revocations in `UnifiedPermissionService` (`C-09`, `ai-05`). */
 function pluginRevocationSignal(
   permissions: UnifiedPermissionService | undefined,
   owner: Pick<SessionIndex["owner"], "plugin_id" | "project_id">,
@@ -932,7 +932,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     ensureStopGuard(runtime, state, input.session_id);
     const afterWrite = await roundChecks(deps, input, index, mode, actionTools?.pack.tools);
     const bindActions = !mode.none && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || !!afterWrite || hasExtensionTools);
-    // Gateway tool definitions stay byte-identical across turns (P1-16 / KV-cache stability).
+    // Gateway tool definitions stay byte-identical across turns (KV-cache stability).
     const dynamicTools = bindActions ? packToDynamicTools(actionTools!.pack,
       { ...actionTools!.executors, ...(afterWrite ? { [AFTER_WRITE_EXECUTOR]: afterWrite } : {}) }) : undefined;
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
@@ -1079,7 +1079,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
       const tail = childTails.get(request.character.id);
       if (tail?.length) {
-        // Inject child dynamic tail (`reply-language`, etc.) into the dynamic system zone so static character instructions stay cacheable (P1-16).
+        // Inject child dynamic tail (`reply-language`, etc.) into the dynamic system zone so static character instructions stay cacheable.
         const tailHookId = `molis-child-tail-${request.childSessionId}`;
         childTailHooks.add(tailHookId);
         runtime.hooks.register({

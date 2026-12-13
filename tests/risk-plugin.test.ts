@@ -366,10 +366,13 @@ test("RISK-08 a review that found nothing new, one that failed, and one paused b
   assert.deepEqual(quiet.result, { text: "没有变化。", important: false, at: "y" });
   assert.equal(quiet.failure, null);
   const failed = toRiskReview({ ...base, enabled: false, last_run_at: null, last_error: "模型没接上",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "system", text: "模型没接上", important: false, created_at: "y" }] }, now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "2026-11-01T01:00:00.000Z" }, { kind: "system", text: "模型没接上", important: false, created_at: "2026-11-01T01:00:05.000Z" }] }, now);
   assert.equal(failed.state, "done");
   assert.equal(failed.result, null);
   assert.equal(failed.failure, "模型没接上");
+  const rescheduledFailed = toRiskReview({ ...base, run_at: "2026-11-01T12:00:00.000Z", enabled: false, last_run_at: null, last_error: "模型没接上",
+    turns: [{ kind: "user", text: "看", important: false, created_at: "2026-11-01T01:00:00.000Z" }, { kind: "system", text: "模型没接上", important: false, created_at: "2026-11-01T01:00:05.000Z" }] }, now);
+  assert.equal(rescheduledFailed.state, "paused", "rescheduled past an earlier failure without running again stays paused");
   const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(paused.state, "paused");
   const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);

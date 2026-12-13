@@ -269,7 +269,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     return { allowed: true };
   };
 
-  // Decision 88 D8 / Ruling A3: disarm SDK formation's 120s wall-clock ceiling; extraction streams are bounded by `modelIdleMinutes` and caller/C-09 signals.
+  // Decision 88 D8: disarm SDK formation's 120s wall-clock ceiling; extraction streams are bounded by `modelIdleMinutes` and caller/C-09 signals.
   const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
   return {
     // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.

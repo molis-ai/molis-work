@@ -744,12 +744,15 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
 
   // 1. Knowledge card save failure renders into dedicated [data-side-card-error], never overwriting .side-files-card-actions.
   cardNode.cardRecord = { subject: { kind: "document", id: "d1" }, title: "Plan", brief: "Old", keywords: [] };
+  const saveButton = { disabled: false };
   const form = {
     isConnected: true,
     elements: { title: { value: "Plan" }, brief: { value: "Updated" }, keywords: { defaultValue: "", value: "" } },
-    querySelector: (sel: string) => sel === "[data-side-card-error]" ? errorNode : sel === ".side-files-card-actions" ? actionsNode : null,
+    readKeywords: () => [],
+    querySelector: (sel: string) => sel === "[data-side-card-error]" ? errorNode : sel === ".side-files-card-actions" ? actionsNode : sel === "[type=submit]" ? saveButton : null,
   };
   await submitHandler({ target: form, preventDefault() {} });
+  assert.equal(saveButton.disabled, false, "save button is re-enabled after save error");
   assert.equal(shownErrors.length, 1);
   assert.equal(shownErrors[0]?.target, "error", "save error renders into dedicated sibling status element");
   assert.equal(errorNode.hidden, false, "error container is unhidden on failure");
@@ -760,5 +763,5 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
   filterListeners.input!();
   timers.splice(0).forEach(fn => fn());
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.match(listNode.innerHTML, /side-files-problem[^>]*>Search backend offline/u, "search failure surfaces error instead of empty state");
+  assert.match(listNode.innerHTML, /role="alert"[^>]*>.*data-side-files-action="retry-search"/u, "search failure surfaces explicit alert with retry button instead of empty state");
 });

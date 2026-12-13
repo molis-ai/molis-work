@@ -181,7 +181,7 @@ export class PluginRouteRouter {
     const generationBefore = this.#lifecycle.generation(match.plugin_id);
 
     const instance = await this.#lifecycle.ensureStarted(match.plugin_id);
-    // P1-07 / C-09: re-verify cancellation, caller authority, UPS route permission, enablement, and generation after async start.
+    // C-09: re-verify cancellation, caller authority, UPS route permission, enablement, and generation after async start.
     const refusedAfterStart = assertCallerReady();
     if (refusedAfterStart) return refusedAfterStart;
     if (this.#lifecycle.generation(match.plugin_id) !== generationBefore) {

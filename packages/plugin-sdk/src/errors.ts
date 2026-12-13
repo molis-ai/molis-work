@@ -79,7 +79,7 @@ export function isCodedFailure(error: unknown): boolean {
  * What sort of failure this is: the failure's own kind, else what the platform table says its code is. A code of ours
  * (`<owner>.<reason>`) that nobody classified is a caller's mistake; anything else (no code, a system error code, a thrown string) is internal.
  * A failure of the second kind answers with the code `actions.execution_failed` and `common.error.internal`; its raw message, foreign code,
- * and details are never passed on to callers (Ruling A6 / C-02).
+ * and details are never passed on to callers (C-02).
  */
 export function actionErrorKind(error: unknown): ActionErrorKind {
   const failure = codedFailure(error);
@@ -95,7 +95,7 @@ export function actionHttpStatus(error: unknown): number {
 
 export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions = {}): ActionErrorBody {
   const failure = codedFailure(error);
-  // Ruling A6 / C-02: never expose uncoded raw Error.message (e.g. OS paths, SQLite internals) to callers.
+  // C-02: never expose uncoded raw Error.message (e.g. OS paths, SQLite internals) to callers.
   if (!failure) {
     const message = fallbackMessage();
     return {

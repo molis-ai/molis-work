@@ -210,7 +210,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => {
         result.validateResult();
-        // P1-20: never drop paid model output behind an uncoded error that non-zh edges replace; return structured raw_text instead.
+        // Decision 70: never drop paid model output behind an uncoded error that non-zh edges replace; return structured raw_text instead.
         if (result.json_invalid) {
           return { presentation: store.get(input.id), slide_count: 0, kept: "structure_invalid" as const, raw_text: result.text };
         }

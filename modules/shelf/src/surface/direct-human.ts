@@ -3,7 +3,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 
 /**
- * Sole trusted platform parent action allowed for direct-human Shelf reads (Ruling A1 / P1-02):
+ * Sole trusted platform parent action allowed for direct-human Shelf reads:
  * `⌘K` (`system.search` / `search.open`) opening a hit directly on behalf of the local person.
  * Every other parent action, plugin enclosure, delegation, scene binding, or non-human caller is refused.
  */

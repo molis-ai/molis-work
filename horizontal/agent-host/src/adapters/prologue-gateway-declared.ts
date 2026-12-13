@@ -18,7 +18,7 @@ export function actionReads(view: ActionView): boolean {
  * Open on purpose: the runtime drops keys a closed schema does not list, so a field written beside the identity would vanish and the
  * capability would run on what is left. Open, it reaches the gateway, which refuses it with the contract (suggest-action likewise).
  *
- * Tool schemas remain byte-identical across turns to preserve the KV-cache prefix (P1-16); discovered capability
+ * Tool schemas remain byte-identical across turns to preserve the KV-cache prefix; discovered capability
  * parameter schemas travel in `find-capabilities` tool results and input-refusal tool messages.
  */
 export const CAPABILITY_PARAMETERS = { type: "object", properties: {

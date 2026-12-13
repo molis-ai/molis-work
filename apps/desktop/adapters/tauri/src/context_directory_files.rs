@@ -195,7 +195,7 @@ fn path_starts_with_home(canonical: &Path, home: &Path) -> bool {
 }
 
 /// Active `MOLIS_WORK_HOME` and default `~/.molis-work` canonical roots + `(st_dev, st_ino)`
-/// identities so subdirectory scans and reads exclude Molis Work Home even when non-hidden (P1-27).
+/// identities so subdirectory scans and reads exclude Molis Work Home even when non-hidden (C-03).
 struct BlockedHomes {
     roots: Vec<PathBuf>,
     identities: Vec<(u64, u64)>,
@@ -470,7 +470,7 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                     }
                     continue;
                 }
-                // P1-27 C-03: exclude active `MOLIS_WORK_HOME` and `~/.molis-work` even when non-hidden.
+                // C-03: exclude active `MOLIS_WORK_HOME` and `~/.molis-work` even when non-hidden.
                 if output
                     .blocked_homes
                     .matches_stat(info.st_dev as u64, info.st_ino)

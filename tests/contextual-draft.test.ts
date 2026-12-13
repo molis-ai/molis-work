@@ -92,7 +92,8 @@ test("decision 91: drafting sends oversized input whole as readable materials on
       return { state: "completed", run_ref: { kind: "run", id: "draft", revision: 1 }, configuredModel: input.model, reportedModels: [], usage: [], structured: { title: "Draft" }, value: '{"title":"Draft"}' };
     } } as never) });
   assert.ok(generate);
-  const passage = HUGE + "\r\n  最后一行", said = `${HUGE}补充`;
+  // Exceeds DEFAULT_CONTEXT_WINDOW_TOKENS (120k) without relying on the removed 60k output ceiling (Ruling A2).
+  const passage = HUGE.repeat(2) + "\r\n  最后一行", said = `${HUGE.repeat(2)}补充`;
   const draft = await draftIntake({ target: target(), request_id: "r", material: material({ text: passage, said,
     source: { kind: "pages_document", title: "z".repeat(199) + "🙂" + "tail", heading_path: ["风险"] } }) }, ports(generate), live);
   assert.equal(dispatched.length, 1);

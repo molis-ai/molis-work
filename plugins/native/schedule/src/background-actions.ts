@@ -24,7 +24,7 @@ const wake = (capability_id: string, title: string, permissions: readonly string
     output_schema: { type: "object", properties: { status: { enum: ["ok", "failed", "plugin_unavailable"] }, detail: { type: "string" } } },
   });
 export const scheduleWakeupActions = {
-  // Decision 88 D8 / Ruling A3: scheduled task Agent wakeups have no fixed 660s wall-clock kill; live streams are guarded by `modelIdleMinutes` and caller/C-09 signals.
+  // Decision 88 D8: scheduled task Agent wakeups have no fixed 660s wall-clock kill; live streams are guarded by `modelIdleMinutes` and caller/C-09 signals.
   task: wake(SCHEDULE_TASK_WAKEUP_CAPABILITY, "运行每日对话任务", ["agent:run"], ["self", "search", "overview"]),
   reminder: wake(SCHEDULE_REMINDER_WAKEUP, "投递到期提醒", ["plugins:read", "notifications:write"], ["self", "overview"], { timeout_ms: 660_000 }),
   operation: wake(SCHEDULE_OPERATION_WAKEUP, "执行到期插件操作", ["plugins:read", "actions:invoke", "notifications:write"], ["self", "overview"], { timeout_ms: 660_000 }),

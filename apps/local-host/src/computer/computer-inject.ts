@@ -5,6 +5,7 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { resolveConfiguredHome } from "../product-home.js";
+import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { refused } from "./computer-errors.js";
 import type { DeskContext, Target } from "./computer-driver.js";
 
@@ -17,22 +18,7 @@ function realPathOf(target: string): string {
   return (fs.realpathSync.native ?? fs.realpathSync)(target);
 }
 
-/** Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself to exist. */
-function canonicalizeWithExistingAncestor(target: string): string {
-  let current = path.resolve(target);
-  const tail: string[] = [];
-  for (;;) {
-    try {
-      const real = realPathOf(current);
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return path.resolve(target);
-      tail.push(path.basename(current));
-      current = parent;
-    }
-  }
-}
+const canonicalizeWithExistingAncestor = canonicalizePathWithExistingAncestor;
 
 function isInsideDirectory(root: string, target: string): boolean {
   const normalizedRoot = CASE_INSENSITIVE_FS ? path.resolve(root).toLowerCase() : path.resolve(root);

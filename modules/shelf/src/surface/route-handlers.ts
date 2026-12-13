@@ -119,7 +119,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         const failure = actionErrorResponse(error);
         return { ...failure, body: { ...failure.body, snapshot: await snapshot() } };
       };
-      // P1-05: validate required recipe & materials synchronously BEFORE enqueuing an async job or returning 202.
+      // Validate required recipe & materials synchronously BEFORE enqueuing an async job or returning 202.
       let spec: ReturnType<typeof shelfRecipeSpec>;
       try {
         if (!recipe) throw shelfErrors.recipe_unavailable("这个动作不存在");

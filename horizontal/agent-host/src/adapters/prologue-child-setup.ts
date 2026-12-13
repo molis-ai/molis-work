@@ -44,7 +44,7 @@ export function childPromptDelivery(role: ChildRole, windowTokens?: number, budg
 }
 
 /**
- * Deterministic content-addressed Character id for a frozen child role (`P1-16`): stays byte-identical across rounds
+ * Deterministic content-addressed Character id for a frozen child role: stays byte-identical across rounds
  * (preserving the parent's static KV-cache prefix) while remaining collision-free across distinct role prompts or tool sets.
  */
 export function childRoleId(role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>): string {

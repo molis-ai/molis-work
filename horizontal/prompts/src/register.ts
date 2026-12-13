@@ -125,7 +125,7 @@ export class PromptRegister {
     for (const owner of [...declared, ...preferred]) {
       for (const prompt of owner.prompts) {
         const existing = prompts.get(prompt.prompt_id);
-        // Decision 74 ① / P1-18: an editable scope may never overwrite an internal prompt across scopes.
+        // Decision 74 ①: an editable scope may never overwrite an internal prompt across scopes.
         if (existing?.class === "internal" && prompt.class !== "internal") continue;
         prompts.set(prompt.prompt_id, prompt);
       }

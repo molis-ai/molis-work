@@ -1395,7 +1395,7 @@ fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> Str
 }
 
 /// Persists startup failure state and logs the error so a fast-fail before placeholder `Finished`
-/// is replayed instead of getting lost under the looping M animation (P1-04).
+/// is replayed instead of getting lost under the looping M animation.
 fn apply_startup_result(
     state: &WebServiceState,
     home: &std::path::Path,
@@ -1415,7 +1415,7 @@ fn apply_startup_result(
 }
 
 /// Script evaluated on placeholder `PageLoadEvent::Finished`: replays any persisted startup failure
-/// with its log path so fast-fail never leaves the window stuck on the loading animation (P1-04).
+/// with its log path so fast-fail never leaves the window stuck on the loading animation.
 fn placeholder_finished_script(state: &WebServiceState, home: &std::path::Path) -> String {
     let failure = state.startup_failure();
     bootstrap_view_for_home(failure.as_deref(), home)
@@ -1789,7 +1789,9 @@ mod tests {
         assert!(alpha(28, 18) > 150);
         let transparent = icon
             .rgba()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[3] == 0)
             .count();
         assert!(transparent > 800);

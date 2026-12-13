@@ -70,7 +70,7 @@ pub(crate) fn reveal(home: &Path) {
 }
 
 /// Appends a desktop cold-start failure line to `logs/desktop-host.log` so fast-fails occurring
-/// before the child service launches still leave a readable diagnostic entry (P1-04).
+/// before the child service launches still leave a readable diagnostic entry.
 pub(crate) fn record_startup_failure(home: &Path, message: &str) {
     use std::io::Write;
     let single_line = message.replace(['\r', '\n'], " ");

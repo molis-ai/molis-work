@@ -910,7 +910,12 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
         stored = {
           ...stored,
           ...(typeof body.title === "string" ? { title: body.title } : {}),
-          ...(Array.isArray(body.slides) ? { slides: (body.slides as Array<{ id: string; title: string; bullets: string[]; notes: string }>).map((sl, i) => ({ ...sl, order: i + 1 })) } : {}),
+          ...(Array.isArray(body.slides) ? {
+            slides: (body.slides as Array<Partial<PptRecord["slides"][number]> & { id: string }>).map((sl, i) => {
+              const prev = stored.slides.find(existing => existing.id === sl.id);
+              return { title: "", bullets: [], notes: "", ...prev, ...sl, order: i + 1 };
+            }),
+          } : {}),
           version: stored.version + 1,
         };
         return { presentation: stored };

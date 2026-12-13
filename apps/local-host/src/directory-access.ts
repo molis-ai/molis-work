@@ -6,16 +6,17 @@ import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/moli
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 
 /**
- * Canonicalize a Home directory path so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing
- * slashes map to the same UPS singleton key, even before the leaf directory exists on disk.
+ * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
+ * to exist, so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing slashes canonicalize identically.
  */
-function canonicalHomeKey(home: string): string {
-  const resolved = path.resolve(home);
+export function canonicalizePathWithExistingAncestor(target: string): string {
+  const realPathOf = realpathSync.native ?? realpathSync;
+  const resolved = path.resolve(target);
   let current = resolved;
   const tail: string[] = [];
   for (;;) {
     try {
-      const real = realpathSync(current);
+      const real = realPathOf(current);
       return tail.length ? path.join(real, ...tail.reverse()) : real;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -26,6 +27,8 @@ function canonicalHomeKey(home: string): string {
     }
   }
 }
+
+const canonicalHomeKey = canonicalizePathWithExistingAncestor;
 
 /**
  * Where a Home's project folders keep their 「只读 / 可读写」 switch (batch 113 D-10): the Home's unified permission service, as

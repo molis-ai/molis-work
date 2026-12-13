@@ -62,7 +62,7 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
     servedTotal += pack.stylesheet!.length;
   }
   assert.ok(servedTotal > 200_000, `plugins keep their styles in their own frame sheets (${servedTotal} bytes)`);
-  const jelly = pluginOnDemandStylesheet("jelly", packs);
+  const jelly = pluginOnDemandStylesheet(builtinPluginUuid("jelly"), packs);
   assert.ok(jelly, "Jelly must have its own sheet");
   // A single private selector leaking out is enough. Do not reject shared host stage decorations.
   const selectors = new Set(jelly.match(/\.jelly-[\w-]+|\[data-jelly[^\]]*\]/g));

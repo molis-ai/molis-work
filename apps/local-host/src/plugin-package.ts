@@ -6,7 +6,7 @@
  * with `plugin.declaration_invalid`.
  */
 import { declaresOnly, pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { parseContentPackage, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
+import { parseContentPackage, regexPatternSafetyProblem, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 import { pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 import { readCodePackage, type CodePackage } from './code-package.js';
@@ -15,120 +15,15 @@ const refuse = (detail: string): never => { throw pluginErrors.declaration_inval
 
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-const MAX_MANIFEST_PATTERN_CHARS = 256;
 const MAX_MANIFEST_PATTERN_DEFAULT_CHARS = 512;
-const MAX_REGEX_REPEAT_COUNT = 100;
 
 /**
  * Linear-time structural guard against catastrophic backtracking (ReDoS) before untrusted package manifests reach
- * `new RegExp(...)` during manifest parsing (`Q-cf2-04`). Rejects nested quantifiers, lookarounds, backreferences,
- * oversized patterns, and large brace repeat counts.
+ * `new RegExp(...)` during manifest parsing (`Q-cf2-04`).
  */
 export function assertSafeRegexPattern(source: string, label: string): void {
-  if (typeof source !== 'string' || source.length === 0 || source.length > MAX_MANIFEST_PATTERN_CHARS) {
-    refuse(`${label} 的正则表达式长度超过安全上限`);
-  }
-  const readBraceQuantifier = (index: number): { end: number; repeatsMultiple: boolean } | null => {
-    if (source[index] !== '{') return null;
-    const match = /^\{(\d+)(?:,(\d*))?\}\??/u.exec(source.slice(index));
-    if (!match) return null;
-    const min = Number(match[1]);
-    const maxRaw = match[2];
-    const max = maxRaw === undefined ? min : maxRaw === '' ? Number.POSITIVE_INFINITY : Number(maxRaw);
-    if (min > MAX_REGEX_REPEAT_COUNT || (Number.isFinite(max) && max > MAX_REGEX_REPEAT_COUNT)) {
-      refuse(`${label} 的正则表达式重复次数超过安全上限`);
-    }
-    return { end: index + match[0].length - 1, repeatsMultiple: max > 1 };
-  };
-  type GroupFrame = { hasQuantifier: boolean; hasAlternation: boolean };
-  const stack: GroupFrame[] = [{ hasQuantifier: false, hasAlternation: false }];
-  let inClass = false;
-  let lastAtom: 'none' | 'char' | 'group' | 'quantifier' = 'none';
-  let lastGroup: GroupFrame | null = null;
-  for (let i = 0; i < source.length; i += 1) {
-    const ch = source[i]!;
-    if (ch === '\\') {
-      const next = source[i + 1];
-      if (!next) refuse(`${label} 的正则表达式转义不完整`);
-      if (!inClass && ((next >= '1' && next <= '9') || next === 'k')) {
-        refuse(`${label} 的正则表达式不能使用反向引用`);
-      }
-      i += 1;
-      if (!inClass) { lastAtom = 'char'; lastGroup = null; }
-      continue;
-    }
-    if (inClass) {
-      if (ch === ']') {
-        inClass = false;
-        lastAtom = 'char';
-        lastGroup = null;
-      }
-      continue;
-    }
-    if (ch === '[') {
-      inClass = true;
-      lastGroup = null;
-      continue;
-    }
-    if (ch === '(') {
-      if (source[i + 1] === '?') {
-        const marker = source[i + 2];
-        if (marker === ':') {
-          i += 2;
-        } else if (marker === '<' && source[i + 3] !== '=' && source[i + 3] !== '!') {
-          i += 2;
-        } else {
-          refuse(`${label} 的正则表达式不能使用环视断言`);
-        }
-      }
-      stack.push({ hasQuantifier: false, hasAlternation: false });
-      lastAtom = 'none';
-      lastGroup = null;
-      continue;
-    }
-    if (ch === ')') {
-      if (stack.length <= 1) refuse(`${label} 的正则表达式括号不匹配`);
-      lastGroup = stack.pop()!;
-      const parent = stack[stack.length - 1]!;
-      if (lastGroup.hasQuantifier) parent.hasQuantifier = true;
-      if (lastGroup.hasAlternation) parent.hasAlternation = true;
-      lastAtom = 'group';
-      continue;
-    }
-    if (ch === '|') {
-      stack[stack.length - 1]!.hasAlternation = true;
-      lastAtom = 'none';
-      lastGroup = null;
-      continue;
-    }
-    if (ch === '*' || ch === '+' || ch === '?' || ch === '{') {
-      let repeatsMultiple = ch === '*' || ch === '+';
-      if (ch === '{') {
-        const brace = readBraceQuantifier(i);
-        if (!brace) {
-          lastAtom = 'char';
-          lastGroup = null;
-          continue;
-        }
-        i = brace.end;
-        repeatsMultiple = brace.repeatsMultiple;
-      } else if (source[i + 1] === '?') {
-        i += 1;
-      }
-      if (lastAtom === 'quantifier' || lastAtom === 'none') refuse(`${label} 的正则表达式包含连续量词`);
-      if (repeatsMultiple && lastAtom === 'group' && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
-        refuse(`${label} 的正则表达式包含嵌套量词或重复分支，存在性能风险`);
-      }
-      // Mark ANY quantifier (including `?` and `{0,1}`) so repeated groups like `(a?a)+` cannot bypass nesting detection.
-      stack[stack.length - 1]!.hasQuantifier = true;
-      lastAtom = 'quantifier';
-      lastGroup = null;
-      continue;
-    }
-    lastAtom = 'char';
-    lastGroup = null;
-  }
-  if (inClass || stack.length !== 1) refuse(`${label} 的正则表达式括号不匹配`);
+  const problem = typeof source === 'string' ? regexPatternSafetyProblem(source) : '正则表达式长度超过安全上限';
+  if (problem) refuse(`${label} 的${problem}`);
 }
 
 /** Inspect untrusted manifest connection_services / schema regex declarations before `parsePluginManifest` compiles them (`Q-cf2-04`). */

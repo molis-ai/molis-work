@@ -1,8 +1,8 @@
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
-import { realpathSync } from "node:fs";
 import path from "node:path";
+import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
@@ -193,24 +193,7 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
-/** Canonicalize a Home path so `/var` vs `/private/var` symlinks and trailing slashes share one UPS singleton. */
-function canonicalHomePath(home: string): string {
-  const resolved = path.resolve(home);
-  let current = resolved;
-  const tail: string[] = [];
-  for (;;) {
-    try {
-      const real = realpathSync(current);
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const parent = path.dirname(current);
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
-      tail.push(path.basename(current));
-      current = parent;
-    }
-  }
-}
+const canonicalHomePath = canonicalizePathWithExistingAncestor;
 
 export class AssistantStore {
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */

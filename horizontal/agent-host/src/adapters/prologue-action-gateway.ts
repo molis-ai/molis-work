@@ -535,7 +535,7 @@ export function prologueActionGateway(
   const pack: ScenarioPack = { id: PACK_ID, source: { kind: "inline" }, needs: { hostCapabilities: [] },
     permissions: { tools: all, network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools };
-  // Keep tool definitions byte-identical across turns (P1-16 / KV-Cache prefix stability): discovered capability
+  // Keep tool definitions byte-identical across turns (KV-cache prefix stability): discovered capability
   // input schemas travel in `find-capabilities` tool results and refusal messages rather than mutating tool schemas mid-round.
   return { pack, executors, names, known, offered };
 }

@@ -53,7 +53,7 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   }) },
   { id: "gentle-wording", group: "language", enabled: true,
     text: "Write interface text that is warm, brief and precise: plain words, no engineering jargon, no exclamation, and only as much detail as the person needs." },
-  // ④ How deeply the sandbox tests. Tool names match `STUDIO_ROUND_TOOLS` in `actions.ts` (`P1-18`).
+  // ④ How deeply the sandbox tests. Tool names match `STUDIO_ROUND_TOOLS` in `actions.ts`.
   { id: "sandbox-smoke", group: "sandbox", enabled: true,
     text: "After each change, run `plugin_builder.build` and then `plugin_builder.sandbox.test`: the plugin must load and start in the sandbox's ExtensionHost. Read the full output and fix what it reports." },
   { id: "core-path-tests", group: "sandbox", enabled: true,

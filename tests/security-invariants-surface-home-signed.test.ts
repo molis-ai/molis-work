@@ -295,7 +295,7 @@ test("P1-10 external packaged plugin parity: secondary workbench.main surface, p
 
   // Build an external packaged plugin with:
   // - a secondary workbench.main surface ("detail-board") referenced by subject context `open.surface`,
-  // - a settings view with `settings_runtimes: true` to test symmetric `mcp_connections` injection.
+  // - a settings view with `settings_mcp_connections: true` to test symmetric `mcp_connections` injection.
   const baseBundle = presentingPackage("project", { editorDialog: true });
   const extUuid = baseBundle.payload.manifest.plugin_uuid;
   const manifest = structuredClone(baseBundle.payload.manifest);
@@ -305,7 +305,7 @@ test("P1-10 external packaged plugin parity: secondary workbench.main surface, p
     contributions: [...manifest.ui.contributions, settingsContribution],
     views: [
       ...(manifest.ui.views ?? []),
-      { view_id: "settings", slot: "settings", title: "External Notes Settings", contribution_id: settingsContribution, settings_runtimes: true },
+      { view_id: "settings", slot: "settings", title: "External Notes Settings", contribution_id: settingsContribution, settings_mcp_connections: true },
     ],
   };
   const files = baseBundle.payload.files.map(file => {
@@ -336,11 +336,11 @@ test("P1-10 external packaged plugin parity: secondary workbench.main surface, p
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
-  // 1. External plugin settings view receives `mcp_connections` symmetrically when `settings_runtimes: true`.
+  // 1. External plugin settings view receives `mcp_connections` symmetrically when `settings_mcp_connections: true`.
   const activeSettings = await f.request(`/settings/${extUuid}?project=${encodeURIComponent(project.project_id)}`);
   assert.equal(activeSettings.status, 200);
   const activeSettingsHtml = await activeSettings.text();
-  assert.match(activeSettingsHtml, /data-ext-settings-mcp=(?:\\"|&quot;|")true/, "external view settings with settings_runtimes receives mcp_connections");
+  assert.match(activeSettingsHtml, /data-ext-settings-mcp=(?:\\"|&quot;|")true/, "external view settings with settings_mcp_connections receives mcp_connections");
 
   // 2. Secondary workbench.main surface ("detail-board") opens cleanly via Home object click.
   const reader = { ...caller, permissions: ["storage:private"] };

@@ -42,11 +42,6 @@ export function projectDeletionLabels(home: string, projectId?: string) {
   return labels;
 }
 
-/** How the settings page hears a refused or failed deletion: the answer every Host exit gives a failure, chosen by its kind (SDK `actionErrorResponse`), so a missing project is the not-found 404 and a live terminal the 409. */
-export function sendDeletionFailure(response: ServerResponse, error: unknown): void {
-  sendLocalWebRefusal(response, error);
-}
-
 /**
  * The project deletion routes: what the confirmation dialog lists, and the deletion itself with the receipt it returns
  * (the owners of project data clear their part after the catalog commits, and a receipt that is not complete is retried

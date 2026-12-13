@@ -39,9 +39,8 @@ import { registeredInstallationText } from "../apps/local-host/dist/ui-text-prov
 import { declaredProjectOwners } from "../apps/local-host/dist/project-deleted-owners.js";
 import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
 import { assertSafeRegexPattern } from "../apps/local-host/dist/plugin-package.js";
-import { sendDeletionFailure } from "../apps/local-host/dist/web-project-deletion.js";
 import { handleProjectWorkspaceHttp } from "../apps/local-host/dist/project-workspace-http.js";
-import { sendLocalWebJson, writeLocalJson } from "../apps/local-host/dist/web-http.js";
+import { sendLocalWebRefusal, writeLocalJson } from "../apps/local-host/dist/web-http.js";
 import { createOfficialIntegration } from "../plugins/official-integrations/catalog/dist/extension-entry.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
 import { catalogPluginUuid } from "../plugins/official-integrations/catalog/dist/plugin-uuids.js";
@@ -295,7 +294,7 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "account switch prevented onboarding dismiss write");
 });
 
-test("P2 sendUnhandledWebError, sendDeletionFailure, and project-workspace refusals do not double-localize keyed refusals", async () => {
+test("P2 sendUnhandledWebError, sendLocalWebRefusal, and project-workspace refusals do not double-localize keyed refusals", async () => {
   const specific = new ActionError("account.switched", "raw internal", {
     kind: "conflict",
     text_key: "workbench.onboarding.confirm-which-onboarding-section-want-dismiss",
@@ -307,7 +306,7 @@ test("P2 sendUnhandledWebError, sendDeletionFailure, and project-workspace refus
   assert.match(String(res.json().error), /onboarding/i);
 
   const delRes = fakeResponse();
-  runWithLocale("en", () => { sendDeletionFailure(delRes.response, specific); });
+  runWithLocale("en", () => { sendLocalWebRefusal(delRes.response, specific); });
   assert.equal(delRes.status(), 409);
   assert.equal(delRes.json().code, "account.switched");
   assert.match(String(delRes.json().error), /onboarding/i);
@@ -323,8 +322,7 @@ test("P2 sendUnhandledWebError, sendDeletionFailure, and project-workspace refus
       invoke: async () => { throw specific; },
     },
     readBody: async () => ({}),
-    respond: (status, body) => sendLocalWebJson(wsRes.response, status, body),
-    respondRefusal: (status, body) => writeLocalJson(wsRes.response, status, body),
+    respond: (status, body) => writeLocalJson(wsRes.response, status, body),
     pickDirectory: async () => ({ status: "cancelled" }),
     defaultOutput: async () => ({ workspace_id: "out", made: true }),
   }));

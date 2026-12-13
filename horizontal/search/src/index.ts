@@ -618,7 +618,7 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
     } catch (error) {
       access.caller.signal?.throwIfAborted();
       refusal = errorText(error);
-      // A permission/forbidden refusal never means the object was deleted (Ruling A1 / P1-02):
+      // A permission/forbidden refusal never means the object was deleted:
       // never fall through to findEntry and prune the shared index or falsely report "missing".
       if (isPermissionRefusal(error)) return { state: "unavailable", hit_id, reason: refusal };
     }

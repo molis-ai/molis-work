@@ -12,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { uiIconDeclarationProblems } from "./view-placement-declarations.js";
 import { oauthMethodProblems } from "./oauth-declarations.js";
+import { regexPatternSafetyProblem } from "./oauth-pattern.js";
 import { tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner } from "./ui/text-owner.js";
 
@@ -340,105 +341,6 @@ function isSafeStdioPathValue(value: unknown): boolean {
 }
 
 const MAX_ENDPOINT_PATTERN_CHARS = 256;
-const MAX_ENDPOINT_PATTERN_REPEAT = 100;
-
-/**
- * Linear-time structural ReDoS guard before compiling `mcp.endpoint_pattern` into `RegExp` (P1-27 / C-04).
- * Rejects oversized patterns, large repeat bounds, backreferences, lookarounds, consecutive quantifiers,
- * and nested quantifiers / quantified alternations.
- */
-function safeEndpointPatternProblem(source: string): string | null {
-  if (source.length === 0 || source.length > MAX_ENDPOINT_PATTERN_CHARS) {
-    return "正则表达式长度超过安全上限";
-  }
-  const readBraceQuantifier = (index: number): { end: number; repeatsMultiple: boolean } | "too_large" | null => {
-    if (source[index] !== "{") return null;
-    const match = /^\{(\d+)(?:,(\d*))?\}\??/u.exec(source.slice(index));
-    if (!match) return null;
-    const min = Number(match[1]);
-    const maxRaw = match[2];
-    const max = maxRaw === undefined ? min : maxRaw === "" ? Number.POSITIVE_INFINITY : Number(maxRaw);
-    if (min > MAX_ENDPOINT_PATTERN_REPEAT || (Number.isFinite(max) && max > MAX_ENDPOINT_PATTERN_REPEAT)) return "too_large";
-    return { end: index + match[0].length - 1, repeatsMultiple: max > 1 };
-  };
-  type GroupFrame = { hasQuantifier: boolean; hasAlternation: boolean };
-  const stack: GroupFrame[] = [{ hasQuantifier: false, hasAlternation: false }];
-  let inClass = false;
-  let lastAtom: "none" | "char" | "group" | "quantifier" = "none";
-  let lastGroup: GroupFrame | null = null;
-  for (let i = 0; i < source.length; i += 1) {
-    const ch = source[i]!;
-    if (ch === "\\") {
-      const next = source[i + 1];
-      if (!next) return "正则表达式转义不完整";
-      if (!inClass && ((next >= "1" && next <= "9") || next === "k")) return "正则表达式不能使用反向引用";
-      i += 1;
-      if (!inClass) { lastAtom = "char"; lastGroup = null; }
-      continue;
-    }
-    if (inClass) {
-      if (ch === "]") { inClass = false; lastAtom = "char"; lastGroup = null; }
-      continue;
-    }
-    if (ch === "[") { inClass = true; lastGroup = null; continue; }
-    if (ch === "(") {
-      if (source[i + 1] === "?") {
-        const marker = source[i + 2];
-        if (marker === ":") {
-          i += 2;
-        } else if (marker === "<" && source[i + 3] !== "=" && source[i + 3] !== "!") {
-          i += 2;
-        } else {
-          return "正则表达式不能使用环视断言或扩展分组";
-        }
-      }
-      stack.push({ hasQuantifier: false, hasAlternation: false });
-      lastAtom = "none";
-      lastGroup = null;
-      continue;
-    }
-    if (ch === ")") {
-      if (stack.length <= 1) return "正则表达式括号不匹配";
-      lastGroup = stack.pop()!;
-      const parent = stack[stack.length - 1]!;
-      if (lastGroup.hasQuantifier) parent.hasQuantifier = true;
-      if (lastGroup.hasAlternation) parent.hasAlternation = true;
-      lastAtom = "group";
-      continue;
-    }
-    if (ch === "|") {
-      stack[stack.length - 1]!.hasAlternation = true;
-      lastAtom = "none";
-      lastGroup = null;
-      continue;
-    }
-    if (ch === "*" || ch === "+" || ch === "?" || ch === "{") {
-      let repeatsMultiple = ch === "*" || ch === "+";
-      if (ch === "{") {
-        const brace = readBraceQuantifier(i);
-        if (brace === "too_large") return "正则表达式重复次数超过安全上限";
-        if (!brace) { lastAtom = "char"; lastGroup = null; continue; }
-        i = brace.end;
-        repeatsMultiple = brace.repeatsMultiple;
-      } else if (source[i + 1] === "?") {
-        i += 1;
-      }
-      if (lastAtom === "quantifier" || lastAtom === "none") return "正则表达式包含连续量词";
-      if (repeatsMultiple && lastAtom === "group" && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
-        return "正则表达式包含嵌套量词或重复分支，存在性能风险";
-      }
-      // Mark ANY quantifier (including `?` and `{0,1}`) so repeated groups like `(a?a)+` cannot bypass nesting detection.
-      stack[stack.length - 1]!.hasQuantifier = true;
-      lastAtom = "quantifier";
-      lastGroup = null;
-      continue;
-    }
-    lastAtom = "char";
-    lastGroup = null;
-  }
-  if (inClass || stack.length !== 1) return "正则表达式括号不匹配";
-  return null;
-}
 
 function stdioProblems(id: string, method: Record<string, unknown>): string[] {
   const { stdio } = method;
@@ -497,7 +399,7 @@ function mcpMethodProblems(id: string, method: Record<string, unknown>): string[
       pattern.source.length > MAX_ENDPOINT_PATTERN_CHARS || !pattern.source.startsWith("^") || !pattern.source.endsWith("$") || typeof pattern.flags !== "string" || !["u", "iu"].includes(pattern.flags)) {
       problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 必须是完整地址的 { source, flags: u 或 iu }`);
     } else {
-      const unsafe = safeEndpointPatternProblem(pattern.source);
+      const unsafe = regexPatternSafetyProblem(pattern.source, { maxLength: MAX_ENDPOINT_PATTERN_CHARS });
       if (unsafe) problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern ${unsafe}`);
       else {
         try { new RegExp(pattern.source, pattern.flags); } catch { problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 无法编译`); }

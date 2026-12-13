@@ -1,5 +1,5 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsForSave, mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Draft, Failure, Ppt, PptPage, Slide } from "./types.js";
 
@@ -89,8 +89,10 @@ export function installEditor(page: PptPage): void {
         // Sent with the version this page read and the slides changed since: what another writer added or changed meanwhile stays.
         // A deck field goes only when the person changed it, so a page that read earlier does not put back what another writer changed.
         const changed = Object.fromEntries(DECK_FIELDS.filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        const edited = editedSlides(read.slides, draft.slides);
+        const slides = itemsForSave(read.slides, draft.slides, new Set(edited));
         const payload = await page.request<{ presentation: Ppt }>("POST", `${page.api}/${encodeURIComponent(savingId)}`,
-          { ...changed, slides: draft.slides, read_version: read.version, edited: editedSlides(read.slides, draft.slides) });
+          { ...changed, slides, read_version: read.version, edited });
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
         s.read = payload.presentation;

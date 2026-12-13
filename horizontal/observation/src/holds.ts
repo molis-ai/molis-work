@@ -14,7 +14,7 @@ import {
 import { assertPersonCaller, authorizeObservationUse, resolveLiveReadableProjects } from "./access.js";
 import { observationErrors } from "./errors.js";
 import { readStoredSettings } from "./management-state.js";
-import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, rowsAs } from "./queries.js";
+import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp, rowsAs } from "./queries.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
 
@@ -48,15 +48,7 @@ function normalizeExpiresAt(raw: string | null | undefined, now: Date): string |
   if (raw === undefined) {
     return new Date(now.getTime() + DEFAULT_RETENTION_DAYS * DAY_MS).toISOString();
   }
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
-    const ms = Date.parse(`${trimmed}T23:59:59.999Z`);
-    if (!Number.isFinite(ms)) throw observationErrors.invalid_query("留存到期日期格式无效");
-    return new Date(ms).toISOString();
-  }
-  const ms = Date.parse(trimmed);
-  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("留存到期时间格式无效");
-  return new Date(ms).toISOString();
+  return parseQueryTimestamp(raw, true);
 }
 
 function measureSeqsBytes(db: DatabaseSync, seqs: readonly number[]): number {

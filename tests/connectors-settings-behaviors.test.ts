@@ -673,6 +673,26 @@ test("catalog Slack whoami hits auth.test and appears in Functions only while bo
 });
 
 
+test("BL-927: the next step follows the source provider's name and route, and disappears on disconnect", () => {
+  const entry = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "notion")!;
+  const source = { plugin_id: "2c8db557-53b1-4eae-b880-efea01733714", name: "North Star", chosen: true,
+    uses: [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], ui: { views: [] } };
+  const connection = { connection_id: "source-link", service_id: "notion", display_name: "Work", account_label: null,
+    source: "managed" as const, auth_method: "oauth" as const, enabled: true };
+  const render = (providers: typeof source[], state: "connected" | "disconnected") => runWithLocale("en", () => renderConnectorsSettings({
+    connectors: [{ ...entry, source_available: true, uses: ["source_pull"] }], plugin_directory: providers,
+    connector_connections: [{ ...connection, state }],
+  }, { readText: value => value, escapeHtml: value => String(value ?? ""), icon: () => "" })
+    .split('data-connector-next>')[1]?.split('</section>')[0] ?? "");
+  const connected = render([source], "connected");
+  assert.ok(connected.includes(`data-connector-next-link="${source.plugin_id}"`));
+  assert.match(connected, /data-connector-project-label="[^"]*North Star/);
+  const missing = render([], "connected");
+  assert.ok(missing.length > 0);
+  assert.doesNotMatch(missing, /data-connector-next-link/);
+  assert.equal(render([source], "disconnected"), "");
+});
+
 test("SCAF-06 Connector next steps follow the active connection method and Feed slot", () => {
   const entry = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "notion")!;
   const row = { connection_id: "review-connection", service_id: "notion", display_name: "Work", account_label: null,

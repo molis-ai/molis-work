@@ -1,8 +1,8 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
+import { createHash } from "node:crypto";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime, SubagentHandle } from "@prologue/sdk";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { agentErrors } from "../errors.js";
@@ -27,11 +27,46 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
   return entry.name;
 });
 
+const isChildTailPrompt = (prompt: ChildRole["prompts"][number]): boolean =>
+  ("position" in prompt && prompt.position === "round_tail") || prompt.prompt_id === "reply-language";
+
+/**
+ * Static child role instructions (for the cached prefix) and per-round dynamic tail (e.g. `reply-language`, Decision 92 ⑤).
+ * Keeping `reply-language` out of the static character instructions keeps the child's cached prefix invariant across language changes.
+ */
 export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT_TEXT], windowTokens, [], false, budgets);
+  const staticPrompts = role.prompts.filter(prompt => !isChildTailPrompt(prompt));
+  const tail = role.prompts.filter(isChildTailPrompt).map(prompt => prompt.body).filter(Boolean);
+  return {
+    ...rolePromptDelivery([...staticPrompts.map(promptInstruction), TASKBOARD_PROMPT_TEXT], windowTokens, [], false, budgets),
+    tail,
+  };
+}
+
+/**
+ * Deterministic content-addressed Character id for a frozen child role (`P1-16`): stays byte-identical across rounds
+ * (preserving the parent's static KV-cache prefix) while remaining collision-free across distinct role prompts or tool sets.
+ */
+export function childRoleId(role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([role.role_id, role.name, role.execution, tools, delivery.instructions, delivery.materials.length > 0]))
+    .digest("hex");
+  return `molis-child-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+  if (delivery.instructions.length > budgets.instructionChars) {
+    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${budgets.instructionChars} 字符预算，未启动执行。`);
+  }
+  try {
+    const existing = runtime.characters.resolve({ kind: "character", id, revision: 1 });
+    if (existing.input.role === role.role_id
+      && (!existing.input.instructionsRef || runtime.resources.inspect(existing.input.instructionsRef))) {
+      return existing;
+    }
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
+  }
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
@@ -80,13 +115,15 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   }
   const childRoles = new Map<string, ChildRole>();
   const childMaterials = new Map<string, ReturnType<typeof childPromptDelivery>>();
+  const childTails = new Map<string, readonly string[]>();
   for (const role of input.subagents ?? []) {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) continue;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
-    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools, delivery, deps.options.budgets);
+    const registered = await registerChildRole(runtime, childRoleId(role, tools, delivery), role, tools, delivery, deps.options.budgets);
     if (delivery.materials.length) childMaterials.set(registered.ref.id, delivery);
+    if (delivery.tail.length) childTails.set(registered.ref.id, delivery.tail);
     childRoles.set(exactCharacterKey(registered.ref), role);
   }
   const childScope = input.workspace === "business" ? "子任务没有目录，只能使用自己获准的业务能力。不能读取文件、运行命令、调用 MCP 或再次派发。业务改动仍经原确认入口。"
@@ -96,5 +133,5 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     : "本轮没有分配独立子目录，不得填写 workspace 参数；所有子任务沿用当前授权目录，在父级已授权工具与边界内执行，每项写入与命令均按宿主权限与审查规则处理。";
   // Facts only: a named role brings the tools it declares, whatever `tools` says; runTools below always holds them all.
   const childInstructions = childRoles.size ? childScope + "可分派的固定子角色（character 用这里的引用，别的会被拒绝）：\n" + [...childRoles].map(([ref, role]) => `${ref}: ${role.name}; tools=${JSON.stringify(role.host_tools.map(prologueToolName))}`).join("\n") + "\n子任务不能再次分派。需要用户信息且子角色获准 ask-user 时使用原问卷；没有该能力时将缺少的信息作为阻塞回报父任务。普通消息不代替问题答案或审批。" : "";
-  return { childRoots, childRoles, childInstructions, childMaterials };
+  return { childRoots, childRoles, childInstructions, childMaterials, childTails };
 }

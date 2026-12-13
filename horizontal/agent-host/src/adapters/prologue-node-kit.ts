@@ -6,7 +6,7 @@ import type { McpDispatch } from "./prologue-mcp-dispatch.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentActionClient, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PrologueAdapterPorts, PrologueStartInput } from "./prologue.js";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp.js";
@@ -107,7 +107,7 @@ export interface RoundState {
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
   /** The gateway a business session's latest round runs with, for describing a held change to the person. */
-  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { declare?(view: ActionView): void }>;
+  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]>>;
   /** Per session, the capability ids the round now running has seen offered (its replies do not show them to the person). */
   readonly gatewayKnown: Map<string, Set<string>>;
   /** Per session, the exact identities the round now running has seen offered (so one gone later reads as taken away). */

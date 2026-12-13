@@ -76,7 +76,7 @@ export function roundGateway(
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions);
-  const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
+  const gateway = gatewayForRun;
   if (gateway) {
     state.gatewayRuns.set(input.session_id, gateway);
     if (gatewayTools) { state.gatewayKnown.set(input.session_id, gatewayTools.known); state.gatewayOffered.set(input.session_id, gatewayTools.offered); }
@@ -139,7 +139,6 @@ export function roundGateway(
       actionController,
       actionTools: augmentedTools,
       reviews,
-      parameterBranches: gatewayTools?.parameterBranches,
       hookId,
       extensions: preparedExtensions,
       toolOverrides,

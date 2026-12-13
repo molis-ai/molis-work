@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
+import { type DynamicTool, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isIrreversible, ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -149,7 +149,6 @@ async function currentAction(actions: NonNullable<AgentFrozenRole["actions"]>, v
 export function packToDynamicTools(
   pack: ScenarioPack,
   executors: Readonly<Record<string, ToolRunner>>,
-  parameterBranches?: PackParameterBranches,
 ): readonly DynamicTool[] {
   const result: DynamicTool[] = [];
   for (const tool of pack.tools ?? []) {
@@ -159,11 +158,9 @@ export function packToDynamicTools(
       if (tool.afterWriteCheck === true) continue;
       throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
     }
-    const name = tool.registration.name;
     result.push({
       registration: tool.registration,
       run,
-      ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}),
       ...(tool.afterWriteCheck === true ? { afterWriteCheck: true as const } : {}),
     });
   }

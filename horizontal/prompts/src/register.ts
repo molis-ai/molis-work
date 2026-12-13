@@ -122,7 +122,14 @@ export class PromptRegister {
     if (!declared.length) { this.scopes.delete(ownerId); this.owners.delete(ownerId); return; }
     const running = declared.filter(owner => owner.source.kind !== "plugin" || owner.source.state !== "disabled");
     const preferred = running.length ? running : declared, prompts = new Map<string, PromptDefinition>();
-    for (const owner of [...declared, ...preferred]) for (const prompt of owner.prompts) prompts.set(prompt.prompt_id, prompt);
+    for (const owner of [...declared, ...preferred]) {
+      for (const prompt of owner.prompts) {
+        const existing = prompts.get(prompt.prompt_id);
+        // Decision 74 ① / P1-18: an editable scope may never overwrite an internal prompt across scopes.
+        if (existing?.class === "internal" && prompt.class !== "internal") continue;
+        prompts.set(prompt.prompt_id, prompt);
+      }
+    }
     this.owners.set(ownerId, { ...preferred.at(-1)!, prompts: [...prompts.values()] });
   }
 
@@ -211,7 +218,8 @@ export class PromptRegister {
     };
     const before = (request.before ?? []).map(read), own = read(request.prompt_id);
     const parts = [...before, own];
-    const bodies = parts.map(part => request.params ? fillPrompt(part.text.body, request.params) : part.text.body);
+    // Always validate and fill `{{placeholder}}` markers even when `params` is omitted so unfilled placeholders never leak to models.
+    const bodies = parts.map(part => fillPrompt(part.text.body, request.params ?? {}));
     const system = composePrompt("", ...bodies, ...(own.prompt.reply_language === "follow" ? [replyLanguageLine(request.language)] : []));
     let recorded = false;
     return { system, user: request.data, use: own.text.use, recordUse: () => {

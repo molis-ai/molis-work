@@ -4,7 +4,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { generateCogniaDraft, type CogniaAiPorts } from "./ai.js";
+import { generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
 import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Draft, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
 import * as s from "./action-schema.js";
@@ -26,6 +26,10 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
 
 type Scan = { locator: string; name: string; files: ImportFile[] };
+const draftOutcome = { anyOf: [
+  objectSchema({ draft: s.draft, kept: { const: "structure_invalid" }, raw_text: s.text }, ["draft"]),
+  objectSchema({ kept: { const: "structure_invalid" }, raw_text: s.text }),
+] };
 type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
 export const cogniaActions = {
   workspace: define<Workspace>()("workspace.get", "读取 Cognia 知识库", "按搜索词、领域和来源读取资料摘要、领域、来源及待审阅草稿", "query", s.workspaceInput, objectSchema({ items: arraySchema(s.summary), next_cursor: s.pageFields.cursor, context_complete: { type: "boolean" }, domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(s.draftSummary), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),
@@ -45,8 +49,8 @@ export const cogniaActions = {
   previewDirectory: define<{ preview: Preview }>()("import.directory_preview", "预览已授权目录导入", "通过 Host 的目录授权读取形成导入预览；locator 仅用于来源标识，不读取本机路径；确认后才写入知识库", "local_write", objectSchema({ grant_id: { ...s.id, maxLength: 200 }, path: { ...s.id, maxLength: 2000 }, kind: s.kind, locator: s.text, source_id: s.id, domain_id: nullableSchema(s.text) }, ["grant_id", "path", "kind"]), objectSchema({ preview: s.preview }), [...write, "directory:read"], true, [{ capability_id: "cognia.directory.scan", provider_id: COGNIA_PLUGIN_ID }, { capability_id: "cognia.import.preview", provider_id: COGNIA_PLUGIN_ID }], undefined, ["user"]),
   commit: define<{ receipt: Receipt }>()("import.commit", "确认资料导入", "原子提交预览；相同预览重试返回原回执，冲突时不部分导入", "local_write", objectSchema({ preview_id: s.id }), objectSchema({ receipt: s.receipt })),
   cancel: define<{ cancelled: true }>()("import.cancel", "取消导入预览", "移除尚未提交的预览，已确认的导入保持有效", "local_write", objectSchema({ preview_id: s.id }), objectSchema({ cancelled: { const: true } })),
-  synthesize: define<{ draft: Draft }>()("knowledge.synthesize", "整理知识资料", "根据 1–5 份资料生成带引用的待审阅草稿；material_refs 明确固定版本，material_ids 读取执行时当前版本，二者择一。需明确采纳才写入知识库", "local_write", s.synthesizeInput, objectSchema({ draft: s.draft }), [...write, "model:invoke"], true, undefined, { cost: "metered" }),
-  query: define<{ draft: Draft }>()("knowledge.query", "根据知识库回答问题", "由模型从选定领域的资料目录里挑出相关资料，再生成有固定版本引用的草稿；挑不出资料时不生成回答", "local_write", s.queryInput, objectSchema({ draft: s.draft }), [...write, "model:invoke"], true, undefined, { cost: "metered" }),
+  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "根据 1–5 份资料生成带引用的待审阅草稿；material_refs 明确固定版本，material_ids 读取执行时当前版本，二者择一。需明确采纳才写入知识库", "local_write", s.synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
+  query: define<CogniaDraftResult>()("knowledge.query", "根据知识库回答问题", "由模型从选定领域的资料目录里挑出相关资料，再生成有固定版本引用的草稿；挑不出资料时不生成回答", "local_write", s.queryInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "读取尚未归档的草稿及生成时的固定版本证据", "query", objectSchema({ id: s.id }), objectSchema({ draft: s.draft })),
   saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "将草稿保存为知识库资料；重复采纳返回原资料，不重复创建", "local_write", objectSchema({ id: s.id }), objectSchema({ material: s.material })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "移出待审阅列表，保留已采纳资料的来源引用", "local_write", objectSchema({ id: s.id }), s.deleted),
@@ -97,8 +101,8 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.previewDirectory, async (input, caller) => { const scanned = await invokeNested(ports.actions, cogniaActions.scan, { grant_id: input.grant_id, path: input.path }, caller); await caller.beforeEffect(); caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); const name = directoryLocatorName(input.locator, scanned.name); return invokeNested(ports.actions, cogniaActions.preview, { ...scanned, name, ...(input.locator === undefined ? {} : { locator: input.locator }), kind: input.kind, source_id: input.source_id, domain_id: input.domain_id }, caller); }),
     bindActionHandler(cogniaActions.commit, (input, caller) => ports.write(caller, store => ({ receipt: store.commit(input.preview_id) }))),
     bindActionHandler(cogniaActions.cancel, (input, caller) => ports.write(caller, store => { store.cancelPreview(input.preview_id); return { cancelled: true }; })),
-    bindActionHandler(cogniaActions.synthesize, async (input, caller) => ({ draft: await generateCogniaDraft(ports, { ...input, mode: "synthesize" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }) }), { availability: available }),
-    bindActionHandler(cogniaActions.query, async (input, caller) => ({ draft: await generateCogniaDraft(ports, { ...input, mode: "query" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }) }), { availability: available }),
+    bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
+    bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
     bindActionHandler(cogniaActions.draft, input => ports.read(store => { const draft = store.drafts().find(d => d.id === input.id); requireCognia(draft, "草稿不存在", cogniaErrors.not_found); return { draft }; })),
     bindActionHandler(cogniaActions.saveDraft, (input, caller) => ports.write(caller, store => ({ material: store.saveDraft(input.id) }))),
     bindActionHandler(cogniaActions.archiveDraft, (input, caller) => ports.write(caller, store => { store.archiveDraft(input.id); return { deleted: true }; })),

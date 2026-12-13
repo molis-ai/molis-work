@@ -216,10 +216,11 @@ const editedPhrase = (files: string, lines: { readonly added: number; readonly r
  * A round that ended cleanly (`quiet`) keeps its digest, files and commit under the line, behind the chevron at its end
  * (`showRoundDetails` opens them).
  */
-function endedRoundParts(run: TimelineRun, edited: ReadonlySet<string>, resume: string, digestGrid: string, quiet: boolean): { actions: string; more: string } {
+function endedRoundParts(run: TimelineRun, edited: ReadonlySet<string>, resume: string, digestGrid: string, quiet: boolean, canCommitDraft: boolean): { actions: string; more: string } {
   const id = escapeHtml(run.ref.run_id);
   const files = edited.size ? `<ul class="coding-run-files">${[...edited].slice(0, 8).map(path => `<li>${svg("edit")}<code>${escapeHtml(path)}</code></li>`).join("")}${edited.size > 8 ? `<li>${escapeHtml(uiText.text("coding.round.more-files", { count: edited.size - 8 }))}</li>` : ""}</ul>` : "";
-  const commit = edited.size && run.phase === "completed" ? `<button class="mw-btn mw-btn--ghost" type="button" data-coding-commit-round="${id}">${svg("git-branch")}${escapeHtml(uiText.text("coding.round.commit"))}</button>` : "";
+  const unavailableTitle = canCommitDraft ? "" : ` disabled aria-disabled="true" title="${escapeHtml(uiText.text("coding.commit.git-unavailable"))}"`;
+  const commit = edited.size && run.phase === "completed" ? `<button class="mw-btn mw-btn--ghost" type="button" data-coding-commit-round="${id}"${unavailableTitle}>${svg("git-branch")}${escapeHtml(uiText.text("coding.round.commit"))}</button>` : "";
   const changes = edited.size ? `<button class="mw-btn${resume ? "" : " mw-btn--primary"}" type="button" data-coding-change-open="${id}" data-coding-card-open>${svg("columns")}${escapeHtml(uiText.text("coding.round.changes"))}</button>` : "";
   const report = `<button class="mw-btn mw-btn--ghost" type="button" data-coding-report-open="${id}" data-coding-card-open>${svg("file")}${escapeHtml(uiText.text("coding.report.label"))}</button>`;
   const detail = `${digestGrid}${files}${commit ? `<div class="coding-run-more-actions">${commit}</div>` : ""}`;
@@ -248,7 +249,12 @@ export function editedPaths(run: Pick<TimelineRun, "activity">): string[] {
 
 export type CodingChangeTally = (runId: string) => { readonly added: number; readonly removed: number } | null;
 
-export function createCodingTimeline(words: TimelineWords, changeTally: CodingChangeTally = () => null) {
+export function createCodingTimeline(
+  words: TimelineWords,
+  changeTally: CodingChangeTally = () => null,
+  options?: { readonly canCommitDraft?: boolean },
+) {
+  const canCommitDraft = options?.canCommitDraft ?? true;
   const { KIND, FAILURES, toolHint: hintFor, named, tally } = words;
   const kindOf = (item: TimelineActivity) => KIND[item.name] ?? named(item.name);
   /**
@@ -446,7 +452,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
       : ["failed", "stopped", "cancelled"].includes(run.phase) || left
         ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(left ? uiText.text("coding.round.continue-plan") : uiText.text("coding.round.resume"))}</button>`
       : stalled ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-nudge="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.nudge"))}</button>` : "";
-    const { actions, more } = endedRoundParts(run, edited, resume, digestGrid, quiet);
+    const { actions, more } = endedRoundParts(run, edited, resume, digestGrid, quiet, canCommitDraft);
     const html = `<div class="coding-run-card" data-tone="${tone}">
       <header><span class="coding-run-mark" aria-hidden="true" data-mw-state="${ringState}"${completedFraction === undefined ? "" : ` data-ring-progress="${completedFraction}"`}></span><strong>${escapeHtml(title)}</strong><span class="coding-run-round mw-sr-only">${escapeHtml(uiText.text("coding.turn.number", { number: index + 1 }))} </span><span class="coding-run-facts">${facts.join(" · ")}</span><span class="coding-run-actions">${actions}</span></header>${stalled ? `<p class="coding-run-reason">${escapeHtml(uiText.text("coding.round.stalled-why"))}</p>` : reason}${more}
     </div>`;

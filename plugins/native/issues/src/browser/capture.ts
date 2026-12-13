@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { codeOf, isAbort, statusOf } from "./dom.js";
 import { issueNote, type IssueNote } from "./note.js";
-import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
+import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, StructureInvalidResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
@@ -104,9 +104,11 @@ export function installCapture(page: IssuesPage): void {
     const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
     try {
       await page.api("prepare", { draft_id: item.id, description: item.text, images: item.images, ...(item.page ? { page: item.page } : {}) });
-      const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
+      const result = await page.api<SavedResult | QuestionResult | TitledResult | StructureInvalidResult>("name-draft", { draft_id: item.id });
       if (!live()) return;
-      if (result.status === "saved") saved(item, result.issue);
+      if ("kept" in result) {
+        attention(item, `${t.text("issues.naming.incomplete-answer")}\n${result.raw_text}`);
+      } else if (result.status === "saved") saved(item, result.issue);
       else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type")); }
       else attention(item, issueNote("issues.review.need-more", { question: result.question }), "question");
     } catch (error) {

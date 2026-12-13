@@ -87,7 +87,11 @@ export function mountFoundations(page: Page) {
   const { readText, lifetime, s, turns } = page;
   s.viewSignal = undefined;
   mountResultsIndex(page);
-  const { timeline, turnChanges } = codingTranscript({ readText, changeTally: runId => changeTally(page, runId) });
+  const { timeline, turnChanges } = codingTranscript({
+    readText,
+    changeTally: runId => changeTally(page, runId),
+    canCommitDraft: typeof page.host.offerCommitDraft === "function",
+  });
   page.refs.timeline = timeline;
   page.refs.turnChanges = turnChanges;
   lifetime.poll(() => page.refs.timeline.tick(turns), 1000);

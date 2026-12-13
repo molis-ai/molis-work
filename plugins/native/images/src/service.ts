@@ -111,6 +111,9 @@ export class ImagesService {
    */
   async saveConnection(input: ImageConnectionInput, control: ImagesControl, may: { readonly changesAddress: boolean } = { changesAddress: false }): Promise<ImageConnection> {
     this.assertOpen();
+    if (input.id !== undefined && input.create_id !== undefined) {
+      throw imagesErrors.invalid("修改生图服务时不能同时提供 create_id。");
+    }
     const id = input.id ?? input.create_id ?? randomUUID();
     return this.changeConnection(id, async () => {
       const previous = this.options.connections.get(id, true);

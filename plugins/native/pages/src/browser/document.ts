@@ -1,7 +1,8 @@
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { publishContext, syncEditorChrome } from "./context.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { said, statusOf } from "./dom.js";
-import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, storeDocument } from "./editor.js";
+import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, setDraftKept, storeDocument } from "./editor.js";
 import { loadList, readDocuments } from "./library.js";
 import { readTeamPage } from "./shared.js";
 import { noteFailure, showNote } from "./notes.js";
@@ -27,6 +28,7 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
   } catch (error) {
     page.dirty = true;
     page.statusEl.textContent = uiText.text("pages.error.save"); page.statusEl.dataset.mwState = "failed";
+    setDraftKept(page, false);
     throw error;
   }
 }
@@ -361,4 +363,9 @@ export function bindDocument(page: PagesPage) {
     const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id: string }; settle?: unknown[] } | undefined>).detail || {};
     if (detail.mode === "move" && detail.object?.kind === "pages_document") detail.settle?.push(saveOpen(page, detail.object.id));
   });
+  saveOnDraftFlush(
+    document,
+    () => (page.sel && (page.saveTimer || page.dirty) && !page.unshowable && !page.roomReadOnly ? persist(page) : null),
+    page.lifetime?.signal,
+  );
 }

@@ -82,3 +82,18 @@ test('D0327 Feed signal reads are bounded and all equal-timestamp rows remain re
   assert.equal(f.signals.events.list('project').length,100);
  }finally{f.close();}
 });
+
+test('P1-23 Feed replication accepts research:<id> content_ref without looking it up as a local evidence blob',async t=>{
+ const a=fixture(),b=fixture();t.after(()=>{a.close();b.close();});
+ const at='2026-10-18T00:00:00.000Z',researchRef='research:github-issue-42';
+ const draft={project_id:'project',source_id:'source',provider_dedupe_id:'research-event',kind:'update',occurred_at:at,observed_at:at,payload:{title:'Research item'},content_refs:[],raw_event_id:'raw-research',adapter:{plugin_id:'fixture'},provenance:{source:'fixture'}};
+ const signal=a.signals.commands.submitDraft(draft).signal;
+ const item=a.feed.commands.ingest({project_id:'project',source_id:'source',source_kind:'research_library',source_label:'Research',external_id:'research-event',signal:{signal_id:signal.signal_id,revision:signal.revision},title:'Research item',summary:'Summary',occurred_at:at,attention:false,
+ material:{material_id:'research-material',canonical_url:'https://example.test/research',title:'Research',source_name:'Research',published_at:at,preview:'Preview',content_hash:'research-digest',content_ref:researchRef,content_available:true,content_type:'text/markdown',character_count:120,captured_at:at,provenance:{evidence:'research'}}}).item;
+ const mutation=a.replica.next()!;
+ const encoded=a.codec.encode(mutation.key,mutation.value);
+ assert.equal(encoded.blobs.length,0,'research:<id> is not fetched from local evidence blob store');
+ const decoded=await b.codec.decode(mutation.key,encoded.value,async()=>{throw new Error('must not request blob for research:<id>');});
+ b.replica.receive({...mutation,value:decoded,revision:1});
+ assert.equal(b.feed.query.get('project',item.item_id).materials[0]!.content_ref,researchRef);
+});

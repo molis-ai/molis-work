@@ -24,6 +24,7 @@ const summary = object({ ...summaryFields, column_count: { type: "integer", mini
   fixed_ordinal: { type: "integer", minimum: 0 } });
 const snapshot = object({ id, dataset_id: id, note: text, snapshot: record, created_at: text });
 const changed = object({ dataset: record });
+const structureInvalid = object({ kept: { const: "structure_invalid" }, raw_text: text });
 const identity = { id } as const;
 const read = ["dataset:read"], write = ["dataset:read", "dataset:write"];
 /** The model hands the column name over in this structure (Q7), never as a line of free text for code to cut out. */
@@ -54,7 +55,7 @@ export const datasetActions = {
   update: define<{ dataset: DatasetRecord }>()("update", "修改数据表", "替换指定字段或整张表的列与行。先读后改时带上读到的版本（read_version）、改过的列与行（edited）和改过的格子（edited_cells）：别处在那之后加的列与行、改的格子会留下，同一格两边都改了以这次为准；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", updateInput, changed),
   delete: define<{ ok: true }>()("delete", "删除数据表", "删除表和回滚快照，已固定的版本仍保留", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<{ dataset: DatasetRecord }>()("columns.add", "按列名加列", "本地追加文本列，以输入作为列名；不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
-  generateAi: define<{ dataset: DatasetRecord }>()("columns.ai", "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
+  generateAi: define<{ dataset: DatasetRecord } | { kept: "structure_invalid"; raw_text: string }>()("columns.ai", "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), { anyOf: [changed, structureInvalid] }, [...write, "model:invoke"], { cost: "metered" }),
   import: define<{ dataset: DatasetRecord }>()("import", "导入 CSV", "以 CSV 表头和数据替换当前列与行", "local_write", object({ ...identity, csv: text }, ["id", "csv"]), changed),
   export: define<{ dataset: DatasetRecord; csv: string }>()("export", "导出 CSV", "导出完整当前表和正确转义的 CSV 文本", "query", object({ id }), object({ dataset: record, csv: text })),
   versions: define<Page<DatasetVersionRecord>>()("versions", "版本列表", "读取当前表的本机快照；保留稳定版本 ID", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })),
@@ -96,13 +97,13 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     const dataset = read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: "dataset", object_id: id, source_revision: String(dataset.version),
       artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION,
-      title: datasetDisplayTitle(dataset), content: { json: fixedDatasetContent(dataset) } });
+      title: dataset.title, content: { json: fixedDatasetContent(dataset) } });
     return { dataset, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
     bindArtifactPreview(datasetActions.artifactPreview, DATASET_ARTIFACT_TYPE_ID, (artifact, content) => ({
-      title: `${artifact.title}.csv`, media_type: "text/csv", text: fixedDatasetCsv(readFixedDataset(content)),
+      title: `${artifact.title || datasetDisplayTitle({ title: "" })}.csv`, media_type: "text/csv", text: fixedDatasetCsv(readFixedDataset(content)),
     }), kept),
     bindActionHandler(datasetActions.list, (input, caller) => read(store => {
       const ai = ports.modelAvailability();
@@ -126,8 +127,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
       const reply = await ports.complete({ prompt_id: "dataset.name-column", data: fencedMaterials({ request: input.prompt }, "DATASET_" + randomUUID().replaceAll("-", "")) }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
-      // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
-      if (reply.json_invalid) throw datasetErrors.invalid(`模型没有按约定交回列名，未加列。模型的原话：${reply.text}`);
+      // The answer is paid for: one outside the structure adds no column, and the full raw text returns structurally so non-zh exits never wipe it.
+      if (reply.json_invalid) return { kept: "structure_invalid" as const, raw_text: reply.text };
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
       await caller.beforeEffect();

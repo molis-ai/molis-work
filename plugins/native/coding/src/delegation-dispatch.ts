@@ -24,17 +24,22 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
   let sent: AgentSessionMessage | undefined, dispatchStarted = false;
   try {
     await execution.sessions.inputs.write(beforeWrite,target.session_id,0,{draft:task});
-    if (materials.length) context.services!.storage!.set(`materials:${target.session_id}`, JSON.stringify(materials));
+    if (materials.length) {
+      await beforeWrite(); beforeWrite.assert_current();
+      context.services!.storage!.set(`materials:${target.session_id}`, JSON.stringify(materials));
+    }
     // The work happens where the asking session works, with its model, unless the receiving person changes them.
     const configuration = execution.sessions.configuration(record.session_id);
     if (configuration !== null) await execution.sessions.saveConfiguration(beforeWrite, target.session_id, configuration);
     const theirs = await runtimeSession(target);
+    await beforeWrite(); beforeWrite.assert_current();
     target = execution.sessions.get(projectId, target.session_id);
     dispatchStarted = true;
     sent = await actions.invoke(agent.sendPeopleMessage, [record.runtime_id, { from_session: mine, to_session: theirs, kind: "request", body: JSON.stringify({ title, task }),
       // The letter carries the fixed versions among them; live pieces travel only as the new session's materials.
       attachments: materials.flatMap(material => { const fixed = materialArtifact(material); return fixed ? [asAttachment(fixed)] : []; }), ttl_ms: input.ttlMs, hops }]);
     // The session made for it holds it as its draft: it has arrived.
+    await beforeWrite(); beforeWrite.assert_current();
     const delivered = await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, sent.message_id, "deliver", {}]);
     await beforeWrite(); beforeWrite.assert_current();
     return { delegation: view(delivered, [], execution), session: execution.sessions.get(projectId, target.session_id) };

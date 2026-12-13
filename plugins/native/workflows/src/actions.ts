@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { workflowPublication } from "./publication.js";
 import { tokenLabel } from "./template-fields.js";
-import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, createInFlightCoalescer, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -214,7 +214,34 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     announce: (caller, workflowId) => announce(ports, caller, workflowId),
     prepareHandoff: (caller, content, reach, current, from, input) => prepareHandoff(scope, caller, content, reach, current, from, input),
     runActionStep: (caller, reach, current, from, pending, target, retry) => runActionStep(scope, caller, reach, current, from, pending, target, retry) });
-  const undoing = new Map<string, Promise<{ instance: WorkflowInstance }>>();
+  const undoing = createInFlightCoalescer<{ instance: WorkflowInstance }>();
+  const undoWaiters = new Map<string, Set<ActionExecutionContext>>();
+  const activeUndoCaller = (claim: string, signal: AbortSignal): ActionExecutionContext => {
+    const pick = () => {
+      const live = [...(undoWaiters.get(claim) ?? [])].find(entry => !entry.signal?.aborted);
+      if (!live) {
+        signal.throwIfAborted();
+        const error = new Error("The operation was aborted");
+        error.name = "AbortError";
+        throw error;
+      }
+      return live;
+    };
+    const initial = pick();
+    return {
+      ...initial,
+      signal,
+      beforeEffect: async () => {
+        signal.throwIfAborted();
+        await pick().beforeEffect();
+        signal.throwIfAborted();
+      },
+      assert_authority_current: () => {
+        signal.throwIfAborted();
+        pick().assert_authority_current?.();
+      },
+    };
+  };
   /** One step's undo mark, changed on the stored run inside the write: nothing read before it is written back. */
   const markUndo = (caller: ActionExecutionContext, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) => commit(caller, store => {
     const latest = store.instance(instanceId);
@@ -358,11 +385,58 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
       const claim = `${input.id}:${input.step}`;
       const checked = await mayUndo(input, caller, reach);
-      const running = undoing.get(claim);
-      if (running) return running;
-      const undo = undoStep(input, caller, reach, checked);
-      undoing.set(claim, undo);
-      return undo.finally(() => undoing.delete(claim));
+      let waiters = undoWaiters.get(claim);
+      if (!waiters) { waiters = new Set(); undoWaiters.set(claim, waiters); }
+      waiters.add(caller);
+      const dropWaiter = () => {
+        waiters!.delete(caller);
+        if (waiters!.size === 0 && undoWaiters.get(claim) === waiters) undoWaiters.delete(claim);
+      };
+      caller.signal?.addEventListener("abort", dropWaiter, { once: true });
+      try {
+        for (;;) {
+          let led = false;
+          try {
+            return await undoing.run(
+              claim,
+              signal => {
+                led = true;
+                const sharedCaller = activeUndoCaller(claim, signal);
+                const sharedAuthority = retainActionAuthority(sharedCaller, { ...workflowsActions.undoStep, provider_id: WORKFLOWS_PLUGIN_ID }, sharedCaller.beforeEffect);
+                return undoStep(input, sharedCaller, reachFor(ports, sharedAuthority), checked);
+              },
+              {
+                signal: caller.signal,
+                assertCurrent: () => {
+                  caller.signal?.throwIfAborted();
+                  caller.assert_authority_current?.();
+                },
+                beforeReturn: () => caller.beforeEffect(),
+              },
+            );
+          } catch (error) {
+            // Never auto-replay an external undo once `undo_sent_at` has been written (C-08).
+            // Only promote a surviving authorized waiter if the peer leader failed before marking `undo_sent_at`.
+            if (led || caller.signal?.aborted) throw error;
+            caller.assert_authority_current?.();
+            await caller.beforeEffect();
+            const step = ports.read(store => store.instance(input.id).steps[input.step]);
+            if (step?.undo_sent_at || step?.undone_at) throw error;
+            const peerEnded = (error instanceof Error && error.name === "AbortError")
+              || (error instanceof ActionError && (
+                error.code === "actions.cancelled"
+                || error.code === "actions.forbidden"
+                || error.code === "actions.plugin_permission"
+                || error.code === "actions.provider_stopped"
+                || error.code === "actions.authority_revoked"
+              ));
+            if (!peerEnded) throw error;
+          }
+        }
+      } finally {
+        caller.signal?.removeEventListener("abort", dropWaiter);
+        dropWaiter();
+      }
     }),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
     bind(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({

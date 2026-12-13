@@ -15,8 +15,14 @@ export const registerInput = { type: "object", oneOf: [
   object({ kind: { const: "custom_rss" }, feed_url: text, name: text }, ["kind", "feed_url"]),
 ] } as const;
 export type FeedSourceRegistration = InferActionInput<typeof registerInput>;
+/**
+ * L5 / R8 physical upper bound for scheduled pull intervals (100 years in minutes):
+ * keeps `now.getTime() + interval_minutes * 60_000` safely within JS `Date` physical range (`±8.64e15` ms)
+ * and standard 4-digit ISO 8601 timestamps so oversized values fail cleanly at validation instead of throwing `RangeError`.
+ */
+export const MAX_FEED_INTERVAL_MINUTES = 52_560_000;
 const manual = { mode: { const: "manual" } } as const;
-const interval = { mode: { const: "interval" }, enabled: { type: "boolean" }, interval_minutes: { type: "integer", minimum: 1 } } as const;
+const interval = { mode: { const: "interval" }, enabled: { type: "boolean" }, interval_minutes: { type: "integer", minimum: 1, maximum: MAX_FEED_INTERVAL_MINUTES } } as const;
 export const scheduleInput = { type: "object", oneOf: [object({ source_id: sourceId, ...manual }), object({ source_id: sourceId, ...interval })] } as const;
 const schedule = { oneOf: [object(manual), object(interval)] } as const;
 export type ConfigureFeedSourceScheduleInput = InferActionInput<typeof schedule>;

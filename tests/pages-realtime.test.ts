@@ -14,6 +14,7 @@ import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/src/store.js";
 import { readTeamPage } from "../plugins/native/pages/src/browser/shared.js";
 import type { PlacementPutInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { Slice } from "prosemirror-model";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
 import { pagesSchema as schema } from "../plugins/native/pages/src/schema.js";
@@ -355,4 +356,92 @@ test("Pages reloads unconfirmed operations by id but takes only surviving human 
   assert.equal(await second.session.confirm(),true);
   assert.deepEqual(draft(),[]);
   assert.deepEqual(recovery(),[]);
+});
+
+test("P1-09 shared Pages offline recovery tracks multi-paragraph, CRLF, Markdown, HTML, and title pastes while rejecting AI/remote text", async t => {
+  const home = mkdtempSync(join(tmpdir(), "room-paste-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  registerHomeTables(TEAM_PAGE_DRAFT_TABLES);
+  ensureStorageSpace(home, teamStorageSpace("https://auth.test", "work", "t"));
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "external", install_id: "install", project_id: "p", realtime: true };
+  const draft = (change?: RealtimeDraftChange) => {
+    const row = teamPageDraft(home, owner, {
+      key: "paste-doc", room: true, ...(change ? { value: JSON.stringify(change) } : {}),
+    });
+    return JSON.parse(String("value" in row ? (row.value ?? "[]") : "[]"));
+  };
+  const recovery = () => readSqliteStore(homeSqlitePath(home, "home"), db => recoverPageDrafts(db).map(d => d.text).sort());
+
+  const base = page(["a", "开头"]);
+  const seed: RealtimeEvent = { type: "op", seq: 1, id: "seed", participant: alice, value: { seed: base.toJSON(), title: "原标题" } };
+  let receive!: (e: RealtimeEvent) => void;
+  let title = "原标题";
+  const host = {
+    realtime: {
+      open(_id: string, _after: number, handler: typeof receive) {
+        receive = handler;
+        return { send() {}, close() {} };
+      },
+    },
+    drafts: {
+      teamRecovery: true as const,
+      async read() { return null; },
+      async write() {},
+      async compareAndSwap() { return false; },
+      async room(key: string, change?: RealtimeDraftChange) {
+        assert.equal(key, "paste-doc");
+        return draft(change);
+      },
+    },
+  };
+  const view = {
+    isDestroyed: false,
+    state: EditorState.create({ doc: base }),
+    dispatch(tr: Transaction) {
+      const before = view.state;
+      view.state = before.apply(tr);
+      editorRoom(view)?.updated(before.doc, view.state.doc, false, [tr], tr.getMeta("test-input"));
+    },
+  };
+  const close = connectPageEditor(view, host, "paste-doc", () => {}, "seed", {
+    title: () => title,
+    receiveTitle(value) { title = value; },
+    rejected() { assert.fail("unexpected rejection"); },
+  });
+  t.after(close);
+  await setImmediate();
+  receive(seed);
+  receive({ type: "ready", participant: alice, readOnly: false, aiAllowed: true });
+  await setImmediate();
+  receive({ type: "disconnected" });
+  await tick();
+
+  const session = editorRoom(view)!;
+  // 1. Multi-paragraph + CRLF paste: ProseMirror pastes an open Slice(1, 1) at cursor pos 3 while raw clipboard carried \r\n.
+  const multiSlice = new Slice(page(["a", "第一段"], ["b", "第二段"]).content, 1, 1);
+  const multiTr = view.state.tr.replace(3, 3, multiSlice).setMeta("test-input", "第一段\r\n第二段");
+  view.dispatch(multiTr);
+
+  // 2. HTML & Markdown formatted pastes: clipboard carried HTML tags or Markdown syntax; doc stores clean plain text.
+  const posAfterSecond = view.state.doc.content.size - 1;
+  view.dispatch(view.state.tr.insertText(" 重点说明", posAfterSecond).setMeta("test-input", "<strong> 重点说明</strong>"));
+  const posAfterHtml = view.state.doc.content.size - 1;
+  view.dispatch(view.state.tr.insertText(" 列表项", posAfterHtml).setMeta("test-input", "- **列表项**"));
+
+  // 3. Title paste where InputEvent.data is null (derived from before/after + start/end boundaries).
+  title = "原粘贴标题";
+  session.setTitle(title, { before: "原标题", start: 1, end: 3, inserted: null });
+
+  // 4. Unattributed / AI text must NOT enter recovery drafts.
+  session.aiWriting = true;
+  view.dispatch(view.state.tr.insertText("AI暗插", 1).setMeta("test-input", "AI暗插"));
+  session.aiWriting = false;
+
+  assert.equal(await session.confirm(), false);
+  const storedRecovery = recovery();
+  assert.ok(storedRecovery.some(text => text.includes("第一段") && text.includes("第二段")), `multi-paragraph CRLF paste recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.ok(storedRecovery.some(text => text.includes("重点说明")), `HTML paste recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.ok(storedRecovery.some(text => text.includes("列表项")), `Markdown paste recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.ok(storedRecovery.includes("粘贴"), `title paste with data:null recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.equal(storedRecovery.some(text => text.includes("AI暗插")), false, "AI text never enters recovery drafts");
 });

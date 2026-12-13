@@ -1,9 +1,10 @@
-import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createInFlightCoalescer, type InFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
 import { codingSubtaskFollow } from "./subtask-follow.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { delegationViewOf } from "./delegation-view.js";
-import { codingRouteEntry } from "./route-entry.js";
+import { codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
 import { writeCheckCache } from "./write-checks.js";
@@ -29,12 +30,16 @@ export interface CodingActivation {
   readonly summaries: ReturnType<typeof summaryCache>;
   /** The after-write checks of the rounds the timeline shows, each receipt read once. */
   readonly writeChecks: ReturnType<typeof writeCheckCache>;
-  readonly fileIndexes: Map<string, { at: number; value: Promise<{ files: string[]; truncated: boolean }> }>;
-  readonly environmentChecks: Map<string, { at: number; value: Promise<CodingEnvironmentReadiness | null> }>;
+  readonly fileIndexes: InFlightCoalescer<{ files: string[]; truncated: boolean }>;
+  readonly environmentChecks: InFlightCoalescer<CodingEnvironmentReadiness | null>;
   /** The follower of each session's latest round, by session (start-round.ts). */
   readonly following: Map<string, PluginKeptJob>;
-  /** The directory read under way, and the one queued behind it (coding.state). */
-  readonly state: { read: Promise<unknown> | null; next: Promise<unknown> | null };
+  /** The directory read under way and at most one queued behind it (coding.state), coalesced per caller without TTL caching. */
+  readonly state: {
+    readonly coalescer: InFlightCoalescer<unknown, "current" | "next">;
+    active: Promise<void> | null;
+    running: "current" | "next" | null;
+  };
   readonly route: ReturnType<typeof codingRouteEntry>;
   readonly waits: ReturnType<typeof codingWakeLoop<CodingExecution>>;
   /** The followers of subagents a person set going again (subtask-follow.ts). */
@@ -52,8 +57,9 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
   const waits = codingWakeLoop<CodingExecution>({ context, projectId, busy, records: from => from.sessions.list(projectId),
     record: (from, id) => from.sessions.get(projectId, id),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
-  const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(), fileIndexes: new Map(), environmentChecks: new Map(), following: new Map(),
-    state: { read: null, next: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
+  const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
+    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), following: new Map(),
+    state: { coalescer: createInFlightCoalescer(), active: null, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The loops' job and the subagents' followers are kept while the activation starts, the one place outside a command they may be
   // kept from: a later `coding.state` read or subagent route only wakes them. Idle, they ask the Agent runtime nothing.
   waits.keep();
@@ -89,3 +95,58 @@ export const savedBudget = (a: CodingActivation, sessionId: string): { tokens: n
 
 /** Marked the priority by the person (kept with the plugin: a mark on the directory, not an execution state). */
 export const priorityOf = (a: CodingActivation, sessionId: string) => Boolean(a.context.services?.storage?.get(`priority:${sessionId}`));
+
+const sharedReadFence = (signal: AbortSignal): CodingBeforeWrite => {
+  const assert_current = () => { signal.throwIfAborted(); };
+  return Object.assign(async () => { assert_current(); }, { assert_current, signal });
+};
+
+function isPeerScopedEnd(error: unknown): boolean {
+  if (error instanceof Error && error.name === "AbortError") return true;
+  return error instanceof ActionError && (
+    error.code === "actions.cancelled"
+    || error.code === "actions.forbidden"
+    || error.code === "actions.plugin_permission"
+    || error.code === "actions.provider_stopped"
+    || error.code === "actions.authority_revoked"
+  );
+}
+
+/**
+ * Joins an in-flight read through `createInFlightCoalescer` with per-caller abort & authority isolation (`C-09` / `C-11`).
+ * Because plugin action invokes inherit the starting call's Host action scope, if a peer leader is cancelled or revoked while
+ * this caller remains live and authorized, this caller retries under its own scope.
+ */
+export async function runCoalescedRead<Result, Key extends string = string>(
+  coalescer: InFlightCoalescer<Result, Key>,
+  key: Key | (() => Key),
+  work: (fence: CodingBeforeWrite, chosenKey: Key) => Promise<Result>,
+  beforeWrite: CodingBeforeWrite,
+): Promise<Result> {
+  for (;;) {
+    let led = false;
+    const chosenKey = typeof key === "function" ? key() : key;
+    try {
+      return await coalescer.run(
+        chosenKey,
+        signal => {
+          led = true;
+          return work(sharedReadFence(signal), chosenKey);
+        },
+        {
+          signal: beforeWrite.signal,
+          assertCurrent: () => {
+            beforeWrite.signal?.throwIfAborted();
+            beforeWrite.assert_current();
+          },
+          beforeReturn: () => beforeWrite(),
+        },
+      );
+    } catch (error) {
+      if (led || beforeWrite.signal?.aborted) throw error;
+      beforeWrite.assert_current();
+      await beforeWrite();
+      if (!isPeerScopedEnd(error)) throw error;
+    }
+  }
+}

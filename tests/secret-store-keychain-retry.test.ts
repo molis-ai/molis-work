@@ -58,7 +58,7 @@ async function withKeychainFixture(run: (fixture: { home: string; root: string; 
 
 for (const [reason, behavior] of [
   ["denied", "exit 36"],
-  ["timed out", "exec /bin/sleep 10"],
+  ["cancelled", "exit 128"],
   ["invalid key", "printf '%s\\n' 'not-a-master-key'"],
 ] as const) {
   test(`Keychain ${reason} stops repeated access without modifying credentials and recovers in a fresh process`,
@@ -406,3 +406,98 @@ for (const backend of ["env", "file"] as const) test(`QEA-89 passive credential 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("M9 macOS Keychain calls omit 3s wall-clock on -w read and add-generic-password while keeping metadata probe timeout, shell:false, -T /usr/bin/security and env sanitization",
+  { skip: process.platform !== "darwin" }, () => {
+    const root = mkdtempSync(join(tmpdir(), "molis-keychain-m9-"));
+    const home = join(root, "home");
+    const preload = join(root, "preload-security-spy.mjs");
+    try {
+      writeFileSync(preload, [
+        'import childProcess from "node:child_process";',
+        'import { syncBuiltinESMExports } from "node:module";',
+        'const recorded = [];',
+        'let storedKey = null;',
+        'globalThis.__securityCalls = recorded;',
+        'childProcess.execFileSync = (file, args = [], options = {}) => {',
+        '  if (file !== "security") throw new Error(`unexpected binary: ${String(file)}`);',
+        '  recorded.push({',
+        '    args: [...args],',
+        '    timeout: options.timeout,',
+        '    shell: options.shell,',
+        '    leakedProductEnv: Object.keys(options.env ?? {}).filter((k) => k.startsWith("MOLIS_WORK_")),',
+        '  });',
+        '  if (args[0] === "add-generic-password") {',
+        '    const wIdx = args.indexOf("-w");',
+        '    storedKey = wIdx >= 0 ? args[wIdx + 1] : null;',
+        '    return "";',
+        '  }',
+        '  if (args[0] === "find-generic-password" && storedKey) {',
+        '    return args.includes("-w") ? `${storedKey}\\n` : "keychain: present";',
+        '  }',
+        '  const err = new Error("item not found");',
+        '  err.status = 44;',
+        '  throw err;',
+        '};',
+        'syncBuiltinESMExports();',
+      ].join("\n"));
+
+      const storageUrl = new URL("../packages/storage/dist/index.js", import.meta.url).href;
+      const out = execFileSync(
+        process.execPath,
+        [
+          "--import",
+          preload,
+          "--input-type=module",
+          "-e",
+          [
+            `import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from ${JSON.stringify(storageUrl)};`,
+            `const home = ${JSON.stringify(home)};`,
+            'runWithMolisWorkHome(home, () => createFileSecretStore().put("sample", "secret-payload"));',
+            'resetSecretStoreCache();',
+            'const reopened = runWithMolisWorkHome(home, () => createFileSecretStore().get("sample"));',
+            'console.log(JSON.stringify({ reopened, calls: globalThis.__securityCalls }));',
+          ].join("\n"),
+        ],
+        {
+          encoding: "utf8",
+          timeout: 10_000,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            MOLIS_WORK_SECRET_BACKEND: "keychain",
+            MOLIS_WORK_ENCRYPTION_KEY: "",
+            MOLIS_WORK_INTERNAL_CANARY: "must-not-cross",
+          },
+        },
+      );
+      const parsed = JSON.parse(out) as {
+        reopened: string;
+        calls: Array<{ args: string[]; timeout?: number; shell?: boolean; leakedProductEnv: string[] }>;
+      };
+      assert.equal(parsed.reopened, "secret-payload");
+      const passwordReads = parsed.calls.filter(c => c.args[0] === "find-generic-password" && c.args.includes("-w"));
+      const metadataReads = parsed.calls.filter(c => c.args[0] === "find-generic-password" && !c.args.includes("-w"));
+      const writes = parsed.calls.filter(c => c.args[0] === "add-generic-password");
+      assert.equal(passwordReads.length, 2, "首次创建前探测与重开读取均带 -w");
+      assert.equal(metadataReads.length, 1, "不带 -w 的 keychainItemExists 元数据探测");
+      assert.equal(writes.length, 1, "首次缺失时写入钥匙串");
+
+      for (const call of passwordReads) {
+        assert.equal(call.timeout, undefined, "find-generic-password -w 不得挂 3s 墙钟");
+        assert.equal(call.shell, false);
+        assert.deepEqual(call.leakedProductEnv, []);
+      }
+      for (const call of writes) {
+        assert.equal(call.timeout, undefined, "add-generic-password 不得挂 3s 墙钟");
+        assert.equal(call.shell, false);
+        assert.deepEqual(call.leakedProductEnv, []);
+        assert.deepEqual(call.args.slice(-2), ["-T", "/usr/bin/security"]);
+      }
+      assert.equal(metadataReads[0]!.timeout, 3000, "不带 -w 的元数据探测保留 3s 超时");
+      assert.equal(metadataReads[0]!.shell, false);
+      assert.deepEqual(metadataReads[0]!.leakedProductEnv, []);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });

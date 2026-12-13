@@ -50,7 +50,7 @@ export class ShelfAdmissions {
     if (!sensitive && classify(input.filename, input.mime ?? "") === "pdf" && this.materials.extract) {
       try {
         const extracted = await this.materials.extract({ file_name: "preview.pdf", bytes: raw },
-          { signal: control?.signal, pdfMode: "text", timeoutMs: 12_000, limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 20_000 } });
+          { signal: control?.signal, pdfMode: "text", limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 20_000 } });
         preview = extracted.text ? extractionText(extracted) : undefined;
       } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }
     }

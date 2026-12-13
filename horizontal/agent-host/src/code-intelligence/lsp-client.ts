@@ -22,9 +22,14 @@ export interface LanguageServerSpec {
   readonly initializationOptions?: unknown;
 }
 
+export interface LspRequestOptions {
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
+
 export interface LspClient {
-  /** A request; rejects when the server is gone, answers an error, or exceeds the timeout. */
-  request<T = unknown>(method: string, params: unknown, timeoutMs?: number): Promise<T>;
+  /** A request; rejects when the server is gone, answers an error, is cancelled by `signal`, or exceeds an explicit timeout. */
+  request<T = unknown>(method: string, params: unknown, options?: number | LspRequestOptions): Promise<T>;
   /** A notification; never waits for an answer. */
   notify(method: string, params: unknown): void;
   /** Hand the server the document text the caller holds. */
@@ -44,7 +49,12 @@ export interface LspClient {
 const MAX_HEADER = 8 * 1024;
 /** A frame body is somebody else's process's word: bound it so a broken or hostile server cannot make the Host buffer without limit. */
 const MAX_BODY = 16 * 1024 * 1024;
-const DEFAULT_TIMEOUT_MS = 15_000;
+
+function abortReason(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  if (reason instanceof Error) return reason;
+  return new DOMException(reason !== undefined ? String(reason) : "The operation was aborted.", "AbortError");
+}
 
 /** Start one server for one root. `cwd` is where the server resolves its project files. */
 export function startLanguageServer(spec: LanguageServerSpec, options: { readonly cwd: string; readonly timeoutMs?: number }): LspClient {
@@ -58,8 +68,8 @@ export function startLanguageServer(spec: LanguageServerSpec, options: { readonl
   return connectLanguageServer(child, options.timeoutMs);
 }
 
-export function connectLanguageServer(child: ChildProcess, timeoutMs = DEFAULT_TIMEOUT_MS): LspClient {
-  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): LspClient {
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; cleanup: () => void }>();
   let nextId = 1;
   let documentVersion = 0;
   let buffer = Buffer.alloc(0);
@@ -67,7 +77,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs = DEFAULT_T
   let stderr = "";
   const listeners = new Set<(method: string, params: unknown) => void>();
   const failAll = (error: Error) => {
-    for (const [id, held] of pending) { clearTimeout(held.timer); held.reject(error); pending.delete(id); }
+    for (const [id, held] of pending) { held.cleanup(); held.reject(error); pending.delete(id); }
   };
   const poison = (reason: string) => {
     alive = false;
@@ -120,7 +130,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs = DEFAULT_T
         const held = pending.get(message.id);
         if (held === undefined) continue;
         pending.delete(message.id);
-        clearTimeout(held.timer);
+        held.cleanup();
         if (message.error !== undefined) held.reject(new Error(message.error.message ?? "the language server answered an error"));
         else held.resolve(message.result);
       }
@@ -130,14 +140,35 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs = DEFAULT_T
   child.stdin!.on("error", () => poison("the language server closed its input"));
   child.on("exit", () => { alive = false; failAll(new Error(`the language server exited${stderr ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`)); });
   child.on("error", (error) => { alive = false; failAll(new Error(`the language server could not start: ${error.message}`)); });
-  const request = <T>(method: string, params: unknown, deadline = timeoutMs): Promise<T> => new Promise<T>((resolve, reject) => {
+  const request = <T>(method: string, params: unknown, options?: number | LspRequestOptions): Promise<T> => new Promise<T>((resolve, reject) => {
+    const resolved = typeof options === "number" ? { timeoutMs: options } : options;
+    const signal = resolved?.signal;
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    const deadline = resolved?.timeoutMs ?? timeoutMs;
     const id = nextId++;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`the language server did not answer ${method} within ${deadline} ms`));
-    }, deadline);
-    pending.set(id, { resolve: (value) => resolve(value as T), reject, timer });
-    try { send({ id, method, params }); } catch (error) { clearTimeout(timer); pending.delete(id); reject(error as Error); }
+    let timer: NodeJS.Timeout | undefined;
+    const onAbort = () => {
+      if (!pending.delete(id)) return;
+      if (timer !== undefined) clearTimeout(timer);
+      reject(abortReason(signal!));
+    };
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    if (deadline !== undefined) {
+      timer = setTimeout(() => {
+        if (!pending.delete(id)) return;
+        signal?.removeEventListener("abort", onAbort);
+        reject(new Error(`the language server did not answer ${method} within ${deadline} ms`));
+      }, deadline);
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    pending.set(id, { resolve: (value) => resolve(value as T), reject, cleanup });
+    try { send({ id, method, params }); } catch (error) { cleanup(); pending.delete(id); reject(error as Error); }
   });
   return {
     request,

@@ -3,6 +3,8 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "ja",
   "messages": {
+    "google-drive.file.upload.help": "選択したファイルの内容を Google ドライブにアップロードします。",
+    "google-drive.file.upload": "Google ドライブにファイルをアップロード",
     "google-drive.file.search": "Google ドライブのファイルを検索",
     "google-drive.file.search.description": "Google ドライブのファイル名と内容を検索します。フォルダとゴミ箱は対象外です。",
     "google-drive.connection.auth-help": "ファイル一覧の取得には drive.metadata.readonly を使えます。Google Docs 本文の取り込みには drive.readonly または drive.file が必要です。",

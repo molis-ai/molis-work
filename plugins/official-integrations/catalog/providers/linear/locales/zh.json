@@ -3,6 +3,8 @@
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
   "locale": "zh",
   "messages": {
+    "linear.task.read.help": "按 ID 或编号读取 Linear 任务。",
+    "linear.task.read": "读取 Linear 任务",
     "linear.task.create": "Linear · 新建任务",
     "linear.task.create.help": "为指定的 Linear 团队新建任务。",
     "linear.task.update": "Linear · 修改任务",

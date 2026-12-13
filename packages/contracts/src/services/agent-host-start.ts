@@ -520,7 +520,7 @@ export interface AgentMemoryTools {
 
 /** Original proposal authority; it never carries the later approver's transport lifetime. */
 export interface AgentActionReviewControl {
-  readonly accountLabel?: string;
+  readonly accountSelection?: import("../platform/actions.js").ServiceSelection;
   readonly reviewedAccount?: import("../platform/actions.js").ActionCallContext["reviewed_account"];
   beforeEffect(): void | Promise<void>; assertCurrent(): void;
 }

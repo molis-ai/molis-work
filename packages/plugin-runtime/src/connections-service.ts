@@ -2,6 +2,7 @@ import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
+  CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS,
   isPluginConnectionRecordKey, matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest,
   type PluginConnectionResponse, type PluginConnectionsClient, type MatchedPluginConnectionSlot,
 } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -15,17 +16,6 @@ const errors = defineErrorCodes("plugin", {
 
 const METHODS: readonly PluginConnectionMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 const MAX_URL = 8 * 1024, MAX_HEADERS = 32, MAX_HEADER_VALUE = 8 * 1024;
-/**
- * The person's credential is the Host's to add; a plugin cannot write one of its own beside or instead of it, in any header a service
- * takes it in (`ConnectorRequestCredential`).
- */
-const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token"]);
-/** Headers the connection itself owns. */
-const TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
-const HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
-/** Node's own rule for a header value: one it would throw on is refused here, as the plugin's error, before anything is sent. */
-const HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
-
 /**
  * An in-process plugin's own signal for one request, as the platform reads a caller leaving (a sandboxed integration's request carries the
  * broker's lifetime of the call instead, a platform reason that is not read here): whatever reason the plugin aborts it for, it is a

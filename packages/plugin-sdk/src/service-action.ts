@@ -13,9 +13,11 @@ const errors = defineErrorCodes("service", {
 });
 type Failure = keyof typeof errors;
 
+type ServiceRequest<S> = NonNullable<Parameters<ActionAccountClient["request"]>[1]> & { response: S; parameters?: Record<string, unknown> };
+
 export interface ServiceCall {
-  request<const S extends ActionSchema>(path: string, init: Parameters<ActionAccountClient["request"]>[1] & { response: S }):
-    Promise<{ data: InferActionInput<S>; hasNext: boolean }>;
+  request<const S extends ActionSchema>(path: string, init: ServiceRequest<S>):
+    Promise<{ data: InferActionInput<S>; hasNext: boolean; nextCursor?: string; header?: string }>;
   readonly cursor: ActionAccountClient["cursor"];
   refuse(providerCode?: string): never;
 }
@@ -38,12 +40,15 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
   refuse(status >= 400 && status < 500 ? "invalid" : "upstream");
 }
 
-/** The Host consumes the optional selector and supplies a call-bound request port. */
+/**
+ * The Host consumes the optional selector and supplies a call-bound request port.
+ * A pasted token without reported scopes gets one send attempt. Map a definite provider scope refusal to scope_required.
+ */
 export function serviceAction<const S extends ActionSchema, O>(id: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
     input: S; output: ActionSchema;
   } & ({ effect: "read"; account: ActionAccount & { send?: never } }
-    | { effect: "external_send"; account: ActionAccount & { send: NonNullable<ActionAccount["send"]> } }), run: (input: InferActionInput<S>, call: ServiceCall) => Promise<O>
+    | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }), run: (input: InferActionInput<S>, call: ServiceCall) => Promise<O>
 ): { definition: ActionDefinition<InferActionInput<S> & { account?: string }, O>; handler: ActionHandlerBinding } {
   const { input, output, effect, ...metadata } = options;
   const write = effect === "external_send";
@@ -60,13 +65,15 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
     function rejected(code?: string): never {
       if (!write) return refuse(code && Object.hasOwn(errors, code) ? code as Failure : "upstream");
       const failures = options.account.send.definite_failures;
-      if (!code || !Object.hasOwn(failures, code)) throw serviceOutcomeUnknown();
+      if (!code || !failures || !Object.hasOwn(failures, code)) throw serviceOutcomeUnknown();
       return refuse(failures[code]!, { provider_code: code });
     }
     return run(fields, { cursor: account.cursor, refuse: rejected,
-      async request<S extends ActionSchema>(path: string, { response, ...init }: Parameters<ActionAccountClient["request"]>[1] & { response: S }) {
+      async request<S extends ActionSchema>(path: string, { response, parameters, ...init }: ServiceRequest<S>) {
         assertJsonSchema(response, () => refuse("invalid"));
-        const reply = await account.request(path, init);
+        const post = options.account.post;
+        const reply = await account.request(path, post ? { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify(post.graphql ? { query: post.graphql, variables: parameters ?? {} } : { ...post.fixed, ...parameters }) } : init);
         if (!write) checkRead(reply);
         else if (reply.status < 200 || reply.status >= 300) rejected(String(reply.status));
         const invalid = (): never => {
@@ -76,8 +83,7 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
         let data: unknown;
         try { data = JSON.parse(reply.body); } catch { return invalid(); }
         assertJsonMatches(response, data, invalid);
-        // RFC 8288. A link reports continuation only. Its address is never requested.
-        return { data: data as InferActionInput<S>, hasNext: /;\s*rel="?next"?(?:[,;\s]|$)/iu.test(reply.headers.link ?? "") };
+        return { data: data as InferActionInput<S>, hasNext: reply.hasNext, nextCursor: reply.nextCursor, header: reply.header };
       },
     });
   });

@@ -4,6 +4,18 @@ import type { ServiceActions } from "../../service-actions.js";
 const str = { type: "string", minLength: 1 } as const;
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
+const task = objectSchema({ id: str, identifier: str, title: str, url: str });
+const post = { path: "/graphql", graphql: "query Issue($id: String!) { issue(id: $id) { id identifier title url } }", parameters: ["id"] };
+const read = serviceAction("linear.task.read", {
+  title: "Read a Linear issue", description: "Read a Linear issue by its ID or identifier.",
+  title_text: { key: "linear.task.read" }, description_text: { key: "linear.task.read.help" },
+  account: { service_id: "linear", methods: ["oauth", "token"], post }, effect: "read",
+  input: objectSchema({ id: str }), output: task,
+}, async ({ id }, { request }) => {
+  const { data } = await request(post.path, { parameters: { id }, response: objectSchema({ data: objectSchema({ issue: task }) }) });
+  return data.data.issue;
+});
+
 const send = { method: "POST", path: "/graphql" } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
@@ -45,4 +57,4 @@ const comment = serviceAction("linear.task.comment", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [create, update, comment], additional_scopes: ["issues:create", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [read, create, update, comment], additional_scopes: ["issues:create", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;

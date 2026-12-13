@@ -267,7 +267,12 @@ export class AssistantDispatch {
     const namedSkills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
       ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
     const autoSkills = intent?.auto_skills !== false;
-    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
+    const files = intent?.byHost || writtenBy ? [] : materials.flatMap(item => {
+      if (!item.explicit) return [];
+      const file = item.file_attachment ?? item.image?.attachment ?? (item.reference && "material" in item.reference ? item.reference.material : undefined);
+      return file && !file.range ? [structuredClone(file)] : [];
+    });
+    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, files); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
 

@@ -50,6 +50,7 @@ function dropIssuedIdentity<C extends ActionCallContext>(view: C): C {
   Reflect.deleteProperty(view, "account");
   Reflect.deleteProperty(view, "reviewed_account");
   Reflect.deleteProperty(view, "account_visible");
+  Reflect.deleteProperty(view, "selected_files");
   Reflect.deleteProperty(view, "artifact_read_callers");
   Reflect.deleteProperty(view, "subject_state_capture");
   Reflect.deleteProperty(view, "assert_memory_sources_current");

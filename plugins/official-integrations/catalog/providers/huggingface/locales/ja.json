@@ -3,6 +3,8 @@
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
   "locale": "ja",
   "messages": {
+    "huggingface.readme.read.help": "モデルまたはデータセットの main ブランチの README を読みます。",
+    "huggingface.readme.read": "Hugging Face の README を読む",
     "huggingface.model.search": "Hugging Face · モデルを検索",
     "huggingface.model.search.help": "Hugging Face で該当するモデルの最初のページを検索します。",
     "huggingface.dataset.search": "Hugging Face · データセットを検索",

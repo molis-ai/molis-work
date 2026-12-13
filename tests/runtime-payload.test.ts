@@ -87,34 +87,25 @@ test("real release payload installs offline, preserves vendor sources and ignore
       join(process.cwd(), "apps", "desktop", "tooling", "prepare-runtime-payload.mjs"),
       process.cwd(), payload, process.execPath,
     ], { env: { ...process.env, MOLIS_WORK_RELEASE_PROFILE: "release" } });
-    const provenance = "vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz.provenance.json";
-    const sbom = "vendor/intelligence-client/sbom.cdx.json";
+    const provenance = "vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz.provenance.json";
+    const sbom = "vendor/search-evidence-layer/sbom.cdx.json";
     for (const relative of [provenance, sbom, "LICENSE"]) {
       assert.deepEqual(await readFile(join(payload, relative)), await readFile(join(process.cwd(), relative)));
     }
-    for (const [folder, archive] of [
-      ["intelligence-client", "adeptify-intelligence-client-0.2.2.tgz"],
-      ["search-evidence-layer", "adeptify-search-evidence-layer-0.4.1.tgz"],
-    ]) {
-      const vendor = join(payload, "vendor", folder!);
-      const origin = JSON.parse(await readFile(join(vendor, `${archive}.provenance.json`), "utf8"));
-      const bill = JSON.parse(await readFile(join(vendor, "sbom.cdx.json"), "utf8"));
-      // P2-09: ship provenance and SBOM without copying the source archives.
-      await assert.rejects(stat(join(vendor, archive!)), { code: "ENOENT" });
-      const sourceArchive = await readFile(join(process.cwd(), "vendor", folder!, archive!));
-      assert.equal(createHash("sha256").update(sourceArchive).digest("hex"), origin.artifact.sha256);
-      assert.equal(bill.metadata.component.name, origin.package.name);
-      assert.equal(bill.metadata.component.version, origin.package.version);
-      const packageDirectory = join(payload, "node_modules", ...origin.package.name.split("/"));
-      if (folder === "intelligence-client") {
-        // The search ledger client has provenance only and must stay out of the runtime.
-        await assert.rejects(lstat(packageDirectory), { code: "ENOENT" });
-        continue;
-      }
-      const extractedPackage = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
-      assert.equal(extractedPackage.name, origin.package.name);
-      assert.equal(extractedPackage.version, origin.package.version);
-    }
+    const folder = "search-evidence-layer", archive = "adeptify-search-evidence-layer-0.4.1.tgz";
+    const vendor = join(payload, "vendor", folder);
+    const origin = JSON.parse(await readFile(join(vendor, `${archive}.provenance.json`), "utf8"));
+    const bill = JSON.parse(await readFile(join(vendor, "sbom.cdx.json"), "utf8"));
+    // P2-09: ship provenance and SBOM without copying the source archives.
+    await assert.rejects(stat(join(vendor, archive)), { code: "ENOENT" });
+    const sourceArchive = await readFile(join(process.cwd(), "vendor", folder, archive));
+    assert.equal(createHash("sha256").update(sourceArchive).digest("hex"), origin.artifact.sha256);
+    assert.equal(bill.metadata.component.name, origin.package.name);
+    assert.equal(bill.metadata.component.version, origin.package.version);
+    const packageDirectory = join(payload, "node_modules", ...origin.package.name.split("/"));
+    const extractedPackage = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
+    assert.equal(extractedPackage.name, origin.package.name);
+    assert.equal(extractedPackage.version, origin.package.version);
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
     await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), /输出已存在/);

@@ -3,6 +3,8 @@
   "owner": "072ad8de-ad8e-47cc-aed1-c498d7817487",
   "locale": "zh",
   "messages": {
+    "feishu.message.send.help": "向指定的飞书群聊发送文字消息。",
+    "feishu.message.send": "发送飞书消息",
     "feishu.cli.note": "请先用 lark-cli config init 配置飞书应用；应用所属地区必须匹配。",
     "feishu.connection.auth-help": "企业自建应用，格式 app_id:app_secret。导入正文需文档只读权限，并将文档共享给应用；知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",
     "feishu.connection.inbound": "Feed 读取会话列表；成果导入文档",

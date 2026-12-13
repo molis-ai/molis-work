@@ -99,15 +99,17 @@ const postComment = serviceAction("github.issue.comment", {
   }), output: receipt,
 }, deliver);
 
+const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}" } as const;
 const closeIssue = serviceAction("github.issue.close", {
-  title: "GitHub · Close issue", description: "Close the GitHub issue identified by its node ID.",
+  title: "GitHub · Close issue", description: "Close a GitHub issue by repository and issue number.",
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },
-  account: { service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send }, effect: "external_send",
-  input: objectSchema({
-    query: { type: "string", const: "mutation($id:ID!){result:closeIssue(input:{issueId:$id}){record:issue{id}}}" },
-    variables: { ...objectSchema({ id: str }), additionalProperties: false },
-  }), output: receipt,
-}, deliver);
+  account: { ...account, scopes: ["repo"], send: close }, effect: "external_send",
+  input: objectSchema({ ...repo, number: { type: "integer", minimum: 1 }, state: { type: "string", const: "closed" } }), output: receipt,
+}, async ({ state }, { request }) => {
+  const { data } = await request(close.path, { method: close.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ state }), response: objectSchema({ node_id: str, state: { type: "string", const: "closed" } }) });
+  return { id: data.node_id };
+});
 
 const reopenIssue = serviceAction("github.issue.reopen", {
   title: "GitHub · Reopen issue", description: "Reopen the GitHub issue identified by its node ID.",

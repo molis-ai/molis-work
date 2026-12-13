@@ -431,16 +431,16 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
     validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
     const held = this.registrationReviewControl(context, saved);
-    if (!offered.action.account) return { ...held, accountLabel: undefined, reviewedAccount: undefined };
+    if (!offered.action.account) return { ...held, accountSelection: undefined, reviewedAccount: undefined };
     const account = this.effects.inputAuthority?.(context, saved.definition as ActionDefinition, saved.definition.action_provider!, input);
     if (!account?.selection) throw new ActionError("actions.unavailable", "No account is available", { text_key: "common.service.account-required" });
     const original = structuredClone(input), selected = account.selection;
     let used = false;
     const assertCurrent = () => { held.assertCurrent(); account.assertCurrent(); };
-    return { accountLabel: selected.label, assertCurrent, beforeEffect: async () => { await held.beforeEffect(); assertCurrent(); },
-      reviewedAccount(reference: ExactActionReference, proposed: unknown, actual: string) {
+    return { accountSelection: structuredClone(selected), assertCurrent, beforeEffect: async () => { await held.beforeEffect(); assertCurrent(); },
+      reviewedAccount(reference: ExactActionReference, proposed: unknown, actual: typeof selected) {
         assertCurrent();
-        if (used || actual !== selected.account || !isDeepStrictEqual(reference, saved.reference) || !isDeepStrictEqual(original, proposed))
+        if (used || !isDeepStrictEqual(actual, selected) || !isDeepStrictEqual(reference, saved.reference) || !isDeepStrictEqual(original, proposed))
           throw new ActionError("actions.offer_changed", "The proposed send changed", { text_key: "common.error.conflict" });
         used = true;
       } };

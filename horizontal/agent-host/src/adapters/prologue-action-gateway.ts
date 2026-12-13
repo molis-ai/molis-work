@@ -7,7 +7,7 @@ import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { isIrreversible, ActionError, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -803,23 +803,27 @@ function inputFields(schema: Record<string, unknown>, input: unknown): ToolRevie
 }
 
 /** The readable review for a requested change: which capability, from whom, what it does, with the exact input. */
-export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change, accountLabel?: string) {
+export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change, accountSelection?: ServiceSelection) {
   const args = JSON.parse(input) as Record<string, unknown>;
   const parsed = parseCapability(args);
-  return actionToolReview(view, tool, gatewayInput(view, parsed), accountLabel);
+  return actionToolReview(view, tool, gatewayInput(view, parsed), accountSelection);
 }
 
 /** Both the round's fixed tools and its searchable gateway present the view held for the original proposal. */
-export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountLabel?: string) {
+export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountSelection?: ServiceSelection) {
   const effect = view.action.effect;
   const review = view.action.agent_scenario?.review;
   const proposal = sent && typeof sent === 'object' && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
   const pluginReview = review && { kind: review.kind, title: review.title, fields: review.fields.flatMap(({ field, label }) =>
     typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
-  return presentToolReview({ kind: "tool-operation", tool, summary: [view.provider.title, view.action.title, accountLabel].filter(Boolean).join(" · "), ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
+  const delivery = accountSelection?.delivery;
+  return presentToolReview({ kind: "tool-operation", tool, summary: [view.provider.title, view.action.title, accountSelection?.label].filter(Boolean).join(" · "), ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
     reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
       { value: [reviewText(isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
-    ...inputFields(view.action.input_schema, sent),
+    ...delivery ? [
+      reviewField("Site", delivery.method + " " + delivery.url, "site", { format: "exact" }),
+      reviewField("Content", typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), "content", { format: "exact" }),
+    ] : inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),
     reviewField("能力", `${view.action.description}（${view.capability_id}，${view.provider.provider_id}）`, "capability", { format: "exact" }),
   ]);

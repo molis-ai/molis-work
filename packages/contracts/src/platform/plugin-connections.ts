@@ -57,6 +57,19 @@ export type MatchedPluginConnectionSlot = NonNullable<ReturnType<typeof matchPlu
 
 export type PluginConnectionMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/**
+ * The person's credential is the Host's to add; a plugin cannot write one of its own beside or instead of it, in any header a service
+ * takes it in (`ConnectorRequestCredential`).
+ */
+export const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token"]);
+/** Headers the connection itself owns. */
+export const TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
+export const HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
+/** Node's own rule for a header value: one it would throw on is refused here, as the plugin's error, before anything is sent. */
+export const HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
+
+export const METHOD_OVERRIDE_HEADERS = new Set(["x-http-method-override", "x-http-method", "x-method-override"]);
+
 export interface PluginConnectionRequest {
   /** An https address on the slot's service origin. */
   readonly url: string;

@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort } from "@molis-ai/molis-work-app-local-host";
+import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
+import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { connectorControl } from "./fixtures/connector-control.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+const json = { "content-type": "application/json" };
+const reader = (account: ActionAccount & { send?: never }) => serviceAction("example.read", {
+  account, effect: "read", title: "Find entries", description: "Find matching entries",
+  input: objectSchema({}), output: objectSchema({}),
+}, async () => ({})).definition;
+
+test("a read cannot declare a mutation, a changeable document, a credential or a transport header", () => {
+  const manifest = integrationPackage(undefined, { connectionsUse: true }).payload.manifest;
+  const service = manifest.connection_services![0]!;
+  const parse = (options: Omit<Partial<ActionAccount>, "send">) => parsePluginManifest({ ...manifest, actions: [reader({
+    ...options, service_id: service.service_id, methods: ["token"],
+  })] });
+  const post = { path: "/graphql", graphql: "query Find($id: ID!) { card(id: $id) { title } }", parameters: ["id"] };
+  assert.equal(parse({ post }).actions![0]!.action.effect, "read");
+  for (const graphql of ["mutation { publish }", post.graphql + "\nmutation Change { delete }"]) {
+    assert.throws(() => parse({ post: { ...post, graphql } }), { code: "plugin.declaration_invalid" });
+  }
+  assert.throws(() => parse({ post: { path: "/search", fixed: {}, parameters: ["query"] } }), { code: "plugin.declaration_invalid" });
+  for (const key of ["Authorization", "Cookie", "Host", "X-HTTP-Method-Override", "transfer-encoding"]) {
+    assert.throws(() => parse({ headers: { [key]: "value" } }), { code: "plugin.declaration_invalid" });
+  }
+  assert.throws(() => parse({ response_header: "Set-Cookie" }), { code: "plugin.declaration_invalid" });
+});
+
+async function setup(t: TestContext) {
+  const { home, host, createProject } = await openTestHome(t);
+  await homeIntegrationRegistry(home);
+  const project = await createProject("Service transport");
+  const person = await host.localPersonContext(project.reference);
+  const client = host.actionClient(project.reference);
+  const catalog = await client.discover(person);
+  const view = (id: string) => {
+    const result = catalog.find(item => item.capability_id === id);
+    assert.ok(result, id);
+    return result;
+  };
+  const token = (serviceId: string, key = "private-key-" + serviceId) => withConnectorConnections(home, store =>
+    store.createToken({ serviceId, displayName: "Chosen " + serviceId, token: key })).connection_id;
+  const call = (id: string, input: unknown, caller: ActionCallContext = person) =>
+    client.invoke(caller, { capability_id: id, provider_id: view(id).provider.provider_id }, input);
+  const agent: ActionCallContext = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" }, audience: "agent" };
+  return { home, host, person, agent, project, view, call, token };
+}
+
+test("the Host checks the complete POST body and extracts continuation values without following or exposing links", async t => {
+  const { home, person, host, view, token } = await setup(t);
+  token("linear");
+  const provider = view("linear.task.read").provider;
+  function port(options: Omit<Partial<ActionAccount>, "send">) {
+    const definition = reader({ ...options, service_id: "linear", methods: ["token"] });
+    const held = resolveActionAccount(home, person, definition, provider, {}, host.permissions?.service, () => undefined);
+    t.after(() => held.dispose?.());
+    return held.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: held.assertCurrent });
+  }
+  const sent = oauthNetwork(t, (url, init) => {
+    if (url.endsWith("/search")) {
+      assert.equal(init.headers["linkedin-version"], "202601");
+      assert.equal(init.headers["x-restli-protocol-version"], "2.0.0");
+      assert.deepEqual(JSON.parse(init.body), { kind: "notes", term: "a b" });
+      return Response.json({}, { headers: { link: '<https://untrusted.example/elsewhere?after=x%2By>; rel="next"', "x-restli-id": "urn:42" } });
+    }
+    return new Response(null, { status: 202, headers: { "x-next": "continue" } });
+  });
+  const graphql = port({ post: { path: "/graphql", graphql: "query { viewer { id } }", parameters: [] } });
+  const post = (body: object) => ({ method: "POST" as const, headers: json, body: JSON.stringify(body) });
+  await assert.rejects(graphql.request("/graphql", post({ query: "mutation { delete }", variables: {} })), { code: "service.forbidden" });
+  const search = port({ post: { path: "/search", fixed: { kind: "notes" }, parameters: ["term"] },
+    headers: { "LinkedIn-Version": "202601", "X-Restli-Protocol-Version": "2.0.0" }, cursor: { link: "after" }, response_header: "X-RestLi-Id" });
+  for (const body of [{ kind: "write" }, { term: "missing" }, { kind: "notes", extra: true }]) {
+    await assert.rejects(search.request("/search", post(body)), { code: "service.forbidden" });
+  }
+  await assert.rejects(search.request("/other", post({ kind: "notes" })), { code: "service.forbidden" });
+  assert.deepEqual(sent, []);
+  const result = await search.request("/search", post({ kind: "notes", term: "a b" }));
+  assert.equal(result.nextCursor, "x+y");
+  assert.equal(result.header, "urn:42");
+  assert.equal(result.headers.link, undefined);
+  const empty = port({ response: "empty", cursor: { header: "X-Next" } });
+  await assert.rejects(empty.request("https://untrusted.example/elsewhere"), { code: "service.forbidden" });
+  const accepted = await empty.request("/status");
+  assert.equal(JSON.parse(accepted.body), null);
+  assert.equal(accepted.nextCursor, "continue");
+  assert.deepEqual(sent, ["https://api.linear.app/search", "https://api.linear.app/status"]);
+});
+
+test("workers read a fixed Linear query, preserve README text and close exactly the GitHub issue reviewed", async t => {
+  const { call, token, host, project, agent, view } = await setup(t);
+  token("linear"); token("huggingface"); token("github");
+  const issue = { id: "item", identifier: "DOC-4", title: "Review", url: "https://example.org/issue" };
+  const readme = "# Hello\n\n  文本\n";
+  const sent = oauthNetwork(t, (url, init) => {
+    if (url === "https://api.linear.app/graphql") {
+      assert.equal(init.method, "POST");
+      const { query, variables } = JSON.parse(init.body);
+      assert.deepEqual(variables, { id: issue.identifier });
+      assert.ok(!query.includes(issue.identifier));
+      return Response.json({ data: { issue } });
+    }
+    if (url === "https://huggingface.co/team/card/raw/main/README.md") return new Response(readme);
+    assert.equal(init.method, "PATCH");
+    assert.equal(init.body, '{"state":"closed"}');
+    return Response.json({ node_id: "node", state: "closed" });
+  });
+  assert.deepEqual(await call("linear.task.read", { id: issue.identifier }), issue);
+  assert.deepEqual(await call("huggingface.readme.read", { kind: "models", owner: "team", name: "card" }), { text: readme });
+  const id = "github.issue.close", input = { owner: "a b", repository: "project", number: 4, state: "closed" };
+  for (const owner of ["a/b", "..", "", "a\tb", "a\\b"]) await assert.rejects(call(id, { ...input, owner }));
+  assert.equal(sent.length, 2);
+  const held = host.prepareActionReview(agent, view(id), input, project.reference);
+  const card = actionToolReview(view(id), id, input, held.accountSelection);
+  const address = "https://api.github.com/repos/a%20b/project/issues/4";
+  assert.ok(card.summary.includes("Chosen github"));
+  assert.ok(card.fields.some(row => row.value.includes(address)));
+  assert.ok(card.fields.some(row => row.value === '{"state":"closed"}'));
+  const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
+  await assert.rejects(call(id, { ...input, number: 5 }, reviewed), { code: "actions.offer_changed" });
+  assert.deepEqual(await call(id, input, reviewed), { id: "node" });
+  await assert.rejects(call(id, input, reviewed), { code: "actions.offer_changed" });
+  assert.deepEqual(sent.slice(2), [address]);
+});
+
+test("only a chosen original can be uploaded, with its actual name and size fixed at review", async t => {
+  const { home, token, call, host, agent, view, project } = await setup(t);
+  token("google-drive");
+  const owner = { plugin_id: "fixture-owner", install_id: "test", project_id: project.project_id };
+  const attach = (name: string, text: string) => attachConversationFile(home, owner, { file_name: name, data_base64: Buffer.from(text).toString("base64") });
+  const original = "first\r\n  résumé";
+  const file = await attach("chosen.txt", original), other = await attach("private.txt", "not chosen");
+  const caller = { ...agent, selected_files: { owner, refs: [file.ref] } };
+  const id = "google-drive.file.upload";
+  const prepare = (file: unknown) => host.prepareActionReview(caller, view(id), { file }, project.reference);
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.body, original);
+    assert.equal(init.headers["content-type"], "application/octet-stream");
+    return Response.json({ id: "saved", name: "Untitled", mimeType: "application/octet-stream" });
+  });
+  assert.throws(() => prepare(other.ref), { code: "service.forbidden" });
+  assert.throws(() => prepare({ bytes: "made up" }));
+  const held = prepare(file.ref);
+  const content = held.accountSelection!.delivery!.content;
+  assert.ok(typeof content === "object");
+  assert.equal(content.name, "chosen.txt");
+  assert.equal(content.bytes, Buffer.byteLength(original));
+  assert.deepEqual(sent, []);
+  await call(id, { file: file.ref }, { ...caller, reviewed_account: held.reviewedAccount });
+  assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=media"]);
+});
+
+test("application tokens stay at the Host, including query credentials, scope refusals and reflected answers", async t => {
+  const { home, call, token, person, host, view } = await setup(t);
+  token("feishu", "application:private-secret");
+  token("wechat", "corporation:private-secret");
+  token("linear");
+  const temporary = "private-short-lived-token";
+  let denied = false;
+  const sent = oauthNetwork(t, (url, init) => {
+    if (url.endsWith("/internal")) {
+      assert.deepEqual(JSON.parse(init.body), { app_id: "application", app_secret: "private-secret" });
+      assert.equal(init.headers.authorization, undefined);
+      return Response.json({ code: 0, tenant_access_token: temporary });
+    }
+    if (url.startsWith("https://open.feishu.cn/open-apis/im/")) {
+      assert.equal(init.headers.authorization, "Bearer " + temporary);
+      return Response.json(denied ? { code: 99991672 } : { code: 0, data: { message_id: "sent" } });
+    }
+    if (url.includes("/gettoken?")) return Response.json({ access_token: temporary });
+    if (url.startsWith("https://qyapi.weixin.qq.com/")) {
+      assert.equal(new URL(url).searchParams.get("access_token"), temporary);
+      assert.equal(init.headers.authorization, undefined);
+      return Response.json({ leaked: temporary });
+    }
+    return new Response(new Uint8Array([0, 255, 42, 7]));
+  });
+  const message = { receive_id: "group", msg_type: "text", content: JSON.stringify({ text: "hello" }) };
+  assert.deepEqual(await call("feishu.message.send", message), { message_id: "sent" });
+  denied = true;
+  await assert.rejects(call("feishu.message.send", message), { code: "service.scope_required" });
+  const port = createPluginConnectionsPort(home);
+  for (const service_id of ["feishu", "lark", "wechat", "bitbucket"]) {
+    await assert.rejects(port.request({ plugin_id: "consumer", install_id: "test", service_id, slot_id: "fixture" },
+      { ...connectorControl(), method: "GET", url: new URL("https://other.example.org/"), headers: {} }), { code: "connector.plugin_requests.origin_refused" });
+  }
+  assert.equal(sent.length, 4);
+  const registry = await homeIntegrationRegistry(home);
+  for (const service_id of ["wechat", "linear"]) {
+    const entry = registry.connectionService(service_id)!;
+    const definition = reader({ service_id, methods: ["token"], response: { material: "file.bin" } });
+    const provider = { ...view("linear.task.read").provider, plugin_id: entry.owner };
+    const owner = { plugin_id: "fixture-owner", install_id: "download", project_id: person.project_id };
+    const held = resolveActionAccount(home, { ...person, selected_files: { owner, refs: [] } }, definition, provider, {},
+      host.permissions?.service, () => undefined);
+    t.after(() => held.dispose?.());
+    const client = held.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: held.assertCurrent });
+    if (service_id === "wechat") {
+      await assert.rejects(client.request("/cgi-bin/read"), { code: "service.upstream" });
+    } else {
+      const answer = await client.request("/file");
+      const saved = await readConversationAttachment(home, owner, JSON.parse(answer.body), { as: "original" });
+      assert.deepEqual(Array.from(saved.original!), [0, 255, 42, 7]);
+    }
+  }
+});

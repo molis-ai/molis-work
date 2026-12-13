@@ -14,7 +14,7 @@
     "github.issue.comment": "GitHub · Add a comment",
     "github.issue.comment.help": "Comment on the specified GitHub issue or pull request.",
     "github.issue.close": "GitHub · Close issue",
-    "github.issue.close.help": "Close the GitHub issue identified by its node ID.",
+    "github.issue.close.help": "Close a GitHub issue by repository and issue number.",
     "github.issue.reopen": "GitHub · Reopen issue",
     "github.issue.reopen.help": "Reopen the GitHub issue identified by its node ID.",
     "github.pull.close": "GitHub · Close pull request",

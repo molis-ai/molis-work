@@ -5,7 +5,7 @@ import { pageFields } from "./pagination.js";
 import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
 import { columnFields, createInput, id, rowFields, text, updateInput, version } from "./action-schema.js";
 import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
@@ -133,7 +133,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       await caller.beforeEffect();
       // The name is paid for: a table edited while the model answered still gets the column, added to its latest version.
       return write(caller, store => ({ dataset: store.generateColumn(input.id, name) }));
-    }, { availability: () => ports.modelAvailability() }),
+    }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
     bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset, true) }; })),
     bindActionHandler(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),

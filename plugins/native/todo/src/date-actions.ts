@@ -1,7 +1,7 @@
 import { date, text, time } from "./action-schema.js";
 import { TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { anchorText, resolveTodoDate, todoDateExpression, wallClock } from "./date-reading.js";
 import type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
@@ -64,5 +64,5 @@ export function createTodoDateHandlers(ports: TodoDatePorts): ActionHandlerBindi
     await caller.beforeEffect();
     if (reply.json_invalid) return { parts: [], raw_reply: reply.text };
     return readQuickDates(reply.value as TodoDatesReply, input.text, now);
-  }, { availability: () => ports.modelAvailability() })];
+  }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) })];
 }

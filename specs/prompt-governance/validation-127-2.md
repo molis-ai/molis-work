@@ -80,10 +80,14 @@
 
 ### 与 129-1 同步后的核对
 
+- 合并主线后，完整能力目录一度超过 SDK 单次可见预算。`issue-assistant` 的请求只剩动作名，缺了创建说明。现在 `find-capabilities` 按本轮 `observationBytes` 形成完整 JSON 页，游标按原次序继续。单项超出时走本轮正文读取器，每次读取复核登记、实例、授权和内容。`action-catalog-wording` 核对所有页、单条超长末句、移除后拒绝续读和下一项。没有按关键词筛选、替换提供方或设置条数上限。
+- 平台服务给工作流编辑器、模型调用方与其他身份的拒绝保留原结构。官方插件和 Shelf 在登记动作时按调用方转换模型连接提示，服务本身不添加通用显示键。`workflows-delegation`、`external-mcp-actions`、`git-host-actions`、`home-plugin-model-lifecycle`、`plugin-model-service` 和 `security-invariants-plugin-model-progress` 复核原拒绝与副作用。
+
 - 主线 `521d2322d2` 将集成插件并入打包目录。`projectRuntimeDeclarations()` 读取实际清单，测试按包加载登记，按 UUID 找到唯一工厂，并核对定义、打包 Manifest 和正文。此次有 65 个项目插件，其中 20 个有工作台界面，另核验宿主直接装配的 Shelf。数量只作这次盘点记录。`builtin-plugin-agent-texts` 与 `prompt-registration` 包括没有界面的集成插件。
 - `action-catalog-wording` 从隔离 Home 取项目与个人空间的授权视图，逐页执行 `find-capabilities`，分别在无额外授权和赋予目录声明权限时比较中英日完整结果。拒绝时核对来源、原因码和未给出输入结构。用户能看到翻译，作者提供的名称和业务数据保留原文。另用 `assistant-business-gateway` 验证第三方自写说明。Feed、Pages、Shelf 的简介以及表单、数据表、PPT、Cognia 的可用性回执也在这条链路内。
 - `blueprints` 和 `agent.delegations` 的 15 项公开定义均有英文默认名称与含义。Agent 获准时可读取和保存场景草稿、准备工作权限候选。采用、撤销和最终授予仍由人操作。`blueprints.packs.save` 仍由[场景合同](../scene-and-page-contract/spec.md)和 `blueprint-adoption-contract` 约定，未给它增加运行入口。
 - `service-actions-post-review` 走真实 SDK 回环。需要复核的查询首次没有向服务发送数据，`tool.feedback.account-review` 随下一次模型请求记账。只有在同一账号、参数和复核仍有效时才发送。换参数时 `tool.feedback.account-read-first` 说明如何重新开始，不发送，已授权直读不记这两段。固定工具与可搜索工具使用同一段 `tool.change`。`service-actions` 另验账号提权、发送复核和不自动重放。
+- 首页当前建议由动作来源、选项编号、目标和完整输入核对。按钮名只用于展示。`4228827c14` 的 `home-mcp-actions` 曾在 MCP 推荐后从工作台读回空列表。修正后复验了同一条建议、撤权和陈旧结果。`contextual-dock-parity` 以两个事项、三种语言，捕获六次 TypeSafe 请求。`homeActions.evaluate` 准备原文与可选身份，`openFunctionsService` 用 `system:judgment-rules/home.dock` 和原有资料围栏，选项含义取已登记的 criteria。核对结果与逐次使用，操作仍等本人选择。`home-action-scenes`、`plugin-sample-equal-standing` 另验原提供方变化、内容更新、第三方选项和停用。
 - 子任务的插件项目层正文随实际发送计入插件，宿主包装归 `system:projects/project-guidance`。可见但未调用的角色不记账。`prologue-subagent-conversation` 同时检查长文按需读取、工具续轮、失败、重试和拒绝。
 
 ### 助理记忆回执

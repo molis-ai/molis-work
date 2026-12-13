@@ -124,8 +124,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const result = await prepareSubjectOffers(callerDirectory(services.actions, caller), { subject: { kind: subject.kind, id: subject.id }, request_id });
     return result.offers.filter(offer => offer.availability.available && offer.recommendation_key);
   };
+  // The same offer may be shown in several languages. Its pinned provider, target, key and complete input determine freshness.
   const offerRevision = (offers: HomeActionOffer[]) => createHash("sha256").update(canonicalJsonText(offers
-    .map(({ recommendation_key, source, action, input, title }) => ({ recommendation_key, source, action, input, title }))
+    .map(({ recommendation_key, source, action, input }) => ({ recommendation_key, source, action, input }))
     .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)))!).digest("hex");
   const referenceAvailable = (directory: readonly ActionView[], reference: ActionReference) => directory.some(action =>
     action.capability_id === reference.capability_id
@@ -182,8 +183,8 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       const request_id = randomUUID();
       const offers = (await prepareOffers(subject, caller, request_id)).filter(offer => keys.includes(offer.recommendation_key!));
       if (!offers.length) throw new ActionError("actions.subject_unavailable", "此事项当前没有规则可推荐的动作");
-      const options = "\n\n当前可选动作：\n" + offers.map(offer => `${offer.recommendation_key}: ${offer.title}`).join("\n");
-      const content = context.content + options;
+      // The judgment already supplies the meaning of every choice. Only its currently usable options belong in the item data.
+      const content = JSON.stringify({ content: context.content, offers: offers.map(({ offer_id, recommendation_key }) => ({ offer_id, recommendation_key })) });
       return { input: { content }, state: { ...context, request_id, offers } satisfies HomeSubjectState };
     },
     consume: (caller, _input, result, execution) => record(caller, execution.state as HomeSubjectState, execution.binding,

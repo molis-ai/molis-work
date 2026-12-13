@@ -3,7 +3,7 @@ import { choices, date, decision, id, materialInput, open, subject, text, time }
 import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
@@ -199,10 +199,10 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     }
   };
   return [
-    bindActionHandler(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),
+    bindActionHandler(todoOrganizeActions.extract, extract, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     // Onboarding's drafts (contract-design §2.5): the same organizer and request key, in the platform's shape.
     bindActionHandler(todoOnboardingActions.draft, async (input, caller) => ({ batch: onboardingDraftBatch((await extract({ origin: "onboarding", title: input.title, request_id: input.request_id,
-      materials: input.materials.map(material => ({ title: material.title, text: material.text })) }, caller)).batch) }), { availability: () => ports.modelAvailability() }),
+      materials: input.materials.map(material => ({ title: material.title, text: material.text })) }, caller)).batch) }), { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(todoOnboardingActions.get, (input, caller) => reading(value => ({ batches: input.ids.map(id => onboardingDraftBatch(value.get(id, ports.access(caller)))) }))),
     bindActionHandler(todoOnboardingActions.keep, (input, caller) => writing(caller, value => {
       const access = ports.access(caller), batch = value.get(input.id, access);

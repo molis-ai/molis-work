@@ -649,6 +649,13 @@ export function actionAvailabilityReason(caller: Pick<ActionCallContext, "audien
   return modelReadsAction(caller) ? availability.code : availability.reason;
 }
 
+/** Pass a service check into an action directory without changing the service response.
+ * The provider opts in for its platform checks. Other providers may have their own authored explanations. */
+export function actionAvailabilityForCaller(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability): ActionAvailability {
+  if (availability.available || !modelReadsAction(caller)) return availability;
+  return { ...availability, reason: availability.code };
+}
+
 /** A platform refusal can concern a plugin. Keep its diagnostic for the person and its code for the model. */
 export function platformActionUnavailable(code: keyof typeof ACTION_ERROR_KINDS, reason: string) {
   return { available: false, code, reason, text_key: ACTION_ERROR_TEXT_KEYS[ACTION_ERROR_KINDS[code]] } as const;
@@ -657,7 +664,8 @@ export function platformActionUnavailable(code: keyof typeof ACTION_ERROR_KINDS,
 /** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.
  * An outside provider's own explanation remains its data when there is no separate display contract. */
 export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
-  return provider.kind === "system" || blocked.text_key ? blocked.code : blocked.reason;
+  // The host checks the actor before a plugin gets control. Its owner refusal is never author text.
+  return provider.kind === "system" || blocked.code === "actions.owner_mismatch" || blocked.text_key ? blocked.code : blocked.reason;
 }
 
 export interface ActionHandlerBinding {

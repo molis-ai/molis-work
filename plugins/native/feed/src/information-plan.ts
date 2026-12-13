@@ -1,6 +1,6 @@
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -152,5 +152,5 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       reply.validateResult();
     }
     return plan;
-  }, { availability: () => ports.model?.availability() ?? { available: false, code: "actions.connection_required", reason: uiText.text("feed.information-plan.connect-text-model") } });
+  }, { availability: caller => actionAvailabilityForCaller(caller, ports.model?.availability() ?? { available: false, code: "actions.connection_required", reason: uiText.text("feed.information-plan.connect-text-model") }) });
 }

@@ -140,8 +140,21 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
     catch { throw new ActionError("actions.forbidden", feedback("roleUnavailable")); }
   };
   signal.addEventListener("abort", () => entries.clear(), { once: true });
+  function address(text: string) {
+    const id = `result-${randomUUID()}`;
+    const pointer = JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
+    if (Buffer.byteLength(pointer) > maxBytes) throw new Error(feedback("pointerBudget"));
+    return { id, pointer };
+  }
   return {
     skill_read_pages,
+    maxBytes,
+    holdDirectoryEntry(text: string, check: () => Promise<void>) {
+      signal.throwIfAborted();
+      const { id, pointer } = address(text);
+      entries.set(id, { text, check });
+      return pointer;
+    },
     async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown,
       tool?: { callId?: string; signal: AbortSignal; assertReadCurrent?: () => void }): Promise<string> {
       const guard = tool?.assertReadCurrent;
@@ -158,9 +171,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         prompt?.include(0, text.length);
         return text;
       }
-      const id = `result-${randomUUID()}`;
-      const pointer = JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
-      if (Buffer.byteLength(pointer) > maxBytes) throw new Error(feedback("pointerBudget"));
+      const { id, pointer } = address(text);
       const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
       if (reads.length) {

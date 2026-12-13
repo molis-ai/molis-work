@@ -5,7 +5,7 @@ import { objectSchema as object, createActionDefinition, type ActionShape } from
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInput, id, listInput, sourceInput, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
@@ -169,7 +169,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       caller.signal?.throwIfAborted();
       if (!reply) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
       return ports.write(caller, store => store.addReply(input.id, input.body, reply));
-    }, { availability: () => ports.modelAvailability() }),
+    }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     ...createLingguangSearchHandlers(ports.read),
   ];
 }

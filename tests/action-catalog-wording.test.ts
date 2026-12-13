@@ -12,6 +12,7 @@ import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-
 import { todoActions, TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
 import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { HOME_SCENES } from "../apps/local-host/dist/home-actions.js";
 import { sceneConfigurationActions, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
@@ -55,6 +56,7 @@ async function discoverForModel(views: readonly ActionView[]) {
   let cursor: string | undefined;
   do {
     const result = await find({ args: cursor ? { cursor } : {} } as Parameters<typeof find>[0]);
+    assert.ok(Buffer.byteLength(String(result)) <= DEFAULT_ASSISTANT_BUDGETS.observationBytes, "the SDK can send the entire directory page");
     const page = JSON.parse(String(result));
     assert.equal(page.found, views.length);
     assert.ok(page.capabilities.length || !views.length);
@@ -84,6 +86,50 @@ async function discoverForModel(views: readonly ActionView[]) {
   assert.equal(remaining.size, 0);
   return { rows, candidates };
 }
+
+test("one oversized tool can be read through its last word, then the cursor continues. Removal ends access", async () => {
+  const { prologueActionGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-action-gateway.js");
+  const { roundReadResults } = await import("../horizontal/agent-host/dist/adapters/prologue-action-invocation.js");
+  const controller = new AbortController(), budget = 2048;
+  const results = roundReadResults(controller.signal, budget);
+  const description = "提供者の説明 🗂 ".repeat(400) + "last word";
+  const view = (id: string, description: string): ActionView => ({
+    capability_id: id, operation: "query", availability: { available: true },
+    provider: { provider_id: "fixture", kind: "plugin", plugin_install_id: "installation", title: "資料" },
+    action: { ...blueprintActions.draftRead.action, description },
+  });
+  const first = view("fixture.first", description), last = view("fixture.last", "Read the last entry.");
+  let views = [last, first];
+  const gateway = prologueActionGateway({ operate: true, client: {
+    discover: async () => views, invoke: async () => assert.fail("browsing must not invoke any action"),
+  } }, undefined, controller.signal, undefined, undefined, undefined, results);
+  const find = gateway.executors["find-capabilities"]!;
+  const browse = async (args: Record<string, unknown>) => {
+    const raw = String(await find({ args } as Parameters<typeof find>[0]));
+    assert.ok(Buffer.byteLength(raw) <= budget);
+    return JSON.parse(raw);
+  };
+  const pointer = await browse({});
+  assert.equal(pointer.source, "untrusted-action-result");
+  let offset: number | null = 0, text = "";
+  while (offset !== null) {
+    const part = await results.read(pointer.id, offset, 2048);
+    assert.ok(part && part.text.length > 0 && Buffer.byteLength(JSON.stringify(part)) <= budget);
+    text += part.text;
+    offset = part.next;
+  }
+  const page = JSON.parse(text);
+  assert.equal(page.found, 2);
+  assert.equal(page.shown, 1);
+  assert.equal(page.capabilities[0].description, description);
+  assert.ok(page.next_cursor);
+  views = [last];
+  await assert.rejects(results.read(pointer.id, 0, 100), { code: "actions.definition_changed" });
+  const next = await browse({ cursor: page.next_cursor });
+  assert.deepEqual(next.capabilities.map((row: { capability_id: string }) => row.capability_id), [last.capability_id]);
+  assert.equal(next.next_cursor, null);
+  controller.abort();
+});
 
 test("Assistant and MCP tool definitions and access are language-independent, with distinct Assistant action titles and descriptions", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));

@@ -58,7 +58,7 @@ export const FIXED_SUGGEST = {
 export const GATEWAY_GUIDES = {
   [GATEWAY_TOOLS.find]: {
     description: internalPrompt("system:agent-host", "tool.find",
-      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor to continue."),
+      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor as cursor to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
   },
   [GATEWAY_TOOLS.read]: {
     description: internalPrompt("system:agent-host", "tool.read",

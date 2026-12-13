@@ -5,7 +5,7 @@ import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityReason, platformActionUnavailable, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
@@ -217,7 +217,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
           { json_invalid: true, text: result.text }, { key: "ppt.actions.invalid-outline" });
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
-    }, () => modelAvailability()),
+    }, caller => actionAvailabilityForCaller(caller, modelAvailability())),
     withAuthority(pptActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     withAuthority(pptActions.placementPut, (input, caller) => {
       if (input.kind !== PPT_SUBJECT_KIND) throw pptErrors.invalid("这里只能放演示稿");

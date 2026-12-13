@@ -1,5 +1,5 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -274,7 +274,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
       return { item: await ports.writeCopy(input.item_id, input.text, input.expected_content_hash), content_hash: hashBytes(Buffer.from(input.text, "utf8")) };
     }),
-    bindActionHandler(shelfActions.generate, runJob, ports.aiAvailability ? { availability: () => ports.aiAvailability!() } : undefined),
+    bindActionHandler(shelfActions.generate, runJob, ports.aiAvailability ? { availability: caller => actionAvailabilityForCaller(caller, ports.aiAvailability!()) } : undefined),
     bindActionHandler(shelfActions.extract, runJob),
     bindActionHandler(shelfActions.cancelJob, async input => ({ job: await ports.cancelJob(input.job_id) })),
     bindActionHandler(shelfActions.settings, () => ports.settings()),

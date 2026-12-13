@@ -17,7 +17,11 @@ export interface PluginRuntimeActions {
   readonly actor_id?: string;
 }
 
-const OWNER_MISMATCH: ActionAvailability = platformActionUnavailable("actions.owner_mismatch", "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份");
+const OWNER_MISMATCH: ActionAvailability = {
+  available: false,
+  code: "actions.owner_mismatch",
+  reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份",
+};
 
 /**
  * What a running Plugin offers the action service: the actions and scenes its Manifest declares, each available only while

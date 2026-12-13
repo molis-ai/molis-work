@@ -295,7 +295,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           }
           const waits = context.audience === "workflow" && !humanInitiatedDelegatedCall(context)
             ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
-          if (waits) return unavailable("actions.unavailable", waits);
+          // The workflow editor needs the specific manual step, not the generic unavailable message.
+          if (waits) return { available: false, code: "actions.unavailable", reason: waits };
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           return null;
         };

@@ -4,7 +4,7 @@ import { pagesDisplayTitle } from "./presentation.js";
 import { callerProject, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
@@ -381,7 +381,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const { mode, ...draft } = input;
       const record: PagesGenerationRecord = { ...draft, ...(!draft.instructions && mode ? { mode } : {}), project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
-    }, () => ports.modelAvailability()),
+    }, caller => actionAvailabilityForCaller(caller, ports.modelAvailability())),
     bind(pagesActions.ai, async (input, caller) => {
       ports.read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
@@ -395,7 +395,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       caller.signal?.throwIfAborted();
       // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).
       return result;
-    }, () => ports.modelAvailability()),
+    }, caller => actionAvailabilityForCaller(caller, ports.modelAvailability())),
     bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id), publishable),
     bind(pagesActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
     bind(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),

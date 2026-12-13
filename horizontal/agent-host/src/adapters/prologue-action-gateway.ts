@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { type PackTool, createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -155,11 +155,73 @@ type Identity = Pick<CapabilityArgs, "capability_id" | "provider_id">;
 const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id]);
 const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
-function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string): Page<ActionView> {
+function capabilityDirectory(items: readonly ActionView[], total: number, next_cursor: string | null, gateway: Gateway, feedback: GatewayFeedback) {
+  const capabilities: ReturnType<typeof describe>[] = [];
+  const candidates = new Map<string, {
+    plugin_uuid?: string;
+    provider_id: string;
+    name: string;
+    summary?: string;
+    capabilities: Array<{ capability_id: string; available: boolean }>;
+  }>();
+  for (const view of items) {
+    const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
+    capabilities.push(item);
+    let group = candidates.get(view.provider.provider_id);
+    if (!group) {
+      group = {
+        ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
+        provider_id: view.provider.provider_id,
+        // Keep authors' Manifest names for same-name plugin discovery. System labels are for display only.
+        name: view.provider.kind === "system" ? view.provider.provider_id : view.provider.title,
+        ...(view.provider.kind !== "system" && view.provider.summary ? { summary: view.provider.summary } : {}),
+        capabilities: [],
+      };
+      candidates.set(view.provider.provider_id, group);
+    }
+    group.capabilities.push({
+      capability_id: view.capability_id,
+      available: view.availability.available,
+    });
+  }
+  return JSON.stringify({
+    found: total,
+    shown: items.length,
+    next_cursor,
+    candidates: [...candidates.values()],
+    capabilities,
+    ...(total === 0 ? { note: feedback("empty") } : {}),
+  });
+}
+
+/** Stay inside this round's actual SDK observation limit. A cursor continues the same ordered catalog.
+ * Do not declare tools while sizing a page: the model has not received those entries yet. */
+function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string,
+  gateway: Gateway, feedback: GatewayFeedback, results?: RoundReadResults) {
   const catalog = views.filter(view => view.action.audiences.includes("agent"));
   const request = lookupPage(args);
-  const page = pageByKey(catalog, request, Math.max(1, catalog.length), view => JSON.stringify([view.availability.available ? 0 : 1, view.provider.provider_id, view.capability_id]), reader, ["capabilities"]);
-  return { ...page, total: catalog.length };
+  const maxBytes = results?.maxBytes ?? DEFAULT_ASSISTANT_BUDGETS.observationBytes;
+  const key = (view: ActionView) => JSON.stringify([view.availability.available ? 0 : 1, view.provider.provider_id, view.capability_id]);
+  let page_size = request.page_size ?? Math.max(1, catalog.length);
+  for (;;) {
+    const { items, next_cursor } = pageByKey(catalog, { cursor: request.cursor }, page_size, key, reader, ["capabilities"]);
+    const text = capabilityDirectory(items, catalog.length, next_cursor, gateway, feedback);
+    const bytes = Buffer.byteLength(text);
+    if (bytes <= maxBytes || !items.length) return { items, text };
+    if (items.length === 1) {
+      if (!results) throw new Error(feedback("pointerBudget"));
+      const original = items[0]!, total = catalog.length;
+      return { items, text: results.holdDirectoryEntry(text, async () => {
+        const current = (await gateway.client.discover()).find(view => key(view) === key(original) && view.action.audiences.includes("agent"));
+        if (!current || current.provider.plugin_install_id !== original.provider.plugin_install_id ||
+          capabilityDirectory([current], total, next_cursor, gateway, feedback) !== text) {
+          throw new ActionError("actions.definition_changed", feedback("changed"));
+        }
+      }) };
+    }
+    // A large schema can dominate a page. Recheck the encoded size including the cursor and provider groups.
+    page_size = Math.max(1, Math.min(Math.ceil(items.length / 2), Math.floor(items.length * maxBytes / bytes)));
+  }
 }
 
 /**
@@ -485,44 +547,11 @@ export function prologueActionGateway(
   };
   const executors: Record<string, ToolRunner> = {
     [GATEWAY_TOOLS.find]: guarded(async args => {
-      const page = findCapabilityPage(await gateway.client.discover(), args, reader);
-      const capabilities: ReturnType<typeof describe>[] = [];
-      const candidates = new Map<string, {
-        plugin_uuid?: string;
-        provider_id: string;
-        name: string;
-        summary?: string;
-        capabilities: Array<{ capability_id: string; available: boolean }>;
-      }>();
+      const page = findCapabilityPage(await gateway.client.discover(), args, reader, gateway, feedback, results);
       for (const view of page.items) {
         known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
-        const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
-        capabilities.push(item);
-        let group = candidates.get(view.provider.provider_id);
-        if (!group) {
-          group = {
-            ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
-            provider_id: view.provider.provider_id,
-            // Keep authors' Manifest names for same-name plugin discovery. System labels are for display only.
-            name: view.provider.kind === "system" ? view.provider.provider_id : view.provider.title,
-            ...(view.provider.kind !== "system" && view.provider.summary ? { summary: view.provider.summary } : {}),
-            capabilities: [],
-          };
-          candidates.set(view.provider.provider_id, group);
-        }
-        group.capabilities.push({
-          capability_id: view.capability_id,
-          available: view.availability.available,
-        });
       }
-      return JSON.stringify({
-        found: page.total,
-        shown: page.items.length,
-        next_cursor: page.next_cursor,
-        candidates: [...candidates.values()],
-        capabilities,
-        ...(page.total === 0 ? { note: feedback("empty") } : {}),
-      });
+      return page.text;
     }),
     [GATEWAY_TOOLS.read]: guarded(async (args, execution) => {
       const parsed = parseCapability(feedback, args);

@@ -54,7 +54,7 @@ test("SKL-41-2 a Skill's translations are declared (`locales`) and packed beside
     { code: "plugin.declaration_invalid" }, "an undeclared translation is a file the declaration does not have");
 });
 
-test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no install, `auto`, from the system; a body is read in the caller's language; switching one off is kept and it can be switched back", sandboxTimeout, async () => {
+test("SKL-41-2 a new Home lists system Skills as `auto` without installation, localizes their names, serves one English body and keeps changes to their state", sandboxTimeout, async () => {
   const base = await mkdtemp(join(tmpdir(), "molis-work-system-skills-")), home = join(base, "home");
   await mkdir(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -72,9 +72,10 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);
     const text = (result: SkillBodyReadResult) => result.ok ? result.body : assert.fail(`refused: ${result.reason}`);
-    assert.equal(text(await body("zh")), text(await body("en")));
-    assert.equal(text(await body("ja")), text(await body("en")));
-    assert.match(text(await body("en")), /^# Analyze and decide\n[\s\S]*## How to use this method/);
+    const original = readFileSync(join(PACK, "skills", "work-analyze-decide", "SKILL.md"), "utf8");
+    for (const locale of ["zh", "en", "ja"]) {
+      assert.equal(text(await body(locale)), original, `${locale}: the complete method includes its frontmatter and instructions`);
+    }
 
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);

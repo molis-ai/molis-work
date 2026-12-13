@@ -453,6 +453,8 @@ test("a project reference that cannot be opened is a coded failure of the Host's
   await mkdir(outside, { recursive: true });
   await writeFile(join(root, "docs", "plan.md"), "# plan\n");
   await writeFile(join(root, "docs", "binary.bin"), new Uint8Array([0, 1, 2]));
+  await writeFile(join(root, "docs", "invalid.txt"), new Uint8Array([0xc3, 0x28]));
+  await writeFile(join(root, "docs", "literal.txt"), "a\uFFFDb");
   await writeFile(join(outside, "secret.txt"), "outside the project");
   await symlink(join(outside, "secret.txt"), join(root, "docs", "link.txt"));
   const refused = (locator: string, code: string, status: number) => {
@@ -464,6 +466,8 @@ test("a project reference that cannot be opened is a coded failure of the Host's
   refused("project://docs/link.txt", "host.project_reference_invalid", 400);
   refused("project://docs", "host.project_reference_invalid", 400);
   refused("project://docs/binary.bin", "host.project_reference_invalid", 400);
+  refused("project://docs/invalid.txt", "host.project_reference_invalid", 400);
+  assert.equal(hostModule.readProjectReference(root, "project://docs/literal.txt").content.toString("utf8"), "a\uFFFDb");
   refused("project://docs/missing.md", "host.project_reference_not_found", 404);
   const noRoot = capture(() => hostModule.readProjectReference(join(base, "no-such-root"), "project://docs/plan.md"));
   assert.ok(noRoot instanceof ActionError && noRoot.code === "host.project_reference_not_found");

@@ -107,7 +107,7 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
 });
 
 // The declared body limit of each Runtime edge's create route; Lingguang accepts files up to 36 MB, a Dataset table route a whole table of 8 MB.
-const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 1_000_000, ppt: 1_000_000, dataset: 8_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
+const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 15_000_000, ppt: 1_000_000, dataset: 8_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
 
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async t => {
   const factories = { pages: pagesRoutes, ppt: pptRoutes, dataset: datasetRoutes, form: formRoutes, workflows: workflowsRoutes };
@@ -342,10 +342,16 @@ test("W5-01-WORKFLOWS-02: real routes: Workflows' Runtime edge reads up to the 4
   assert.equal(created.status, 200, JSON.stringify(created.body));
 });
 
-test("W5-01-PAGES-02: real routes: Pages' Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
+test("W5-01-PAGES-02: document creation accepts exactly 15 MB, folders retain 1 MB, broken JSON returns 400", async t => {
   const documents = await pagesRoutes(t);
-  const large = await documents.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
+  const payload = JSON.stringify({ title: "大" });
+  const atLimit = payload + " ".repeat(15_000_000 - Buffer.byteLength(payload));
+  const accepted = await documents.raw("", atLimit);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  const large = await documents.raw("", atLimit + " ");
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 15_000_000 }]);
+  const folder = await documents.raw("/folders", payload + " ".repeat(1_000_001 - Buffer.byteLength(payload)));
+  assert.deepEqual([folder.status, folder.body.code, folder.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
   const broken = await documents.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   const created = await documents.post("", { title: "边界" });

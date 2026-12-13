@@ -1,3 +1,5 @@
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 /**
  * The app's Window menu, when it has one (specs/computer-use §9, CU-G09). macOS lists the app's open windows there;
  * choosing one with the existing typed `menu` action makes it the window the next look reads. Only titles that match
@@ -18,5 +20,7 @@ export async function windowMenuHint(helper: Helper, pid: number, menus: readonl
   if (items.length === 0) return "";
   // The menu path is matched exactly, so a window title in the example must not be shortened.
   const named = items.map(item => item.title);
-  return `\n\n这个应用的「${menu}」菜单列着这些窗口：${named.join("、")}。要切到另一个窗口，用 surface-act 的 menu 动作按路径选，例如 ["${menu}", "${named[0] ?? ""}"]；切开之后先重新观察。`;
+  return "\n\n" + uiText.text("workbench.computer-record.windows", {
+    menu, names: listArg(named), example: JSON.stringify([menu, named[0]]),
+  });
 }

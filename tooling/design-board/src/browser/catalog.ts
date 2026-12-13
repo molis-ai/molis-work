@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 // The component board's own behaviour (`/__ui/catalog`): opening the overlay specimens, the motion and craft demos, the
 // composition menus, and the small toggles that make a specimen feel real. Presentation only; nothing here is a product control.
+import { renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { wireCatalogKeepEdits } from "./catalog-keep-edits.js";
 import { wireCatalogAppearance } from "./catalog-appearance.js";
 import { wireCatalogPatterns } from "./catalog-patterns.js";
@@ -184,34 +185,43 @@ all(".mw-number").forEach((root) => {
     });
   });
 });
-all(".mw-calendar").forEach((root) => {
-  if (root.closest(".mw-date-picker")) return;
-  all("[data-calendar-step]", root).forEach((button) => {
-    button.addEventListener("click", () => {
-      const delta = Number(button.getAttribute("data-calendar-step"));
-      let year = Number(root.getAttribute("data-calendar-year"));
-      let month = Number(root.getAttribute("data-calendar-month")) + delta;
-      if (month < 0) { year -= 1; month = 11; }
-      if (month > 11) { year += 1; month = 0; }
-      root.setAttribute("data-calendar-year", String(year));
-      root.setAttribute("data-calendar-month", String(month));
-      const title = root.querySelector("[data-calendar-title]");
-      if (title) title.textContent = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { year: "numeric", month: "long" }).format(new Date(year, month, 1));
-    });
-  });
-});
-all(".mw-date-picker").forEach((root) => {
-  const popup = one(".mw-calendar", root);
-  const input = one<HTMLInputElement>("[data-date-picker-input]", root);
-  const open = () => popup?.classList.add("is-open");
-  one("[data-date-picker-open]", root)?.addEventListener("click", open);
+all(".mw-calendar").forEach(root => {
+  const picker = root.closest(".mw-date-picker");
+  const input = picker?.querySelector<HTMLInputElement>("[data-date-picker-input]");
+  const open = () => root.classList.add("is-open");
+  picker?.querySelector("[data-date-picker-open]")?.addEventListener("click", open);
   input?.addEventListener("focus", open);
-  if (popup) all(".mw-calendar__day", popup).forEach((day) => {
-    day.addEventListener("click", () => {
-      const cell = day.closest("td");
-      if (input && cell) input.value = cell.getAttribute("data-date") || "";
-      popup.classList.remove("is-open");
-    });
+  // The server rendered the locale’s first column and labels. Give the shared renderer ISO weekdays again.
+  const firstDate = one("td[data-date]", root)!.dataset.date!;
+  const firstDayOfWeek = new Date(firstDate + "T00:00:00Z").getUTCDay() || 7;
+  const weekdays: string[] = [];
+  all("th", root).forEach((day, column) => { weekdays[(firstDayOfWeek - 1 + column) % 7] = day.textContent ?? ""; });
+  const today = one("td[aria-current=date]", root)?.dataset.date;
+  let selected = one("td.is-selected", root)?.dataset.date;
+  const stepLabel = (dir: number) => one(`[data-calendar-step="${dir}"]`, root)?.getAttribute("aria-label") ?? undefined;
+  const prevLabel = stepLabel(-1), nextLabel = stepLabel(1);
+  root.addEventListener("click", event => {
+    const target = event.target as Element;
+    const step = target.closest<HTMLElement>("[data-calendar-step]");
+    const date = target.closest<HTMLElement>("td[data-date]")?.dataset.date;
+    if (!step && !date) return;
+    if (date) selected = date;
+    const current = new Date(Number(root.dataset.calendarYear), Number(root.dataset.calendarMonth) + Number(step?.dataset.calendarStep ?? 0), 1);
+    const year = current.getFullYear(), month = current.getMonth();
+    const title = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { year: "numeric", month: "long" }).format(current);
+    const template = document.createElement("template");
+    template.innerHTML = renderCalendar({ year, month, title, weekdays, firstDayOfWeek, today, selected, prevLabel, nextLabel, compact: !!picker });
+    root.dataset.calendarYear = String(year);
+    root.dataset.calendarMonth = String(month);
+    root.setAttribute("aria-label", title);
+    root.replaceChildren(...template.content.firstElementChild!.children);
+    if (date && input) {
+      input.value = date;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      root.classList.remove("is-open");
+    } else {
+      one(step ? `[data-calendar-step="${step.dataset.calendarStep}"]` : "td.is-selected button", root)?.focus();
+    }
   });
 });
 all(".mw-catalog [data-slot=toggle-group]").forEach((group) => {

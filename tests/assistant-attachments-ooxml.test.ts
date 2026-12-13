@@ -124,6 +124,15 @@ test("BLIND-20 extracts .xlsx with sharedStrings, inlineStr, numeric/boolean cel
   assert.doesNotMatch(text, /ignored-ruby/);
 });
 
+test("worksheet gaps keep each shift under its own store, including distant columns", () => {
+  const heading = Array.from({ length: 81 }, (_, i) => "<c><v>" + i + "</v></c>").join("");
+  const xml = "<worksheet><sheetData><row>" + heading + '</row><row><c r="C2"><v>morning</v></c></row><row><c r="CC3"><v>night</v></c></row></sheetData></worksheet>';
+  const sheet = extractOoxmlText(buildZip([{ name: "xl/worksheets/sheet1.xml", data: b(xml), method: 8 }]), "xlsx");
+  const [, stores, morning, night] = sheet.split("\n").map(line => line.split("\t"));
+  assert.equal(stores![morning!.indexOf("morning")], "2");
+  assert.equal(stores![night!.indexOf("night")], "80");
+});
+
 test("BLIND-20 extracts .pptx with ordered slides, line breaks, XML entities, and speaker notes", () => {
   const simple = extractOoxmlText(fixturePptx("Quarterly Review Deck"), "pptx");
   assert.match(simple, /## Slide 1\nQuarterly Review Deck/);
@@ -262,6 +271,7 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
   ]);
   const xfdText = extractOoxmlText(xfdZip, "xlsx");
   assert.ok(xfdText.length < 100_000, `1,000 XFD rows stay bounded (got ${xfdText.length} chars, not 16.4 MiB)`);
+  assert.ok(xfdText.includes("[XFD1000] a"));
   assert.equal(xfdText.split("\n").length, 1_001, "all 1,000 XFD rows plus sheet header are preserved");
   assert.throws(
     () => extractOoxmlText(xfdZip, "xlsx", { limits: { maxExpandedBytes: 60_000 } }),

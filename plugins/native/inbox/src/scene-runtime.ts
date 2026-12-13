@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { ActionError, type ActionCallContext, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -24,7 +25,7 @@ export interface InboxFeedContent {
 }
 
 /** The entry as the judgment reads it. */
-export interface InboxSceneEntry { readonly entry_key: string; readonly revision: number; readonly status: string; readonly reason: string; readonly detail: unknown;
+export interface InboxSceneEntry { readonly owner_plugin_uuid?: string; readonly entry_key: string; readonly revision: number; readonly status: string; readonly reason: string; readonly detail: unknown;
   readonly subject_type: string; readonly subject_id: string }
 
 /** A rule the Functions owner has published, with the reference an action call or a binding names it by. */
@@ -141,14 +142,14 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     if (stagingId !== undefined && (!staged || staged.entryKey !== entryKey)) {
       throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
     }
-    if (entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
+    if ((entry.owner_plugin_uuid && entry.owner_plugin_uuid !== FEED_PLUGIN_ID) || entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
     const item = (stagingId !== undefined ? staged!.content : (als?.content ?? staged?.content))?.get(entry.subject_id);
     if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
     return { ...subjectOf(entry, item), ...(staged ? { staging_id: staged.stagingId } : {}) };
   };
   /** In an action: the resolved entry and a fresh read of the item's text. */
   const fetched = async (entry: InboxSceneEntry): Promise<{ subject: InboxJudgmentSubject; item: InboxFeedContent | null }> => {
-    const item = entry.subject_type === "feed_item" ? await options.content(entry.subject_id) : null;
+    const item = (!entry.owner_plugin_uuid || entry.owner_plugin_uuid === FEED_PLUGIN_ID) && entry.subject_type === "feed_item" ? await options.content(entry.subject_id) : null;
     return { subject: subjectOf(entry, item), item };
   };
   const bindingFor = (rule: InboxSceneRule): ActionSceneBinding => ({

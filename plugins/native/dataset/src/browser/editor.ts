@@ -141,7 +141,7 @@ export function installEditor(page: DatasetPage): void {
 
   // Preserve edits made while the previous request was in flight.
   const drain = async (): Promise<Dataset | null> => {
-    if (s.saveError) throw s.saveError;
+    s.saveError = null;
     const seq = s.editorSeq;
     while (s.selected && s.savedRev < s.editRev) {
       if (seq !== s.editorSeq) return null;
@@ -172,7 +172,10 @@ export function installEditor(page: DatasetPage): void {
         page.remember(next, false);
         if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
       } catch (error) {
-        if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
+        if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
+          if (s.editRev > revision) continue;
+          s.saveError = error;
+        }
         throw error;
       }
     }
@@ -194,9 +197,10 @@ export function installEditor(page: DatasetPage): void {
   page.queueSave = () => {
     const seq = s.editorSeq;
     s.editRev += 1;
+    s.saveError = null;
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
-    if (!s.saveError) s.saveTimer = setTimeout(() => {
+    s.saveTimer = setTimeout(() => {
       if (!scope.alive || seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
         if (scope.alive && seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("dataset.save.failed"), true);

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { connectorControl } from "./fixtures/connector-control.js";
 import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import * as coding from "@molis-ai/molis-work-plugin-coding/contract";
@@ -207,7 +208,7 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     import type { ConnectorSignalDraft, RawEventAdapter, RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
     type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-    type Draft = { kind: string; occurred_at: string; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
+    type Draft = { kind: string; occurred_at: string | null; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
     type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
@@ -219,9 +220,17 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
   const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingSource>[0]["manifest"];
   const source = pollingSource({ manifest, createProvider: () => ({ type: "fixture",
     async health() { return { ok: true, status: "connected", message: "ok" }; },
-    async sync() { return { ok: true, mode: "live", items: [], cursor: null }; },
+    async sync() { return { ok: true, mode: "live", items: [
+      { externalId: "untimed", title: "no timestamp", summary: "" },
+      { externalId: "timed", title: "update", summary: "", sourceUpdatedAt: "2026-10-29T00:00:00.000Z" },
+    ], cursor: null }; },
   }) });
   const binding = await source({ source_id: "s", config: {}, has_account: false, connection_id: null, credential_ref: null });
+  const reply = await binding.connector_driver.poll({ cursor: null }, connectorControl());
+  assert.ok(reply.ok);
+  const drafts = reply.events.map(event => binding.signal_adapter.toSignalDraft(event, { project_id: "p", source_id: "s" }));
+  assert.deepEqual(drafts.map(event => event.occurred_at), [null, "2026-10-29T00:00:00.000Z"]);
+  assert.ok(drafts[0]!.observed_at && drafts[0]!.observed_at === drafts[1]!.observed_at);
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
     payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);

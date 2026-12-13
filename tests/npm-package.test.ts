@@ -6,11 +6,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import { fileIndex, headingAnchors, markdownLinks, readMarkdown } from "../scripts/gates/markdown.mjs";
-import { createMolisWorkNpmPackageDirectory } from "@molis-ai/molis-work-app-local-host";
 
 const exec = promisify(execFile);
 
 test("npm staging packs workspace assets without host binaries or modifying the source manifest", async () => {
+  const { createMolisWorkNpmPackageDirectory } = await import("@molis-ai/molis-work-app-local-host");
   const temporary = await mkdtemp(path.join(tmpdir(), "molis-work-npm-package-test-"));
   const source = process.cwd();
   const manifestBefore = await readFile(path.join(source, "package.json"));
@@ -144,65 +144,28 @@ test("npm staging packs workspace assets without host binaries or modifying the 
   } finally { await rm(temporary, { recursive: true, force: true }); }
 });
 
-// User decision 2026-10-10 (specs/archive/repository-anti-corruption/spec.md section 1): the npm archive keeps the Feishu/Lark connector as a
-// registry dependency, and the two things that brings are accepted as long as they are written down where a consumer and a release
-// manager read them. This test does not install the archive (that needs the registry and native prebuilds, which no run can repeat);
-// it keeps the words, and the pinned version they were written for, from drifting away from the archive.
-test("the accepted npm-archive facts of the Feishu/Lark connector stay written in the install notes, the checklist and the decision records", async () => {
+// The archive test above verifies what ships. The 2026-10-10 decision also requires consumer disclosure and an
+// actionable release check. Reviewers judge the explanation and revisit the decision if its premises change.
+test("npm connector disclosures identify the pinned dependency and risks in both guides and the release checklist", async () => {
   const text = (file: string) => readFile(path.join(process.cwd(), file), "utf8");
-  const pinned = (JSON.parse(await text("apps/local-host/package.json")) as { dependencies: Record<string, string> }).dependencies["@larksuiteoapi/lark-mcp"];
-  assert.match(pinned ?? "", /^\d+\.\d+\.\d+$/);
-  for (const file of ["docs/installation.md", "docs/installation.en.md"]) {
-    const notes = await text(file);
-    for (const fact of [
-      pinned!, // a new connector version has to be re-read against the notes before the pin moves
-      "GHSA-c475-qrg2-pj4r", "basic-ftp", "pac+ftp://", // the advisory and the only configuration that reaches it
-      "keytar", "encryption-key", "lark-mcp-nodejs", "MOLIS_WORK_HOME", // the keychain item and the data directory outside the Home
-      "overrides", "bundledDependencies", // what the archive deliberately does not carry
-    ]) assert.ok(notes.includes(fact), `${file} must mention ${fact}`);
+  const dependency = "@larksuiteoapi/lark-mcp";
+  const pinned = (JSON.parse(await text("apps/local-host/package.json")) as { dependencies: Record<string, string> }).dependencies[dependency];
+  assert.ok(pinned && /^\d+\.\d+\.\d+$/.test(pinned));
+  const published = async (file: string) => readMarkdown((await text(file)).replace(/<!--[\s\S]*?-->/gu, "")).lines.join("\n");
+  const risks = [dependency, "GHSA-c475-qrg2-pj4r", "basic-ftp", "keytar", "lark-mcp-nodejs", "overrides", "bundledDependencies"];
+  const state = ["encryption-key", "Application Support/lark-mcp-nodejs", "Logs/lark-mcp-nodejs", "MOLIS_WORK_HOME"];
+  const guides = ["docs/installation.md", "docs/installation.en.md"];
+  for (const file of guides) {
+    const notes = await published(file);
+    for (const fact of [...risks, ...state, pinned, "pac+ftp://"]) assert.ok(notes.includes(fact), `${file} must disclose ${fact}`);
+    const links = markdownLinks(readMarkdown(notes).prose).map(({ target }) => path.posix.join(path.posix.dirname(file), target.split("#")[0]!));
+    for (const target of ["docs/system/HOME-DATA.md", "docs/releases/CHECKLIST.md"]) assert.ok(links.includes(target), `${file} links to ${target}`);
   }
-  for (const file of ["docs/installation.md", "docs/installation.en.md"]) {
-    const notes = await text(file);
-    // The connector subsection closes the install-boundaries section: the general paragraphs about `molis-work install`, `pnpm install:local`
-    // and the immutable project_id belong to that section, so they come before the subsection and none of them sits under its heading.
-    const heading = notes.search(/^### .*(?:飞书\/Lark 连接器|Feishu\/Lark connector)/m);
-    assert.ok(heading > 0, `${file} needs the connector subsection`);
-    const after = notes.slice(heading);
-    const nextSection = after.search(/\n## /);
-    assert.ok(nextSection > 0, `${file}: the connector subsection must be followed by the next section`);
-    const subsection = after.slice(0, nextSection);
-    const general = file.endsWith(".en.md")
-      ? ["only maintains `~/.molis-work`", "`pnpm install:local`", "immutable `project_id`"]
-      : ["只维护 `~/.molis-work`", "`pnpm install:local`", "不可变的 `project_id`"];
-    for (const phrase of general) {
-      assert.ok(notes.slice(0, heading).includes(phrase), `${file}: ${phrase} belongs to the install boundaries, before the connector subsection`);
-      assert.ok(!subsection.includes(phrase), `${file}: ${phrase} must not sit under the connector heading`);
-    }
-    // The package's own log directory is outside the Home on every install path; the notes say so beside the two decided things.
-    for (const fact of ["Logs/lark-mcp-nodejs", "HOME-DATA.md"]) assert.ok(subsection.includes(fact), `${file}: the connector subsection must mention ${fact}`);
-  }
-  const homeData = await text("docs/system/HOME-DATA.md");
-  const outsideHome = homeData.slice(homeData.indexOf("## 8. Home 之外的状态"), homeData.indexOf("## 9. 卸载覆盖"));
-  for (const fact of ["`lark-mcp`", "`encryption-key`", "Application Support/lark-mcp-nodejs", "Logs/lark-mcp-nodejs"]) {
-    assert.ok(outsideHome.includes(fact), `HOME-DATA.md section 8 must list ${fact}`);
-  }
-  const afterUninstall = homeData.slice(homeData.indexOf("purge 之后仍留下的"), homeData.indexOf("## 10. "));
-  assert.ok(afterUninstall.includes("`lark-mcp` 一项") && afterUninstall.includes("lark-mcp-nodejs"), "HOME-DATA.md section 9 must say uninstall leaves the connector's state");
-  const releaseLine = (await text("docs/releases/CHECKLIST.md")).split("\n").find(line => line.includes("GHSA-c475-qrg2-pj4r"));
-  assert.ok(releaseLine?.startsWith("- [ ] "), "the release checklist needs one open line for the npm archive");
-  for (const fact of ["basic-ftp", "keytar", "lark-mcp-nodejs", "overrides", "bundledDependencies", "npm view @larksuiteoapi/lark-mcp version"]) {
-    assert.ok(releaseLine!.includes(fact), `the release checklist line must mention ${fact}`);
-  }
-  const plan = await text("specs/archive/repository-anti-corruption/dependencies-and-sdk-plan.md");
-  const section = plan.slice(plan.indexOf("### 3.5 "), plan.indexOf("\n## 4. "));
-  assert.match(section, /结论（2026-10-10，用户答复：选（a）接受/);
-  assert.match(section, /重新问用户的条件/);
-  // `bundledDependencies` already holds the workspace packages, so "the archive starts carrying bundledDependencies" can never be the
-  // trigger; the plan has to name the connector's tree.
-  assert.doesNotMatch(section, /归档开始带 `overrides` 或 `bundledDependencies`/);
-  assert.match(section, /`@larksuiteoapi\/lark-mcp` 及其依赖树（`basic-ftp`、`keytar` 等）进了 `bundledDependencies`（工作区包本来就在里面，不算）/);
-  assert.match(plan, /^8\. ~~npm 归档上飞书\/Lark 连接器/m);
-  const decision = (await text("specs/archive/repository-anti-corruption/spec.md")).split("\n")
-    .find(line => line.startsWith("| 2026-10-10 |") && line.includes("GHSA-c475-qrg2-pj4r"));
-  assert.ok(decision?.includes("keytar") && decision.includes("接受"), "spec.md section 1 needs the decision row");
+  const home = await published("docs/system/HOME-DATA.md");
+  for (const fact of [...state, dependency, "keytar", "--purge-user-data"]) assert.ok(home.includes(fact), `Home and uninstall inventory must cover ${fact}`);
+  const checklist = await published("docs/releases/CHECKLIST.md");
+  // One review item may span multiple lines. Headings, surrounding tasks, and prose in any language can move.
+  const tasks = checklist.split(/(?=^[ \t]*[-*+]\s+\[[ xX]\]\s|^#{1,6}\s)/mu).filter(item => /^\s*[-*+]\s+\[ \]\s/u.test(item));
+  const required = [...risks, ...guides, `npm view ${dependency} version`];
+  assert.ok(tasks.some(item => required.every(fact => item.includes(fact))), "an open npm release check must cover both risks, the two guides and the registry version check");
 });

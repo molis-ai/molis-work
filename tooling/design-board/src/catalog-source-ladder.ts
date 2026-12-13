@@ -15,7 +15,7 @@ function roleLadder(say: Say, states: readonly [MwSourceLayer["state"], MwSource
 
 export function sourceLadderSection(say: Say): string {
   const reviewer = say("workbench.catalog-source-ladder.reviewer"), researcher = say("workbench.catalog-source-ladder.researcher");
-  return section("source-ladder", say("workbench.catalog-source-ladder.title"), `<div class="mw-catalog__specimens">
+  return section("source-ladder", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-source-ladder.follows-mine"), roleLadder(say, ["empty", "empty", "on", "under"], { mine: researcher }))}
     ${specimen(say("workbench.catalog-source-ladder.project-own"), roleLadder(say, ["empty", "on", "under", "under"], { project: reviewer, mine: researcher }))}
     ${specimen(say("workbench.catalog-source-ladder.project-off"), roleLadder(say, ["empty", "off", "under", "on"], { project: say("workbench.catalog-source-ladder.weekly-off"), mine: researcher }))}
@@ -25,7 +25,7 @@ export function sourceLadderSection(say: Say): string {
 }
 
 export function noteSection(say: Say): string {
-  return section("note", say("workbench.catalog-source-ladder.note-title"), `<div class="mw-catalog__specimens">
+  return section("note", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-source-ladder.note-plain"), renderNote({ text: say("workbench.catalog-source-ladder.note-narrow"), icon: "shield" }))}
     ${specimen(say("workbench.catalog-source-ladder.note-history"), renderNote({ text: say("workbench.catalog-source-ladder.note-restore"), icon: "history" }))}
     ${specimen(say("workbench.catalog-source-ladder.note-warning"), renderNote({ text: say("workbench.catalog-source-ladder.note-warn-text"), tone: "warning", icon: "circle-alert" }))}

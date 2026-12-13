@@ -27,7 +27,7 @@ Runtime 通过 MCP 使用 Molis Work。工具名、输入与展示由 `apps/mcp`
 
 ## 日常记录
 
-下列是 Goals 动作名（MCP 工具名是 `molis_work_v1_action_<动作>__v<版本>`，版本取当前工具目录），连接工具名省略 `molis_work_v1_` 前缀：
+下列名称是 Goals 的动作名。MCP 调用时以 `tools/list` 返回的完整工具名为准，例如 `molis_work_v1_action_goals.list`。重名时工具目录会补上提供方标识，无须拼接版本号。下文的连接工具名省略了 `molis_work_v1_` 前缀。
 
 ```text
 context_resolve → goals.list / goals.create → goals.state.read
@@ -54,7 +54,7 @@ context_resolve → goals.list / goals.create → goals.state.read
 
 Runtime 可以请求决定、读取状态并引用已有决定。把具体变化和返回的 Goal 页面交给用户，用户在受保护的 Web 或管理入口选择。Runtime 可以继续其他已获授权的工作。
 
-两个版本有不同用途：配置版本标识当前类型配置；约定版本标识当前结果与承诺。正式约定修改和收尾使用工具要求的当前版本。缺失或过期版本在正式副作用前被拒绝；重新读 `goals.state.read`、核对变化后再提交。普通历史报告按其实际类型版本保存，不套用正式收尾的并发锁。
+配置版本标识类型配置，约定版本标识结果与承诺。修改正式约定或提交收尾时，可带上 `expected_config_version` 与 `expected_agreement_version` 作为读取时的基线。提供时须符合格式，基线较旧本身不触发拒绝。操作按当前状态处理，有疑问时先用 `goals.state.read` 核对变化。普通历史报告仍按实际类型版本保存。
 
 ## 收尾与继续
 
@@ -64,7 +64,7 @@ goals.state.read → 核对当前约定、要求、依赖与决定
   → completed / cancelled 后需要继续：goals.work.resume(reason=原因，可省)
 ```
 
-记录成功不等于完成成立。`goals.closure.submit` 的完成回执只有 `completion_applied=true` 才表示正式完成；当前版本仍有验收缺口时，可以保存收尾报告而不应用完成结论。按返回差距处理具体未满足项。版本号可省（省略时以后写为准）；给了但已过期的版本直接拒绝，不保存本次收尾。
+以 `goals.closure.submit` 回执的 `completion_applied=true` 判断正式完成。当前仍有验收缺口时，报告可以保存，目标仍未完成。按回执列出的差距处理缺口，再核对目标状态。
 
 结果发生实质修改、有效反证等情况可能使原完成退出当前生效；历史报告和完成依据保留。普通无关笔记或报告不会自动重开目标。对 `completed` 和 `cancelled` 都用同一个 `goals.work.resume`，原因可写可不写；已经open时不创建多余的新一轮，同键重试不会重复恢复。
 

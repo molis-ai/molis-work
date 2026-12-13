@@ -85,8 +85,11 @@ export function compareTexts(before: string, after: string): TextDiff {
     };
   }
 
-  const a = splitLines(before);
-  const b = splitLines(after);
+  return compareChangedLines(splitLines(before), splitLines(after));
+}
+
+/** Compare two different texts after the caller has chosen its line boundaries. */
+export function compareChangedLines(a: DiffLine[], b: DiffLine[]): TextDiff {
   const keysA = a.map(lineKey);
   const keysB = b.map(lineKey);
   let a0 = 0;

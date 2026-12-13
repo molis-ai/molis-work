@@ -150,7 +150,11 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
     return recordIn(this.records(), installId);
   }
 
-  list(): PluginInstanceRecord[] {
+  list(pluginId?: string): PluginInstanceRecord[] {
+    if (pluginId !== undefined) {
+      const query = this.db.prepare(`SELECT record_json FROM ${this.table} WHERE json_extract(record_json, '$.plugin_id') = ? ORDER BY install_id`);
+      return query.all(pluginId).map(row => deepFreeze(JSON.parse((row as { record_json: string }).record_json) as PluginInstanceRecord));
+    }
     const rows = this.records();
     return Array.from(rows.keys(), id => recordIn(rows, id)!);
   }

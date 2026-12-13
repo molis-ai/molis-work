@@ -117,7 +117,7 @@ function finished(
     const chain = stepChain(board, place, stepKey);
     const metrics = parseNodeMetrics(chain, place, stepFacts);
     if (metrics.unknown_outcome) return false;
-    if (node.state === "succeeded" || node.state === "cancelled") return true;
+    if (node.state === "succeeded" || node.state === "cancelled" || (node.state === "failed" && metrics.skipped)) return true;
     const children = byParent.get(stepKey);
     return Boolean(children?.length) && chain.every(item => item.reports.length === 0) && children!.every(nodeDone);
   };
@@ -529,8 +529,12 @@ async function amendPlan(
       const reason = amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "";
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw new Error(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
       const after = dependents(target!.id);
-      if (target!.state === "failed") { if (after[0]) await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`); else throw new Error("后面没有步骤，不需要越过"); }
-      else {
+      if (target!.state === "failed") {
+        if (!after[0]) throw new Error("后面没有步骤，不需要越过");
+        const at = Date.now();
+        await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`, undefined, at);
+        await record(target!.id, { kind: "skip", at_ms: at });
+      } else {
         const at = Date.now();
         await report(target!.id, `用户跳过${reason}`, "cancelled", at);
         await record(target!.id, { kind: "skip", at_ms: at });

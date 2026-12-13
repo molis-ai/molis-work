@@ -89,6 +89,13 @@ const allowsNull = (declared: unknown): boolean => {
   if (schema.type === "null" || Array.isArray(schema.type) && schema.type.includes("null")) return true;
   return ([schema.oneOf, schema.anyOf].find(Array.isArray) as unknown[] | undefined)?.some(allowsNull) ?? false;
 };
+function isTextField(schema?: Schema): boolean {
+  if (!schema) return false;
+  if (schema.type === "string") return true;
+  if (Array.isArray(schema.type)) return schema.type.includes("string") && schema.type.every(type => type === "string" || type === "null");
+  const choices = [schema.oneOf, schema.anyOf].find(Array.isArray) as Schema[] | undefined;
+  return Boolean(choices?.some(isTextField) && choices.every(option => option.type === "null" || isTextField(option)));
+}
 const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id;
 
 /**
@@ -241,7 +248,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
     }
     // A day or a moment the person cleared, on a field that may be empty, is "none".
     if (raw === "" && actionFieldInput(schema) && allowsNull(schema)) value = null;
-    else if (schema?.type !== "string") { try { value = JSON.parse(raw); } catch { value = raw; } }
+    else if (!isTextField(schema) ) { try { value = JSON.parse(raw); } catch { value = raw; } }
     if (child) {
       const parent = prepared[head];
       if (!plainObject(parent)) throw refuse("invalid", `字段「${key}」不能在这里修改`);
@@ -372,9 +379,9 @@ const labelOf = (properties: SchemaProperties | undefined, key: string, readText
  * A field with declared choices is shown by its label and edited by picking one; a day or a moment is picked too. The raw
  * value is what runs.
  */
-const choices = (declared: unknown, value: unknown) => {
+const choices = (declared: unknown, value: unknown, readText: ActionFieldTextReader) => {
   const raw = typeof value === "string" ? { raw: value } : {};
-  const options = actionFieldOptions(declared);
+  const options = actionFieldOptions(declared, readText);
   if (options) return { options, ...raw };
   const input = actionFieldInput(declared);
   return input ? { input, ...raw } : {};
@@ -400,7 +407,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
         for (const [child, inner] of Object.entries(value)) {
           if (inner === undefined || inner === null || inner === "") continue;
           fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child, readText), value: actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
-            ...choices(properties[key]?.properties?.[child], inner) });
+            ...choices(properties[key]?.properties?.[child], inner, readText) });
         }
         continue;
       }
@@ -414,7 +421,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       }
       // The object it acts on reads by its title, not by its identifier.
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
-      fields.push({ key, label: labelOf(properties, key, readText), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value) });
+      fields.push({ key, label: labelOf(properties, key, readText), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value, readText) });
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,

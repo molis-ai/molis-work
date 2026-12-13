@@ -113,7 +113,7 @@ const ROUTES: RouteMaker[] = [
       const letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine]);
       const hops = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1)?.hops ?? 0;
       return dispatchCodingDelegation(context, execution, record,
-        { mine, task, title, materials, hops, ttlMs: DELEGATION_TTL_MS }, beforeWrite,
+        { mine, task, title, untitled: body.title == null, materials, hops, ttlMs: DELEGATION_TTL_MS }, beforeWrite,
         target => runtimeSessionOf(a, target, api, execution, beforeWrite), (letter, observed, side) => delegationView(a, side, letter, observed));
     });
   },

@@ -110,6 +110,8 @@ export interface UiViewDeclaration {
   readonly settings_data?: UiSettingsDataDeclaration;
   /** `settings` views only: request the Host's Agent Runtime list in `SettingsPageContext.runtimes`. Omission skips the query. */
   readonly settings_runtimes?: true;
+  /** The bundled settings page that manages MCP accounts. External pages use their own data actions. */
+  readonly settings_mcp_connections?: true;
   /** `settings` views only: the extra address parameters this page reads (BL-543). Omitted means the defaults only. */
   readonly settings_address?: UiSettingsAddressParamsDeclaration;
   /**

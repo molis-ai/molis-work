@@ -190,10 +190,11 @@ test("the project board keeps a conversation's title and request whole, however 
   const listed = (await boards.project.read("p")).items.find(item => item.session_id === "a")!;
   assert.equal(listed.title, title);
   assert.equal(listed.doing, task);
-  assert.equal(board("molis-project:p").nodes.find(node => node.id === "molis-conversation:a")!.title, title, "its cell on the project board is named by the whole title");
+  assert.equal(board("molis-project:p").nodes.length, 0, "a live round without unfinished tasks occupies no project cell");
 
   const later = `${task}\n再补一句`;
   await boards.project.queueCell("b", { after: "a", task: later, directory: "/w", paths: [], person: "user" });
+  assert.equal(board("molis-project:p").nodes.find(node => node.id === "molis-conversation:a")!.title, title, "its cell on the project board is named by the whole title");
   assert.equal(saved.at(-1)!.b!.task, later, "the queued round's request is kept whole");
   const queued = board("molis-conversation:b").nodes.find(node => node.id.startsWith("queue-"))!;
   assert.ok(queued.title.includes(title) && queued.reports.at(-1)!.note.includes(title), "the conversation it waits for is named whole");

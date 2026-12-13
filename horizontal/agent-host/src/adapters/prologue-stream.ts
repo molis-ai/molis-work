@@ -68,7 +68,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; stop_category?: "model-idle" } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; providerReason?: string; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -176,7 +176,9 @@ export interface PrologueStreamState {
   retry_wait?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRetryWait;
   /** The model the person switched this Run to (since its last `model-switched`), and one asked for but not yet in effect. */
   model_now?: string;
+  model_now_provider?: string;
   model_requested?: string;
+  model_requested_provider?: string;
 }
 
 export function emptyPrologueStreamState(): PrologueStreamState {
@@ -383,7 +385,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
 }
 
 function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>, at: string | null): boolean {
-  const index = state.activity.findIndex((entry) => entry.call_id === event.callId);
+  const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.state === "started");
   if (index < 0) return false;
   const prior = state.activity[index]!;
   if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
@@ -532,7 +534,10 @@ function applyModelSwitched(state: PrologueStreamState, event: PrologueEvent, at
   if (typeof switched.to?.model !== "string") return false;
   closeStreaming(state);
   state.model_now = switched.to.model;
+  if (state.model_requested === switched.to.model && state.model_requested_provider) state.model_now_provider = state.model_requested_provider;
+  else delete state.model_now_provider;
   delete state.model_requested;
+  delete state.model_requested_provider;
   const sequence = state.next_sequence++;
   state.activity.push({ call_id: `model-switch-${sequence}`, name: "model-switch", target: `${switched.from?.model ?? ""} → ${switched.to.model}`,
     state: "completed", summary: `从这一次模型调用起改用 ${switched.to.model}；之前的结果与授权不变`, at, sequence });
@@ -715,7 +720,10 @@ function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: stri
   if (!failed.error && !failed.why) return endRound(state, "failed", "运行时报告失败", readCall, "model-error");
   // The runtime said why only in its own words: those are read once, here, as the runtime wrote them.
   const reason = failed.error ? `${failed.error.code}: ${failed.error.safeMessage}` : failed.why!;
-  return endRound(state, "failed", reason, readCall, classifyPrologueStopReason(reason) ?? undefined);
+  const provider = failed.error?.providerReason;
+  const category = provider === "auth-invalid" ? "auth" : provider === "context-overflow" ? "context-overflow"
+    : classifyPrologueStopReason(reason) ?? undefined;
+  return endRound(state, "failed", reason, readCall, category);
 }
 
 /**
@@ -799,7 +807,12 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
     ...(state.skill_reads.length ? { skill_reads: structuredClone(state.skill_reads) } : {}),
     ...(state.sleeping_until !== undefined && !ended ? { sleeping_until: state.sleeping_until } : {}),
     ...(state.retry_wait && !ended ? { retry_wait: { ...state.retry_wait } } : {}),
-    ...(state.model_now || requested ? { model_switch: { ...(state.model_now ? { now: state.model_now } : {}), ...(requested ? { requested } : {}) } } : {}),
+    ...(state.model_now || requested ? { model_switch: {
+      ...(state.model_now ? { now: state.model_now } : {}),
+      ...(state.model_now_provider ? { now_provider_id: state.model_now_provider } : {}),
+      ...(requested ? { requested } : {}),
+      ...(requested && state.model_requested_provider ? { requested_provider_id: state.model_requested_provider } : {}),
+    } } : {}),
   };
 }
 

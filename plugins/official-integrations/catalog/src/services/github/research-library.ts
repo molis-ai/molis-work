@@ -72,7 +72,7 @@ export async function readResearchLibrary(input: {
         `## 研究版本\n来源：${string(source.name)}\n研究包：${packageId}\n修订自：${string(pkg.revision_of) || "无"}\n[打开研究包报告](${url})`,
       ].join("\n\n");
       entries.push({
-        id: `${packageId}:${id}`, title: claim.slice(0, 120), summary: claim, body, url,
+        id: `${packageId}:${id}`, title: claim, summary: claim, body, url,
         published_at: string(pkg.published_at), tags: ["research-library", input.source_id, usage],
         provenance: { repository: input.repository, source_id: input.source_id, package_id: packageId,
           finding_id: id, revision: input.revision, revision_of: pkg.revision_of ?? null,

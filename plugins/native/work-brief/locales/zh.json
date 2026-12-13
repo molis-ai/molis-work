@@ -25,7 +25,7 @@
     "work-brief.change.claim.removed": "去掉一句",
     "work-brief.change.claim.reworded": "改写了一句",
     "work-brief.change.first": "这是第一版，没有可比的。",
-    "work-brief.change.none": "和上一版比没有变化。",
+    "work-brief.change.none": "与上一版相比，来源和引用依据没有变化。",
     "work-brief.change.removed": "少了 {count} 项",
     "work-brief.change.source-gone": "这个来源不在了",
     "work-brief.change.summary": "概况变了",

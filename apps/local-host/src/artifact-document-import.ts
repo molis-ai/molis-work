@@ -6,7 +6,7 @@ import { readMaterialHtml } from "./material-extraction.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { builtinDocumentDriverFor } from "./builtin-drivers.js";
 import {
-  documentErrors, importArtifactDocument, storeArtifactOriginal,
+  documentErrors, importArtifactDocument, stageArtifactOriginal,
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -139,7 +139,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
 async function offeredOriginal(home: string, projectId: string, path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
   const info = await stat(path).catch(() => undefined);
   if (!info?.isFile()) throw documentErrors.original_not_offered("交给宿主的原文件已经不在了，请重新选择");
-  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), store: () => storeArtifactOriginal(home, projectId, path, signal) };
+  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stage: () => stageArtifactOriginal(home, projectId, path, signal) };
 }
 
 // L5-16: bound the complete JSON request buffer. Larger files can use the raw upload route.

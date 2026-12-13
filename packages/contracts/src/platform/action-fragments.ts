@@ -31,18 +31,18 @@ export type FragmentRole = (typeof FRAGMENT_ROLES)[number];
 
 /**
  * The person's likely purpose. A provider declares the intent of each choice; the judgment ranks intents but never
- * invents one. Titles are the group headings shown under “更多”.
+ * invents one. The UI resolves group headings from these IDs.
  */
 export const FRAGMENT_INTENTS = [
-  { id: "understand", title: "理解" },
-  { id: "question", title: "质疑" },
-  { id: "expand", title: "展开" },
-  { id: "organize", title: "组织" },
-  { id: "relate", title: "关联" },
-  { id: "rewrite", title: "改写" },
-  { id: "combine", title: "比较与合并" },
-  { id: "capture", title: "记录" },
-  { id: "advance", title: "推进" },
+  { id: "understand" },
+  { id: "question" },
+  { id: "expand" },
+  { id: "organize" },
+  { id: "relate" },
+  { id: "rewrite" },
+  { id: "combine" },
+  { id: "capture" },
+  { id: "advance" },
 ] as const;
 export type FragmentIntent = (typeof FRAGMENT_INTENTS)[number]["id"];
 

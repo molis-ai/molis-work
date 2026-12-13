@@ -629,3 +629,23 @@ test("PRL-14: mergeUsage preserves promptIncludesCache across partial usage snap
   });
   assert.equal(overrideFalse.usage.context?.tokens, 2100, "receipt promptIncludesCache=false includes cacheRead and cacheWrite even when state default is true");
 });
+
+test("reused tool ids settle only the still-open activity of each round", () => {
+  const state = emptyPrologueStreamState();
+  for (const path of ["first.ts", "second.ts"]) {
+    apply(state, { type: "tool-call", call: { id: "repeated", name: "read", input: { path } } },
+      { type: "tool-result", callId: "repeated", name: "read", text: path + " contents", outcome: "returned" });
+  }
+  assert.deepEqual(state.activity.map(entry => [entry.target, entry.state, entry.output]), [
+    ["first.ts", "completed", "first.ts contents"], ["second.ts", "completed", "second.ts contents"],
+  ]);
+});
+
+test("structured provider reasons survive a common HTTP error and do not imply retries", () => {
+  for (const [providerReason, category] of [["auth-invalid", "auth"], ["context-overflow", "context-overflow"], [undefined, "model-error"]] as const) {
+    const state = emptyPrologueStreamState();
+    apply(state, { type: "failed", error: { code: "MODEL_HTTP_ERROR", safeMessage: "Request rejected", ...(providerReason ? { providerReason } : {}) } });
+    assert.equal(state.phase, "failed");
+    assert.equal(state.stop_category, category);
+  }
+});

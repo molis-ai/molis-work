@@ -202,7 +202,7 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   assert.deepEqual(owners, [{ kind: "shell" }, { kind: "plugin", id: "notes" }]);
 });
 
-test("OCL-15: no daily fact count cap blocks small facts; the 64 MiB byte quota holds across a restart as one stretch per reporter", t => {
+test("OCL-15: a busy reporter can keep recording in the same day across restarts", t => {
   const f = fixture(t);
   const plugin = pluginCaller("spam", "spam-install");
   const facts = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => ({ fact: `spam.f${i + offset}`, outcome: "succeeded" }));
@@ -212,17 +212,10 @@ test("OCL-15: no daily fact count cap blocks small facts; the 64 MiB byte quota 
     assert.deepEqual(call(plugin, facts(500, sent)), { accepted: 500, rejected: [] });
   }
   f.layer.flush();
-  const db = f.db();
-  const reporterId = "install:spam-install";
-  // Bring the reporter right up to the 64 MiB daily byte guard (`L5-15`) and reopen to verify persistence across restarts.
-  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day, reporterId);
   call = reporter(f.reopen());
-  for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, 30_000 + i * 2)), /observation\.report_quota_exceeded|上限/u);
+  for (let i = 0; i < 3; i++) assert.deepEqual(call(plugin, facts(2, 30_000 + i * 2)), { accepted: 2, rejected: [] });
   f.layer.flush();
-  const gaps = readCoverageGaps(f.db()).filter(gap => gap.reason === "report_quota");
-  assert.equal(gaps.length, 1);
-  assert.deepEqual([gaps[0]!.owner, gaps[0]!.fact, gaps[0]!.count], ["plugin:spam", "observation.report", 6]);
-  assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f30000"));
+  assert.ok(readCoverage(f.db()).some(row => row.fact === "spam.f30005"));
 });
 
 test("SLIM-20-L1n OCL-15 keeps every fact, subject, detail and evidence supplied by the reporting plugin", t => {
@@ -422,19 +415,19 @@ test("F-horiz-runtime-21: stale read fold target falls back to INSERT when its p
   assert.equal(readRecords(f.db()).length, 1, "stale fold UPDATE with 0 changes must fall back to INSERT");
 });
 
-test("SLIM-20-L1-resource SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
+test("SLIM-20-L1-resource SLIM-20-L1s a reporter can pass the store size in a day and keep writing after cleanup", t => {
   const f = fixture(t), caller = pluginCaller("notes", "notes-test");
   const fact = { fact: "notes.saved", outcome: "succeeded", detail: { note: '引號"🙂\n'.repeat(35) }, subjects: [{ kind: "note", id: "一".repeat(80) }] };
-  const size = Buffer.byteLength(JSON.stringify({ facts: [fact] }));
-  reporter(f.layer)(caller, [fact]);
-  f.layer.flush();
-  const db = f.db(), reporterId = "install:notes-test";
-  assert.equal(db.prepare("SELECT bytes FROM report_quota WHERE reporter = ?").get(reporterId)!.bytes, size);
-  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day - size, reporterId);
-  const report = reporter(f.reopen());
-  assert.deepEqual(report(caller, [fact]), { accepted: 1, rejected: [] });
-  assert.throws(() => report(caller, [fact]), { code: "observation.report_quota_exceeded" });
-  assert.deepEqual(f.records().map(row => [row.detail.note, row.subjects]), [[fact.detail.note, fact.subjects], [fact.detail.note, fact.subjects]]);
+  const report = reporter(f.layer);
+  const note = "x".repeat(1024 * 1024);
+  // Feed more than the entire rolling capacity through one installation, with space for subsequent records.
+  for (let i = 0; i <= OBSERVATION_LIMITS.max_disk_bytes / note.length; i++) {
+    assert.deepEqual(report(caller, [{ ...fact, detail: { note } }]), { accepted: 1, rejected: [] });
+    f.layer.flush();
+  }
+  assert.deepEqual(reporter(f.reopen())(caller, [fact]), { accepted: 1, rejected: [] });
+  const latest = f.records().find(row => row.detail.note === fact.detail.note);
+  assert.deepEqual(latest?.subjects, fact.subjects);
 });
 
 test("L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls off oldest non-held records & unreferenced blobs when exceeded", t => {

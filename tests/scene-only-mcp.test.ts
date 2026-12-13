@@ -154,5 +154,7 @@ test("N34-VS-02 scene configuration adapters retain the declared scene version",
     scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "object" } };
   const actions = sceneConfigurationActions(scene);
   assert.deepEqual([actions.targets.capability_id, actions.enable.capability_id, actions.disable.capability_id],
-    ["scenes.targets:fixture.versioned-scene", "scenes.enable:fixture.versioned-scene", "scenes.disable:fixture.versioned-scene"]);
+    ["scenes.targets:fixture.versioned-scene:7", "scenes.enable:fixture.versioned-scene:7", "scenes.disable:fixture.versioned-scene:7"]);
+  const earlier = sceneConfigurationActions({ ...scene, version: 3 });
+  assert.equal(new Set([...Object.values(actions), ...Object.values(earlier)].map(action => action.capability_id)).size, 6);
 });

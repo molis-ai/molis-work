@@ -31,11 +31,12 @@ export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { es
 }
 
 function markdown(text: string, esc: (value: string) => string): string {
-  const inline = (line: string) => esc(line)
-    .replace(/`([^`]+)`/gu, "<code>$1</code>")
+  const formatted = (line: string) => esc(line)
     .replace(/\*\*([^*]+)\*\*/gu, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*]+)\*/gu, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:[^)\s"]+)\)/gu, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const inline = (line: string) => line.split(/(`[^`]+`)/gu)
+    .map((part, index) => index % 2 ? "<code>" + esc(part.slice(1, -1)) + "</code>" : formatted(part)).join("");
   const out: string[] = [];
   let fence: string[] | null = null, list: "ul" | "ol" | null = null;
   const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
@@ -64,23 +65,24 @@ function markdown(text: string, esc: (value: string) => string): string {
 function table(text: string, esc: (value: string) => string): { html: string; omitted: number } {
   const maxDataRows = 500;
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false, totalRows = 0;
+  let row: string[] = [], cell = "", quoted = false, totalRows = 0, pending = false;
   const finishRow = () => {
     totalRows++;
+    pending = false;
     if (rows.length <= maxDataRows) rows.push(row);
     row = [];
     cell = "";
   };
   for (let index = 0; index < text.length; index++) {
     const c = text[index]!;
+    pending = true;
     if (quoted) { if (c === '"' && text[index + 1] === '"') { cell += '"'; index++; } else if (c === '"') quoted = false; else cell += c; continue; }
     if (c === '"') quoted = true;
     else if (c === ",") { if (rows.length <= maxDataRows) row.push(cell); cell = ""; }
     else if (c === "\n" || c === "\r") { if (c === "\r" && text[index + 1] === "\n") index++; if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
     else if (rows.length <= maxDataRows) cell += c;
-    else if (c !== " " && c !== "\t") cell = "1";
   }
-  if (cell || row.length) { if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
+  if (pending) { if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
   const [header = [], ...rest] = rows;
   const shown = rest.slice(0, maxDataRows);
   const dataRowCount = Math.max(0, totalRows - 1);

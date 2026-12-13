@@ -125,7 +125,7 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
     assert.equal(await reportRounds.report(report, P), "reported");
     assert.deepEqual(opened.map(work => [work.title, work.scope]), [["整理周报", { kind: "project", project_id: "p" }]], "a new conversation in the project, named by what ended");
     assert.deepEqual(started.map(one => one.work), [opened[0]!.work_id]);
-    assert.match(started[0]!.text, /整理周报[\s\S]*新开了这段对话[\s\S]*只汇报/u);
+    assert.equal(JSON.parse(started[0]!.text.split("\n").at(-1)!)[0].title, "整理周报");
     const notices = () => (db.prepare("SELECT kind, work_id FROM assistant_notices").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
     assert.deepEqual(notices(), [["completed", opened[0]!.work_id]], "the notice opens the conversation the report is in");
     // A round that could not start yet: the report waits and nothing is marked told. The conversation opened for it stays as it was,
@@ -154,7 +154,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   const intents: unknown[] = [];
-  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); roundIn(store, args[0], args[1]); return {} as never; };
+  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push({ byHost: args[9]?.byHost, report_only: args[9]?.report_only }); roundIn(store, args[0], args[1]); return {} as never; };
   try {
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
@@ -288,6 +288,34 @@ test("WRB-03 a report that cannot start yet has the whole batch wait, and what e
   assert.equal(asked.length, 2, "and each only once");
 });
 
+test("report recovery reuses the stored round and preserves the full task facts after a lost notice", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const store = new AssistantStore(db);
+    const title = "原始材料".repeat(110) + "甲稿";
+    const step = "进度".repeat(180) + "已批准";
+    const batch: TaskReport = { project_id: "p", tasks: [{ row: ended("a", { title, step: { text: step } }), end: "done" }] };
+    let runs = 0;
+    const make = (on: AssistantStore) => new AssistantReportRounds({
+      store: on, actorId: "user", open: opener(on), followed: async () => new Set(),
+      start: async (work, text, report) => {
+        runs++;
+        assert.ok(text.includes(title) && text.includes(step));
+        assert.ok(report.display.includes(title) && report.display.includes(step));
+        on.addRound(work.work_id, { run_id: "started", text: report.display, materials: [], context: null,
+          started_at: new Date().toISOString(), written_by: "host", report_only: true, report_keys: report.keys });
+      },
+    });
+    store.raiseNotice = () => { throw new Error("notice interrupted"); };
+    await assert.rejects(make(store).report(batch, P), /notice interrupted/);
+    const reopened = make(new AssistantStore(db));
+    assert.equal(await reopened.report(batch, P), "noticed");
+    assert.equal(await reopened.report(batch, P), "none");
+    assert.equal(runs, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get()?.n, 1);
+  } finally { db.close(); }
+});
+
 test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot start waits whole, a retry tells each task once, and another project stays apart", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
@@ -306,13 +334,14 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
     assert.equal(await reportRounds.report(both, P), "reported");
     assert.deepEqual([opened.length, started.length], [1, 1], "one conversation and one round for both");
     assert.equal(started[0]!.work, opened[0]!.work_id);
-    assert.match(started[0]!.text, /2 项后台任务[\s\S]*「任务a」已经办完[\s\S]*「任务b」没有办成：缺少权限[\s\S]*只汇报/u);
+    assert.deepEqual(JSON.parse(started[0]!.text.split("\n").at(-1)!).map(({ title, end, step }: { title: string; end: string; step?: string }) =>
+      [title, end, step ?? null]), [["任务a", "done", null], ["任务b", "failed", "缺少权限"]]);
     assert.deepEqual(notices(), [[opened[0]!.work_id, "任务a"], [opened[0]!.work_id, "任务b"]], "each task told once, by its own notice");
     // Retried with one already told and one new: only the new one, in a conversation of its own.
     assert.equal(await reportRounds.report({ project_id: "p", tasks: [{ row: ended("a"), end: "done" }, { row: ended("d"), end: "done" }] }, P), "reported");
     assert.equal(started.length, 2);
     assert.doesNotMatch(started[1]!.text, /任务a/u, "what was told before is not told again");
-    assert.match(started[1]!.text, /^（Molis 转告）后台任务「任务d」已经办完。/u, "one task: told as one always was");
+    assert.equal(JSON.parse(started[1]!.text.split("\n").at(-1)!)[0].title, "任务d");
     assert.equal(await rounds(new AssistantStore(db)).report(both, P), "none", "after a restart, the same ends are not told again");
     // Another project's end is told in a conversation of that project only.
     assert.equal(await reportRounds.report({ project_id: "q", tasks: [{ row: ended("c"), end: "done" }] }, Q), "reported");
@@ -440,8 +469,8 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
   }
 });
 
-test("WRB-06 transient failures retry via pending, batches stay bounded, permanent refusals still raise notice, and executorDispatch rejects report_only", async () => {
-  // 1. AssistantTaskReports retries after transient #lookAt failure and caps batch size at 20.
+test("WRB-06 transient failures retry via pending, each project read stays together, permanent refusals still raise notice, and executorDispatch rejects report_only", async () => {
+  // 1. AssistantTaskReports retries after transient #lookAt failure and keeps a single read together.
   let listener: ((projectId: string | null) => void) | undefined;
   let failTableOnce = true;
   const many = Array.from({ length: 25 }, (_, i) => ended(`batch-${i}`));
@@ -469,14 +498,14 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
   listener?.("p");
   await watcher.idle();
   assert.deepEqual(seenBatches, [], "transient table error deferred project to pending");
-  // Next store change retries the pending project and sends first bounded batch of 20.
+  // Next store change retries the pending project and sends all tasks from that read.
   listener?.(null);
   await watcher.idle();
-  assert.deepEqual(seenBatches, [20], "first batch capped at 20");
-  // Next store change reports the remaining 5.
+  assert.deepEqual(seenBatches, [25], "one project read starts one round");
+  // The next store change must not duplicate that round.
   listener?.(null);
   await watcher.idle();
-  assert.deepEqual(seenBatches, [20, 5], "remaining 5 tasks reported in follow-up batch");
+  assert.deepEqual(seenBatches, [25], "a repeated read is silent");
   watcher.close();
 
   // 2. AssistantReportRounds propagates transient start errors without writing notices, while permanent refusals still raise notices.
@@ -538,7 +567,7 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
 });
 
 test("WRB-07 notice-only overflow batches drain all 25 notices without stalling, transient failures self-retry via backoff timer, and close cancels pending timers", async () => {
-  // 1. 25 ended tasks + agent.model_not_configured: all 25 notices are emitted across two batches without stalling in #pending.
+  // 1. 25 ended tasks + agent.model_not_configured: all 25 notices are emitted together without stalling in #pending.
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   try {
@@ -566,7 +595,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
     listener?.("p");
     await noticeWatcher.idle();
     noticeWatcher.close();
-    assert.deepEqual(answers, [{ size: 20, answer: "noticed" }, { size: 5, answer: "noticed" }], "overflow notice-only batches re-queue directly instead of stalling");
+    assert.deepEqual(answers, [{ size: 25, answer: "noticed" }], "no second report is needed");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get() as { n: number }).n, 25, "all 25 notices raised");
   } finally {
     db.close();

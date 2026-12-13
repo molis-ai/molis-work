@@ -1,3 +1,4 @@
+import { compareChangedLines, textDiffRow } from "./text-diff.js";
 import type { TextDiffRow } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -86,17 +87,22 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
     if (current === undefined) continue;
     // Git's marker for a missing trailing newline annotates the line above; it
     // is not a line of either side and must not advance a counter.
-    if (line.startsWith("\\")) continue;
+    if (line.startsWith("\\")) {
+      const prior = current.rows.at(-1);
+      if (prior) current.rows[current.rows.length - 1] = { ...prior, text: prior.text + (prior.ending === "\r\n" ? "\r" : ""), ending: "" };
+      continue;
+    }
     const marker = line.length === 0 ? " " : line[0];
-    const text = line.length === 0 ? "" : line.slice(1);
+    const ending = line.endsWith("\r") ? "\r\n" : "\n";
+    const text = line.slice(1, ending === "\r\n" ? -1 : undefined);
     if (marker === "+") {
-      current.rows.push({ kind: "insert", before_number: undefined, after_number: current.after, text, ending: "\n" });
+      current.rows.push({ kind: "insert", before_number: undefined, after_number: current.after, text, ending });
       current.after += 1;
     } else if (marker === "-") {
-      current.rows.push({ kind: "delete", before_number: current.before, after_number: undefined, text, ending: "\n" });
+      current.rows.push({ kind: "delete", before_number: current.before, after_number: undefined, text, ending });
       current.before += 1;
     } else if (marker === " ") {
-      current.rows.push({ kind: "equal", before_number: current.before, after_number: current.after, text, ending: "\n" });
+      current.rows.push({ kind: "equal", before_number: current.before, after_number: current.after, text, ending });
       current.before += 1;
       current.after += 1;
     } else {
@@ -146,7 +152,18 @@ const CONTEXT = 3;
 type Side = "before_number" | "after_number";
 
 export function unifiedPatch(rows: readonly TextDiffRow[], file: UnifiedPatchFile): string {
-  if (!rows.some((row) => row.kind !== "equal")) return "";
+  if (!rows.some((row) => row.kind !== "equal")) {
+    if (rows.length || (!file.created && !file.removed)) return "";
+    return `diff --git a/${file.path} b/${file.path}\n${file.created ? "new" : "deleted"} file mode 100644\n`;
+  }
+  // Git counts only LF as a separator. Standalone carriage returns in a full comparison belong to the payload.
+  if (rows.some(row => row.ending === "\r")) {
+    const side = (skip: "insert" | "delete") => {
+      const lines = rows.filter(row => row.kind !== skip).map(row => row.text + row.ending).join("").split("\n");
+      return lines.flatMap((text, index) => index + 1 < lines.length ? [{ text, ending: "\n" }] : text ? [{ text, ending: "" }] : []);
+    };
+    rows = compareChangedLines(side("insert"), side("delete")).ops.map(textDiffRow);
+  }
   // The last number on each side before each row (0 at the top), so a row only on one side knows where it sits.
   const last = { before_number: [0], after_number: [0] };
   rows.forEach((row, index) => { for (const key of ["before_number", "after_number"] as const) last[key].push(row[key] ?? last[key][index]!); });

@@ -5,6 +5,7 @@ const WEB_SEARCH_SCHEMA = `
   CREATE TABLE IF NOT EXISTS web_search_default (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     source_id TEXT NOT NULL,
+    install_id TEXT,
     updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS web_search_last_use (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -24,21 +25,30 @@ export const WEB_SEARCH_HOME_TABLES: HomeTables = {
 const hasTable = (db: ReturnType<typeof openHomeBlockDatabase>, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
 
+/** Choosing an account for one search provider does not authorize its replacement. */
+export interface WebSearchDefault {
+  source_id: string;
+  install_id: string | null;
+}
+
+const builtin = { source_id: WEB_SEARCH_BUILTIN_SOURCE, install_id: null };
+
 /** The default source; the built-in one when the person never chose. Reading never creates the store. */
-export function readWebSearchDefault(home: string): string {
+export function readWebSearchDefault(home: string): WebSearchDefault {
   const db = openExistingHomeBlockDatabase(home, WEB_SEARCH_HOME_TABLES);
-  if (!db) return WEB_SEARCH_BUILTIN_SOURCE;
+  if (!db) return builtin;
   try {
-    if (!hasTable(db, "web_search_default")) return WEB_SEARCH_BUILTIN_SOURCE;
-    return (db.prepare("SELECT source_id FROM web_search_default WHERE id = 1").get() as { source_id?: string } | undefined)?.source_id ?? WEB_SEARCH_BUILTIN_SOURCE;
+    if (!hasTable(db, "web_search_default")) return builtin;
+    return db.prepare("SELECT source_id, install_id FROM web_search_default WHERE id = 1").get() as WebSearchDefault | undefined ?? builtin;
   } finally { db.close(); }
 }
 
-export function writeWebSearchDefault(home: string, sourceId: string, at = new Date().toISOString()): void {
+export function writeWebSearchDefault(home: string, choice: WebSearchDefault, at = new Date().toISOString()): void {
   const db = openHomeBlockDatabase(home, WEB_SEARCH_HOME_TABLES);
   try {
-    db.prepare("INSERT INTO web_search_default (id, source_id, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET source_id = excluded.source_id, updated_at = excluded.updated_at")
-      .run(sourceId, at);
+    db.prepare(`INSERT INTO web_search_default (id, source_id, install_id, updated_at) VALUES (1, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET source_id = excluded.source_id, install_id = excluded.install_id, updated_at = excluded.updated_at`)
+      .run(choice.source_id, choice.install_id, at);
   } finally { db.close(); }
 }
 

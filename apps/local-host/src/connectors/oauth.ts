@@ -1236,7 +1236,7 @@ function productOAuth(serviceId: string, method: PluginOAuthMethodDeclaration): 
 
 function boundMethod(config: OAuthConfiguration, owner: OAuthServiceOwner | undefined): PluginOAuthMethodDeclaration {
   if (!owner?.method || !isDeclaredOAuth(owner.method)) {
-    throw oauthConnectionErrors.method_unavailable("方法不可用：声明这个服务的插件已停用，重新启用后恢复");
+    throw oauthConnectionErrors.method_unavailable("这个服务当前没有可用的 OAuth 授权方式");
   }
   if ((config.clientSource === "product" || config.brokerOrigin) && !productOAuth(config.serviceId, owner.method))
     throw new ApiOAuthError("此账号的产品授权配置已变化", config.serviceId, true);
@@ -1267,7 +1267,7 @@ export async function assertStillDeclared(config: OAuthSource, owners: OAuthOwne
   assertOAuthSource(config, await owners(config.serviceId, config.grant));
 }
 function assertOAuthCurrent(home: string, config: OAuthSource): void {
-  if (config.plugin?.installation_generation) assertOAuthSource(config, syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant));
+  assertOAuthSource(config, syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant));
 }
 function pendingOAuthChecks(home: string, state: string, config: OAuthSource, owners: OAuthOwners): OAuthSendChecks {
   return { beforeEffect: () => assertStillDeclared(config, owners), current: () => {
@@ -1570,12 +1570,10 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const token = text(tokens.access_token);
   if (!token) throw new ApiOAuthError("服务未返回 access_token，请检查应用权限");
   const label = await authorizedAccount(config, method, tokens, token, send, owner);
-  {
-    const clientSecret = text(object(JSON.parse(staged.get("client") || "{}")).clientSecret);
-    const secrets = [token, text(tokens.refresh_token), clientSecret].filter(Boolean);
-    if ([label, ...Object.values(config.context)].some(value => secrets.some(secret => value.includes(secret)))) {
-      throw new ApiOAuthError("授权服务把凭据放进了账号资料，无法保存连接", config.serviceId);
-    }
+  const clientSecret = text(object(JSON.parse(staged.get("client") || "{}")).clientSecret);
+  const credentialsToHide = [token, text(tokens.refresh_token), clientSecret].filter(Boolean);
+  if ([label, ...Object.values(config.context)].some(value => credentialsToHide.some(secret => value.includes(secret)))) {
+    throw new ApiOAuthError("授权服务把凭据放进了账号资料，无法保存连接", config.serviceId);
   }
   // Rule 9: cancelled or revoked while waiting, or rules 6 and 7 no longer hold.
   await assertStillDeclared(config, owners);
@@ -1686,7 +1684,7 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
 /**
  * One refresh of a connection, as `startSharedRefresh` runs it. Its request is checked before it is sent, never after (a sent refresh is
  * not abandoned: `connector-shared-refresh.ts`). The last check (W5-11 §2.6, N2(a)) comes after the answer and before anything is written:
- * the plugin declaring the service still enabled as the same install, the connection still bound to it, still enabled and connected, and
+ * the Home still holding the same service declaration, the connection still enabled and connected, and
  * still holding the refresh token and the protocol configuration this refresh read (no new authorization meanwhile). Other changes to the connection meanwhile (a rename, a disable and enable) do not
  * cost the rotated token (BM-1117): a one-time refresh token dropped here would leave the connection unusable. After `settle` and the last `await`, `outcome` says what may be written: everything to the participants still
  * waiting; only the rotated credentials when every participant cancelled; nothing when one lost its authority.
@@ -1697,11 +1695,9 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   const secrets = connectorProtocolSecrets(home, id);
   const checks = { ...refresh.control, current: () => {
     refresh.control.current();
-    if (read.owner.installation_generation) {
-      const owner = syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant);
-      boundMethod(config, owner);
-      if (owner?.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("声明这个服务的插件在刷新期间已变更");
-    }
+    const owner = syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant);
+    boundMethod(config, owner);
+    if (owner?.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("声明这个服务的插件在刷新期间已变更");
   } };
   const transport = sender(fetchImpl, checks, network);
   const send: typeof fetch = async (input, init) => {

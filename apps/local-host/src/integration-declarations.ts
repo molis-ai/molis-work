@@ -159,6 +159,8 @@ export class IntegrationDeclarations {
       // The saved web search source is an account of one service, so it must have one search driver.
       if (integration.kind === "web_search") {
         if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`服务 ${integration.service_id} 在同一个 Manifest 里声明了两个网页搜索集成`);
+        const owner = this.listIntegrations("web_search").find(entry => entry.declaration.service_id === integration.service_id && entry.plugin_id !== manifest.plugin_uuid);
+        if (owner) throw conflict("网页搜索", integration.service_id, owner.plugin_id);
         searchServices.add(integration.service_id);
       }
       if (integration.kind !== "document_import" || integration.document_source === undefined) continue;

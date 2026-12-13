@@ -42,6 +42,7 @@ export interface ConnectorDeclaredBy {
 
 export interface ConnectorDirectoryEntryWithSource extends ConnectorDirectoryEntry {
   readonly declared_by: ConnectorDeclaredBy | null;
+  readonly generation?: string;
 }
 
 /** The card for one declared service. A plugin's `source_available` reports its source declaration. */
@@ -110,6 +111,7 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
     return {
       ...entry,
       ...uses,
+      generation: service.generation,
       method_options,
       setup_links: entry.setup_links?.length ? entry.setup_links : method_options.flatMap((method) => method.links),
       // The card says which package declared it: the name its Manifest gives it, the id only when there is no name.

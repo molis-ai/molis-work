@@ -105,7 +105,12 @@ export async function handleConnectorConnectionsHttp(
     if (request.method === "POST" && collection) {
       const body = await readLocalWebBody(request);
       const registry = await homeIntegrationRegistry(homeDirectory);
-      const service = registry.connectionServices().find(entry => entry.declaration.service_id === body.service_id);
+      const currentService = () => {
+        const service = typeof body.service_id === "string" ? registry.connectionService(body.service_id) : undefined;
+        if (service?.generation !== body.generation) throw connectorErrors["connector.connection.invalid"]("服务地址已变化，请重新核对");
+        return service;
+      };
+      const service = currentService();
       if (!service || !connectorMethodsOf(service, registry.mcpOwner(service.declaration.service_id)).some(method => method.kind === "token" && method.support === "paste")) {
         throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
       }
@@ -119,9 +124,7 @@ export async function handleConnectorConnectionsHttp(
       }) };
       const checked = await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId, token: completion.input.token }, { signal: controller.signal });
       controller.signal.throwIfAborted();
-      if (registry.connectionService(plan.service_id)?.generation !== service.generation) {
-        throw connectorErrors["connector.connection.invalid"]("服务地址已变化，请重新核对");
-      }
+      currentService();
       const setup = startConnectorSetupSubmission(homeDirectory, setupId, plan);
       try {
         setup?.assertCurrent();

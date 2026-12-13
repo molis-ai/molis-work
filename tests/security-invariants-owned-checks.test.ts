@@ -9,7 +9,7 @@ import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, homeIntegrationRegistry, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -107,6 +107,7 @@ async function connectionFixture(t: TestContext) {
   t.after(() => db.close());
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: PERSONAL_SPACE_PROJECT_ID, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "connection-wait" });
+  await homeIntegrationRegistry(home.home);
   const row = withConnectorConnections(home.home, connections => connections.createToken({ serviceId: "github", displayName: "Editable label is not identity", token: "fixture-connection-ready-secret" }));
   const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "connection-wait" };
   const params = { connection_id: row.connection_id, expected_account: { login: "chosen-account", account_id: "42" },

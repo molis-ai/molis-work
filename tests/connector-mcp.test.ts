@@ -19,7 +19,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { resolveMcpConnectionToken, MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
@@ -1983,7 +1983,7 @@ test("an MCP sign-in and an active operation survive the declaring partition clo
   } finally { restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("RAC2879 a new Host MCP declaration runs through directory, setup, authorization, tools and Agent without a service table", async t => {
+test("RAC2879 S-101 a declared MCP service without authentication offers Host tools but no direct Agent connection", async t => {
   const restore = controlledConnectorEnvironment(), local = await openTestHome(t);
   const remote = await fixture({ publicOrigin: "https://declared-mcp.example.test" });
   const serviceId = "declared-mcp", definition = declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "none" });
@@ -2015,15 +2015,19 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     assert.deepEqual(await client.invoke(caller, reference, { message: "declared and called" }),
       { content: [{ type: "text", text: "declared and called" }] });
     const ports = createAgentConnectorPorts(local.home);
-    assert.ok(await ports.resolveMcpConnection(connected.connection_id, remote.endpoint));
+    await assert.rejects(ports.resolveMcpConnection(connected.connection_id, remote.endpoint), /原生传输/);
+    await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connection_id), /原生传输/);
+    await assert.rejects(resolveMcpConnectionToken(local.home, connected.connection_id, remote.endpoint),
+      { code: "connector.mcp.configuration", message: /宿主传输/ });
     assert.equal(remote.stats().callCount, 1);
     registry.detach(definition.manifest.plugin_uuid);
     await startFixture(registry, definition);
     const restarted = registry.mcpOwner(serviceId)!;
     assert.equal(restarted.install_id, source.install_id);
     assert.equal(restarted.installation_generation, source.installation_generation);
-    assert.ok(await ports.resolveMcpConnection(connected.connection_id, remote.endpoint),
-      "the stable connection remains valid for a new operation on the same source");
+    await assert.rejects(ports.resolveMcpConnection(connected.connection_id, remote.endpoint), /原生传输/);
+    assert.deepEqual(await client.invoke(caller, reference, { message: "same source" }),
+      { content: [{ type: "text", text: "same source" }] });
   } finally { restore(); await remote.close(); }
 });
 

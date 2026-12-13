@@ -18,6 +18,7 @@ type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, readSecretsFileMeta, resetSecretStoreCache, resolveHomeSecurityDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { toFeedPublicError, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
+import { startService } from "./fixtures/integration-plugins.js";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -42,6 +43,8 @@ async function withBoard<T>(run: (store: LocalProjectDatabase, home: string) => 
     seedDemoBoard(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
+      await startService(home, "github");
+      await startService(home, "gmail");
       return await run(store, home);
     } finally {
       store.close();

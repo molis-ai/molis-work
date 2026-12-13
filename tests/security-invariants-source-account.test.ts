@@ -104,10 +104,9 @@ async function rig(t: TestContext, options: { service?: Partial<PluginConnection
   const grants = options.grants ?? new Set(["connections:use"]);
   const registry = await homeIntegrationRegistry(home);
   const attach = async () => assert.equal(await registry.attach(serviceInstance(manifest, install_id, { partitionId: PROJECT, contribution: () => contribution, live: () => alive, granted: permission => grants.has(permission) })), true);
-  /** Attaches `declared` as this installation's Manifest from now on, as installing a new version of the package does. */
   const attachManifest = async (declared: PluginManifest) => {
     const next = await contributionOf(declared);
-    assert.equal(await registry.attach(serviceInstance(declared, install_id, { partitionId: PROJECT, contribution: () => next, live: () => alive, granted: permission => grants.has(permission) })), true);
+    assert.equal(await registry.attach(serviceInstance(declared, `install:${declared.plugin_uuid}`, { partitionId: PROJECT, contribution: () => next, live: () => alive, granted: permission => grants.has(permission) })), true);
   };
   await attach();
   const requests = options.privateAddresses ? { lookup: stand.lookup, testServer: stand.testServer } : { lookup: stand.lookup, allowAddress: () => true, testServer: stand.testServer };
@@ -153,6 +152,20 @@ test("S-95 C7 RAC-895: a source call's account sends a GET or HEAD to the packag
   const result = (receipt as { result?: { ok?: boolean; events?: Array<{ provider_dedupe_id: string }> } }).result;
   assert.equal(result?.ok, true, JSON.stringify(receipt));
   assert.deepEqual(result?.events?.map(event => event.provider_dedupe_id), ["n1"]);
+});
+
+test("S-95 S-104 a source uses another plugin's service only at the confirmed origin and while granted", async t => {
+  const f = await rig(t);
+  f.registry.detach(f.plugin_id);
+  const { connection_services, ...source } = f.manifest;
+  const reader = { ...source, plugin_uuid: randomUUID() };
+  await f.attachManifest(reader);
+  const read = (url: string) => f.within(account => account.request({ url }));
+  assert.ok(code("connector.plugin_requests.origin_refused")((await read("https://other.example-feed.com/feed")).error));
+  assert.equal((await read(ORIGIN + "/feed")).value?.authenticated, true);
+  f.grants.clear();
+  assert.ok(code("actions.forbidden")((await read(ORIGIN + "/feed")).error));
+  assert.deepEqual(f.seen.map(r => [r.host, r.authorization]), [[HOST, "Bearer " + BEARER]]);
 });
 
 test("S-95 C7 RAC-895: an installed package's createProvider is told only that its source has an account, never the connection id or credential reference", { timeout: 60_000 }, async t => {
@@ -608,7 +621,7 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
   assert.equal(!blocked.result.ok && blocked.result.failure, "needs_auth");
   assert.equal(f.seen.length, count, "approving an upgrade alone never moves the account");
   withConnectorConnections(f.home, store => {
-    const change = store.addressChange(store.require(f.account.connection_id))!;
+    const change = store.view(store.require(f.account.connection_id)).confirmation!;
     store.confirmAddresses(f.account.connection_id, change.revision, change.generation);
   });
   const confirmed = await request(`${ADDED}/feed`);

@@ -1,3 +1,4 @@
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -33,7 +34,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const preview = await client.invoke(owner, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(owner, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
-  await home.web.post("/api/settings/connectors/connections", { service_id: service, display_name: "記録用", token: "fixture-catalog-source" });
+  await home.web.post("/api/settings/connectors/connections", { ...await tokenCard(home.home, service), display_name: "記録用", token: "fixture-catalog-source" });
   const installed = await services();
   const installedIds = new Set(installed.map(row => row.service_id));
   for (const id of otherServiceIds) assert.ok(installedIds.has(id), id);

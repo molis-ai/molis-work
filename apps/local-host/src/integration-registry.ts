@@ -46,7 +46,7 @@ export interface OAuthServiceOwner {
   readonly install_id: string;
   readonly method: PluginAuthMethodDeclaration | null;
   readonly word?: ConnectorWordReader;
-  readonly installation_generation?: string;
+  readonly installation_generation: string;
   readonly requestService?: ConnectorRequestService;
   readonly accountOrigins?: readonly string[];
 }
@@ -189,8 +189,8 @@ export class IntegrationRegistry {
 
   /**
    * The account scope of one source call of `integrationId`, pulled through the partition `partitionId` names (as `bind` picks the
-   * instance), or nothing when no enabled integration answers for it. Request origins, credential scheme, refresh policy, and
-   * allowed read methods all come directly from the declaring integration's Manifest (C-04, S-69, S-95).
+   * instance), or nothing when no enabled integration answers for it. The Home's service sets the request profile.
+   * The integration declares which read methods it uses (C-04, S-69, S-95).
    */
   sourceAccount(integrationId: string, partitionId = PERSONAL_SPACE_PROJECT_ID): SourceAccountScope | undefined {
     const entry = this.declarations.integration(integrationId);
@@ -202,9 +202,8 @@ export class IntegrationRegistry {
     if (!held || !instance) return undefined;
     const live = () => this.registrations.get(entry.plugin_id)?.instances.get(partitionId) === instance && instance.live();
     const granted = (permission: string) => live() && instance.granted(permission);
-    const ownService = service?.owner === entry.plugin_id ? service.declaration : undefined;
-    const origins = ownService?.origins;
-    const requestService = ownService ? connectorRequestServiceFrom(ownService) : undefined;
+    const origins = service?.declaration.origins;
+    const requestService = service && connectorRequestServiceFrom(service.declaration);
     const readMethods = entry.declaration.read_methods;
     return {
       service_id,

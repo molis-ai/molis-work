@@ -1,5 +1,5 @@
 import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
-import { serviceInstance } from "./fixtures/integration-plugins.js";
+import { serviceInstance, tokenCard } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -63,7 +63,7 @@ test("RAC-2467 a connection can be made to a package's service by pasting a cred
   const home = await openTestHome(t);
   await attach(home);
   const made = await home.web.post<{ connection: { connection_id: string; service_id: string } }>("/api/settings/connectors/connections",
-    { service_id: SERVICE, display_name: "Probe account", token: probeToken(1) });
+    { ...await tokenCard(home.home, SERVICE), display_name: "Probe account", token: probeToken(1) });
   assert.equal(made.connection.service_id, SERVICE);
   await uninstall(home);
   const second = await connect(home);
@@ -109,7 +109,7 @@ const connectionsPage = async (home: TestHome) => {
   return response.text();
 };
 const connect = async (home: TestHome) => (await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
-  { service_id: SERVICE, display_name: "Probe account", token: probeToken(3) })).connection.connection_id;
+  { ...await tokenCard(home.home, SERVICE), display_name: "Probe account", token: probeToken(3) })).connection.connection_id;
 /** Account actions and advanced controls share the service panel. */
 const listedRow = (page: string, connectionId: string) => {
   const from = page.indexOf(`data-connector-detail="${SERVICE}"`);
@@ -214,7 +214,7 @@ test("RAC-2424 a retained connection from a removed plugin package replaces its 
   const home = await openTestHome(t);
   assert.equal(await attach(home), true);
   const made = await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
-    { service_id: SERVICE, display_name: "Retained probe account", token: probeToken(10) });
+    { ...await tokenCard(home.home, SERVICE), display_name: "Retained probe account", token: probeToken(10) });
   const id = made.connection.connection_id;
   await uninstall(home);
 

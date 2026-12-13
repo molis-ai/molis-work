@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureSystemAgentService, MolisWorkLocalHost, connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, MolisWorkLocalHost, connectorManagementActions, connectorRecordActions, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+
+async function account(t: test.TestContext, serviceId: string) {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  const row = withConnectorConnections(home.home, store => store.createToken({ serviceId, displayName: "Work", token: "fixture-status-secret" }));
+  return { home, row };
+}
 
 const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connectors:account:read", "connections:use"] };
@@ -73,7 +80,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
 });
 
 test("ASC-10 ASC-13: configuration, live checks, caller permission and actual reads remain separate across restart", async t => {
-  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+  const { home, row } = await account(t, "github");
   let businessReads = 0;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     if (String(input) === "https://api.github.com/user") return reply({ id: 42, login: "work-account" });
@@ -116,7 +123,7 @@ test("ASC-10 ASC-13: configuration, live checks, caller permission and actual re
 });
 
 test("ASC-10 ASC-16: a result lost after a business dispatch is unknown and is not retried", async t => {
-  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+  const { home, row } = await account(t, "github");
   let reads = 0;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     if (String(input) === "https://api.github.com/user") return reply({ id: 42, login: "work-account" });
@@ -130,7 +137,7 @@ test("ASC-10 ASC-16: a result lost after a business dispatch is unknown and is n
 
 test("ASC-10 ASC-25: cancellation or changed configuration during identity checks writes no late observation or business call", async t => {
   for (const change of ["cancel", "replace"] as const) {
-    const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+    const { home, row } = await account(t, "github");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), abort = new AbortController(); let reads = 0;
     const mocked = t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
       if (String(input) === "https://api.github.com/user") { entered.resolve(); await release.promise; return reply({ id: 42, login: "work-account" }); }
@@ -221,7 +228,7 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
 
 
 test("ASC-10 ASC-25: changing credentials during an account read rejects the old identity and leaves no current check", async t => {
-  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+  const { home, row } = await account(t, "github");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   t.mock.method(globalThis, "fetch", async () => { entered.resolve(); await release.promise; return reply({ login: "old-account" }); });
   const refused = assert.rejects(home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", provider_id: "system.connectors" }, { connection_id: row.connection_id }), { code: "connector.account.disconnected" });
@@ -233,7 +240,7 @@ test("ASC-10 ASC-25: changing credentials during an account read rejects the old
 });
 
 test("ASC-10: an account read stopped because its connection changed is refused as changed; the same words thrown for another reason are not", async t => {
-  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+  const { home, row } = await account(t, "github");
   const read = () => home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", provider_id: "system.connectors" }, { connection_id: row.connection_id });
   const entered = Promise.withResolvers<void>();
   const fetching = t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
@@ -253,7 +260,7 @@ test("ASC-10: an account read stopped because its connection changed is refused 
 
 test("ASC-53 PF-A04: a check the service rate limits is remembered with when to look again, not as a broken connection", async t => {
   // A catalog service's identity read (Slack's auth.test) reports the rate limit; GitHub's and Gmail's health reads do too (next test).
-  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "slack", displayName: "Work", token: "fixture-status-secret" }));
+  const { home, row } = await account(t, "slack");
   t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "120", "content-type": "application/json" } }));
   const before = Date.now();
   await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });
@@ -271,7 +278,7 @@ test("ASC-53 PF-A04: a check the service rate limits is remembered with when to 
 
 test("ASC-53: GitHub's and Gmail's health reads report a rate limit and when to look again, through the same bounded wait", async t => {
   for (const serviceId of ["github", "gmail"]) {
-    const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId, displayName: "Work", token: "fixture-status-secret" }));
+    const { home, row } = await account(t, serviceId);
     t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "120", "content-type": "application/json" } }));
     const before = Date.now();
     await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });
@@ -285,7 +292,7 @@ test("ASC-53: GitHub's and Gmail's health reads report a rate limit and when to 
 });
 
 test("ASC-53: a service asking to be left alone for a day is looked at again within the hour", async t => {
-  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "slack", displayName: "Work", token: "fixture-status-secret" }));
+  const { home, row } = await account(t, "slack");
   t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "86400", "content-type": "application/json" } }));
   await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });
   const retryAt = Date.parse((await read(home.host, row.connection_id)).connectivity.retry_at ?? "");
@@ -294,7 +301,7 @@ test("ASC-53: a service asking to be left alone for a day is looked at again wit
 
 test("sweep-20: every service reads Retry-After as delay-seconds or an HTTP date, and a value past any date is no time rather than a crash", async t => {
   for (const serviceId of ["slack", "github", "gmail"]) {
-    const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId, displayName: "Work", token: "fixture-status-secret" }));
+    const { home, row } = await account(t, serviceId);
     const before = Date.now();
     t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": new Date(before + 120_000).toUTCString(), "content-type": "application/json" } }));
     await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });

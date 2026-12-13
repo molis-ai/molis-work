@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -330,6 +331,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       return provider;
     }, feed);
     const sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
+    await startService(home, "github");
     const account = withConnectorConnections(home, rows => rows.createToken({ serviceId: "github", displayName: "Fixture account", token: "fixture-account-token" }));
     const source = feed.sources.upsert(accountSourceRecord("github", { status: "active" }));
     bindLocalFeedSourceAccount(home, source, account.connection_id);

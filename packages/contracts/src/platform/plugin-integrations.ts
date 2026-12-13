@@ -368,12 +368,12 @@ export interface PluginServiceProjectHints {
   readonly dependencies?: readonly string[];
 }
 
-/** One thing the plugin does with a service of its own `connection_services`. */
+/** One thing the plugin does with a service. */
 export interface PluginIntegrationDeclaration {
   /** Unique across the Home's registry. */
   readonly integration_id: string;
   readonly kind: IntegrationKind;
-  /** A `connection_services` entry of the same Manifest. */
+  /** Sources and web searches reference a Home service by ID. A document import uses a service declared in this Manifest. */
   readonly service_id: string;
   /** Only `document_import`: the name of the document source it reads, such as `google-docs`. */
   readonly document_source?: string;

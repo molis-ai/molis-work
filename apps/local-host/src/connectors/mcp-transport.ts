@@ -190,7 +190,7 @@ function originalMcpClient(serviceId: string, plugin: string, declaration: strin
 
 /** The Agent bridge cannot enforce a service's discovery restrictions. Only the deployment's exact approved clients can export a token. */
 export function mcpCredentialBridge(config: McpConfiguration): boolean {
-  if (config.serviceId === CUSTOM_MCP_SERVICE || config.mode === "none") return true;
+  if (config.serviceId === CUSTOM_MCP_SERVICE) return true;
   return Boolean(config.source && originalMcpClient(config.serviceId, config.source.plugin_id, config.source.declaration));
 }
 

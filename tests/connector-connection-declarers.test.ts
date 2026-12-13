@@ -34,6 +34,23 @@ test("S-104 RAC-2520 an account without confirmed addresses keeps its key and on
   });
 });
 
+test("S-104 a lost service registration holds a confirmed key without offering an address to confirm", async t => {
+  const directory = await home(t);
+  const made = withConnectorConnections(directory, store => store.createToken({ serviceId: "github", displayName: "Work", token: probeToken(2) }));
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"));
+  try { db.prepare("DELETE FROM connector_services WHERE service_id=?").run("github"); } finally { db.close(); }
+  withConnectorConnections(directory, store => {
+    const view = store.view(made);
+    assert.equal(view.state, "reauth_required");
+    assert.equal(view.confirmation, undefined);
+    assert.throws(() => store.resolveToken(made.connection_id, "github"), { code: "connector.connection.disconnected" });
+    const platform = store.createToken({ serviceId: "model-api", displayName: "Model", token: probeToken(3) });
+    assert.equal(store.resolveToken(platform.connection_id, "model-api"), probeToken(3));
+  });
+  await startService(directory, "github");
+  assert.equal(withConnectorConnections(directory, store => store.resolveToken(made.connection_id, "github")), probeToken(2));
+});
+
 test("RAC-2520 the connection and its confirmed addresses are written in one transaction", async t => {
   const directory = await home(t);
   // RAC-2758/2759/2760: the real file-backed vault is an external effect of the SQLite transaction.

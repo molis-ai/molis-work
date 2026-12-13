@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { connectorAccountActions, CONNECTOR_ACCOUNT_PERMISSIONS } from "../apps/local-host/dist/connectors/actions.js";
 
@@ -73,6 +73,7 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
     return new Response(JSON.stringify({ login: "work-account", id: 1 }), { status: 200, headers: { "content-type": "application/json" } });
   });
   try {
+    await startService(home, "github");
     const [one, two] = withConnectorConnections(home, store => [store.createToken({ serviceId: "github", displayName: "Work", token }),
       store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-other-account" })]);
     const change = (action: string) => host.homeActionClient().invoke(caller, connectorManagementActions.control, { connection_id: one!.connection_id, action });
@@ -110,6 +111,7 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
 
 test("ASC-25: cancelling the common connection check reaches the API request", async t => {
   const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
   const saved = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-check-cancel" }));
   const controller = new AbortController();
   let reached!: () => void;

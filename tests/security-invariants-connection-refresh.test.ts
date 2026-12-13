@@ -140,6 +140,7 @@ test("S-70 RAC-349 a refresh that fails refuses the request, never sends it with
 
 test("S-70 RAC-349 a token connection is not refreshed: its 401 goes back to the plugin as it is", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "connection-refresh-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "asana");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "asana", displayName: "Asana", token: "pasted-token" }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "account", serviceId: "asana", connectionId: connection.connection_id }));
   const refreshes = tokenEndpoint(t, () => json({ access_token: "never" }));

@@ -56,7 +56,7 @@ export function renderWebSearchSection(view: WebSearchSettingsView | undefined):
   }) });
   const heading = `<header><div><h2 id="web-search-title">${uiText("workbench.settings-web-search.title")}</h2><p>${uiText("workbench.settings-web-search.lead")}</p></div></header>${browserSearch}`;
   if (!view) return `<section class="settings-connection-section web-search-settings" aria-labelledby="web-search-title" data-web-search-settings>${heading}${renderSettingsSection({ body: `<p class="mw-settings-section__note">${uiText("workbench.settings-web-search.unavailable")}</p>` })}</section>`;
-  const current = view.sources.find(source => source.source_id === view.default_source);
+  const current = view.sources.find(source => source.is_default);
   const builtinOnly = view.sources.every(source => source.kind === "builtin");
   const broken = view.default_unusable ? renderAlert({
     tone: "danger", role: "alert", className: "web-search-settings__broken", attrs: { "data-web-search-broken": "" },

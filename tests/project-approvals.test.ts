@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -1397,6 +1398,7 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
   const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
   const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
   t.after(() => { releaseP1(); releasePersonal(); });
+  await startService(home, "github");
   const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
   const bind = (scopeId: string) => withConnectorConnections(home, store => store.bind({ scopeId, pluginId: uuid, slotId: "account", serviceId: "github", connectionId: account.connection_id }));
   const calling = (plugin_uuid: string, project_id: string, calling_install_id = "install-1"): ActionCallContext =>

@@ -1,9 +1,11 @@
+import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
+import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
@@ -70,13 +72,39 @@ async function connectivity(home: TestHome, id: string): Promise<string | undefi
 
 const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "candidate-session", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
 
+test("S-104 a key submitted from an outdated service card is neither sent nor saved", async t => {
+  const home = await openTestHome(t), registry = await homeIntegrationRegistry(home.home);
+  const card = await tokenCard(home.home, "github");
+  const service = registry.connectionService(card.service_id)!;
+  registry.detach(service.owner);
+  uninstallConnectionServices(home.home, service.owner);
+  await startService(home.home, card.service_id);
+  const current = await tokenCard(home.home, card.service_id);
+  assert.notEqual(current.generation, card.generation);
+  const sent = services(t, home, github(200));
+  const candidate = `fixture-candidate-${randomUUID()}`;
+  const submit = (generation?: string) => send(home, "POST", "/api/settings/connectors/connections",
+    { service_id: card.service_id, generation, display_name: "Work", token: candidate });
+  for (const generation of [card.generation, undefined]) {
+    const refused = await submit(generation);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.code, "connector.connection.invalid");
+    assert.deepEqual(sent, []);
+    assert.deepEqual(connections(home), []);
+  }
+  assert.deepEqual(await homeHolds(home.home, candidate), []);
+  assert.equal((await submit(current.generation)).status, 201);
+  assert.equal(sent.length, 1);
+});
+
 test("ASC-80 S-connector-candidate-key a first key the service refuses is not saved: no connection, no check, the key in no file of the Home", async t => {
   const home = await openTestHome(t);
+  const card = await tokenCard(home.home, "github");
   const output = captureOutput(t);
   let answer = github(401);
   const sent = services(t, home, url => answer(url));
   const candidate = `fixture-candidate-${randomUUID()}`;
-  const refused = await send(home, "POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Work", token: candidate });
+  const refused = await send(home, "POST", "/api/settings/connectors/connections", { ...card, display_name: "Work", token: candidate });
   assert.equal(refused.status, 502, "the service refused it: an upstream answer");
   assert.equal(refused.body.code, "connector.read.refused");
   assert.equal(refused.body.saved, false);
@@ -88,7 +116,7 @@ test("ASC-80 S-connector-candidate-key a first key the service refuses is not sa
 
   // The service asks to wait: still nothing is saved, and the answer says when it allows another try.
   answer = github(429, { "retry-after": "60" });
-  const limited = await send(home, "POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Work", token: candidate });
+  const limited = await send(home, "POST", "/api/settings/connectors/connections", { ...card, display_name: "Work", token: candidate });
   assert.equal(limited.status, 429);
   assert.equal(limited.body.code, "connector.check.rate_limited");
   assert.equal(typeof (limited.body.details as { retry_at?: unknown } | undefined)?.retry_at, "string");
@@ -96,7 +124,7 @@ test("ASC-80 S-connector-candidate-key a first key the service refuses is not sa
 
   // A key it accepts is saved, and that check is the connection's first one, of the version just written.
   answer = github(200);
-  const saved = await send(home, "POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Work", token: candidate });
+  const saved = await send(home, "POST", "/api/settings/connectors/connections", { ...card, display_name: "Work", token: candidate });
   assert.equal(saved.status, 201, saved.text);
   assert.equal((saved.body.verification as { available?: boolean }).available, true);
   assert.equal(saved.text.includes(candidate), false);
@@ -110,6 +138,7 @@ test("ASC-80 S-connector-candidate-key a first key the service refuses is not sa
 test("ASC-81 S-connector-candidate-key a replacement the service refuses leaves the old key in use and the connection as it was; one it accepts goes in", async t => {
   const home = await openTestHome(t);
   const old = `fixture-old-${randomUUID()}`, candidate = `fixture-new-${randomUUID()}`;
+  await homeIntegrationRegistry(home.home);
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: old }));
   let answer = github(401);
   const sent = services(t, home, url => answer(url));
@@ -134,6 +163,7 @@ test("ASC-81 S-connector-candidate-key a replacement the service refuses leaves 
 test("S-connector-candidate-key a replacement key naming another site than its connection's is refused before any request carries it", async t => {
   const home = await openTestHome(t);
   const old = "a-site.atlassian.net|me@example.com|fixture-old-jira";
+  await homeIntegrationRegistry(home.home);
   const original = withConnectorConnections(home.home, store => {
     const row = store.createToken({ serviceId: "jira", displayName: "Jira", token: old });
     store.assertTarget(row.connection_id, "jira", "https://a-site.atlassian.net");
@@ -153,6 +183,7 @@ test("S-connector-candidate-key a replacement key naming another site than its c
 test("ASC-81 S-connector-candidate-key a replacement whose connection changes while the service answers is stopped: 400, and nothing is written", async t => {
   const home = await openTestHome(t);
   const old = `fixture-old-${randomUUID()}`, candidate = `fixture-new-${randomUUID()}`;
+  await homeIntegrationRegistry(home.home);
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: old }));
   // The connection is renamed elsewhere while the service is being asked; the service then accepts the key.
   services(t, home, url => {
@@ -172,7 +203,7 @@ test("ASC-80 S-connector-candidate-key a service that cannot be reached is said 
   const home = await openTestHome(t);
   services(t, home, () => { throw new TypeError("fetch failed"); });
   const candidate = `fixture-candidate-${randomUUID()}`;
-  const unreachable = await send(home, "POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Work", token: candidate });
+  const unreachable = await send(home, "POST", "/api/settings/connectors/connections", { ...await tokenCard(home.home, "github"), display_name: "Work", token: candidate });
   assert.equal(unreachable.status, 502, unreachable.text);
   assert.equal(unreachable.body.code, "connector.read.unreachable");
   assert.equal(unreachable.body.saved, false);
@@ -192,7 +223,7 @@ test("ASC-80 S-connector-candidate-key a page that goes away while its key is ch
   }));
   const candidate = `fixture-candidate-${randomUUID()}`, page = new AbortController();
   const sent = fetch(home.origin + "/api/settings/connectors/connections", { method: "POST", signal: page.signal,
-    body: JSON.stringify({ service_id: "github", display_name: "Work", token: candidate }), headers: {
+    body: JSON.stringify({ ...await tokenCard(home.home, "github"), display_name: "Work", token: candidate }), headers: {
       origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(),
     } });
   await asked;
@@ -215,7 +246,7 @@ test("ASC-80 S-connector-candidate-key a prepared request cancelled while its ke
     return github(200)(url);
   });
   const candidate = `fixture-candidate-${randomUUID()}`;
-  const refused = await send(home, "POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Work account", token: candidate, setup_id: request.authorization_id });
+  const refused = await send(home, "POST", "/api/settings/connectors/connections", { ...await tokenCard(home.home, "github"), display_name: "Work account", token: candidate, setup_id: request.authorization_id });
   assert.equal(refused.status, 400, refused.text);
   assert.equal(refused.body.code, "connector.connection.invalid");
   const status = await actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: request.authorization_id }) as { status: string };

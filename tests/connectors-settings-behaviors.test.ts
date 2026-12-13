@@ -18,7 +18,7 @@ import {
   catalogIntegrationManifest,
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
-import { startService } from "./fixtures/integration-plugins.js";
+import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import { feedManifest, feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -598,7 +598,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
       const created = await fetch(`${origin}/api/settings/connectors/connections`, {
         method: "POST",
         headers: headers(),
-        body: JSON.stringify({ service_id: "github", display_name: "工作 GitHub", token: TOKEN }),
+        body: JSON.stringify({ ...await tokenCard(homeDirectory, "github"), display_name: "工作 GitHub", token: TOKEN }),
       });
       assert.equal(created.status, 201);
       const createdBody = await created.json() as { connection: { connection_id: string; state: string }; verification?: { available: boolean } };
@@ -647,6 +647,7 @@ test("deleting a Feed GitHub source keeps its connection's credential", async ()
     seedDemoBoard(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
+      await startService(homeDirectory, "github");
       const connection = withConnectorConnections(homeDirectory, connections => connections.createToken({ serviceId: "github", displayName: "GitHub", token: TOKEN }));
       const feed = createLocalFeedApplication(store.db);
       const at = new Date().toISOString();

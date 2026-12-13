@@ -1,3 +1,4 @@
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -52,7 +53,7 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
     const token = readFileSync(join(envHome, "config/web-control-token"), "utf8").trim();
     response = await fetch(origin + "/api/settings/connectors/connections", {
       method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "env-home-synthetic-bind" },
-      body: JSON.stringify({ service_id: "github", display_name: "Env Home GitHub", token: "synthetic-env-home-token-cccc" }),
+      body: JSON.stringify({ ...await tokenCard(envHome, "github"), display_name: "Env Home GitHub", token: "synthetic-env-home-token-cccc" }),
     });
     assert.equal(response.status, 201, await response.text());
     assert.ok(existsSync(join(envHome, "home/home.db")));

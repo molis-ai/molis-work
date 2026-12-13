@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, MolisWorkLocalHost, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { accountSourceRecord } from "./feed-account-source.js";
@@ -27,6 +27,7 @@ export async function withIntegrationHome(run: (home: {
     resetSecretStoreCache();
     host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
     host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
+    await homeIntegrationRegistry(directory);
     seedDemoBoard(path);
     store = new LocalProjectDatabase(path);
     await run({ directory, store: () => store!, reopen() { store!.close(); store = new LocalProjectDatabase(path); },

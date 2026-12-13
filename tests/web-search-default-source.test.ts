@@ -131,12 +131,14 @@ test("one-character queries and the provider's complete formatted excerpt surviv
   });
 });
 
-test("a selected registry contribution uses its own account and a detached provider cannot complete the search", async t => {
+test("a selected search provider uses another plugin's service and cannot complete the search after detaching", async t => {
   const h = await fixture(t);
   const { home } = h, search = searchActions(h.host, h.reference);
   const registry = await homeIntegrationRegistry(home);
   const service = "archive", integration = "archive-search";
-  const manifest = { ...integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest,
+  const { connection_services, ...base } = integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest;
+  registry.attach(serviceInstance({ ...base, connection_services, integrations: undefined }, "archive-service"));
+  const manifest = { ...base, plugin_uuid: "a95673b4-d6a3-4ae5-8431-7834e3907751",
     integrations: [{ integration_id: integration, service_id: service, kind: "web_search" as const }] };
   const contribution: PluginContribution = {
     web_search: { [integration]: { async search({ query }, control) {
@@ -151,6 +153,11 @@ test("a selected registry contribution uses its own account and a detached provi
   const instance = (partition: string) => serviceInstance(manifest, "installed-archive", { partitionId: partition, contribution: () => contribution, granted: p => p === "connections:use" });
   const project = instance(DEMO_PROJECT_ID);
   registry.attach(project);
+  const other = serviceInstance({ ...manifest, plugin_uuid: "c63b51cb-bf9e-4ed6-93d7-8e8d395265d7",
+    integrations: [{ ...manifest.integrations[0]!, integration_id: "replacement" }] }, "replacement", {
+    partitionId: DEMO_PROJECT_ID, contribution: () => ({ web_search: { replacement: contribution.web_search![integration]! } }), granted: p => p === "connections:use",
+  });
+  assert.throws(() => registry.attach(other), { code: "plugin.integration_declaration_conflict" });
   const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" }).connection_id);
   assert.equal((await search.settings()).sources.find(row => row.source_id === id)?.state, "ready");
   await search.choose(id);
@@ -170,6 +177,11 @@ test("a selected registry contribution uses its own account and a detached provi
   await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
   assert.equal(sent.length, 2);
   assert.deepEqual((await search.settings()).last_use, previous);
+  registry.attach(other);
+  assert.equal((await search.settings()).default_unusable, true);
+  await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
+  assert.equal(sent.length, 2, "a replacement provider does not inherit the person's choice");
+  registry.detach(other.definition.manifest.plugin_uuid);
   registry.attach(instance(PERSONAL_SPACE_PROJECT_ID));
   detachOnSend = false;
   assert.deepEqual((await searchActions(h.host).query({ query: "水" })).results, results);

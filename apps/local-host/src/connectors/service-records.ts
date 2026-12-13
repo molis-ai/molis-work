@@ -23,7 +23,7 @@ function stable(value: unknown): string {
 
 /** The address and credential contract. Labels, the card's artwork and the order of JSON object keys carry no authority. */
 function facts(service: Service): string {
-  const { origins, account_origins, tenant, request_credential, card, auth } = service;
+  const { origins, account_origins, tenant, request_credential, refresh, card, auth } = service;
   const credential = request_credential ?? { token: "bearer", oauth: "bearer" };
   const oauth: string[] = [], mcp: string[] = [];
   for (const method of auth.methods) {
@@ -48,6 +48,7 @@ function facts(service: Service): string {
   return stable({ origins: [...origins ?? []].sort(), account_origins: [...account_origins ?? []].sort(),
     tenant: tenant ? [tenant.domain, ...tenant.site_keys, ...(tenant.gateway ? [tenant.gateway.origin + tenant.gateway.path] : [])] : [],
     credential: [...Object.entries(credential).sort().map(([kind, scheme]) => kind + " · " + (typeof scheme === "string" ? scheme : "header " + scheme.header)),
+      "refresh · " + (refresh ?? "none"),
       ...(card?.credential ? [card.credential.fields.map(field => field.type).join(card.credential.separator)] : [])],
     oauth, mcp } satisfies ConnectorAddressFacts);
 }

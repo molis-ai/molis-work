@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, type ActionCallContext, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { LOCALE_COOKIE, homePrompts, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { createGoalsPlugin, GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalSplitInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -92,4 +93,31 @@ test("Goals uses the selected split instructions and original material, then wai
   assert.equal(calls.length, 3);
   assert.equal(new Set(calls).size, 3);
   assert.deepEqual(register.uses(notice).map(row => row.call_id).sort(), calls.sort());
+});
+
+test("selection toolbar shows the Goals progress action in the current language with one identity", async t => {
+  const env = await openTestHome(t, { host: { completeText: null } });
+  const project = await env.createProject("Progress", [GOALS_PLUGIN_ID]);
+  const keys = new Set<string>();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "goals");
+    const client = new LocalHostHttpClient({ origin: env.origin, controlToken: env.controlToken, fetch: (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("cookie", `${LOCALE_COOKIE}=${locale}`);
+      return fetch(url, { ...init, headers });
+    } });
+    const result = await client.post<{ plan: { candidates: { offer_id: string; key: string; title: string; hint: string }[] } }>(
+      `/projects/${project.project_id}/api/contextual/candidates`, { pane_id: "main", focus: {
+        context_id: "step-" + locale, plugin_id: GOALS_PLUGIN_ID, activity: "selecting", granularity: "block",
+        object: { kind: "doc", id: "note", title: "Hand-off" },
+        targets: [{ kind: "block", role: "task", text: "Draft approved" }],
+        belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "pilot", title: "Pilot" },
+      } });
+    const item = result.plan.candidates.find(row => row.offer_id === "progress");
+    assert.ok(item);
+    keys.add(item.key);
+    assert.equal(item.title, words("goals.event-document-model.record-progress"));
+    assert.equal(item.hint, words("goals.split.progress-hint"));
+  }
+  assert.equal(keys.size, 1);
 });

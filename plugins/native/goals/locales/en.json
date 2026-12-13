@@ -3,6 +3,7 @@
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "locale": "en",
   "messages": {
+    "goals.split.progress-hint": "Add this completed step to the goal’s progress.",
     "goals.goal.artifact": "Goal",
     "goals.goal.artifact.pin.title": "Pin current goal",
     "goals.goal.artifact.pin.description": "Keep this version while the original stays editable.",

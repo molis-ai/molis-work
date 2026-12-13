@@ -3,6 +3,7 @@
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "locale": "ja",
   "messages": {
+    "goals.split.progress-hint": "選択した手順の完了を、関連する目標の進捗として記録します。",
     "goals.goal.artifact": "目標",
     "goals.goal.artifact.pin.title": "目標の現在の版を固定",
     "goals.goal.artifact.pin.description": "元の内容を編集できる状態で、今の版を保存します。",

@@ -3,6 +3,7 @@
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "locale": "zh",
   "messages": {
+    "goals.split.progress-hint": "把选中这一步的完成情况记到所属目标。",
     "goals.goal.artifact": "目标",
     "goals.goal.artifact.pin.title": "固定目标的当前版本",
     "goals.goal.artifact.pin.description": "保存此刻的内容，原件仍可编辑。",

@@ -92,9 +92,16 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID);
     const comments = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID, commentsOwner);
     const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PLUGIN_ID, openItem: document.id })}`;
+<<<<<<< HEAD
     const openComments = async () => {
       await page.command("Page.navigate", { url: pagesUrl });
       await documentFrame.waitFor("document.querySelector('[data-pages-title]')?.value === 'Shared page'");
+=======
+    const openComments = async (title = "Shared page") => {
+      const { errorText } = await page.command<{ errorText?: string }>("Page.navigate", { url: pagesUrl });
+      assert.equal(errorText, undefined, "a cancelled reload would still show the original drafts");
+      await documentFrame.waitFor(`document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(title)}`);
+>>>>>>> 8897b2bf4f (test(team): answer the leave prompt T7 itself causes, so the reload cannot hang)
       await page.wait(`document.querySelector('[data-side-tab="${commentsTab}"]:not([hidden])')`);
       assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
       await comments.waitFor("document.querySelector('[data-comment-form]:not([hidden]) textarea:not([disabled])')").catch(async error => {
@@ -118,7 +125,19 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       assert.ok(Date.now() < deadline, "the side view stored its active thread and typed drafts in the team Home");
       await new Promise(resolve => setTimeout(resolve, 25));
     }
+<<<<<<< HEAD
     await openComments();
+=======
+    // The room withholds acknowledgements, so Pages can ask to leave even with drafts stored locally.
+    await page.command("Page.enable");
+    t.after(browser.on("Page.javascriptDialogOpening", (dialog, session) => {
+      if (session !== page.sessionId || dialog.type !== "beforeunload") return;
+      void page.command("Page.handleJavaScriptDialog", { accept: true }).catch(error => t.diagnostic(String(error)));
+    }));
+    await openComments("Shared page"+ownTitle);
+    await documentFrame.waitFor(`document.querySelector('[data-pages-title]').value === ${JSON.stringify("Shared page"+ownTitle)}
+      && document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);
+>>>>>>> 8897b2bf4f (test(team): answer the leave prompt T7 itself causes, so the reload cannot hang)
     await comments.waitFor(`document.querySelector('[data-comment-draft]').value === ${JSON.stringify(comment)}`);
     await comments.click('[data-comment-mode="notes"]');
     await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote + note)}`);

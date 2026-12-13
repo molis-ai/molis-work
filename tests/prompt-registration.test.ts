@@ -501,7 +501,6 @@ const PENDING_PLUGIN_DATA: Readonly<Record<string, string>> = {
   "plugins/native/ppt/src/actions.ts · result · ppt.draft-outline": "127-2b(ppt)",
   "plugins/native/todo/src/organize-actions.ts · reply · data": "127-2b(todo)",
   "plugins/native/todo/src/organize-model.ts · organizePrompt · data": "127-2b(todo)",
-  "plugins/native/workflows/src/model.ts · aiHandoffPrompt · workflows.ai-handoff": "127-2b(workflows)",
 };
 
 test("plugin calls send fixed text by declaration and evidence by the materials field", () => {
@@ -560,7 +559,6 @@ const PENDING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/coding/src/routes-timeline.ts · ROUTES · text": "127-2b(coding)",
   "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
   "plugins/native/inbox/src/pages.ts · createInboxPagesHandlers · instructions": "127-2b(pages) after 91-0c",
-  "plugins/native/workflows/src/browser/click.ts · chain · instructions": "127-2b(workflows)",
 };
 
 test("Host, modules and plugins carry no undeclared text at indirect instruction entry points", () => {

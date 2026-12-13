@@ -434,7 +434,7 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
   return {
     prompt_id: "workflows.ai-handoff",
-    data: JSON.stringify({ from, to, ...(usesBriefPreset(link) ? { preset: BRIEF_PRESET } : { instructions: link.instructions }) }),
+    data: JSON.stringify({ from, to, ...(usesBriefPreset(link) ? { preset: link.preset } : { instructions: link.instructions }) }),
     materials: {
       title: input.title,
       ...(input.source ? { source: input.source } : {}),

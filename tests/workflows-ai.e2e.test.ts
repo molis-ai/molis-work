@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -72,7 +73,20 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     await click('[data-wf-vchain] [data-wf-step="0"]');
     await waitFor("document.querySelector('.wf-record[open] .wf-payload pre')");
     assert.equal(await evaluate("document.querySelector('.wf-record .wf-payload pre').innerText"), result.body);
-    assert.equal(await evaluate("document.querySelector('.wf-record .wf-rule').innerText"), instructions);
+    for (const theme of ["light", "dark"]) {
+      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme },
+        { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+      await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      const rule = "document.querySelector('.wf-record .wf-rule')";
+      assert.equal(await evaluate(rule + ".innerText"), instructions);
+      assert.ok(await evaluate(rule + ".scrollWidth <= " + rule + ".clientWidth"), `${locale} ${theme}: original instructions wrap`);
+      if (process.env.BL_SCREENSHOT_DIR && operation !== "restore") {
+        await evaluate(rule + ".scrollIntoView({block:'center'})");
+        await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/workflow-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
     const saved = (await web.get<{ instance: WorkflowInstance }>(path + "/instances/" + instance.instance_id)).instance;
     assert.equal(saved.status, "done");
     assert.equal(saved.steps[0]!.handoff?.actor, "ai");

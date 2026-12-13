@@ -49,7 +49,7 @@ const plugins = [
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions',
   'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/risks',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/briefs',
-  // The fixed versions the platform keeps for each plugin that publishes results from its own partition library (batch 111-1).
+  // The fixed versions the platform keeps for each plugin that publishes results from its own partition library (batches 111-1, 111-2).
   '94020ba8-1177-4976-a21a-f2ee58b702e2/@fixed_versions',
   '04e96c4f-993a-405f-8b01-d65d1b47ef51/@fixed_versions',
   '320281a5-951e-4d88-8059-982a0578e75e/@fixed_versions',

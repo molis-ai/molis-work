@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -182,7 +183,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(() => adapter.close());
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const coding = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...coding, directory, title: "Parent" });
   const handle = await host.start("prologue", { ...coding, session, directory, role_id: "coordinator", task: "Delegate one question." },

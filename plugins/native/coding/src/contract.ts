@@ -25,7 +25,7 @@ export const codingResultDocument: ActionDefinition<InferActionInput<typeof docu
   capability_id: "coding.results.document", operation: "query",
   action: {
     title: "读取 Coding 固定成果的正文", title_text: { key: "coding.action.results-document.title" },
-    description: "把本项目一份固定的 Coding 执行报告或固定变更转成可复制的 Markdown 正文；已归档、不属于本项目或不是 Coding 固定成果的拒绝；只读", description_text: { key: "coding.action.results-document.description" },
+    description: "Read a fixed Coding report or changeset in this project as Markdown. Archived results and results from other owners or projects are unavailable.", description_text: { key: "coding.action.results-document.description" },
     kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: ["artifact:read"], subject_kinds: [],
     input_type: ARTIFACT_DOCUMENT_INPUT_TYPE, output_type: ARTIFACT_DOCUMENT_OUTPUT_TYPE,
     input_schema: documentInput,

@@ -95,7 +95,7 @@ export function editorTurns(c: WritingContext) {
   }
   async function save(w: Workshop): Promise<void> {
     if (w.saving || w.asking) return;
-    w.errors = check(w.fields, c.limits);
+    w.errors = check(w.fields);
     if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
     w.saving = true; w.saveFailure = undefined; draw();
     try {

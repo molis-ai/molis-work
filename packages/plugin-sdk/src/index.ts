@@ -24,7 +24,6 @@ export { inspectDeclarationsOnly } from "./declarations-only.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
 export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
-export { skillTranslationPath } from "./skill-declarations.js";
 /** The one refusal of a declaration or package check (`plugin.declaration_invalid`): outside paths quoted and cut short, at most 30 problems listed. */
 export { refuseDeclarations } from "./declaration-problems.js";
 export { inspectCharacterTemplateAdoption, inspectRoleTemplate, type RoleTemplateInspectionOptions } from "./role-template.js";
@@ -32,7 +31,7 @@ export { inspectBlueprint, inspectBlueprintLocales } from "./blueprints.js";
 export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings-declaration.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
-export { skillDeclarationFromFrontmatter, type SkillFrontmatterOptions } from "./skill-frontmatter.js";
+export { skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-frontmatter.js";
 export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./skill-folder.js";
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
@@ -123,7 +122,7 @@ export type {
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
-  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelSchemaOutput,
+  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 /** What a plugin tells a model: its Manifest's `prompts`, and what `context.services.model` is handed for one of them. */
 export { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -321,7 +320,6 @@ export type { SyncTrackedTable, SyncKeyPart, PluginSyncCollectionDefinition, Plu
 export { syncAggregateDeclaration, parseSyncTracking, parseSyncAggregates } from './sync-schema.js';
 export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './sync-sections.js';
 
-export { readLocalizedMarkdown } from "./localized-markdown.js";
 export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./attention-entries.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";

@@ -38,6 +38,7 @@ export interface PluginUiClient {
  * caller's permissions do not reach is refused (docs/system/SECURITY-INVARIANTS.md S-43).
  */
 export interface PluginActionDirectory {
+  /** User entry points receive localized display titles and descriptions. The model directory uses the declared semantics. */
   discover(): Promise<readonly import("./actions.js").ActionView[]>;
   /** The one view of `reference` that `discover` would show, read without the whole directory. */
   discoverOne(reference: import("./actions.js").ActionReference): Promise<import("./actions.js").ActionView | undefined>;

@@ -5,7 +5,7 @@ import { scopedDeskContext } from "./computer-round.js";
 import { computerWindowTarget, expectedComputerWindow, NO_APP_SCOPE, sameComputerWindow, type ComputerWindowTarget } from "./computer-target.js";
 import type { ComputerActivity } from "@molis-ai/molis-work-contracts/services/computer";
 import { defaultSelfPids, isSelfProcess, tierOf, type AppTierVerdict } from "./app-tiers.js";
-import { isUnnamedContainer, modelImageReason, nodeIsClickable, pointerFromNode, roleName } from "./computer-act.js";
+import { isUnnamedContainer, modelImageReason, nodeIsClickable, pointerFromNode, secureField } from "./computer-act.js";
 import { isDesktopRiskWithdrawalError, preAssessDesktopAction, type DesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { isHelperFailure, isRefused, refused } from "./computer-errors.js";
 import { injectDesktopAction } from "./computer-inject.js";
@@ -35,7 +35,7 @@ export interface AppState {
 export interface Target { readonly bundle_id: string; readonly name: string; readonly pid: number; readonly verdict: AppTierVerdict }
 type Tree = { window: { title: string; frame: [number, number, number, number] }; nodes: TreeNode[]; truncated: boolean; menus: string[] };
 const windowChanged = (error: unknown) => isHelperFailure(error) && error.code === "window.changed";
-const noViewReceipt = () => ({ tree: "操作已完成，请重新观察窗口。" });
+const noViewReceipt = () => ({ tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
 
 /** A refusal is written on the round's record before it leaves the driver, so the words survive Prologue's refusal code. */
 function rememberRefusal(ctx: DeskContext, app: { bundle_id: string; name: string } | null, error: Error): never {
@@ -46,42 +46,32 @@ function rememberRefusal(ctx: DeskContext, app: { bundle_id: string; name: strin
 /** The target app's accessibility tree, as window-relative text for the model. `cut` is the node cap or the text cap, not the window title. */
 function renderTree(state: AppState, tree: Tree): { text: string; cut: boolean } {
   const [ox, oy, width, height] = tree.window.frame;
-  const lines: string[] = [
-    `应用：${state.name}（${state.bundle_id}）`,
-    `窗口：「${tree.window.title || "无标题"}」，${width}×${height}。坐标以这个窗口的左上角为原点，单位是点；点击、滚动、拖动、悬停都用这里的坐标。`,
-    ...(tree.menus.length ? [`菜单栏：${tree.menus.join("、")}（用 surface-act 的 menu 动作按菜单路径选，例如 ["${tree.menus[1] ?? tree.menus[0]}", "…"]）`] : []),
-    "",
-    "窗口里的元素（@ 后是点击用的中心坐标；pointer 的 node 可以填 [n]，也可以写「名称」「角色:名称」，或「~名称里的一段字」）：",
-  ];
+  const lines = [JSON.stringify({ source: "desktop", app: state.name, bundle_id: state.bundle_id,
+    window: { title: tree.window.title, width, height }, menus: tree.menus, selectors: ["[n]", "name", "AXRole:name", "~substring"] })];
   let used = lines.join("\n").length;
   let cut = tree.truncated;
   for (const [offset, node] of tree.nodes.entries()) {
     if (isUnnamedContainer(node)) continue;
-    const role = roleName(node);
-    const states = [node.disabled ? "不可用" : "", node.focused ? "有焦点" : "", node.selected ? "已选中" : "", node.expanded ? "已展开" : ""].filter(Boolean);
-    const value = node.secure ? (node.filled ? "（已填写，已隐藏）" : "") : node.value && node.value !== node.name ? ` 值=${node.value.replace(/\s+/gu, " ").slice(0, 300)}` : "";
+    const states = [node.disabled && "disabled", node.focused && "focused", node.selected && "selected", node.expanded && "expanded"].filter(Boolean);
+    const value = secureField(node) ? (node.filled ? " [redacted]" : "") : node.value && node.value !== node.name ? ` value=${JSON.stringify(node.value)}` : "";
     const at = node.frame && node.frame[2] > 0 && node.frame[3] > 0
       ? ` @(${Math.round(node.frame[0] - ox + node.frame[2] / 2)},${Math.round(node.frame[1] - oy + node.frame[3] / 2)})` : "";
-    const name = node.name ? `「${node.name.replace(/\s+/gu, " ")}」` : node.role === "AXStaticText" ? "" : "「无名称」";
-    const line = `${"  ".repeat(Math.min(node.depth, 6))}[${offset + 1}] ${role}${name}${value}${states.length ? ` （${states.join("、")}）` : ""}${at}`;
-    if (used + line.length > TREE_TEXT_BUDGET) { lines.push("（元素较多，后面的没有列出；可以滚动后再观察，或者看截图）"); cut = true; break; }
+    const name = node.name ? ` ${JSON.stringify(node.name)}` : "";
+    const role = node.subrole ? `${node.role}/${node.subrole}` : node.role;
+    const line = `${"  ".repeat(Math.min(node.depth, 6))}[${offset + 1}] ${role}${name}${value}${states.length ? ` (${states.join(", ")})` : ""}${at}`;
+    if (used + line.length > TREE_TEXT_BUDGET) { cut = true; break; }
     lines.push(line);
     used += line.length + 1;
   }
-  if (tree.truncated) lines.push("（元素较多，只列出前 600 个）");
-  if (tree.nodes.some(node => node.secure)) lines.push("", "密码类输入框的内容不显示，助理也不替用户输入；需要登录时请用户自己完成。");
+  if (cut) lines.push(JSON.stringify({ truncated: true }));
   return { text: lines.join("\n"), cut };
 }
 
 /** The running apps and their tier, when no app is targeted yet. */
 function renderApps(apps: readonly { bundle_id: string; name: string }[], forbidden: readonly string[]): string {
-  const lines = apps.map(app => {
-    const verdict = tierOf(app, forbidden);
-    const tier = verdict.tier === "forbidden" ? "禁区，不能查看或操作" : "可以操作，每一步先问用户";
-    return `- ${app.name}（${app.bundle_id}）：${tier}`;
-  });
-  return ["还没有选定要操作的应用。正在运行的应用：", ...lines, "",
-    "要操作某个应用：用 surface-act 的 app 动作（app 填上面括号里的标识，也可以填没在运行、但装在这台电脑上的应用标识），用户确认后会打开或切到它；再用 surface-observe 看它的窗口。"].join("\n");
+  return JSON.stringify({ source: "desktop", selected: null, applications: apps.map(app => ({
+    name: app.name, bundle_id: app.bundle_id, tier: tierOf(app, forbidden).tier,
+  })) });
 }
 
 /** What the desk shares with its driver: the helper, the settings, the lease's target, and recording the live view. */
@@ -329,7 +319,7 @@ export class ComputerDriver {
     const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600, self_pids: this.selfPids() });
     const rendered = renderTree(state, tree);
     const base = rendered.text;
-    const sparse = !tree.nodes.some(node => node.secure)
+    const sparse = !tree.nodes.some(secureField)
       && (tree.truncated || rendered.cut || tree.nodes.filter(nodeIsClickable).length < 3);
     const text = base + await windowMenuHint(this.ctx.helper, target.pid, tree.menus, (state.windows ?? []).map(one => one.title))
       + await ocrText(this.ctx.helper, target.pid, state.window.frame, sparse);

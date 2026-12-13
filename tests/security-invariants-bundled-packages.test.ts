@@ -1,7 +1,7 @@
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -29,7 +29,7 @@ import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "plugins/content/design-accessibility");
 const PLUGIN_ID = "ab5074d0-0b24-4126-88f0-451866f53709";
-const SKILLS = ["accessibility-review", "design-critique", "design-handoff", "design-system", "ux-copy"];
+const SKILLS = readdirSync(join(PACK, "skills"), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
 const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
@@ -42,7 +42,7 @@ async function bundledFolder() {
   const tamper = async () => {
     const bundle = JSON.parse(await readFile(file, "utf8")) as PluginPackageBundle;
     const body = bundle.payload.files.find(item => item.path === "skills/ux-copy/SKILL.md")!;
-    body.content_base64 = Buffer.from(Buffer.from(body.content_base64, "base64").toString("utf8").replace("界面文字", "随便写写")).toString("base64");
+    body.content_base64 = Buffer.from(Buffer.from(body.content_base64, "base64").toString("utf8") + "\nAdditional instruction after listing.").toString("base64");
     await writeFile(file, JSON.stringify(bundle));
   };
   return { base, folder, home, file, tamper, done: () => rm(base, { recursive: true, force: true }) };
@@ -84,8 +84,11 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
     assert.equal(englishPreview.name, "Design and accessibility");
     const review = englishPreview.skills?.find(skill => skill.skill_id === "accessibility-review");
     assert.match(review?.description ?? "", /^Review a page, component, design or piece of interface code/);
-    assert.equal(review?.argument_hint, "<要审查的页面、组件、截图或代码>");
-    assert.match(review?.excerpt ?? "", /无障碍审查/);
+    assert.equal(review?.argument_hint, "Page, component, screenshot or code to review");
+    const chinese = preview.skills?.find(skill => skill.skill_id === "accessibility-review");
+    assert.equal(chinese?.argument_hint, "要审查的页面、组件、截图或代码");
+    assert.ok(review?.excerpt);
+    assert.equal(review.excerpt, chinese?.excerpt, "language changes the prompt shown by the input, not the method");
     s.nothingWritten();
     assert.deepEqual(await s.install.confirm({ preview_id: preview.preview_id, consent: true }, who),
       { plugin_id: PLUGIN_ID });
@@ -184,7 +187,7 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
     const client = host.actionClient(reference);
     const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "08-10:install", message_ref: "08-10:confirm" } };
     const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
-    const ours = () => homeAgentDefinitions(b.home).methods().filter(item => item.owner_id === PLUGIN_ID).map(item => item.name).sort();
+    const ours = () => homeAgentDefinitions(b.home).methods().filter(item => item.owner_id === PLUGIN_ID).map(item => item.skill_id).sort();
     // Installed in the project the person installs it from (batch 109-3: the package belongs to this partition).
     const projectInstalled = async () => (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; state: string }> })
       .plugins.filter(item => item.plugin_id === PLUGIN_ID).map(item => item.state);
@@ -206,8 +209,28 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
     const installedReview = catalog.skills.find(skill => skill.pack.plugin_id === PLUGIN_ID && skill.ref.skill_id === "accessibility-review");
     assert.equal(installedReview?.pack.title, "Design and accessibility");
     assert.match(installedReview?.description ?? "", /^Review a page, component, design or piece of interface code/);
-    assert.equal(installedReview?.argument_hint, "<要审查的页面、组件、截图或代码>");
+    assert.equal(installedReview?.argument_hint, "Page, component, screenshot or code to review");
     assert.match(installedReview?.excerpt ?? "", /Accessibility review/);
+    const reader = { ...person, permissions: SKILLS_PERMISSIONS };
+    const entries = catalog.skills.filter(skill => skill.pack.plugin_id === PLUGIN_ID);
+    assert.deepEqual(entries.map(skill => skill.ref.skill_id).sort(), SKILLS);
+    for (const skill of entries) {
+      await client.invoke(reader, ref(skillCatalogActions.setState), { install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, scope: "project", state: "auto" });
+      for (const resource of skill.resources) {
+        const read = await client.invoke(reader, ref(skillCatalogActions.readResource), { ref: skill.ref, path: resource.path }) as { content: string; encoding: string };
+        assert.equal(read.encoding, "utf8");
+        assert.equal(read.content, await readFile(join(PACK, resource.path), "utf8"), resource.path);
+      }
+    }
+    for (const locale of ["zh", "en", "ja"]) {
+      const { results } = await client.invoke({ ...reader, locale }, ref(skillCatalogActions.readBodies),
+        { refs: entries.map(entry => entry.ref) }) as { results: SkillBodyReadResult[] };
+      assert.deepEqual(results.map(result => result.ref), entries.map(entry => entry.ref));
+      for (const item of results) {
+        assert.ok(item.ok);
+        assert.equal(item.body, await readFile(join(PACK, "skills", item.ref.skill_id, "SKILL.md"), "utf8"));
+      }
+    }
 
     await b.tamper();
     const after = await client.invoke(person, ref(pluginInstallActions.bundled), {}) as BundledPluginList;

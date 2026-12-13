@@ -55,7 +55,14 @@ function declare(prompt_id: string, reply_language: PromptReplyLanguage, recipeK
 }
 
 /** What each recipe that asks a model tells it, as Shelf's Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+export const SHELF_PREAMBLE = "shelf.preamble";
+export const SHELF_COMBINE = "shelf.combine";
+
 export const shelfPrompts: readonly PromptDeclaration[] = [
+  { prompt_id: SHELF_PREAMBLE, kind: "instruction", class: "internal", reply_language: "none",
+    title: { literal: "Shelf source handling" }, purpose: { literal: "Keep the source intact and return only the deliverable." } },
+  { prompt_id: SHELF_COMBINE, kind: "instruction", class: "internal", reply_language: "none",
+    title: { literal: "Combine materials" }, purpose: { literal: "Combine sources at the requested length without losing attribution." } },
   ...SHELF_RECIPES.filter(recipe => recipe.requires_agent).flatMap(recipe => recipe.choices.map(choice => {
     const id = shelfPromptId(recipe.recipe as Exclude<ShelfRecipeId, "extract_text">, choice.id);
     return declare(id, KEEPING_RECIPES.has(recipe.recipe) || KEEPS_LANGUAGE.has(id) ? "none" : "follow", RECIPE_TITLES[recipe.recipe]);

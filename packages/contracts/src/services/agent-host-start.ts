@@ -1,10 +1,11 @@
+import type { MaterialNotices } from "../platform/model-prompts.js";
 import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
-import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
+import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -102,7 +103,7 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
-export type AgentTextMaterial = {
+export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
   /** Verbatim text the model may read. Frozen before the Run starts. */
@@ -111,16 +112,19 @@ export type AgentTextMaterial = {
   read_by_range?: true;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
-   * Host resolves the effective prompt (user override or localized default) at run start, prepends it whole ahead of `text`
-   * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
+   * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
+   * (the material keeps its own `title`), and records a use only on dispatch with that instruction. A reference
+   * alone does not count. Prompt and text are never cut:
    * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
-   * `<title> (<n>/<count>)`, split only between whole characters.
+   * `<title> (<n>/<count>)`, split only between whole characters. A requested range read, a generated label
+   * beyond the title or id limit or a collision with a supplied id keeps the original id and title and uses
+   * the round text reader. A workspace without that reader cannot accept this delivery.
    */
   instruction_prompt_id?: string;
 } & AgentMaterialSource & AgentMaterialOrigin;
 
 /** Whole, run-local data available through a material read, outside the initial prompt. */
-export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text"> & { delivery: "on-demand" };
+export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text" | "material_notice_offsets"> & { delivery: "on-demand" };
 
 /** The runtime's UTF-8 resource allocation limits for one item and one batch. */
 export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;
@@ -147,7 +151,7 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
   ? { title: material.title, version_uuid: material.source_version_uuid }
   : { title: material.title, material_id: material.material_id });
 
-/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+/** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
   if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS
@@ -173,7 +177,7 @@ function checkTextMaterial(material: AgentTextMaterial): void {
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
   if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
-  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
+  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, layout: ["title", "\n\n", "text"] });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
   if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
@@ -348,7 +352,7 @@ interface AgentFrozenStartFields {
    * Plugin role, or project. Without it the list is a flat set of ids that
    * nobody can attribute, which is the state this used to be in.
    */
-  prompts: Array<{ prompt_id: string; hash: string; layer: AgentPromptLayer;
+  prompts: Array<{ prompt_id: string; owner_id?: string; hash: string; layer: AgentPromptLayer;
     /** Present when the run used the person's edit of this prompt (its revision) instead of the default. */
     user_revision?: number }>;
   skills: AgentFrozenSkill[];
@@ -401,7 +405,7 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  */
 export interface AgentFrozenSubagentRole {
   role_id: string; name: string; execution: AgentRoleExecution;
-  prompts: AgentPromptText[]; host_tools: string[];
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 
 /** A writing child's own directory: one of the Host's worktrees of the output, named by its `worktree_id` (never a directory of the project). */
@@ -446,7 +450,8 @@ export interface AgentDeliveryReport {
 
 /** A delegated work with requirements records its delivery through this, on its own object and as itself; the Host names the object and the round. */
 export interface AgentDelivery {
-  report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<AgentDelegatedAcceptance & { note: string }>;
+  /** Authoritative standing and number of checks actually recorded. The tool owns the model-facing explanation. */
+  report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<readonly [standing: AgentDelegatedAcceptance, recorded: number]>;
 }
 
 export interface AgentDelegatedWork {
@@ -565,7 +570,8 @@ export interface AgentActionClient {
    */
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
-    memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl): Promise<unknown>;
+    memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl,
+    holdRead?: ActionSkillRound["hold_read"]): Promise<unknown>;
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
@@ -573,6 +579,8 @@ export interface AgentActionClient {
    * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
    */
   budgetSkills?(autoChars: number): void;
+  /** Host-verified selections delivered by a supplement, only in the round that actually took it. */
+  includeSkills?(named: readonly SkillSelection[], categories: readonly string[]): void;
 }
 
 export interface AgentFrozenRole {
@@ -613,8 +621,11 @@ export interface AgentFrozenRole {
   host_tools: string[];
 }
 
-interface AgentStartInputFields {
-  /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */
+interface AgentStartInputFields extends MaterialNotices {
+  /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
+  reask?: true;
+  /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
+   * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };
   /** Host-proven original text before assembly. Mutually exclusive with continued_from; person requires Host authority. */
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;

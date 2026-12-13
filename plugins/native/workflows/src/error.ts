@@ -18,7 +18,7 @@ export const workflowsErrors = defineErrorCodes("workflows", {
   missing: "invalid",
   /** An earlier action step's outcome is not known; the person looks at the other plugin before continuing. */
   uncertain: "invalid",
-  /** More than one provider or capability version fits a station, and the choice has to be made explicitly. */
+  /** More than one provider or action fits a station, and the choice has to be made explicitly. */
   ambiguous: "invalid",
   /** A content capability answered with another station's reference. */
   invalid_result: "invalid",

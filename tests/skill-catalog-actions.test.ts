@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { PLUGIN_INSTALL_WRITE } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import {
@@ -227,11 +227,15 @@ test("SKC-08: a reference not read is answered with its reason, item by item, ne
     const { service } = serving(() => ({ results: [{ ref, ok: false, reason }] }));
     await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] });
   }
+  const body = "x".repeat(65_000) + "尾页";
+  const success = { results: [{ ref, ok: true, name: "会议纪要", body }] };
+  const long = serving(() => success);
+  assert.deepEqual(await long.service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] }), success);
+  assert.equal(long.settled.at(-1)?.output_mismatch?.length ?? 0, 0);
   const answers: ReadonlyArray<readonly [string, unknown]> = [
     ["a refusal with a body", { results: [{ ref, ok: false, reason: "not_current", body: "# 另一个版本" }] }],
     ["a refusal with an unknown reason", { results: [{ ref, ok: false, reason: "moved" }] }],
     ["a body without its reference", { results: [{ ok: true, name: "会议纪要", body: "# 正文" }] }],
-    ["a body over the limit", { results: [{ ref, ok: true, name: "会议纪要", body: "x".repeat(MAX_SKILL_BODY_CHARS + 1) }] }],
   ];
   for (const [what, answer] of answers) {
     const { service, settled } = serving(() => answer);

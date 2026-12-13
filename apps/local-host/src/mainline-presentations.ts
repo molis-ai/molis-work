@@ -6,7 +6,7 @@ import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallationsFor } from "./scope-installations.js";
-import { resolveActionLibraryWords } from "./web-capabilities.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 
 /** Both item surfaces render the same installations that can declare an item source in mainlineHost. */
 export async function mainlinePresentations(

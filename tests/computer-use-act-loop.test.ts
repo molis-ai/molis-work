@@ -1,3 +1,4 @@
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -120,8 +121,8 @@ test("the model is offered a target-window picture only when the tree is not eno
   assert.equal(words.some(call => call.op === "input.text"), false);
   assert.equal(words.filter(call => call.op === "input.pointer").length, 1);
 
-  assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ password_fields: 1, masked: 0 }) })), { tree: "操作已完成，请重新观察窗口。" });
-  assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ included_pids: [4, 8] }) })), { tree: "操作已完成，请重新观察窗口。" });
+  assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ password_fields: 1, masked: 0 }) })), { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
+  assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ included_pids: [4, 8] }) })), { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ password_fields: 1, masked: 0 }) })).surface(), "screenshot", TEST_CONTEXT), /密码/);
   await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ included_pids: [4, 8] }) })).surface(), "screenshot", TEST_CONTEXT), /别的应用/);
 });
@@ -163,7 +164,7 @@ test("CU-G11: a node can be named by name, role and name, or a part of its name;
   await acted(desk({ nodes, calls }), click("保存"));
   assert.deepEqual(calls.find(call => call.op === "input.pointer")?.payload?.point, [30, 20]);
   calls.length = 0;
-  await acted(desk({ nodes, calls }), click("按钮:另存"));
+  await acted(desk({ nodes, calls }), click("AXButton:另存"));
   assert.deepEqual(calls.find(call => call.op === "input.pointer")?.payload?.point, [80, 20]);
   calls.length = 0;
   await acted(desk({ nodes, calls }), click("~另"));
@@ -178,8 +179,34 @@ test("CU-G11: a node can be named by name, role and name, or a part of its name;
   await assert.rejects(() => acted(desk({ nodes }), click("/[/")), /重新观察/);
 });
 
-test("F-host-subsystems-w2-06 AXSecureTextField role without subrole is labeled as 密码框", async () => {
-  const secretField: Node = { role: "AXSecureTextField", name: "主密码", depth: 0, frame: [10, 10, 40, 20] };
+test("F-host-subsystems-w2-06 AXSecureTextField role without a subrole is protected and keeps its AX identity", async () => {
+  const secretField: Node & { value: string } = { role: "AXSecureTextField", value: "private-value", name: "主密码", depth: 0, frame: [10, 10, 40, 20] };
   const receipt = await acted(desk({ nodes: [secretField] }));
-  assert.match(receipt.tree, /密码框/);
+  assert.ok(receipt.tree.includes(`AXSecureTextField "主密码"`));
+  assert.ok(!receipt.tree.includes("private-value"));
+});
+
+test("desktop observation and execution share exact AX roles across UI languages, without translating control labels", async () => {
+  const name = "保存  Save:保存する";
+  const nodes: Node[] = [
+    { role: "AXButton", name, depth: 0, frame: [10, 10, 40, 20] },
+    { role: "AXMenuItem", name, depth: 0, frame: [60, 10, 40, 20] },
+  ];
+  const observed = new Set<string>();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const calls: Call[] = [];
+    const receipt = await runWithLocale(locale, () => acted(desk({ nodes, calls }), click(`AXMenuItem:${name}`)));
+    observed.add(receipt.tree);
+    assert.ok(receipt.tree.includes(`AXMenuItem "${name}"`) && receipt.tree.includes(`AXButton "${name}"`));
+    assert.deepEqual(calls.find(call => call.op === "input.pointer")?.payload?.point, [80, 20]);
+    for (const selector of [`按钮:${name}`, `Button:${name}`, `ボタン:${name}`, "AXButton:保存", "AXMenuItem:保存 Save:保存する"]) {
+      const refused: Call[] = [];
+      await assert.rejects(acted(desk({ nodes, calls: refused }), click(selector)), /重新观察/);
+      assert.ok(!refused.some(call => call.op === "input.pointer"));
+    }
+    const ambiguous: Call[] = [];
+    await assert.rejects(acted(desk({ nodes: [...nodes, nodes[0]!], calls: ambiguous }), click(`AXButton:${name}`)), /2 个/);
+    assert.ok(!ambiguous.some(call => call.op === "input.pointer"));
+  }
+  assert.equal(observed.size, 1);
 });

@@ -52,7 +52,7 @@ export * from "./schema-fit.js";
 export * from "./work-executors.js";
 export * from "./plugin-role-protocols.js";
 
-export type { ActionSchema } from "./action-schema.js";
+export { actionSchemaForModel, type ActionSchema } from "./action-schema.js";
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -303,6 +303,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
 /** Guidance for an authorized agent tool and the original input fields its owner asks the person to review. */
 export interface AgentActionScenario {
   readonly id: string;
+  /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
@@ -318,6 +319,7 @@ export interface ActionMetadata {
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
   readonly title_text?: TextRef;
+  /** Stable action semantics for callers, including models. UI translations must only change the display fields. */
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
@@ -554,6 +556,12 @@ export interface ActionView extends ActionReference {
   readonly action: ActionMetadata;
   readonly provider: ActionProvider;
   readonly availability: ActionAvailability;
+}
+
+/** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.
+ * An outside provider's own explanation remains its data when there is no separate display contract. */
+export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
+  return provider.kind === "system" || blocked.text_key ? blocked.code : blocked.reason;
 }
 
 export interface ActionHandlerBinding {

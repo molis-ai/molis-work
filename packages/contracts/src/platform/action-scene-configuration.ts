@@ -15,9 +15,9 @@ export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targe
 
 /** Canonical callable adapters, derived from the scene's own declaration; no separate capability/grant catalog. */
 export function sceneConfigurationActions(scene: ActionSceneDefinition) {
-  const define = <I, O>(name: string, title: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
+  const define = <I, O>(name: string, title: string, description: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
     capability_id: `scenes.${name}:${scene.scene_id}:${scene.version}`, operation: write ? "command" : "query", action: {
-      title: `${title} · ${scene.title}`, description: `${scene.description}；使用原消费场景的配置与修订号。`,
+      title: `${title} · ${scene.title}`, description,
       kind: write ? "operation" : "query", effect: write ? "local_write" : "read", scope: scene.scope, audiences: ["user", "mcp", "agent", "workflow", "plugin"],
       permissions: [...new Set(permissions)], subject_kinds: [], input_schema, output_schema,
     },
@@ -26,9 +26,9 @@ export function sceneConfigurationActions(scene: ActionSceneDefinition) {
     required: ["binding_id", "judgment"] });
   const result = { type: "object", properties: { ok: { const: true } }, required: ["ok"] };
   return {
-    targets: define<{ judgment?: ActionReference & { provider_id: string } }, { targets: readonly ActionSceneTarget[] }>("targets", "读取使用位置", scene.configuration_permissions ?? [],
+    targets: define<{ judgment?: ActionReference & { provider_id: string } }, { targets: readonly ActionSceneTarget[] }>("targets", "读取使用位置", "Read configuration targets and current revisions from the consumer before changing a rule.", scene.configuration_permissions ?? [],
       inputSchemaFor<{ judgment?: ActionReference & { provider_id: string } }>()({ type: "object", properties: { judgment: pinnedReference } }), ACTION_SCENE_TARGETS_SCHEMA),
-    enable: define<SceneConfigurationInput, { ok: true }>("enable", "启用判断", [...scene.configuration_permissions ?? [], ...scene.permissions], input, result, true),
-    disable: define<SceneConfigurationInput, { ok: true }>("disable", "停用判断", scene.configuration_permissions ?? [], input, result, true),
+    enable: define<SceneConfigurationInput, { ok: true }>("enable", "启用判断", "Enable the selected rule at its current target using the consumer's configuration and revision.", [...scene.configuration_permissions ?? [], ...scene.permissions], input, result, true),
+    disable: define<SceneConfigurationInput, { ok: true }>("disable", "停用判断", "Disable the existing rule at its current target using the consumer's configuration and revision.", scene.configuration_permissions ?? [], input, result, true),
   };
 }

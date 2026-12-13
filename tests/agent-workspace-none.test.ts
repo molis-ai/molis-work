@@ -1,4 +1,4 @@
-import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -28,7 +28,7 @@ function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
     return { run: { ref: { id: ref.run_id }, subscribe(fn) { fn({ type: "text-delta", text: "A grounded finding" }); fn({ type: "completed" }); return () => {}; }, async cancel() {} },
       control: { state: "completed", stop() {}, pause() {}, resume() {}, async steer() { return { steerId: "s", replayed: false }; }, subscribe() { return () => {}; } } };
   }, async shutdown() {} };
-  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter); return { host, adapter }; };
+  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter); return { host, adapter }; };
   return { ...make(), make, starts, stored };
 }
 

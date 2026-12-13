@@ -22,9 +22,9 @@ const define = <O>() => <const S extends ActionSchema>(document: ActionSchema, m
 
 /** `document` is the schema of a Pages document, the same one every Pages action returns. */
 export const definePagesLandingActions = (document: ActionSchema) => ({
-  insert: define<LandingOutput>()(document, "insert", landingInput, "插入到光标处", "pages.attach.insert.verb", "把文字原样插入到打开的文档里光标所在处，没有光标就放在文末；不改动已有的文字", ["cursor", "end"]),
-  replace: define<LandingOutput>()(document, "replace", landingInput, "替换选中的文字", "pages.attach.replace.verb", "用这段文字替换打开的文档里选中的那段文字", ["selection"]),
-  quote: define<LandingOutput>()(document, "quote", quoteInput, "作为引用插入", "pages.attach.quote.verb", "把文字作为引用块插入到打开的文档里光标处或文末，下方写明出处；适合别人的原话", ["cursor", "end"]),
+  insert: define<LandingOutput>()(document, "insert", landingInput, "插入到光标处", "pages.attach.insert.verb", "Insert the text as written at the cursor in the open document or at the end if there is no cursor. Preserve existing text.", ["cursor", "end"]),
+  replace: define<LandingOutput>()(document, "replace", landingInput, "替换选中的文字", "pages.attach.replace.verb", "Replace the selected passage in the open document with this text.", ["selection"]),
+  quote: define<LandingOutput>()(document, "quote", quoteInput, "作为引用插入", "pages.attach.quote.verb", "Insert a quote block at the cursor or at the end of the open document, with attribution below it. Use for someone else's exact words.", ["cursor", "end"]),
 });
 
 export function createPagesLandingHandlers(actions: ReturnType<typeof definePagesLandingActions>, stores: PagesStores): ActionHandlerBinding[] {

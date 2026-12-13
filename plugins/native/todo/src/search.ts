@@ -11,7 +11,7 @@ const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
   capability_id: "todo.composer.pick", operation: "query",
-  action: { title: "选待办", description: "按标题找还没做完的待办，交给输入框作为资料", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
+  action: { title: "选待办", description: "Searches open to-dos by title to attach as context in the composer.", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
@@ -23,8 +23,8 @@ const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, ref
 /** Todo's part in the system search and in object reading (the Assistant's "this todo"). */
 export const todoSearchActions = {
   // Indexed with the partition the library is in (the personal space or a project), so no other partition's index holds them.
-  entries: { ...searchEntries, action: { ...searchEntries.action, search_source: todoSearchSource } },
-  subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
+  entries: { ...searchEntries, action: { ...searchEntries.action, description: "Lists the to-dos here in batches for search indexing. Read-only and doesn’t modify data.", search_source: todoSearchSource } },
+  subject: { ...subjectReader, action: { ...subjectReader.action, description: "Reads a to-do’s current text, version, and links for accurate reference.", execution: { cost: "none" as const } } },
   pick: composerPick,
 };
 

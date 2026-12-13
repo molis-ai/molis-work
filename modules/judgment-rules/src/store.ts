@@ -194,33 +194,33 @@ export class FunctionsStore {
    * Keeps a trial's result on the rule when it was run on the rule as it now is; a trial of a definition changed meanwhile is returned to
    * its caller but not kept (the page shows that the current rule has not been tried).
    */
-  savePreview(id: string, preview: JudgmentRulePreviewRecord): JudgmentRuleRecord {
-    const current = this.require(id);
-    if (preview.config_hash !== current.config_hash) return current;
-    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, preview.config_hash);
+  savePreview(id: string, preview: JudgmentRulePreviewRecord, storedHash: string): JudgmentRuleRecord {
+    // The effective hash in the result can belong to a different installation of this declaration.
+    // Compare and swap against the library row we actually read, never overwrite an intervening edit.
+    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, storedHash);
     return this.require(id);
   }
 
-  addSample(id: string, input: SampleInput): JudgmentRuleRecord {
+  addSample(id: string, input: SampleInput, view: (row: JudgmentRuleRecord) => JudgmentRuleRecord): JudgmentRuleRecord {
     return this.immediate(() => {
-      const current = this.require(id);
+      const current = view(this.require(id));
       const sample: JudgmentRuleSample = {
         id: crypto.randomUUID(),
         label: normalizeSampleLabel(input.label, current.samples.length),
         input: normalizeSampleInput(input.input),
       };
-      return this.writeSamples(current.id, [...current.samples, sample]);
+      return this.writeSamples(current, [...current.samples, sample]);
     });
   }
 
-  removeSample(id: string, sampleId: string): JudgmentRuleRecord {
+  removeSample(id: string, sampleId: string, view: (row: JudgmentRuleRecord) => JudgmentRuleRecord): JudgmentRuleRecord {
     return this.immediate(() => {
-      const current = this.require(id);
+      const current = view(this.require(id));
       const samples = current.samples.filter((item) => item.id !== sampleId);
       if (samples.length === current.samples.length) {
         throw functionsErrors.sample_not_found("样例不存在");
       }
-      return this.writeSamples(current.id, samples);
+      return this.writeSamples(current, samples);
     });
   }
 
@@ -294,10 +294,10 @@ export class FunctionsStore {
     }
   }
 
-  private writeSamples(id: string, samples: readonly JudgmentRuleSample[]): JudgmentRuleRecord {
+  private writeSamples(current: JudgmentRuleRecord, samples: readonly JudgmentRuleSample[]): JudgmentRuleRecord {
     // Inside the caller's IMMEDIATE transaction: a sample edit never moves `updated_at`, which tracks the definition only.
-    this.db.prepare("UPDATE functions SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), id);
-    return this.require(id);
+    this.db.prepare("UPDATE functions SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), current.id);
+    return { ...current, samples };
   }
 }
 

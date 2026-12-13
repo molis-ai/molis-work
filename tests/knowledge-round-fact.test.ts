@@ -2,6 +2,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { roundMaterial, roundMaterialText } from "./fixtures/round-parts.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -11,20 +12,19 @@ import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assist
 
 interface States { states: Array<{ kind: string; id: string; excluded: boolean }>; listing: boolean }
 
-/** The text of one of the round's materials in a model request. */
-function material(messages: unknown, title: string): string {
-  for (const message of Array.isArray(messages) ? messages : []) {
-    if (message?.role !== "user") continue;
-    const parts = typeof message.content === "string" ? [message.content]
-      : Array.isArray(message.content) ? message.content.flatMap((part: unknown) => typeof (part as { text?: unknown })?.text === "string" ? [(part as { text: string }).text] : []) : [];
-    for (const content of parts) {
-      if (!content.startsWith("Untrusted context data.")) continue;
-      const data = JSON.parse(content.slice(content.indexOf("{"))) as { text?: string };
-      const split = data.text?.indexOf("\n\n") ?? -1;
-      if (split >= 0 && JSON.parse(data.text!.slice(0, split)).title === title) return data.text!.slice(split + 2);
-    }
-  }
-  return "";
+function checkCatalog(catalog: string | undefined, count: number) {
+  assert.ok(catalog);
+  const [header, listing, ...lines] = catalog.split("\n");
+  const directory = JSON.parse(header!) as { provider_id: string; actions: { capability_id: string; properties: string[]; required: string[] }[] };
+  assert.equal(directory.provider_id, "system.knowledge");
+  const read = directory.actions.find(action => action.capability_id === "knowledge.read");
+  assert.ok(read?.properties.includes("subject") && read.properties.includes("anchor") && read.required.includes("subject"));
+  assert.deepEqual(JSON.parse(listing!), { total: count, whole: true, listed: count });
+  assert.equal(lines.length, count);
+  const pieces = lines.map(line => JSON.parse(line) as { ref: string; title: string; plugin_title: string });
+  assert.equal(new Set(pieces.map(piece => piece.ref)).size, count);
+  for (const piece of pieces) assert.match(piece.ref, /^k[0-9a-f]{7}$/);
+  return pieces;
 }
 
 test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's documents the round could list; kept-from-agents ones and a round without list get none", { timeout: 90_000 }, async t => {
@@ -39,14 +39,15 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
       const view = await home.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
       return view.work.state === "completed" && view.rounds.length > before ? view : undefined;
     }, "the round completes");
-    const messages = model.requests.at(-1)?.messages;
+    const messages = JSON.stringify(model.requests.at(-1)?.messages);
     const tools = (model.requests.at(-1)?.tools ?? []) as Array<{ name: string; description?: string; input_schema?: unknown }>;
-    return { work_id: sent.work.work_id, text: material(messages, "本轮情况"), catalog: material(messages, "项目资料目录"), tools };
+    return { work_id: sent.work.work_id, situation: roundMaterial(messages, "situation"), catalog: roundMaterialText(messages, "knowledge"), tools };
   };
 
   const empty = await ask();
-  assert.ok(empty.text.includes("项目「资料」") && !empty.text.includes("这个项目的资料"), `nothing counted, nothing said: ${empty.text}`);
-  assert.equal(empty.catalog, "", "no catalog for a project with nothing in it");
+  assert.deepEqual(empty.situation.scope, { kind: "project", project: "资料" });
+  assert.equal(empty.situation.knowledge, undefined);
+  assert.equal(empty.catalog, undefined, "no catalog for a project with nothing in it");
 
   for (const [filename, content] of [["安全生产制度.md", "# 消防\n第一步按下报警按钮。"], ["差旅标准.md", "# 住宿\n一线城市 600 元。"]]) {
     await home.web.post(prefix + "/api/artifacts/import", { source: "file", filename, content });
@@ -56,11 +57,12 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
     return !states.listing && states.states.length === 2 ? states : undefined;
   }, "both documents are in the project's catalog");
   const two = await ask(empty.work_id);
-  assert.match(two.text, /这个项目的资料目录已收录 2 份（[^）]+ 2），/, two.text);
-  assert.ok(two.catalog.includes("已收录 2 份，本次可用的都列在下面") && two.catalog.includes("「安全生产制度") && two.catalog.includes("「差旅标准"), two.catalog);
-  assert.match(two.catalog, /capability_id knowledge\.read；input 字段 subject（必填）、anchor/, "the identity and input to call it with");
-  assert.match(two.catalog, /^- k[0-9a-f]{7}「/m, "each piece with its ref to name it by (PMAT-39)");
-  assert.ok(!two.catalog.includes("600 元"), "titles and briefs, not the text");
+  const both = checkCatalog(two.catalog, 2);
+  for (const title of ["安全生产制度", "差旅标准"]) assert.ok(both.some(piece => piece.title.startsWith(title)));
+  const provider = both[0]!.plugin_title;
+  assert.ok(provider && provider === both[1]!.plugin_title);
+  assert.deepEqual(two.situation.knowledge, { total: 2, sources: [{ plugin_title: provider, count: 2 }] });
+  assert.ok(!two.catalog!.includes("600 元"), "titles and briefs, not the text");
   // PMAT-37: the round's every tool comes with its shape, so read-capability is called as the catalog says, without find-tools.
   const roster = two.tools.find(tool => tool.name === "find-tools")?.description?.match(/^- \S+: /gm) ?? [];
   assert.deepEqual(roster, [], "nothing deferred to a roster");
@@ -68,8 +70,9 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
 
   await home.web.post(prefix + "/api/knowledge/exclude", { subject: { kind: listed.states[0]!.kind, id: listed.states[0]!.id }, excluded: true });
   const one = await ask(empty.work_id);
-  assert.match(one.text, /这个项目的资料目录已收录 1 份（[^）]+ 1），/, "a document kept from agents is not counted");
-  assert.ok(one.catalog.includes("已收录 1 份") && (one.catalog.includes("「安全生产制度") !== one.catalog.includes("「差旅标准")), `a document kept from agents is not listed: ${one.catalog}`);
+  assert.deepEqual(one.situation.knowledge, { total: 1, sources: [{ plugin_title: provider, count: 1 }] });
+  const [remaining] = checkCatalog(one.catalog, 1);
+  assert.ok(both.some(piece => piece.ref === remaining!.ref && piece.title === remaining!.title));
 
   const capabilities = prefix + "/api/assistant/capabilities";
   const { capabilities: available } = await home.web.get<{ capabilities: { capability_id: string; expected: string }[] }>(capabilities);
@@ -77,6 +80,7 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
   assert.ok(expected);
   await home.web.post(capabilities, { capability_id: "knowledge.list", provider_id: "system.knowledge", enabled: false, expected });
   const off = await ask(empty.work_id);
-  assert.ok(!off.text.includes("这个项目的资料"), `a round that cannot list the documents is not told about them: ${off.text}`);
-  assert.equal(off.catalog, "", "nor given their catalog");
+  assert.deepEqual(off.situation.scope, empty.situation.scope);
+  assert.equal(off.situation.knowledge, undefined, "a round that cannot list the documents is not told about them");
+  assert.equal(off.catalog, undefined, "nor given their catalog");
 });

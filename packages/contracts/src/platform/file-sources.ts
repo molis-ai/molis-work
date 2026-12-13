@@ -80,7 +80,7 @@ const metadata = (kinds: readonly FileSourceKind[], title: string, permissions: 
 export function defineFileEntriesAction(capabilityId: string, kinds: readonly FileSourceKind[], title: string, permissions: readonly string[],
   scope: "home" | "project" = "project", audiences: readonly ActionAudience[] = FILE_SOURCE_AUDIENCES): ActionDefinition<FileEntriesInput, FileEntriesPage> {
   return { capability_id: capabilityId, operation: "query", action: { ...metadata(kinds, title, permissions, scope, audiences, "entries"),
-    description: `分页列出${title}里的文件，供侧栏的文件标签展示；不修改数据。`,
+    description: "List a page of files for the sidebar file tab without changing any file.",
     input_type: FILE_ENTRIES_INPUT_TYPE, output_type: FILE_ENTRIES_OUTPUT_TYPE, input_schema: inputSchemaFor<FileEntriesInput>()(FILE_ENTRIES_INPUT_SCHEMA), output_schema: FILE_ENTRIES_OUTPUT_SCHEMA } };
 }
 
@@ -88,7 +88,7 @@ export function defineFileEntriesAction(capabilityId: string, kinds: readonly Fi
 export function defineFileContentAction(capabilityId: string, kinds: readonly FileSourceKind[], title: string, permissions: readonly string[],
   scope: "home" | "project" = "project", audiences: readonly ActionAudience[] = FILE_SOURCE_AUDIENCES): ActionDefinition<FileContentInput, FileContent> {
   return { capability_id: capabilityId, operation: "query", action: { ...metadata(kinds, title, permissions, scope, audiences, "content"),
-    description: `读取${title}里一个文件的内容，供侧栏预览；不修改数据。`,
+    description: "Read one file for sidebar preview without changing it.",
     input_type: FILE_CONTENT_INPUT_TYPE, output_type: FILE_CONTENT_OUTPUT_TYPE, input_schema: inputSchemaFor<FileContentInput>()(FILE_CONTENT_INPUT_SCHEMA), output_schema: FILE_CONTENT_OUTPUT_SCHEMA } };
 }
 

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -54,7 +55,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     { id: "step-1", title: "读取样本", acceptance: "读到 EVIDENCE" }, { id: "step-2", title: "核对结论", acceptance: "记录结果" }, { id: "step-3", title: "整理说明", acceptance: "写出总结" }] };
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Amend" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
@@ -133,7 +134,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const finish = async (ref: any) => { const until = Date.now() + 20_000; for (;;) { const view = await adapter.read(ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) return view; if (Date.now() > until) throw new Error("timeout " + JSON.stringify(view)); await new Promise(resolve => setTimeout(resolve, 10)); } };
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Continue" });
     const request = (extra = {}) => ({ ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material], ...extra });
     const first = await host.start("prologue", request(), authority);
@@ -196,7 +197,7 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
     { id: "step-1", title: "第一步", acceptance: "完成第一步" }, { id: "step-2", title: "第二步", acceptance: "完成第二步" }] };
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "ReconcileCAS" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });

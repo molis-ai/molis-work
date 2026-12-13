@@ -35,7 +35,7 @@ export interface GoalsStageData {
 }
 
 const stageRead = goalAction<GoalsStageData>()("goals.stage.read", "读取目标舞台",
-  "读取当前项目的目标集合及所选目标正文、关系和规则；不启动工作或改变目标", "query",
+  "Reads this project’s goals along with the selected goal’s details, relationships, and policy. Read-only.", "query",
   stageInput,
   object({
     collection: goalsCollectionAction.action.output_schema!,

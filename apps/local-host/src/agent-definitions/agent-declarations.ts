@@ -21,26 +21,6 @@ export const AGENT_DECLARATIONS_HOME_TABLES: HomeTables = {
   schema: AGENT_DECLARATIONS_SCHEMA,
 };
 
-function normalizeBodyByLocale(bodyByLocale?: Readonly<Record<string, string>>): Record<string, string> | undefined {
-  if (!bodyByLocale) {
-    return undefined;
-  }
-  const localized: Record<string, string> = {};
-  for (const [locale, body] of Object.entries(bodyByLocale)) {
-    const tag = locale.trim();
-    if (tag && typeof body === "string" && body.trim()) {
-      localized[tag] = body;
-    }
-  }
-  return Object.keys(localized).length > 0 ? localized : undefined;
-}
-
-function shippedDefault<T extends { body_by_locale?: Readonly<Record<string, string>> }>(declaration: T): Omit<T, "body_by_locale"> & { body_by_locale?: Record<string, string> } {
-  const { body_by_locale, ...rest } = declaration;
-  const localized = normalizeBodyByLocale(body_by_locale);
-  return localized ? { ...rest, body_by_locale: localized } : rest;
-}
-
 export class AgentDeclarations {
   constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
     applySqliteBaseline(db, AGENT_DECLARATIONS_STORE, AGENT_DECLARATIONS_BASELINE);
@@ -52,10 +32,9 @@ export class AgentDeclarations {
 
   /** The installation's declaration for an owner, whole: a new version replaces the earlier one, nothing of it is kept. */
   remember(installId: string, registration: AgentDefinitionRegistration): void {
-    const { prompts, methods, ...owner } = registration;
     this.db.prepare(`INSERT INTO agent_declarations (install_id, owner_id, registration, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (install_id, owner_id) DO UPDATE SET registration = excluded.registration, updated_at = excluded.updated_at`)
-      .run(installId, registration.owner_id, JSON.stringify({ ...owner, prompts, ...(methods ? { methods: methods.map(shippedDefault) } : {}) }), this.now().toISOString());
+      .run(installId, registration.owner_id, JSON.stringify(registration), this.now().toISOString());
   }
 
   /** Whether the installation has a declaration remembered for an owner. */

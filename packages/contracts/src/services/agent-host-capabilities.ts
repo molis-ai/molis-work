@@ -1,3 +1,4 @@
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
@@ -61,11 +62,12 @@ const sessionRef = { type: "object", required: ["session_id", "runtime_id"], pro
 /** A round of a session, and what a session's recovery, checkpoints and command receipts read as (R8 batch 3). */
 const runRef = { type: "object", required: ["run_id", "session_id"], properties: { run_id: entryId, session_id: entryId } } as const;
 const strings = { type: "array", items: { type: "string" } } as const;
+const queuedInputsOutput = { type: "array", items: { type: "object", required: ["input_id", "text", "source"], properties: {
+    input_id: { type: "string" }, text: { type: "string" }, source: { enum: ["person", "host", "peer"] }, key: { type: "string" }, about: { type: "string" },
+    left_by: { type: "object", required: ["run_id", "applied"], properties: { run_id: { type: "string" }, applied: { type: "boolean" } } } } } } as const;
 const recoveryOutput = { type: "object", required: ["session_id", "blockers", "runs"], properties: {
   session_id: { type: "string" }, blockers: strings,
-  inputs: { type: "array", items: { type: "object", required: ["input_id", "text", "source"], properties: {
-    input_id: { type: "string" }, text: { type: "string" }, source: { enum: ["person", "host", "peer"] }, key: { type: "string" }, about: { type: "string" },
-    left_by: { type: "object", required: ["run_id", "applied"], properties: { run_id: { type: "string" }, applied: { type: "boolean" } } } } } },
+  inputs: queuedInputsOutput,
   runs: { type: "array", items: { type: "object", required: ["run_id", "version", "live", "waiting", "can_close", "blockers", "operations"], properties: {
     run_id: { type: "string" }, version: { type: "number" }, live: { type: "boolean" }, waiting: { type: "number" }, can_close: { type: "boolean" }, can_answer: { const: true },
     questions: { type: "array", items: { type: "object", required: ["pending_id", "pending_revision", "kind", "prompt"], properties: {
@@ -137,7 +139,7 @@ const materialSource = { source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properti
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
   role_id: string, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   workspace: { enum: ["required", "none", "business"] }, directory: object, call_id: string,
-  prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
+  prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
   reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
@@ -175,7 +177,7 @@ const sessionViewOutput = { type: "object", required: ["owner", "session", "titl
   workspace: { enum: ["required", "none", "business"] }, checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
-  queued_inputs: list(shape(["input_id", "text", "source"], { input_id: string, text: string, source: { enum: ["person", "host", "peer"] }, key: string, about: string })) } } as const;
+  queued_inputs: queuedInputsOutput } } as const;
 const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },
   document: object, requested_at: { type: "string" } } } as const;
@@ -219,7 +221,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   continued_from: runRef,
   resume_answer: shape(["run_id", "pending_id", "queued_input_id"], { run_id: entryId, pending_id: entryId, queued_input_id: entryId }),
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
-  action_gateway: { type: "boolean" }, character_skill_ids: ids,
+  reask: { const: true }, action_gateway: { type: "boolean" }, character_skill_ids: ids,
   execution_plan: { type: "object", required: ["source", "title", "steps"], properties: { source: artifactInput, title: string,
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
@@ -227,13 +229,13 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, browser: { const: false },
   history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
-  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, role_id: entryId,
+  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
-    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId } },
+    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId } },
     { type: "object", required: ["material_id", "title", "text", "source_version_uuid"],
-      properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
+      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
@@ -576,7 +578,7 @@ export const agentHostCapabilities = {
    */
   checkEvidence: {
     capability_id: "agent.evidence.check", operation: "query",
-    action: { title: "核对本会话的命令回执", description: "调用方自己会话里一轮跑过的几条命令：有没有回执、怎样结束、之后这一轮有没有再改文件。只给事实，不给输出，不会再跑它。", kind: "query", effect: "read",
+    action: { title: "核对本会话的命令回执", description: "Check command receipts in one round of the caller's own session. Report whether each command has a receipt, how it ended, and whether the round made further file changes. Never return command output or run a command again.", kind: "query", effect: "read",
       scope: "project", audiences: ["agent", "workflow"], permissions: [], subject_kinds: [], scheduling: "concurrent",
       input_schema: inputSchemaFor<AgentEvidenceCheckRequest>()({ type: "object", required: ["run_id", "command_call_ids"], properties: {
         run_id: entryId, command_call_ids: { type: "array", maxItems: 8, uniqueItems: true, items: entryId } } }),

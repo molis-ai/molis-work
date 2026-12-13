@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
+import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanPrompt, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -86,10 +87,18 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     await assert.rejects(generate(store, record), /尚未配置/);
     assert.equal(store.generation(record.request_id)?.status, "failed");
     let calls = 0;
-    let finish!: (value: string) => void;
-    const first = generate(store, record, async input => { const prompt = input.data; calls++; assert.match(prompt, /SUMMARY_EXPORT/); return new Promise(resolve => { finish = resolve; }); });
+    const started = Promise.withResolvers<void>(), answer = Promise.withResolvers<string>();
+    const first = generate(store, record, async input => {
+      calls++;
+      assert.equal(input.data, record.instructions);
+      assert.deepEqual(input.materials, { source: "pages.generate-from-materials", title: record.title, inputs: record.inputs });
+      assert.match(promptCallData(input).text, /SUMMARY_EXPORT/);
+      started.resolve();
+      return answer.promise;
+    });
+    await Promise.race([started.promise, first]);
     await assert.rejects(generate(store, record, async () => "duplicated"), /仍在生成/);
-    finish("# 观察\n\n有边界的内容。");
+    answer.resolve("# 观察\n\n有边界的内容。");
     const saved = await first;
     assert.match(JSON.stringify(saved.document.body), /原帖未核验/);
     store.update(saved.document.id, { title: "用户改过的标题" });
@@ -145,7 +154,10 @@ test("Multi-material document retains every source and a project-scoped return l
   try {
     const record = request();
     const multi = { ...record, inputs: [...record.inputs, { ...record.inputs[0]!, entry_id: "entry-2", item_id: "item-2", body: "第二个来源只支持有限推断", url: "https://example.com/second" }] };
-    const result = await generate(store, multi, async input => { const prompt = input.data;
+    const result = await generate(store, multi, async input => {
+      assert.equal(input.data, record.instructions);
+      assert.deepEqual(input.materials, { source: "pages.generate-from-materials", title: record.title, inputs: multi.inputs });
+      const prompt = promptCallData(input).text;
       assert.match(prompt, /第二个来源只支持有限推断/); return "两条材料支持范围不同。[材料 1][材料 2]";
     });
     const body = JSON.stringify(result.document.body);
@@ -284,10 +296,13 @@ test("RAC-2409: the information planner sends feed titles, summaries, source nam
   const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: sourceName, enabled: true }],
     items: [{ item_id: "i1", source_id: "s1", title, summary }],
     attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] }, "project-a", { prompt: request });
-  const shown = feedInformationPlanData(context, request);
+  const call = feedInformationPlanPrompt(context, request);
+  assert.equal(call.data, request);
+  assert.deepEqual(call.materials, { source: "feed.information-plan", ...context });
+  const shown = promptCallData(call).text;
   const fenced = extractFencedMaterials(shown);
   assert.ok(fenced, "feed information plan data fences untrusted Feed/Inbox context");
-  assert.ok(shown.endsWith("\n\n用户请求：" + request), "the person's whole request follows the fenced context");
+  assert.equal(shown, request + "\n" + fenced.block, "the whole request and exactly one project evidence block");
   const data = fenced.data as { sources: { name: string }[]; items: { title: string; summary: string }[]; inbox: { title: string }[] };
   assert.ok(data.items[0]!.title === title && data.inbox[0]!.title === title && data.sources[0]!.name === sourceName && data.items[0]!.summary === summary,
     "the prompt carries the whole feed title, the inbox entry's feed title, the source name and the summary");
@@ -331,22 +346,26 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     let reply: unknown = null;
     let rawReply = "", lastPrompt = "";
     const checked: unknown[] = [];
-    let reachable = true;
+    let reachable = true, modelCurrent = true;
+    let waitForTarget: (() => Promise<void>) | undefined;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
       model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
-        lastPrompt = prompt.data;
-        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {} };
+        lastPrompt = promptCallData(prompt).text;
+        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {
+          if (!modelCurrent) throw new ActionError("actions.forbidden", "model binding changed");
+        } };
       } },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
       // As the directory's check does: a target this caller can no longer reach (a withdrawn grant) is refused, then the target's own
       // input schema; nothing run.
       checkTarget: async (reference, input) => {
         assert.equal(reference.capability_id, FEED_PLAN_DRAFT_TARGET.capability_id); checked.push(input);
+        await waitForTarget?.();
         if (!reachable) throw new ActionError("actions.forbidden", "not granted");
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
       },
     });
-    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
+    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as const;
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
     assert.equal(offered.message, "可以整理");
@@ -360,6 +379,21 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
     assert.equal(checked.length, 3);
+    for (const change of ["cancel", "rebind"] as const) {
+      const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+      waitForTarget = () => { entered.resolve(); return resume.promise; };
+      reachable = change === "rebind";
+      const controller = new AbortController();
+      const pending = handler.handle({ ...caller, signal: controller.signal },
+        { prompt: "整理" });
+      await entered.promise;
+      if (change === "cancel") controller.abort();
+      else modelCurrent = false;
+      resume.resolve();
+      await assert.rejects(Promise.resolve(pending), change === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
+      modelCurrent = true;
+      waitForTarget = undefined;
+    }
     const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/planner", research_source: "queue" }).source;
     const oldestFirst = Array.from({ length: 225 }, (_, index) => feed.ingestItem({
       source, externalId: `plan-${index}`, title: `Article ${index}`, summary: "", attention: false,

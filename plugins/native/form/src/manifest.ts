@@ -25,7 +25,7 @@ export const formManifest: PluginManifest = {
   plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
   name: "Forms", name_text: { key: "form.directory.name" },
-  summary: "建问卷，收答卷，看逐题汇总。", summary_text: { key: "form.directory.summary" },
+  summary: "Create forms, collect responses, and summarize the answers to each question.", summary_text: { key: "form.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
@@ -63,7 +63,7 @@ export const formManifest: PluginManifest = {
   },
   push: { kinds: [{ kind: "form", pin_action: formActions.artifactPin.capability_id,
     preview_action: formActions.artifactPreview.capability_id, continue_action: formActions.artifactContinue.capability_id }] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
+  ui: { style_features: ["interaction"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
     help: {
       default_topic: "page",
       topics: [{

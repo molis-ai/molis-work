@@ -2,9 +2,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields } from "./pagination.js";
-import { randomUUID } from "node:crypto";
 import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
@@ -48,20 +47,20 @@ export const datasetActions = {
   artifactCompare: defineArtifactCompareAction("dataset.artifacts.compare", "数据表", read),
   /** 「从这一版继续」 (A4b): a new 数据表 with the content of a pinned version; the version itself is unchanged. */
   artifactContinue: tableChange(defineArtifactContinueAction("dataset.artifacts.continue", "数据表", write, { item_kind: "dataset", artifact_types: [{ artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION }] })),
-  list: define<Page<DatasetSummary> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "数据表列表", "读取当前项目数据表的摘要（标题、说明、列数与行数、版本与固定状态）及当前 AI 加列可用性；表的列与行用「读取数据表」逐张读", "query", object(pageFields, []), object({ items: array(summary), next_cursor: pageFields.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
-  get: define<{ dataset: DatasetRecord }>()("get", "读取数据表", "读取当前项目表格的完整列、行和编辑版本", "query", object({ id }), changed),
-  create: define<{ dataset: DatasetRecord }>()("create", "新建数据表", "在当前项目新建一张草稿数据表（可带标题）并返回它；只创建草稿，不会固定成成果版本。填内容用「修改数据表」", "local_write", createInput, changed),
-  update: define<{ dataset: DatasetRecord }>()("update", "修改数据表", "替换指定字段或整张表的列与行。先读后改时带上读到的版本（read_version）、改过的列与行（edited）和改过的格子（edited_cells）：别处在那之后加的列与行、改的格子会留下，同一格两边都改了以这次为准；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", updateInput, changed),
-  delete: define<{ ok: true }>()("delete", "删除数据表", "删除表和回滚快照，已固定的版本仍保留", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
-  generate: define<{ dataset: DatasetRecord }>()("columns.add", "按列名加列", "本地追加文本列，以输入作为列名；不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
-  generateAi: define<{ dataset: DatasetRecord }>()("columns.ai", "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
-  import: define<{ dataset: DatasetRecord }>()("import", "导入 CSV", "以 CSV 表头和数据替换当前列与行", "local_write", object({ ...identity, csv: text }, ["id", "csv"]), changed),
-  export: define<{ dataset: DatasetRecord; csv: string }>()("export", "导出 CSV", "导出完整当前表和正确转义的 CSV 文本", "query", object({ id }), object({ dataset: record, csv: text })),
-  versions: define<Page<DatasetVersionRecord>>()("versions", "版本列表", "读取当前表的本机快照；保留稳定版本 ID", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })),
-  snapshot: define<{ version: DatasetVersionRecord }>()("snapshot", "保存版本", "把当前表保存为可回滚的本机快照", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
-  rollback: define<{ dataset: DatasetRecord }>()("rollback", "回滚版本", "从当前表的指定快照恢复内容；保留固定版本与其他快照", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
+  list: define<Page<DatasetSummary> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "数据表列表", "Page through table summaries and AI column naming availability. Each summary includes the edit version and fixed_ordinal, which is zero when there is no fixed version. Use dataset.get for the contents.", "query", object(pageFields, []), object({ items: array(summary), next_cursor: pageFields.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
+  get: define<{ dataset: DatasetRecord }>()("get", "读取数据表", "Read a table’s columns, rows and current edit version. Use dataset.list for the latest fixed version number.", "query", object({ id }), changed),
+  create: define<{ dataset: DatasetRecord }>()("create", "新建数据表", "Create a draft table in this project, optionally with a title. Use dataset.update to add columns and rows. This does not pin an Artifact.", "local_write", createInput, changed),
+  update: define<{ dataset: DatasetRecord }>()("update", "修改数据表", "Update the title, description, columns or rows. Supply read_version, edited column and row IDs, and edited_cells to preserve concurrent changes elsewhere. This edit wins for the same cell. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
+  delete: define<{ ok: true }>()("delete", "删除数据表", "Permanently delete a table and its local rollback snapshots. Fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  generate: define<{ dataset: DatasetRecord }>()("columns.add", "按列名加列", "Append a text column locally using prompt as its name, with a default for blank input. No model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
+  generateAi: define<{ dataset: DatasetRecord }>()("columns.ai", "AI 拟列名并加列", "Send only the naming request to the configured text model. Append the proposed text column to the latest table, preserving changes made while waiting. A failed call adds nothing.", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
+  import: define<{ dataset: DatasetRecord }>()("import", "导入 CSV", "Replace the current columns and rows with the headers and data from a CSV string.", "local_write", object({ ...identity, csv: text }, ["id", "csv"]), changed),
+  export: define<{ dataset: DatasetRecord; csv: string }>()("export", "导出 CSV", "Return the current table and its properly escaped CSV text.", "query", object({ id }), object({ dataset: record, csv: text })),
+  versions: define<Page<DatasetVersionRecord>>()("versions", "版本列表", "Page through the local snapshots of a table with their stable version IDs.", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })),
+  snapshot: define<{ version: DatasetVersionRecord }>()("snapshot", "保存版本", "Save a local snapshot of the current table for later rollback.", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
+  rollback: define<{ dataset: DatasetRecord }>()("rollback", "回滚版本", "Restore the table from a saved local snapshot. Keep the fixed versions and all other snapshots.", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
   promote: define<{ dataset: DatasetRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote",
-    "发布数据表", "把当前表内容固定为成果，内容没变时返回最新的那一版", "local_write", object(identity),
+    "发布数据表", "Pin the current table without its rollback snapshots. Reuse the latest unwithdrawn version if its content matches. Return artifact.version_uuid and the display ordinal.", "local_write", object(identity),
     object({ dataset: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   searchEntries: datasetSearchActions.entries,
   subject: datasetSearchActions.subject,
@@ -124,10 +123,11 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: fencedMaterials({ request: input.prompt }, "DATASET_" + randomUUID().replaceAll("-", "")) }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
+      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
-      if (reply.json_invalid) throw datasetErrors.invalid(`模型没有按约定交回列名，未加列。模型的原话：${reply.text}`);
+      if (reply.json_invalid) throw datasetErrors.invalid("The model returned an invalid column name.",
+        { json_invalid: true, text: reply.text }, { key: "dataset.ai.invalid-reply" });
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
       await caller.beforeEffect();

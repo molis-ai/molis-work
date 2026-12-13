@@ -24,7 +24,7 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
-        const sent = preparePrompt(homeDirectory, { owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
+        const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
         return complete(sent.user, promptRequest(sent, request));
       } } : {}),
     };

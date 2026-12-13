@@ -23,13 +23,15 @@ export function readWorkSkills<T>(store: Choices, work: StoredWork, categories: 
 /** The round sees the work's actual choices, and its account reads obey them. The user's other works have their own choices. */
 export function assistantWorkConnections(home: string, store: Choices, work: StoredWork, named: ReadonlySet<string> | undefined) {
   const categories = new Set(named);
-  return async (action: ActionReference, input: unknown, invoke: () => Promise<unknown>): Promise<unknown> => {
-    if (action.provider_id === SKILLS_PROVIDER_ID && action.capability_id === skillCatalogActions.readBodies.capability_id)
+  return async (action: ActionReference, input: unknown, invoke: () => Promise<unknown>,
+    supplemented?: ReadonlySet<string>): Promise<unknown> => {
+    if (action.provider_id === SKILLS_PROVIDER_ID && (action.capability_id === skillCatalogActions.readBodies.capability_id
+      || action.capability_id === skillCatalogActions.readResource.capability_id))
       return readWorkSkills(store, work, categories, invoke);
     if (action.provider_id === CONNECTOR_PROVIDER_ID && action.capability_id === connectorRecordActions.read.capability_id
       && input && typeof input === "object" && "connection_id" in input) {
       const chosen = choicesOf(store, work);
-      const active = new Set([...categories, ...Object.keys(chosen)]);
+      const active = new Set([...categories, ...(supplemented ?? []), ...Object.keys(chosen)]);
       if (!active.size) return invoke();
       const accounts = await homeCategoryAccounts(home);
       const requested = "connector_category" in input ? input.connector_category : undefined;
@@ -41,9 +43,9 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
         const selected = chosen[category];
         if (selected === input.connection_id || !selected && candidates.length === 1) continue;
         if (selected && candidates.some(account => account.connection_id === selected))
-          throw assistantErrors.action_revoked(`本工作已选这个类别的账号，按原选择调用。连接 ID：${selected}`);
+          throw assistantErrors.action_revoked(JSON.stringify({ reason: "account_already_selected", category, connection_id: selected }));
         const question = accountQuestion(category, candidates);
-        throw assistantErrors.action_revoked(`请先用 ask-user 单选本工作要用的账号（账号只有这几个，题上写 allowOther: false）。问题 id：${question.id}，选项依次为 ${JSON.stringify(question.choices.map(option => option.label))}。`);
+        throw assistantErrors.action_revoked(JSON.stringify({ reason: "account_choice_required", category, question_id: question.id, choices: question.choices }));
       }
     }
     return invoke();

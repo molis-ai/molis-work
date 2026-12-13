@@ -1,22 +1,57 @@
-import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { promptReadDelivery } from "../material-instructions.js";
+import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
+import { feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-feedback.js";
+import type { SkillReadPages } from "./prologue-skill-reads.js";
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillReadFacts } from "../round-skills.js";
+import { isDeepStrictEqual } from "node:util";
+import { randomUUID } from "node:crypto";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ActionError, actionReasonForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { createPrologueError, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionReads } from "./prologue-gateway-declared.js";
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
 export interface ActionToolExecution {
+  callId?: string;
   signal: AbortSignal;
   dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
-  invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<unknown>;
+  invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
+}
+
+/** Recognised before a provider is called. Only the gateway can explain the local handle. */
+export class UnknownSkillHandle extends ActionError {
+  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body); }
+}
+
+/** A system handler's diagnostic is for the local service, just like a blocked directory entry.
+ * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.
+ * Never turn an unclassified failure after sending a change into permission to retry it. */
+export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
+  if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
+  if (error instanceof ActionError) return new ActionError(error.code, error.code, { kind: error.kind });
+  const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
+  return new ActionError(code, code);
+}
+
+/** Review failures are local diagnostics even when they have no display key. */
+function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
+  return !!error.text_key || error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open";
+}
+
+export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key">): string {
+  return codeOnly(error) || error.code === error.message ? error.code : `${error.code}: ${error.message}`;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
-  run: (execution: ActionToolExecution) => Promise<string>): Promise<string> {
+  run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback): Promise<string> {
   const controller = new AbortController();
-  const stop = () => controller.abort(new ActionError("actions.cancelled", "Agent action cancelled"));
+  const stop = () => controller.abort(new ActionError("actions.cancelled", "actions.cancelled"));
   const unsubscribe = call.abort?.subscribe(stop);
   if (call.abort?.requested()) stop();
   const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
@@ -35,15 +70,21 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
-      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "The action reached its declared time limit.") } })
+      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "actions.timeout") } })
       : undefined;
     const expire = () => controller.abort(deadline!.signal.reason);
     deadline?.signal.addEventListener("abort", expire, { once: true });
     try {
-      const send = () => client.invoke(reference, input, signal, undefined, review?.control);
-      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
+      let assertReadCurrent: (() => void) | undefined;
+      const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
+      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
-      return await lifetime.wait(result);
+      const value = await lifetime.wait(result);
+      return { value, assertReadCurrent };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw actionClientFailure(view, error, true);
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);
@@ -52,23 +93,106 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   };
   try {
     signal.throwIfAborted();
-    const value = await lifetime.wait(run({ signal, dispatchWrite, invoke }));
+    const value = await lifetime.wait(run({ signal, dispatchWrite, invoke, callId: call.callId }));
     signal.throwIfAborted();
     return value;
   } catch (error) {
     const code = (error as { code?: unknown })?.code;
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${error.message}`);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
     }
     if (write && (signal.aborted || code === "actions.timeout")) {
       if (write.result) write.review?.keepLateResult?.(write.result);
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.name}" was sent but did not finish (it was stopped or reached its declared time limit); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: ${write.name}. ${feedback("unknown")}`);
     }
-    if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.message);
-    if (signal.aborted) throw createPrologueError("CANCELLED", "The action was cancelled.");
+    if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));
+    if (signal.aborted) throw createPrologueError("CANCELLED", feedback("cancelled"));
+    if (error instanceof ActionError && codeOnly(error)) throw new ActionError(error.code, error.code, { kind: error.kind });
     throw error;
   } finally {
     lifetime.dispose();
     unsubscribe?.();
   }
 }
+
+/** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
+export async function currentAction(client: AgentActionClient, view: ActionView, feedback: GatewayFeedback): Promise<ActionView> {
+  const current = await exactBoundActionView(client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
+  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", feedback("gone"));
+  if (!current.availability.available) throw new ActionError(current.availability.code, actionReasonForModel(current.provider, current.availability));
+  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", feedback("changed"));
+  return current;
+}
+
+/** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
+ * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
+export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
+  savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor(),
+  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }) {
+  const skill_read_pages: SkillReadPages = Object.create(null);
+  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
+  const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
+    try { prompt?.assertCurrent(); }
+    catch { throw new ActionError("actions.forbidden", feedback("roleUnavailable")); }
+  };
+  signal.addEventListener("abort", () => entries.clear(), { once: true });
+  return {
+    skill_read_pages,
+    async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown,
+      tool?: { callId?: string; signal: AbortSignal; assertReadCurrent?: () => void }): Promise<string> {
+      const guard = tool?.assertReadCurrent;
+      const assertReadCurrent = guard && (() => {
+        try { guard(); }
+        catch (error) { throw actionClientFailure(view, error); }
+      });
+      const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); assertReadCurrent?.(); };
+      current();
+      const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
+      checkPrompt(prompt);
+      const text = JSON.stringify(value) ?? "null";
+      if (Buffer.byteLength(text) <= maxBytes) {
+        prompt?.include(0, text.length);
+        return text;
+      }
+      const id = `result-${randomUUID()}`;
+      const pointer = JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
+      if (Buffer.byteLength(pointer) > maxBytes) throw new Error(feedback("pointerBudget"));
+      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
+      if (reads.length) {
+        if (!tool?.callId || !tool.assertReadCurrent) throw new Error(feedback("catalogAuthority"));
+        const page = { call_id: tool.callId, reads };
+        await savePage?.(id, page, current);
+        current();
+        skill_read_pages[id] = page;
+      }
+      // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
+      entries.set(id, { text, prompt, assertReadCurrent, async check() {
+        await currentAction(client, view, feedback);
+        try { await client.check?.(reference, input); }
+        catch (error) { throw actionClientFailure(view, error); }
+      } });
+      return pointer;
+    },
+    async read(id: string, offset: number, length: number) {
+      signal.throwIfAborted();
+      const item = entries.get(id);
+      if (!item) return;
+      await item.check();
+      signal.throwIfAborted();
+      item.assertReadCurrent?.();
+      checkPrompt(item.prompt);
+      let size = length;
+      for (;;) {
+        const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
+        if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) {
+          item.prompt?.include(offset, offset + page.text.length);
+          return page;
+        }
+        if (size <= 1) throw new Error(feedback("rangeBudget"));
+        size = Math.floor(size / 2);
+      }
+    },
+  };
+}
+export type RoundReadResults = ReturnType<typeof roundReadResults>;

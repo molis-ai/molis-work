@@ -1,14 +1,11 @@
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { readProjectGuidance } from "../project-guidance-actions.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
@@ -142,6 +139,7 @@ export function assistantRoundActions(
   const callId = currentCallId() ?? newCallId();
   // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
   let autoChars: number | undefined;
+  const supplemented = new Set<string>();
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), runtime_session_id: sessionId, page_context: pageContext?.(),
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
@@ -239,6 +237,10 @@ export function assistantRoundActions(
       const currentContext = (signal?: AbortSignal) => context(validate, signal, sessionId);
       return {
       budgetSkills: chars => { autoChars = chars; },
+      includeSkills(named, categories) {
+        for (const category of categories) supplemented.add(category);
+        roundSkills = [...new Map([...roundSkills, ...named].map(ref => [skillSelectionKey(ref), ref])).values()];
+      },
       discover: () => discover(validate, sessionId),
       discoverOne: action => discoverOne(action, validate, sessionId),
       prepareReview: async (view, input, automaticPolicy) => {
@@ -297,7 +299,7 @@ export function assistantRoundActions(
         if (!view) throw assistantErrors.action_revoked("这项能力已对助理关闭或不再可用");
         assertActionInput(view.action.input_schema, input);
       },
-      invoke: async (action, input, signal, memorySelection, review) => {
+      invoke: async (action, input, signal, memorySelection, review, holdRead) => {
         memorySelection?.assert_current();
         const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
           const refused = Promise.reject(actionCancelledBeforeDispatch("这一轮停止时它还没有发出，没有执行", review));
@@ -335,7 +337,9 @@ export function assistantRoundActions(
         const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
           memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);
         };
-        const call = accountChoice(action, input, () => service().invoke({ ...caller, ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input));
+        const call = accountChoice(action, input, () => service().invoke({ ...caller,
+          ...(holdRead && caller.skill_round ? { skill_round: { ...caller.skill_round, hold_read: holdRead } } : {}),
+          ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
         // The round may stop while the owner is still changing things: the call goes on, and how it ends is kept for the work.
         observeUnsettledCommand(view, call, signal, unsettled);
         const output = await call;
@@ -346,14 +350,4 @@ export function assistantRoundActions(
       };
     },
   };
-}
-
-/** Read the confirmed guidance of the work's partition, including the personal space. */
-export async function assistantProjectPrompts(localHost: Pick<MolisWorkLocalHost, "actionClient">, work: StoredWork): Promise<AgentPromptText[]> {
-  const reference = workReference(work);
-  let view: ProjectGuidanceView;
-  try { view = await readProjectGuidance(localHost.actionClient(reference), reference); }
-  catch { return []; }
-  if (view.entries.length === 0) return [];
-  return [{ prompt_id: "project-guidance", hash: promptHash(view.runtime_prompt_prefix), layer: "project", body: view.runtime_prompt_prefix }];
 }

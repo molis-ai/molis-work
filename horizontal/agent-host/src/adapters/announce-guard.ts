@@ -1,4 +1,5 @@
-import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, HOST_GOVERNED_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
+import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
+import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 
 /**

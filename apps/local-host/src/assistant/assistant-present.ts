@@ -1,5 +1,5 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
-import type { contextWords } from "./assistant-context-words.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
@@ -55,7 +55,8 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,
       prompts: frozen.prompts.map(({ prompt_id, hash, layer, user_revision }) => ({ prompt_id, hash, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
       ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
-    materials: round.materials.map(material => ({ kind: material.kind, title: material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
+    materials: round.materials.map(material => ({ kind: material.kind,
+      title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
       ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
@@ -74,16 +75,10 @@ export function titleIn(output: unknown, id: string): string | null {
   return null;
 }
 
-export function describeObjects(objects: readonly AssistantWorkObject[], words: ReturnType<typeof contextWords>): string {
-  const lines = objects.map(object => {
-    const state = object.state === "changed" ? words.text("changed", { recorded: String(object.recorded_revision), current: String(object.current_revision) })
-      : object.state === "missing" || object.state === "unavailable" ? words.text(object.state)
-      : object.state === "moved" ? object.moved_to ? words.text("moved", { place: words.destination(object.moved_to) }) : words.text("movedUnknown")
-      : object.current_revision ? words.text("current", { revision: object.current_revision }) : words.text("available");
-    return words.text("objectLine", { relation: words.text(object.relation), title: object.title, kind: object.subject.kind, id: object.subject.id, state });
-  });
-  if (objects.some(object => object.state === "moved")) lines.push("", words.text("movedAdvice"));
-  return lines.join("\n");
+export function describeObjects(objects: readonly AssistantWorkObject[]): string {
+  return JSON.stringify(objects.map(({ relation, title, subject, state, recorded_revision, current_revision, moved_to }) => ({
+    relation, title, kind: subject.kind, id: subject.id, state, recorded_revision, current_revision, moved_to,
+  })));
 }
 
 const SIMPLE_STOP_KEYS = {

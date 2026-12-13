@@ -8,7 +8,8 @@ import {
   actionClientAudience, actionClientPrincipal, clientCheck, clientSubjectKey, clientSwitchOn, grantClientId, isHostAgentClient, listClientGrants,
   mcpActionGrantKey, openByDefault, resolveMcpActionContext,
 } from "./mcp-client-calls.js";
-import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 
 /** The person reading their own settings: the only caller the permission service lists grants for. */
 export const settingsReader = (projectId: string | null): ActionCallContext =>

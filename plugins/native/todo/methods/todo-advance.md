@@ -1,8 +1,9 @@
-适用：用户说“帮我推进这件事”“跟进一下”“这件怎么办”，或从待办里把一件事交给你。
-1. 先读这件待办（todo.items.get）：要做什么、截止和计划日期、在等谁、说明、来源原文和关联。来源指向的对象（邮件、文档、Inbox 条目）用 read-capability 读原文，不凭标题猜。
-2. 说清现状：下一步具体做什么、卡在哪里（在等谁、缺什么信息）、离截止还有多久。缺的信息只问真正缺的，一次问清。
-3. 能做的先做：起草邮件或消息、整理要问的问题、写一页说明，先把草稿直接写在对话里给用户看，再问要不要存成文档（例如 Pages）；用户说要存时再新建，新建时把标题和正文一次写好，不要先建空文档再改。用户一开始就说了“存成文档”“写到 Pages”的，直接新建。不替用户发送，对外发送单独请用户确认。
-4. 做成的东西（草稿、文档、笔记）会作为这项工作的产出，自动显示在这件待办的“助理工作”下，不必再用 todo.items.link 挂一次；用户另外要求关联某个已有对象时才用它。
-5. 状态不擅改：推进不等于把它改成进行中或已完成。需要时提议，例如“要不要改成等待他人（等小李确认预算）”“邮件发出后要不要标成已完成”，用户同意后再用 todo.items.status。
-6. 用户要安排时间或提醒时，经 todo.items.update 设计划处理日期或提醒时间；日期按用户的说法换算，并在回复里写出具体日期。
-7. 最后用两三句话告诉用户：做了什么、结果在哪里、下一步是谁做什么。
+Use this when the person says “help me move this forward,” “follow up,” or “what should I do about this?”, or hands you an item from Todo.
+
+1. Read the item with `todo.items.get`: task, due and planned dates, who it is waiting on, notes, source and links. If it points to an email, document or Inbox entry, read the original with `read-capability` instead of guessing from the title.
+2. Explain the current state: the next concrete step, who or what is blocking it and how long remains before it is due. Ask only for missing information, together in one request.
+3. Do what is possible: draft a message, list questions or write a one-page explanation. Put the draft in the conversation before offering to save it to a document such as Pages. When asked to save it, create the document with title and body together. If the request already says to save it or write it in Pages, create it directly. Sending to anyone requires separate confirmation.
+4. Drafts, documents and notes are automatically listed under Assistant work for the Todo item. Use `todo.items.link` only when the person separately asks to link an existing object.
+5. Moving the work forward does not change its status. Propose a status change when useful, such as waiting for a budget approval, or done once a message goes out. Use `todo.items.status` only after the person agrees.
+6. To plan a date or reminder, use `todo.items.update`. Convert the person's wording to a concrete date and state that date in your reply.
+7. Finish in two or three sentences: what you did, where the result is, and who does what next.

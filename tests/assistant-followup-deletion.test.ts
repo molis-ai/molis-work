@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -46,7 +47,7 @@ for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
     let requests = 0;
     // Each round ends on "Done." having changed nothing, so its ending is reviewed; only the rounds are counted.
     const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => { requests++; return reply(); }));
-    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews });
+    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
     const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
@@ -117,7 +118,7 @@ for (const stage of ["session.read", "run.start"] as const) {
     const project = { project_id: "project", storage_key: "memory:followup-executor" };
     const db = new DatabaseSync(":memory:"), executor = new DatabaseSync(":memory:");
     executor.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY); CREATE TABLE runs (task TEXT)");
-    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews });
+    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
     const modelEndpoint = await loopbackModel(t, async () => reply());
     const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "1672db44-97e6-4048-8a07-1ff99e08daf7", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
@@ -166,7 +167,7 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
   const directory = await mkdtemp(join(tmpdir(), "molis-post-start-refusal-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
-  const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews });
+  const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
   const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
     storageRoot: join(directory, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });

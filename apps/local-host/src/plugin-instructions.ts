@@ -2,8 +2,10 @@ import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { sceneRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { notRunning } from "./agent-definitions/agent-declarations.js";
@@ -33,8 +35,15 @@ function newerThan(row: HeldVersion, previous: HeldVersion | undefined): boolean
   return !previous || row.order > previous.order;
 }
 
-/** The content a definition runs: its package's digest, or its Manifest's when it has no package. */
-const contentOf = (definition: PluginDefinition) => definition.package_digest ?? pluginManifestDigest(definition.manifest);
+/** Track the declarations held here, independently of the Runtime's installation identity.
+ * A package digest covers every file. A native Manifest omits Prompt and method bodies. */
+function contentOf({ package_digest, manifest, prompt_bodies, methods }: PluginDefinition): string {
+  if (package_digest) return package_digest;
+  const digest = pluginManifestDigest(manifest);
+  if (!manifest.prompts?.length && !manifest.methods?.length) return digest;
+  const bodies = canonicalJsonText([prompt_bodies, methods?.map(({ skill_id, body }) => [skill_id, body])], "null");
+  return `${digest}:${promptHash(bodies)}`;
+}
 
 function newestHeld(installation: Installation): HeldVersion | undefined {
   let newest: HeldVersion | undefined;
@@ -47,8 +56,14 @@ function newestHeld(installation: Installation): HeldVersion | undefined {
 
 function showDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
   const registry = homeAgentDefinitions(home.directory);
-  if (registration) registry.register(registration, installId);
-  else registry.unregister(owner, installId);
+  const concurrent: PromptDefinition[] = [];
+  for (const content of holders.get(installationKey(home, installId))?.versions.values() ?? []) {
+    if (content.registration && content.registration !== registration && [...content.holds].some(hold => hold.pendingGeneration === undefined)) {
+      concurrent.push(...content.registration.prompts);
+    }
+  }
+  if (registration) registry.register(registration, installId, concurrent);
+  else registry.unregister(owner, installId, concurrent);
 }
 
 function rememberDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
@@ -114,9 +129,11 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const revision = contentOf(definition);
   const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
   if (hold.pendingGeneration === undefined && newerThan(row, previous)) activateHeld(home, installId, installation, row);
+  const firstActive = hold.pendingGeneration === undefined && ![...row.holds].some(h => h.pendingGeneration === undefined);
   row.holds.add(hold);
   installation.versions.set(revision, row);
   holders.set(key, installation);
+  if (firstActive && previous && previous !== row && !newerThan(row, previous)) showDeclaration(home, owner, installId, previous.registration);
 
   return () => {
     const before = newestHeld(installation);
@@ -124,7 +141,13 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
     if (!row.holds.size) installation.versions.delete(revision);
     if (!installation.versions.size) holders.delete(key);
     const remaining = newestHeld(installation);
-    if (before !== row || remaining === before) return;
+    if (remaining === before) {
+      // An older content's last running instance has left. Its default can no longer stand in for the survivor.
+      if (remaining && row !== remaining && hold.pendingGeneration === undefined && ![...row.holds].some(h => h.pendingGeneration === undefined)) {
+        showDeclaration(home, owner, installId, remaining.registration);
+      }
+      return;
+    }
     // The departing instance has stopped even when the durable write fails. Uninstall retries the surviving declaration.
     if (remaining) showDeclaration(home, owner, installId, remaining.registration);
     else if (row.registration) showDeclaration(home, owner, installId, notRunning(row.registration));
@@ -148,6 +171,9 @@ export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "p
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
   const { plugin_uuid: owner, agent } = definition.manifest;
   const bodies = definition.methods ?? [], prompts = pluginPrompts(definition);
+  for (const { default_rule: rule } of definition.manifest.action_scenes ?? []) {
+    if (rule) prompts.push(sceneRulePrompt(rule.function_key, rule.instructions));
+  }
   if (!agent && !prompts.length && !bodies.length) return null;
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
   const registration: AgentDefinitionRegistration = { ...agentRegistration(owner, source, agent, prompts),
@@ -173,6 +199,8 @@ export function updatePluginAgentDefinitions(home: PluginPlatformHome, definitio
       const pending = [...row.holds].filter(hold => hold.pendingGeneration === generation);
       if (pending.length && newerThan(row, newestHeld(installation))) activateHeld(home, installId, installation, row);
       for (const hold of pending) delete hold.pendingGeneration;
+      const active = newestHeld(installation);
+      if (pending.length && active && active !== row) showDeclaration(home, owner, installId, active.registration);
     }
     // A retried disable may name the version whose last hold already left before its fallback could be saved.
     const remaining = newestHeld(installation);

@@ -1,64 +1,64 @@
 ---
 name: design-handoff
-description: 把定下来的设计整理成开发能照着做、不用再猜的交付说明：范围、每个界面的全部状态、用到的组件与设计变量、交互与动效、真实文字、无障碍要求、数据与边界情况、不同宽度下的变化和待定问题；也用来在开工前检查一份交付说明缺了什么。用户要写设计交付或开发说明、要把设计稿交给开发，或拿到设计准备实现时使用。
-when_to_use: 设计已经基本定下，要交给别人（或 Coding）实现；或者手上有一份设计稿或交付说明，开工前想知道还缺哪些决定。
-when_not_to_use: 设计还在探索、要先挑毛病（用 design-critique）；只查无障碍（用 accessibility-review）；只改文字（用 ux-copy）；要维护整套组件和设计变量（用 design-system）。
+description: "Turn a settled design into a handoff developers can build from without guessing: scope, every state of each screen, the components and design tokens used, interaction and motion, real text, accessibility requirements, data and edge cases, changes across widths, and open questions; also check what an existing handoff is missing before work starts. Use it when someone writes a design handoff or developer spec, hands a design to developers, or receives a design to implement."
+when_to_use: "The design is mostly settled and someone else (or Coding) will build it; or you have a design or a handoff and want to know which decisions are still missing before work starts."
+when_not_to_use: "The design is still being explored and needs critique first (use design-critique); you only want an accessibility check (use accessibility-review); you only want text changed (use ux-copy); you are maintaining the whole set of components and design tokens (use design-system)."
+argument_hint: "Interface or feature, with the design or prototype"
 applies_to: both
-argument_hint: "<要交付的界面或功能，附设计稿或原型>"
 ---
 
-# 设计交付
+# Design handoff
 
-交付说明的目标只有一个：实现的人不用再回头问，也不用自己猜。凡是要实现的人做决定、而他没有依据的地方，都是交付说明的缺口。
+A handoff spec has one job: the implementer should neither have to guess nor keep coming back to ask basic questions. Any decision left to the implementer without clear basis is a gap in the handoff.
 
-这份做法有两种用法：
+This skill works in two modes:
 
-- **写交付说明：** 从设计稿或原型出发，按下面的清单补齐，产出一份文档。模板在 [references/handoff-template.md](references/handoff-template.md)，写的时候再读。
-- **检查交付说明（或设计稿）够不够开工：** 按同一份清单逐项看，列出缺口和你打算采用的假设，请设计方确认后再写代码。
+- **Writing a handoff spec:** Start from the design or prototype, fill every item below, and produce one clear document. Read [references/handoff-template.md](references/handoff-template.md) when drafting.
+- **Reviewing a handoff (or design) before coding:** Check it against the same list, report gaps alongside proposed assumptions, and confirm with design before writing code.
 
-## 原则
+## Principles
 
-- **写决定，不写感觉。** 「间距舒适一点」不是交付；「卡片之间 16，卡片内 12」才是。
-- **用设计变量和组件名，不用裸数值。** 项目有颜色、间距、圆角、字号的变量和组件库时，写变量名和组件名（例如「主按钮」「间距 md」），只有真的没有对应的才写数值，并标出这是新值。
-- **画全状态。** 只画了正常状态的设计不能交付。
-- **用真实内容。** 用真实长度的文字和数据，包括最长的名字、最多的条目、另一种语言下更长的文字。
-- **一个出处。** 交付说明和设计稿不一致时，以哪一个为准要写明；改了设计要同步改说明。
+- **Specify decisions, not vibes.** "More comfortable spacing" is not a handoff; "16px between cards, 12px inside cards" is.
+- **Name design tokens and components instead of raw numbers.** Whenever the project has tokens and components, cite them (e.g., "Primary button", `space-md`); give raw values only when no token exists and flag them as new.
+- **Cover every state.** A design that only draws the ideal populated state is not ready for handoff.
+- **Use realistic content.** Real string lengths, longest titles, largest counts, and longer translated copy.
+- **Single source of truth.** State whether the spec or mockup wins if they diverge, and update both together.
 
-## 必须交代清楚的
+## What must be specified
 
-逐项写，不涉及的写「不涉及」和一句理由。
+Cover every item below; if one does not apply, write "Not applicable" with a one-sentence reason.
 
-1. **范围。** 这次交付哪些界面和流程，哪些不在这次（以及何时做）。从哪里进入，完成后去哪里。
-2. **结构与布局。** 每个界面的区域划分；哪些区域固定、哪些滚动；最大宽度、对齐方式。
-3. **组件。** 每处用的是已有的哪个组件、哪个变体；需要新组件的单独列出，说明为什么现有的不行（新组件建议先进组件库，见 design-system）。
-4. **状态。** 每个界面、每个关键组件的状态表：默认、悬停、按下、聚焦、选中、禁用；空、加载中、部分加载、出错、无权限、离线、成功之后。每种状态长什么样、显示什么文字、能做什么。
-5. **交互。** 每个可操作的东西点了（或按键、拖动）之后发生什么；需不需要确认、能不能撤销；操作进行中能否再点；结果出现在哪里。键盘快捷键与焦点去向。
-6. **动效。** 哪里有过渡、时长与缓动用哪个变量；「减少动态效果」设置下的样子（通常是去掉位移、保留淡入淡出或直接切换）。
-7. **文字。** 所有界面文字写全，包括按钮、空状态、错误、确认、提示、无障碍名称；有翻译的给出各语言，或说明由谁翻译。数字和复数怎么写。
-8. **无障碍。** 焦点顺序；弹层的焦点进出；图标按钮和图片的名称；需要播报的状态消息；对比度在各主题下已核对；点击目标尺寸。可以引用 accessibility-review 的清单。
-9. **数据与边界。** 每个字段从哪里来、可能为空吗、最长多长、超长怎么截断（截断后在哪里看全文）；排序与分页；数量为 0、1、很多时各怎样；时间、日期、数字的格式与时区。
-10. **不同宽度与输入方式。** 各个断点下的变化（什么折叠、什么隐藏、隐藏后入口在哪里）；触屏下的点击目标；横竖屏。
-11. **主题。** 浅色、深色（以及高对比）下各自核对过，用的是同一组语义变量。
-12. **出错与恢复。** 每种失败的说法和出路；保存失败时输入是否保留；重试的位置。
-13. **度量与验收。** 怎样算做完：要对照的截图或原型、要过的检查（例如无障碍审查、几种宽度的截图对比）。
-14. **待定问题。** 还没定的事、谁来定、在定之前开发先按什么假设做。
+1. **Scope.** Which screens and flows are in this release, what is deferred (and why), entry points, and post-completion destinations.
+2. **Structure and layout.** Regions per screen, fixed vs scrolling areas, max width, and alignment.
+3. **Components.** Which existing component and variant each element uses; list any new component separately with why existing ones do not fit (new components should go into the design system — see `design-system`).
+4. **States.** State table for every screen and key component: default, hover, active, focus, selected, disabled; empty, loading, partial load, error, unauthorized, offline, post-success — showing appearance, copy, and allowed actions.
+5. **Interactions.** What happens on click, keypress, or drag; whether confirmation or undo applies; behavior while in progress; where results appear; keyboard shortcuts and focus destinations.
+6. **Motion.** Transitions, duration and easing tokens, and behavior under `prefers-reduced-motion` (typically remove travel and fade or snap).
+7. **Copy.** Complete UI copy including buttons, empty states, errors, confirmations, hints, and accessible names; localized strings or translation owner; counts and plurals.
+8. **Accessibility.** Focus order, modal focus entry/restore, names for icon buttons and images, live status announcements, verified contrast across themes, and target sizes (reference `accessibility-review`).
+9. **Data and edge cases.** Source of each field, nullability, max length and truncation (plus where full text is read), sorting and pagination, counts of 0 / 1 / many, and date/time/number formatting with time zones.
+10. **Responsive widths and input modes.** Behavior at each breakpoint (what collapses or hides, and where hidden actions move), touch target sizing, and portrait/landscape orientation.
+11. **Themes.** Verified in light, dark (and high-contrast when supported) using the same semantic tokens.
+12. **Errors and recovery.** Copy and recovery path for each failure mode, whether user input is preserved on save failure, and where retry lives.
+13. **Verification and acceptance.** Reference mockups/screenshots, required checks (e.g., accessibility check, multi-width visual diff), and definition of done.
+14. **Open questions.** Unresolved decisions, who owns each, and the default assumption engineering will use until decided.
 
-## 检查一份交付说明时
+## Reviewing an existing handoff
 
-按上面 14 项逐项给结论：齐了、缺了、矛盾。然后输出：
+Score all 14 items as complete, missing, or conflicting, then output:
 
-| 项 | 缺什么 | 不补会怎样 | 我先按什么假设做 |
+| Item | What is missing | Impact if left unaddressed | Proposed assumption |
 | --- | --- | --- | --- |
-| 状态 | 列表加载失败的样子没画 | 实现时只能自己发明一个 | 用项目已有的「列表读取失败」样式：说明原因并给重试 |
+| States | List load failure state is not drawn | Engineering would have to invent a one-off error state | Reuse the project's existing "list load failed" state with cause and retry button |
 
-- 缺口按「会不会让实现走偏」排序，先列会走偏的。
-- 能从已有设计规范推出来的，写出推出来的结论，标明是推的，请对方确认，不要都抛回去问。
-- 设计稿与说明、与已有规范之间的矛盾单独列出。
+- Order gaps by implementation risk, putting items that could send code in the wrong direction first.
+- Where existing design guidelines answer a gap, state the inferred answer explicitly for quick confirmation instead of bouncing everything back.
+- Call out contradictions between mockups, written specs, and existing guidelines separately.
 
-## 交给 Coding 时
+## Handing off to Coding
 
-如果实现由编码 Agent 来做，交付说明再补三样，让它少走弯路：
+When an engineering agent will implement the design, include three additional items to prevent detours:
 
-- 要改哪些文件或模块（知道的话），已有的相似界面在哪里可以照着做；
-- 验收时要跑的检查和要看的截图宽度；
-- 哪些是不能动的（共享组件、别人的模块），需要改时先停下来问。
+- Target files or modules (if known) and an existing similar screen to follow as reference;
+- Verification commands and viewport widths to inspect;
+- Boundaries that must not be touched (shared components or other modules) without pausing to ask first.

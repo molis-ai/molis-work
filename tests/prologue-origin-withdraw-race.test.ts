@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { randomUUID } from "node:crypto";
 // Stage 3d-5 of specs/ai-input-receipts (D2): a supplement taken back while a person's new step for it waits to be written
 // is not that step's source. The Host checks once the call is current; the runtime checks the round's own ledger again
@@ -70,7 +71,7 @@ function unchanged(after: AgentRunView, before: AgentRunView, input: string): vo
 
 test("RCPT-357 a supplement taken back while the person's step waits for the action to be current is refused, and the board is not written", { timeout: 60_000 }, async t => {
   const { adapter, owner, handle, input, before } = await heldRound(t);
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });

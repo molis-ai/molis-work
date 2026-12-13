@@ -69,7 +69,7 @@ export class IssueCaptures {
       return result.status === "saved" ? { status: "saved", issue: this.store.read(result.issue.id) } : result;
     }
     const run = (async (): Promise<IssueNamed> => {
-      const { naming, validate } = await nameIssue(model, held.input, caller.signal);
+      const { naming, validate } = await nameIssue(model, "issue-draft", held.input, caller.signal);
       if (this.drafts.get(draftId) !== held) throw missing();
       if (naming.status === "needs_input") { await caller.beforeEffect(); return naming; }
       if (naming.type === null) { await caller.beforeEffect(); return { status: "needs_type", title: naming.title }; }

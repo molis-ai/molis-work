@@ -35,6 +35,7 @@ export interface PluginHostExecutorOptions {
   /** Exchange data plugins record for each other, kept out of the 成果库 (specs/artifact-positioning A2). */
   processItems: ProcessItemsApplicationApi;
   actions: { registry: SurfaceInstallRegistry;
+    projectReaders?: import("./action-words.js").ActionLocaleReaders;
     client: import("@molis-ai/molis-work-contracts/platform/actions").SyncActionClient & import("@molis-ai/molis-work-contracts/platform/actions").ActionClient; project_id: string;
     /** The kernel's scene client for this project: what `services.scenes` of a plugin that declares `scenes:use` is made from (PG-032 P1). */
     scenes?: import("./local-host-types.js").HostSceneClient;

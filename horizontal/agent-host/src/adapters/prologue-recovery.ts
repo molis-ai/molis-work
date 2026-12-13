@@ -125,7 +125,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       if (!ref) reasons.push("中断轮次仅有已保存的过程，结束状态与操作仍需核对，不会自动重复执行");
       if (statusOnly && attempt !== last) continue;
       runs.push({ ref: { run_id: attempt.run_id, session_id: id }, frozen: attempt.frozen,
-        started_at: attempt.started_at, task: attempt.task,
+        started_at: attempt.started_at, task: attempt.task, task_opening: attempt.paged_task?.opening,
         original_input: originalInputOf(index, attempt.original_input?.ref ?? attempt.original_input_ref),
         ...(attempt.memory_context ? { memory_context: attempt.memory_context } : {}),
         ...(attempt.stop_intent ? { stop_intent: attempt.stop_intent } : {}),
@@ -133,6 +133,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
         ...(attempt.timing ? { timing: attempt.timing } : {}),
         ...(attempt.action_tool_scope ? { action_tool_scope: attempt.action_tool_scope } : {}),
+        ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
         ...(ref ? { terminal: true } : {}),

@@ -3,6 +3,8 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "ja",
   "messages": {
+    "inbox.client.custom-instructions": "自分で入力した指示",
+    "inbox.client.combine-documents": "複数の文書を一つの原稿にまとめてください。共通の結論、相違点、具体的な提案を分け、それぞれの出典を示してください。",
     "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "対応が必要な項目だけを確認できます。",
     "inbox.judgment.capability-bound": "判断ルールを連携済み",
@@ -131,7 +133,7 @@
     "inbox.actions.list.title": "未処理項目を一覧表示",
     "inbox.actions.list.description": "このプロジェクトの Inbox 項目とその最新バージョンをページ単位で取得します。",
     "inbox.actions.entry-status.title": "項目の状態を更新",
-    "inbox.actions.entry-status.description": "読み取ったバージョンをもとに項目の状態を更新します。他で先に更新されていた場合は上書きしません。",
+    "inbox.actions.entry-status.description": "表示した版に対する処理状況を記録します。この端末での最後の操作が優先され、元の内容が更新されると再び表示されることがあります。",
     "inbox.actions.pages-results.title": "生成された文書",
     "inbox.actions.pages-results.description": "Inbox の資料から作成した文書と進行状況をページ単位で取得します。元の資料で絞り込めます。",
     "inbox.actions.pages-generate.title": "文書にまとめる",

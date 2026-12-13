@@ -7,7 +7,10 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitDraftMaterial, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { requestEnvelope } from "./coding-request-data.js";
+import { DRAFT_RESULT } from "../apps/local-host/dist/draft-instructions.js";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import { draftText, homeAgentDefinitions, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
@@ -21,7 +24,12 @@ const instructions = codingPrompts.filter(prompt => prompt.kind === "instruction
 const shipped = (id: string) => codingPrompts.find(prompt => prompt.prompt_id === id)!;
 const CODING_COMMIT_DRAFT = shipped("coding.commit-draft"), CODING_HISTORY_SUMMARY = shipped("coding.history-summary");
 
-const run = (task: string, answer: string) => ({ turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: answer, at: null }] }) as unknown as AgentRunView;
+const run = (task: string, answer: string, receipt: "round" | "person" | "host" | "missing" = "round") => ({
+  ...(receipt === "round" ? { round: { origin_task: task, request: "continue" } }
+    : receipt === "missing" ? {} : { original_input: { text: task, written_by: receipt } }),
+  turns: [{ turn_id: "u", kind: "user", text: "MODEL_ONLY including an attachment", at: null },
+    { turn_id: "a", kind: "assistant", text: answer, at: null }],
+}) as unknown as AgentRunView;
 const change = (path: string, before: string | null, after: string, execution = "applied", kind?: "added" | "modified" | "deleted") => ({ files: [{ path, kind: kind ?? (before === null ? "added" : "modified"), added_lines: kind === "deleted" ? 0 : 1, removed_lines: before === null ? 0 : 1,
   review: { review_id: "r", before_text: before, after_text: after, decision: "approved", execution } }] }) as never;
 
@@ -32,12 +40,23 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
     { number: 9, run: run("只提到裸名字又读不到时不要留空标题", "加了 parts 为空时原样返回"), change: change("src/rejected.ts", "x\n", "y\n", "not-applied") },
   ] });
   assert.match(material, /^Plan: 让 @ 引用支持无扩展名文件\n\n### Round 4\nRequest: 按计划执行\nConclusion: 改了 mentionedPaths/);
+  assert.doesNotMatch(material, /MODEL_ONLY|Request: continue/);
   assert.match(material, /#### src\/mentions\.ts \(modified, \+1 −1\)\n.*- filter\(\/\[\.\/\]\/\)\n\+ filter\(none\)/s);
   assert.match(material, /#### legacy\.cfg \(deleted, \+0 −1\)\n- old/);
   assert.doesNotMatch(material, /rejected\.ts/, "a write that never landed is not described as a change");
   const { material: long } = commitDraftMaterial({ rounds: Array.from({ length: 20 }, (_, index) => index + 1).map(number => ({ number, run: run("第 " + number + " 轮的要求", "x"), change: change("f" + number + ".ts", null, "y\n".repeat(20_000)) })) });
   assert.ok(long.includes("+ y\n".repeat(15_000)));
   assert.match(long, /### Round 1\n/, "the oldest applied round is still in the material"); assert.match(long, /### Round 20/);
+});
+
+test("commit drafts use only the person's original input if the round receipt is missing", () => {
+  const { material } = commitDraftMaterial({ rounds: (["person", "host", "missing"] as const).map((receipt, i) => ({
+    number: i + 1, run: run("TASK_" + receipt, "Applied", receipt), change: change(receipt + ".ts", "old", "new"),
+  })) });
+  assert.match(material, /Request: TASK_person/);
+  assert.doesNotMatch(material, /TASK_host|TASK_missing|MODEL_ONLY/);
+  assert.match(material, /#### host\.ts/);
+  assert.match(material, /#### missing\.ts/);
 });
 
 test("packed SDK: short drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
@@ -134,12 +153,13 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
     fresh.prompts.save(key, "A later prompt edit", allowedEditor("owner"));
     held.resolve(); await draft;
     const frozen = JSON.stringify(bodies.at(-1).system);
-    assert.match(frozen, /Write a Git commit message/);
-    assert.match(frozen, /Reply language: English/);
-    assert.doesNotMatch(frozen, /A later prompt edit|Reply language: 简体中文/);
-    const frozenMessages = JSON.stringify(bodies.at(-1).messages);
-    assert.match(frozenMessages, /Return only the result itself/);
-    assert.match(frozenMessages, /BEGIN_DRAFT_[0-9a-f]+/);
+    assert.ok(frozen.includes(CODING_COMMIT_DRAFT.body.split("\n")[0]!));
+    assert.ok(frozen.includes(DRAFT_RESULT.body));
+    assert.equal(frozen.split(replyLanguageLine(replyLanguage("en").name)).length, 2);
+    assert.ok(!frozen.includes("A later prompt edit") && !frozen.includes(replyLanguageLine(replyLanguage("zh").name)));
+    const content = bodies.at(-1).messages.at(-1).content;
+    const text = typeof content === "string" ? content : content.find((part: { type: string }) => part.type === "text").text;
+    assert.deepEqual(requestEnvelope(text, "draft"), { source: "draft", purpose: named.purpose, material: named.material });
     assert.deepEqual(fresh.prompts.uses(key).map(use => [use.hash, use.user_revision]), [[promptHash(CODING_COMMIT_DRAFT.body), null], [promptHash(CODING_COMMIT_DRAFT.body), null]]);
 
     await draftText({ ...options, homeDirectory: otherHome }, { ...named, prompt: "coding.history-summary" }, { plugin });

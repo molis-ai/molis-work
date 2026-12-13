@@ -47,11 +47,17 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
   const readText = uiText.text, el = elementsOf(bench);
   const page: DatasetPage = {
     host, scope, readText, el, s: initialState(), request: datasetRequest(host, scope), api: "/datasets",
-    showNote(text, isError) {
+    showNote(text, isError, reply) {
       const { note } = el;
       if (!scope.alive || !note) return;
       note.hidden = !text;
       note.textContent = text || "";
+      if (reply !== undefined) {
+        const original = document.createElement("span");
+        original.className = "dataset-ai-reply";
+        original.textContent = reply;
+        note.append(original);
+      }
       note.classList.toggle("is-error", Boolean(isError && text));
       if (isError && text) note.scrollIntoView({ block: "nearest" });
     },

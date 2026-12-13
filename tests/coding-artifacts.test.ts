@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseCodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -111,12 +112,12 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
 
 test("只读角色拿不到改写者的 Prompt——角色各自声明自己的", async () => {
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
-  const { AgentHost } = await import("@molis-ai/molis-work-service-agent-host");
+  const { AgentHost, WORK_POLICIES } = await import("@molis-ai/molis-work-service-agent-host");
   const { emptyCapabilityMatrix } = await import("@molis-ai/molis-work-service-agent-host");
 
   const seen: string[][] = [];
   const capabilities = emptyCapabilityMatrix();
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register({
     descriptor: { runtime_id: "probe", display_name: "probe", provider_version: "1", capabilities },
     async health() { return { ok: true, status: "ready", message: "ok" }; },
@@ -145,6 +146,6 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
   };
   await host.start("probe", { ...base, role_id: "reader" } as never, authority as never);
-  assert.deepEqual(seen[0], ["coding-base", "coding-reader"]);
+  assert.deepEqual(seen[0], ["coding-base", ...WORK_POLICIES.map(policy => policy.prompt_id), "coding-reader"]);
   assert.equal(seen[0]?.includes("coding-writer"), false, "只读角色绝不能拿到「你可以改文件」那段");
 });

@@ -96,6 +96,7 @@ export const DATASET_STYLES = `
   .dataset-version span { flex: none; color: var(--muted); }
   .dataset-note { margin: 0; font-size: 12px; color: var(--muted); }
   .dataset-note.is-error { color: var(--red); }
+  .dataset-ai-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .plugin-stage-detail-bar [data-dataset-editor-status].mw-status {
     flex: none; color: var(--status-tone, var(--muted)); font-size: 11px;
   }

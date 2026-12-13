@@ -1,4 +1,5 @@
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,8 +51,9 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
   try {
     assert.equal(await Promise.race([entered.promise, background]), undefined, "the model request must still be held");
     await adapter.assertDirectoriesIdle([project]);
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+    const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
     const directory = { canonical_path: project, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Held writer" });
     const writer = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Update the README" },
@@ -151,18 +153,21 @@ test("packed SDK read-only coordinator cannot invoke the write tools reserved fo
   } finally { await runtime.shutdown(); await rm(root, { recursive: true, force: true }); }
 });
 
-for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape", "escape-sibling", "restart-pending", "command"] as const) test(`parallel child ${decision}: original Host review targets only its authorized directory and survives restart`, { timeout: 100_000 }, async t => {
+for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-failure", "escape", "escape-sibling", "restart-pending", "command"] as const) test(`parallel child ${decision}: original Host review targets only its authorized directory and survives restart`, { timeout: 100_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-writer-"));
   const parent = join(root, "parent"), childPath = join(root, "child"), sibling = join(root, "sibling");
   await mkdir(parent); await mkdir(childPath); await mkdir(sibling);
   await writeFile(join(parent, "sample.txt"), "PARENT\n"); await writeFile(join(childPath, "sample.txt"), "CHILD ORIGINAL\n");
   await writeFile(join(sibling, "sample.txt"), "SIBLING\n");
   let parentCalls = 0, childCalls = 0, calls = 0;
+  const note = "Keep this file unchanged. Writer feedback 127-2";
+  const recipients: string[] = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const isChild = body.messages.some((message: any) => message.role === "user" && (typeof message.content === "string"
       ? message.content.startsWith("CHILD_WRITE") : message.content.some((block: any) => block.type === "text" && block.text.startsWith("CHILD_WRITE"))));
+    if (JSON.stringify(body.messages).includes(note)) recipients.push(isChild ? "child" : "parent");
     if (isChild) {
       childCalls++;
       if (decision === "command") return childCalls === 1 ? toolResponse("run-command", { executable: "pwd", argv: [] }) : toolResponse();
@@ -189,7 +194,6 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
     // The parent holds what it hands out; its own directory is read-only in the runtime (the production writers test asserts the refusals).
     role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "write", ...(decision === "command" ? ["run-command"] : [])];
@@ -197,6 +201,8 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "workspace-write" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
+    const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
     const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
@@ -250,7 +256,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
             await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
             break polling;
           } else if (decision === "stop") { const [child] = await adapter.subagents!.list(handle.ref); await adapter.subagents!.command!(handle.ref, child!.subagent_id, { kind: "stop", request_id: "stop-writer", child_run: child!.child_run! }, { actor_id: "user", execution: {} }); }
-          else if (decision === "approve" || decision === "reject") {
+          else if (decision === "approve" || decision === "reject" || decision === "reject-bare") {
             if (decision === "approve") {
               await new Promise(resolve => setTimeout(resolve, 65_000));
               assert.equal(parentCalls, 1, "a synchronous parent must still wait for the original child after both its own tool deadline and the Host dispatch permit window");
@@ -260,7 +266,8 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
               assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), "CHILD ORIGINAL\n");
               assert.equal((await adapter.subagents!.list(handle.ref)).length, 1);
             }
-            const result = await queue.respond({ review_id: review.review_id, version: review.reference.version, decision, actor_id: "user" });
+            const result = await queue.respond({ review_id: review.review_id, version: review.reference.version,
+              decision: decision === "reject-bare" ? "reject" : decision, actor_id: "user", ...(decision === "reject" ? { note } : {}) });
             assert.equal(result.delivery_error, undefined);
           }
           else throw new Error("A rejected path or failed bridge must not create an actionable write review");
@@ -278,6 +285,10 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     const before = await adapter.subagents!.list(handle.ref);
     assert.equal(before[0]!.workspace_path, childPath); assert.match(before[0]!.task, /CHILD_WRITE/u);
     assert.equal(before[0]!.state, ["stop", "bridge-failure", "restart-pending"].includes(decision) ? "cancelled" : "completed");
+    assert.deepEqual(recipients, decision === "reject" ? ["child"] : [], "a bare SDK refusal needs no duplicate Host message");
+    const revision = prompts.uses("system:agent-host/review.revise");
+    assert.equal(revision.length, decision === "reject" ? 1 : 0);
+    if (decision === "reject") assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
     if (decision === "bridge-failure") assert.match(before[0]!.error!, /宿主审查或归属记录失败/u);
     if (escaped) assert.ok(before[0]!.activity!.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
@@ -321,11 +332,14 @@ test("production writers role runs two isolated children concurrently with indep
   for (const directory of [parent, ...childPaths]) { await mkdir(directory); await writeFile(join(directory, "sample.txt"), "ORIGINAL\n"); }
   // A repository a commit would succeed in, were the parent's command let through.
   for (const argv of [["init", "-q"], ["config", "user.email", "fixture@example.invalid"], ["config", "user.name", "fixture"]]) execFileSync("git", argv, { cwd: parent });
+  const note = "Do not write into the second checkout. Writer feedback 127-2b";
+  const recipients: string[] = [];
   let calls = 0, parentCalls = 0; const childCalls = [0, 0]; const probeResults: unknown[] = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++; const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const task = body.messages.filter((message: any) => message.role === "user").map((message: any) => typeof message.content === "string" ? message.content : message.content.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n")).join("\n");
     const child = task.match(/PRODUCTION_CHILD_([01])/);
+    if (JSON.stringify(body.messages).includes(note)) recipients.push(child?.[1] ?? "parent");
     if (child) {
       const index = Number(child[1]); childCalls[index]++;
       assert.ok(body.tools.some((tool: any) => tool.name === "write"));
@@ -351,7 +365,11 @@ test("production writers role runs two isolated children concurrently with indep
       return toolResponse("await-subagents", { refs, mode: "all", timeoutMs: 10_000 });
     }
     // The coordinator checks what its children actually wrote by reading their directories, read-only.
-    if (step === 4) { assert.match(JSON.stringify(body.system), /加 workspace 参数/); return toolResponse("read", { path: "sample.txt", workspace: "writer-0" }, "-a"); }
+    if (step === 4) {
+      const guidance = homePrompts(root).inForce("system:agent-host", "children.isolated");
+      assert.ok(JSON.stringify(body.system).includes(guidance.body), "the parent received the registered workspace verification rule");
+      return toolResponse("read", { path: "sample.txt", workspace: "writer-0" }, "-a");
+    }
     if (step === 5) { assert.match(JSON.stringify(body.messages), /CHILD 0/); return toolResponse("read", { path: "sample.txt", workspace: "writer-1" }, "-b"); }
     if (step === 6) { parentLooked = JSON.stringify(body.messages); return toolResponse("read", { path: "sample.txt" }, "-own"); }
     return toolResponse();
@@ -362,8 +380,9 @@ test("production writers role runs two isolated children concurrently with indep
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
+    const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Two parallel changes" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "Implement the two specified assignments independently.",
       subagent_workspaces: childPaths.map((canonical_path, index) => ({ worktree_id: `writer-${index}`, directory: { canonical_path, realpath_verified: true } })) },
@@ -386,7 +405,7 @@ test("production writers role runs two isolated children concurrently with indep
           if (review.document.kind !== "text-edit") throw new Error("wrong review");
           assert.ok(typeof review.document.workspace_path === "string" && childPaths.includes(review.document.workspace_path));
           decided.add(review.review_id);
-          const response = await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: review.document.workspace_path === childPaths[0] ? "approve" : "reject", actor_id: "user" });
+          const response = await queue.respond({ review_id: review.review_id, version: review.reference.version, ...(review.document.workspace_path === childPaths[0] ? { decision: "approve" as const } : { decision: "reject" as const, note }), actor_id: "user" });
           assert.equal(response.delivery_error, undefined);
         }
       }
@@ -408,6 +427,11 @@ test("production writers role runs two isolated children concurrently with indep
     assert.equal(await readFile(join(childPaths[1]!, "sample.txt"), "utf8"), "ORIGINAL\n");
     const before = await adapter.subagents!.list(handle.ref); assert.equal(before.length, 2);
     assert.ok(before.every(child => child.state === "completed" && child.role_id === "coding-builder"));
+    assert.deepEqual(recipients, ["1"], "a sibling or parent must not receive the reason");
+    const revisions = prompts.uses("system:agent-host/review.revise");
+    assert.equal(revisions.length, 1, "the decline is sent only to the affected child");
+    assert.ok(prompts.uses(`${owner.plugin_id}/coding-builder`).some(use => use.call_id === revisions[0]!.call_id));
+    assert.notEqual(revisions[0]!.call_id, prompts.uses("system:agent-host/children.isolated")[0]!.call_id);
     assert.deepEqual(before.map(child => child.workspace_path).sort(), [...childPaths].sort());
     const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b"); assert.equal(calls, count);

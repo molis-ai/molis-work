@@ -3,8 +3,8 @@ import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition, type ActionView, type BoundActionClient, type WorkflowContentBinding,
   type WorkflowContentRole, type WorkflowItemRef, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { WorkflowStepItem } from "./model.js";
-import type { WorkflowContentPorts, WorkflowStationInfo } from "./actions.js";
+import type { WorkflowStepItem, WorkflowStationInfo } from "./model.js";
+import type { WorkflowContentPorts } from "./actions.js";
 import { workflowsErrors } from "./error.js";
 
 const msg = (key: string, fallback: string, args?: Record<string, string | number>): string => {
@@ -54,8 +54,8 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
     const roles: Partial<Record<WorkflowContentRole, ActionView>> = {};
     for (const view of views) {
       const role = view.action.workflow_content!.role;
-      // More than one version/implementation needs an explicit migration, never an implicit latest selection.
-      if (roles[role]) throw workflowsErrors.ambiguous(msg("workflows.content-client.multiple-versions", "同一站点有多份能力版本，需要明确选择后再使用"));
+      // A single role must resolve to one action on this provider.
+      if (roles[role]) throw workflowsErrors.ambiguous(msg("workflows.content-client.multiple-actions", "More than one action serves the same role at this step. Choose one before continuing."));
       roles[role] = view;
     }
     for (const role of requiredFor(views)) if (!roles[role]) throw workflowsErrors.unavailable(msg("workflows.content-client.missing-role", `这个站点缺少已授权的 ${role} 能力`, { role: roleLabel(role) }));
@@ -105,8 +105,11 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
       const views = await directory();
       const groups = group(views);
       return groups.map(entries => {
-        const station = entries[0]!.action.workflow_content!;
+        const { action, provider } = entries[0]!;
+        const station = action.workflow_content!;
         const info: WorkflowStationInfo = { plugin: station.id, label: station.title, icon: station.icon, supported: true,
+          provider: { kind: provider.kind, provider_id: provider.provider_id, ...(provider.plugin_id && { plugin_id: provider.plugin_id }),
+            ...(provider.title_text && { title_text: provider.title_text }) },
           can_start_blank: entries.some(view => view.action.workflow_content!.role === "create" && view.availability.available),
           receives: !entries.some(view => view.action.workflow_content!.receives === false) };
         try {

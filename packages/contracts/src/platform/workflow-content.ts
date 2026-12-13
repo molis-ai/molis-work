@@ -83,7 +83,12 @@ interface WorkflowStationSpec { id: string; title: string; icon: string; create?
   receive_scheduling?: "concurrent" }
 
 const ROLE_TITLE = { list: "可交接内容", read: "读取内容", receive: "接收内容", create: "新建空白内容" } as const;
-const ROLE_SUMMARY = { list: "列出全部可选内容", read: "读取现有内容", receive: "写入交接内容", create: "创建空白内容" } as const;
+const ROLE_SUMMARY = {
+  list: "List all content this provider offers for workflow handoff.",
+  read: "Read existing content for a workflow by its exact reference.",
+  receive: "Write incoming workflow content at the receiving station.",
+  create: "Create empty content for the workflow at this station.",
+} as const;
 const isQueryRole = (role: WorkflowContentRole) => role === "read" || role === "list";
 
 /** Input types follow their role; each output format has its own independently maintained version. */
@@ -113,7 +118,7 @@ function defineRole<I, O>(station: WorkflowStationSpec & { receive?: boolean }, 
   const query = isQueryRole(role);
   return {
     capability_id: `${station.id}.content.${role}`, operation: query ? "query" : "command",
-    action: { title: `${station.title} · ${ROLE_TITLE[role]}`, description: `按工作流内容合同${ROLE_SUMMARY[role]}`,
+    action: { title: `${station.title} · ${ROLE_TITLE[role]}`, description: ROLE_SUMMARY[role],
       kind: query ? "query" : "operation", effect: query ? "read" : "local_write", scope: "project",
       ...(role === "receive" && station.receive_scheduling ? { scheduling: station.receive_scheduling } : {}),
       audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [station.subject_kind],

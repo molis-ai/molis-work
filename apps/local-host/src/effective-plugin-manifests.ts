@@ -136,8 +136,11 @@ export function partitionReachesPlugin(key: string, manifest: Pick<PluginManifes
 /**
  * P1. With a partition, local declarations take precedence over shared ones. With a Home, installed
  * packages are readable even before a runtime opens. Reading never starts a plugin or grants access.
+ * Match a saved declaration before coalescing live versions of one UUID. Known IDs always shadow
+ * lower scopes, even when none of the active versions match.
  */
-export function effectivePluginManifests(projectId?: string | null, home = scopedMolisWorkHome()): PluginManifest[] {
+export function effectivePluginManifests(projectId?: string | null, home = scopedMolisWorkHome(),
+  matches?: (manifest: PluginManifest) => boolean): PluginManifest[] {
   const homeKey = home && resolveHomeDirectory(home);
   const local: PluginManifestView[] = [], shared: PluginManifestView[] = [];
   for (const [view, owner] of views) {
@@ -157,13 +160,13 @@ export function effectivePluginManifests(projectId?: string | null, home = scope
   };
   const inventory = readPluginDeclarations(home, "effective");
   for (const { manifest, source } of inventory.values()) {
-    if (manifest && include(manifest, source)) declarations.set(manifest.plugin_uuid, manifest);
+    if (manifest && (!matches || matches(manifest)) && include(manifest, source)) declarations.set(manifest.plugin_uuid, manifest);
   }
   for (const scope of [shared, local]) {
     for (const view of scope) for (const id of view.knownPluginIds()) declarations.delete(id);
     for (const view of scope) for (const manifest of view.effectiveManifests()) {
       const installation = inventory.get(manifest.plugin_uuid);
-      if (!installation || installation.manifest) declarations.set(manifest.plugin_uuid, manifest);
+      if ((!installation || installation.manifest) && (!matches || matches(manifest))) declarations.set(manifest.plugin_uuid, manifest);
     }
   }
   return [...declarations.values()].filter(manifest => !reach?.disabled.has(manifest.plugin_uuid));

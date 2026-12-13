@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS prompt_edit_history (
   PRIMARY KEY (key, revision)
 );
 CREATE TABLE IF NOT EXISTS prompt_calls (
-  key TEXT NOT NULL, at TEXT NOT NULL, hash TEXT NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
+  key TEXT NOT NULL, at TEXT NOT NULL, hash TEXT NOT NULL, user_revision INTEGER, caller TEXT NOT NULL, call_id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS prompt_calls_by_key ON prompt_calls(key, at);
 CREATE TABLE IF NOT EXISTS prompt_own_texts (

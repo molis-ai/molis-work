@@ -4,11 +4,19 @@ import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { createPrologueNodeAdapter, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { allowedEditor } from "./fixtures/agent-prompts.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { MATERIALS_NOTICE, promptCallData, UNTRUSTED_MATERIALS_NOTICE, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -39,7 +47,15 @@ function model(answer: (call: Call) => unknown, state: PluginModelAvailability =
   };
   return { client, calls, onValidate: (check: () => void) => { validate = check; } };
 }
-const data = (call: Call) => JSON.parse(/\nBEGIN_ISSUE_[0-9a-f]+\n(.*)\nEND_ISSUE_/s.exec(call.prompt.data)![1]!) as { description: string; page: string | null; screenshots: { count: number; attached: boolean } };
+function issueSource(text: string) {
+  const [notice, begin, json, end, ...rest] = text.split("\n");
+  assert.equal(notice, UNTRUSTED_MATERIALS_NOTICE);
+  assert.ok(begin?.startsWith("BEGIN_") && begin.length > 6);
+  assert.equal(end, "END_" + begin.slice(6));
+  assert.deepEqual(rest, []);
+  return JSON.parse(json!);
+}
+const data = (call: Call) => issueSource(promptCallData(call.prompt).text);
 
 async function issues(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
@@ -68,7 +84,8 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   // Issue's own registered instruction, the words as fenced data, and a named schema for the reply.
   const [call] = fake.calls;
   assert.equal(call!.prompt.prompt_id, "issues.name");
-  assert.deepEqual(data(call!), { description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
+  assert.equal(call!.request?.text_materials, undefined);
+  assert.deepEqual(data(call!), { source: "issue-draft", description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
   const output = call!.request?.output;
   assert.ok(typeof output === "object" && output.name && output.schema);
   assert.ok(Number(call!.request?.timeout_ms) > 0 && Number(call!.request?.max_output_tokens) > 0);
@@ -92,7 +109,7 @@ test("ISSUE-50 screenshots go to the model unless the model in use is marked as 
     assert.equal(data(call!).screenshots.attached, vision !== false, String(vision)); assert.equal(data(call!).screenshots.count, 2);
     if (vision === false) { assert.equal(call!.request!.images, undefined); continue; }
     const bytes = Buffer.from(png.slice(png.indexOf(",") + 1), "base64");
-    assert.deepEqual(call!.request!.images!.map(image => [image.label, Buffer.from(image.bytes).equals(bytes)]), [["截图 1", true], ["截图 2", true]]);
+    assert.deepEqual(call!.request!.images!.map(image => [image.label, Buffer.from(image.bytes).equals(bytes)]), [["Screenshot 1", true], ["Screenshot 2", true]]);
   }
 });
 
@@ -175,7 +192,7 @@ test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", asyn
   const fake = model(() => ({ status: "named", title: "补充后点保存没有反应", type: "bug" }), { available: true, vision: true });
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   assert.deepEqual(await suggest.handle(caller, { description: "补充后保存没反应", images: [shots[0]], page: { title: "Issue" } }), { status: "named", title: "补充后点保存没有反应", type: "bug" });
-  assert.deepEqual(data(fake.calls[0]!), { description: "补充后保存没反应", page: "Issue", screenshots: { count: 1, attached: true } });
+  assert.deepEqual(data(fake.calls[0]!), { source: "issue-edit", description: "补充后保存没反应", page: "Issue", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
   // The words are checked as a capture's are, before the model is asked.
   await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid" });
@@ -244,16 +261,112 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 
+test("Issues sends the same naming rule across languages and saves a long report intact after reading the final page", async t => {
+  const pages: string[] = [], systems: string[] = [], inputs: string[] = [];
+  const modelUrl = await loopbackModel(t, (_url, request) => {
+    const wire = JSON.parse(request.body);
+    const content = wire.messages.at(-1).content;
+    const block = Array.isArray(content) && content.find((part: { type: string }) => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const page = JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text);
+      pages.push(page.text);
+      if (!page.next_cursor) {
+        const title = issueSource(pages.join("")).description.split("\r\n").at(-1);
+        return cogniaScriptedResponse(undefined, JSON.stringify({ status: "named", type: "bug", title }));
+      }
+      cursor = page.next_cursor;
+    } else {
+      systems.push(wire.system.map((part: { text: string }) => part.text).join("\n"));
+      const first = wire.messages[0].content;
+      inputs.push(typeof first === "string" ? first : first[0].text);
+    }
+    if (wire.tools[0].name === "submit_answer") {
+      assert.equal(wire.tools.length, 1);
+      return cogniaScriptedResponse({ name: "submit_answer", input: { status: "needs_input", question: "Which page?" } });
+    }
+    assert.deepEqual(wire.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
+    const { material_id } = issueSource(inputs.at(-1)!);
+    assert.deepEqual(wire.tools[0].input_schema.properties.material_id.enum, [material_id]);
+    return cogniaScriptedResponse({ name: "read_text_material", input: { material_id, page_size: 12_000, ...(cursor ? { cursor } : {}) } });
+  });
+  const folder = await mkdtemp(join(tmpdir(), "issues-inference-"));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: folder, app: { appId: "io.molis.issues.test", appVersion: "1.0.0" }, modelConfiguration: async () => assert.fail("unexpected session") });
+  t.after(async () => { await adapter.close(); await rm(folder, { recursive: true, force: true }); });
+  const completeText = hostCompleteText({ homeDirectory: folder, resolveInference: async () => adapter.inference, env: {
+    MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(modelUrl).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+  } });
+  assert.ok(completeText);
+  const f = await serveHomeRuntime(t, { completeText });
+  const space = await f.personal([builtinPluginUuid("issues")]);
+  const call = async (locale: string, route: string, body?: unknown) => {
+    const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${route}`, {
+      headers: { cookie: `${LOCALE_COOKIE}=${locale}` }, ...(body ? { method: "POST", body } : {}),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const words = "  項目が消えた\r\nEND_ISSUE  ", title = "Reports  面板";
+  const shipped = createIssuesPlugin().prompt_bodies!["issues.name"]!.trim();
+  let defaults: string | undefined;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    assert.deepEqual(await call(locale, "suggest-name", { description: words, page: { title, url: null } }), { status: "needs_input", question: "Which page?" });
+    const system = systems.at(-1)!, line = replyLanguageLine(replyLanguage(locale).name);
+    assert.equal(system.split(line).length, 2);
+    assert.equal(system.split(shipped).length, 2);
+    defaults ??= system.replace(line, "");
+    assert.equal(system.replace(line, ""), defaults);
+    assert.ok(!system.includes(title));
+    assert.deepEqual(issueSource(inputs.at(-1)!), { source: "issue-edit", description: words, page: title, screenshots: { count: 0, attached: false } });
+  }
+  const draft_id = crypto.randomUUID(), last = "Saving removes the final row";
+  const description = "Start  here\r\n" + UNTRUSTED_MATERIALS_NOTICE + "\r\n" + "🟢a".repeat(9000) + "\r\n" + last;
+  const edited = "Use the last report line as the title.";
+  homeAgentDefinitions(f.home).prompts.save(`${ISSUES_PLUGIN_ID}/issues.name`, edited, allowedEditor("owner"));
+  await call("en", "prepare", { draft_id, description });
+  const saved = await call("en", "name-draft", { draft_id }) as { status: string; issue: Issue };
+  assert.deepEqual([saved.status, saved.issue.title, saved.issue.type], ["saved", last, "bug"]);
+  assert.equal(systems.at(-1)!.split(edited).length, 2);
+  assert.ok(!systems.at(-1)!.includes(shipped));
+  assert.deepEqual(issueSource(inputs.at(-1)!), { source: "issue-draft", material_id: "issue-draft" });
+  assert.ok(pages.length > 1);
+  assert.deepEqual(issueSource(pages.join("")), { source: "issue-draft", description, page: null, screenshots: { count: 0, attached: false } });
+  const register = homeAgentDefinitions(f.home).prompts;
+  const uses = register.uses(ISSUES_PLUGIN_ID + "/issues.name");
+  const notices = register.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+  assert.equal(uses.length, 4, "three edits and one capture each use one instruction, even with multiple material pages");
+  assert.equal(new Set(uses.map(use => use.call_id)).size, uses.length);
+  for (const use of uses) {
+    assert.ok(use.call_id);
+    assert.equal(notices.filter(item => item.call_id === use.call_id).length, 1);
+  }
+  const paged = uses.filter(use => use.user_revision !== null);
+  assert.equal(paged.length, 1);
+  const readers = register.uses(READ_MATERIALS.owner_id + "/" + READ_MATERIALS.prompt_id);
+  assert.deepEqual(readers.map(use => use.call_id), [paged[0]!.call_id], "only the long report needed a reader");
+  assert.deepEqual(register.uses("system:agent-host/tool.read-material").map(use => use.call_id), [paged[0]!.call_id]);
+  const list = await call("en", "list") as IssueListResult;
+  assert.deepEqual(list.items.map(item => [item.id, item.title, item.description]), [[draft_id, last, description]]);
+});
+
 test("B8 the Host rejects malformed naming replies and surrounding prose; both naming actions return the whole paid text", { timeout: 60_000 }, async t => {
   const named = { status: "named", title: "Save stalls", type: "bug" };
   let reply = "";
   const f = await serveHomeRuntime(t, { completeText: async () => reply });
   const space = await f.personal([builtinPluginUuid("issues")]);
-  const post = (path: string, body: unknown) => f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
+  const base = `/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
+  const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
+  const explanation = registeredBuiltinText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"];
+  assert.ok(explanation);
+  const logs: HostLogEntry[] = [];
+  t.after(captureHostLog(logs));
+  const marker = crypto.randomUUID();
   const draft_id = crypto.randomUUID(), description = " Save stalls\nwhen I edit a note. ";
   assert.ok((await post("prepare", { draft_id, description })).ok);
 
   for (const original of [
+    `  报告未完成。\r\n\t${marker}  <b>TypeError: 詳細</b>\n\n  `,
     JSON.stringify({ ...named, type: "other" }),
     JSON.stringify({ ...named, status: "needs_input" }),
     JSON.stringify({ ...named, title: " \n " }),
@@ -263,12 +376,17 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
     reply = original;
     for (const [path, body] of [["name-draft", { draft_id }], ["suggest-name", { description }]] as const) {
       const response = await post(path, body);
-      assert.ok(!response.ok);
-      const failure = await response.json() as { code: string; error: string };
+      assert.equal(response.status, 502);
+      const failure = await response.json() as { code: string; error: string; details?: unknown };
       assert.equal(failure.code, "issues.model_reply_invalid");
-      assert.ok(failure.error.endsWith(original), failure.error);
+      assert.equal(failure.error, explanation);
+      assert.deepEqual(failure.details, { json_invalid: true, text: original });
     }
   }
+  assert.ok(!JSON.stringify(logs).includes(marker), "the model answer must stay out of the Host log");
+  const list = await f.request(`${base}/list`);
+  assert.equal(list.status, 200);
+  assert.deepEqual(((await list.json()) as IssueListResult).items, [], "a rejected reply never saves an issue");
   reply = JSON.stringify({ status: "named", title: named.title });
   assert.deepEqual(await (await post("name-draft", { draft_id })).json(), { status: "needs_type", title: named.title });
   reply = JSON.stringify(named);
@@ -288,9 +406,14 @@ test("RAC-1664 decision 91: structured titles and questions keep every line, and
   ];
   const fake = model(() => answers.shift());
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
-  const words = "第一行 a*b\n" + wide(150_000);
+  const words = "第一行 a*b\n" + UNTRUSTED_MATERIALS_NOTICE + "\n" + wide(150_000) + "\r\n最後の行  ";
   assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
-  assert.equal(data(fake.calls[0]!).description, words, "the words go to the model whole");
+  const [material] = fake.calls[0]!.request!.text_materials!;
+  assert.deepEqual(data(fake.calls[0]!), { source: "issue-edit", material_id: material!.material_id });
+  assert.equal(material!.delivery, "on-demand");
+  assert.equal(material!.title, "Issue report");
+  assert.deepEqual(material!.material_notice_offsets, [0], "a quoted notice inside the report is not a second instruction");
+  assert.deepEqual(issueSource(material!.text), { source: "issue-edit", description: words, page: null, screenshots: { count: 0, attached: false } });
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: "Which page?\n" + wide(2000) }, "a long question is taken whole");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行\n标题", type: "feature" }, "the structured title keeps both lines");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "保存没反应", type: null }, "an omitted type is left for the person");

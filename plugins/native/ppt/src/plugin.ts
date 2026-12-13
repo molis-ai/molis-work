@@ -4,7 +4,8 @@ import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PPT_PLUGIN_ID } from "./contract.js";
+import { PPT_PLUGIN_ID, type OutlineDocument } from "./contract.js";
+import { pptErrors } from "./error.js";
 import { pptManifest } from "./manifest.js";
 import { createPptActionHandlers, pptActions, type PptActionPorts } from "./actions.js";
 import { createPptContentHandlers } from "./content-actions.js";
@@ -14,7 +15,7 @@ import { promptBodies } from "./native-markdown.js";
 
 /**
  * PPT as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
- * own `ppt` library (`databases.partition`); the 成果 it pins, the model and the Pages reads come from the Runtime's services.
+ * own `ppt` library (`databases.partition`); the 成果 it pins, the model and the document reads come from the Runtime's services.
  */
 export function createPptPlugin(): PluginDefinition {
   return { manifest: pptManifest,
@@ -41,32 +42,32 @@ export function createPptPlugin(): PluginDefinition {
         listPages: async caller => {
           const stations = await discoverContentStations(directory);
           if (!stations.length) throw new ActionError("actions.forbidden", "没有可读取的文档内容站权限");
-          const documents: Array<{ id: string; title: string; updated_at: string | null }> = [];
+          const documents: OutlineDocument[] = [];
           for (const station of stations) {
             const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.execution_signal ?? caller.signal!);
             for await (const page of pages) {
-              for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
+              for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at,
+                page_source: refOf(station.read), provider_title: station.read.provider.title });
             }
           }
           return documents;
         },
-        readPage: async pageId => {
+        readPage: async (pageId, _caller, source) => {
           const stations = await discoverContentStations(directory);
-          if (!stations.length) throw new ActionError("actions.forbidden", "没有读取这篇文档的权限，或文档插件不在这个项目里");
-          let lastError: unknown;
-          for (const station of stations) {
-            try {
-              const page = await directory.invoke<WorkflowPayload>(refOf(station.read), { item_id: pageId });
-              return { title: page.title, body: page.body };
-            } catch (error) {
-              if (error instanceof ActionError && error.code === "actions.forbidden") throw error;
-              lastError = error;
-            }
+          if (!source && stations.length > 1) throw pptErrors.invalid("Select the document source.",
+            undefined, { key: "ppt.outline.source-required" });
+          const station = source ? stations.find(({ read }) => read.provider.provider_id === source.provider_id
+            && read.capability_id === source.capability_id) : stations[0];
+          const unavailable = () => new ActionError("actions.forbidden", "The selected document source is unavailable.",
+            { text_key: "ppt.outline.source-unavailable" });
+          if (!station) throw unavailable();
+          try {
+            const page = await directory.invoke<WorkflowPayload>(refOf(station.read), { item_id: pageId });
+            return { title: page.title, body: page.body };
+          } catch (error) {
+            if (error instanceof ActionError && error.code === "actions.dependency_missing") throw unavailable();
+            throw error;
           }
-          if (lastError instanceof ActionError && lastError.code === "actions.dependency_missing") {
-            throw new ActionError("actions.forbidden", "没有读取这篇文档的权限，或文档插件不在这个项目里");
-          }
-          throw lastError instanceof Error ? lastError : new ActionError("actions.missing", "找不到这篇文档");
         },
       } : {}),
     };
@@ -105,16 +106,17 @@ const refOf = (view: ActionView) => ({ capability_id: view.capability_id, provid
 /** Discover readable project content stations implementing the workflow-content `list` + `read` roles (Audit #10). */
 async function discoverContentStations(directory: PluginActionDirectory): Promise<Array<{ id: string; list: ActionView; read: ActionView }>> {
   const views = await directory.discover();
-  const byProvider = new Map<string, { id: string; list?: ActionView; read?: ActionView }>();
+  const byStation = new Map<string, { id: string; list?: ActionView; read?: ActionView }>();
   for (const view of views) {
     const station = view.action.workflow_content;
     if (!station || !view.availability.available || view.provider.plugin_id === PPT_PLUGIN_ID) continue;
     if (station.role !== "list" && station.role !== "read") continue;
-    const entry = byProvider.get(view.provider.provider_id) ?? { id: station.id };
+    const key = JSON.stringify([view.provider.provider_id, station.id]);
+    const entry = byStation.get(key) ?? { id: station.id };
     entry[station.role] = view;
-    byProvider.set(view.provider.provider_id, entry);
+    byStation.set(key, entry);
   }
-  return [...byProvider.values()]
+  return [...byStation.values()]
     .filter((entry): entry is { id: string; list: ActionView; read: ActionView } => Boolean(entry.list && entry.read))
     .sort((left, right) => left.id.localeCompare(right.id));
 }

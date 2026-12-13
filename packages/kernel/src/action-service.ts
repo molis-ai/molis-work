@@ -6,7 +6,7 @@ import { inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, inListingPass,
 import { discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import {
-  ActionError, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
+  ActionError, actionErrorFromAvailability, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort,
   type ActionSceneMismatch, type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
@@ -1283,7 +1283,7 @@ function rowCaller(context: ActionCallContext): ActionCallContext {
   return rows;
 }
 function assertAvailable(value: ActionAvailability): void {
-  if (!value.available) throw new ActionError(value.code, value.reason, { kind: value.kind, ...(value.text_key ? { text_key: value.text_key } : {}), ...(value.text_args ? { text_args: value.text_args } : {}) });
+  if (!value.available) throw actionErrorFromAvailability(value);
 }
 function unavailable(code: string, reason: string): ActionAvailability { return { available: false, code, reason }; }
 function sceneKey(v: { scene_id: string; version: number }): string { return `${v.scene_id}@${v.version}`; }

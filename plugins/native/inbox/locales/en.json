@@ -3,6 +3,8 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "en",
   "messages": {
+    "inbox.client.custom-instructions": "Custom instructions",
+    "inbox.client.combine-documents": "Combine the documents into a new draft. Identify shared conclusions, disagreements and practical recommendations, citing the source for each.",
     "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "See only what needs your attention.",
     "inbox.judgment.capability-bound": "Judgment rule connected",
@@ -131,7 +133,7 @@
     "inbox.actions.list.title": "List Inbox items",
     "inbox.actions.list.description": "Lists Inbox items in this project and their current versions, one page at a time.",
     "inbox.actions.entry-status.title": "Update item status",
-    "inbox.actions.entry-status.description": "Updates an item’s status against the version you read, refusing to overwrite newer changes.",
+    "inbox.actions.entry-status.description": "Records how you handled the version you saw. The latest action on this device wins. A newer source version may bring the item back.",
     "inbox.actions.pages-results.title": "Generated documents",
     "inbox.actions.pages-results.description": "Lists a page of Inbox drafts and their progress. Filter by source item to see its drafts.",
     "inbox.actions.pages-generate.title": "Draft into a document",

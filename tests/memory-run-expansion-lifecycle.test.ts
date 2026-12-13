@@ -1,3 +1,4 @@
+import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -42,7 +43,7 @@ function scripted(seen: Request[], definition: MemorySearchAction = memoryAction
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
-      const tool = request.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(definition.action.title));
+      const tool = offeredAction(request.tools, MEMORY_PROVIDER_ID, definition.capability_id);
       assert.ok(tool);
       return cogniaScriptedResponse({ name: tool.name, input: definition.capability_id === memoryActions.list.capability_id
         ? { scope: "project", query: "EXPLICIT_PAYLOAD" } : { scopes: ["project"], query: "EXPLICIT_PAYLOAD" } });

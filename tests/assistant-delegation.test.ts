@@ -1,3 +1,6 @@
+import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -19,11 +22,11 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundParts, roundEvent } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -49,7 +52,7 @@ const { materialChars: ONE_TEXT } = DEFAULT_ASSISTANT_BUDGETS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
 
 test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ permissions: testPermissionService() });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
   t.after(() => { service.continuations.close(); db.close(); });
@@ -92,7 +95,7 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-delegation-stop-"));
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ permissions: testPermissionService() });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), storageRoot: root, boardPermission: sameProjectBoards,
     app: { appId: "molis.delegation.stop", appVersion: "1.0.0" },
     modelConfiguration: async () => assert.fail("a child reached model selection"), resolveCredential: () => assert.fail("unexpected credential request") });
@@ -128,20 +131,25 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const parentTools: string[][] = [], childTools: string[][] = [];
+  const answer = "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。";
   let parentStep = 0;
   const parentScript = [
     () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: INTERVIEW }] } }),
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
-    (body: any) => { assert.match(JSON.stringify(body.messages), /对账/, "the parent reads back the child's reply"); return reply(undefined, "子任务已整理出三条要点。"); },
+    (body: any) => {
+      assert.ok(JSON.stringify(body.messages).includes(answer), "the parent receives the child's complete reply after compaction");
+      return reply(undefined, "子任务已整理出三条要点。"); },
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const selection = compactionAnswer(body, answer);
+    if (selection !== undefined) return reply(undefined, selection);
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childTools.push(names); return reply(undefined, "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return reply(undefined, answer); }
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -226,10 +234,10 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -260,7 +268,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     requests.push({ system: JSON.stringify(body.system ?? ""), messages: JSON.stringify(body.messages) });
     return reply(undefined, "这一部分做完了。");
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegated-role-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -286,7 +294,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     assert.equal(run.frozen.role_id, "assistant-delegated");
     assert.deepEqual(run.frozen.prompts.map(prompt => prompt.prompt_id).filter(id => id.startsWith("assistant-") && id !== "assistant-compaction"), ["assistant-base", "assistant-delegated"]);
     // The sub-task's own round (the delegating work then goes on by itself once it is handed back, as the Assistant).
-    const own = requests.filter(request => request.messages.includes("接着把这一部分做完") && !request.messages.includes("子任务都已交回"));
+    const own = requests.filter(request => roundEvent(request.messages)?.brief === "接着把这一部分做完");
     assert.ok(own.length > 0 && own.every(request => delegatedLayer.test(request.system)), "the sub-task's round carries the delegated layer");
     assert.ok(own.every(request => !/## Dividing work|## Long-term content/.test(request.system)), "and not the delegating work's layer: it neither delegates nor keeps memories");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
@@ -306,14 +314,14 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
   const childHeld = new Promise<void>(resolve => { releaseChild = resolve; });
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(body.messages).includes("委托的子任务")) {
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") {
       // A model request that takes its time, and gives up when the run is stopped (as a real one does).
       await Promise.race([childHeld, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
       return reply(undefined, "草稿。");
     }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-stop-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -342,7 +350,8 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   const parentScript = [
     () => reply({ name: "delegate-work", input: { title: "起草结论", brief: "起草一段结论。", acceptance: "一段话，不超过三句" } }),
     () => reply(undefined, "已交给子任务，它还在做。"),
-    // After the take-back: a follow-up to it is refused, then the round does the part itself.
+    // After the take-back the status is read and a subsequent write is independently refused.
+    () => reply({ name: "check-delegated-work", input: { work_ids: [childId] } }),
     () => reply({ name: "follow-up-delegated-work", input: { work_id: childId, text: "再改改" } }),
     () => reply(undefined, "这部分我自己写完了。"),
   ];
@@ -351,14 +360,14 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const text = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(text);
-    if (JSON.stringify(body.messages).includes("委托的子任务")) {
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") {
       await Promise.race([childHeld, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
       return reply(undefined, "草稿。");
     }
     parentBodies.push(text);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-takeback-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -380,14 +389,20 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     // The delegating work's next round hears it, and a follow-up to the sub-task is refused.
     await service.send({ work_id: sent.work.work_id, text: "结论那部分你自己接着写完", request_id: "req-delegation-takeback-2" }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
-    const told = parentBodies.find(body => roundParts(body).data.includes("用户收回的子任务"));
+    const told = parentBodies.find(body => roundParts(body).data.includes("taken-back"));
     assert.ok(told && roundParts(told).data.includes("起草结论"), "the round is told the part is back");
     // ADH-12: that it is back is the data; finishing it here is the work layer's, and not handing it out again is the task-board prompt's, each said once.
     assert.doesNotMatch(roundParts(told).data, /不要再委托出去/);
     assert.match(roundParts(told).role, /Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions\./);
     assert.match(roundParts(told).role, /Do not hand out again work that is already done, or that the person took back\./);
     const last = parentBodies.at(-1)!;
-    assert.match(last, /用户已把这个子任务收回到这项工作/, "the follow-up was refused");
+    const register = homePrompts(home);
+    const notice = register.inForce("system:agent-host", "tool.feedback.delegate-taken-back");
+    const responses = parentBodies.slice(-2).map(body => JSON.stringify(JSON.parse(body).messages.at(-1)));
+    assert.ok(responses[0]!.includes("taken_back") && responses[0]!.includes(notice.body), "the status tool explains the state");
+    assert.ok(responses[1]!.includes("assistant.invalid") && responses[1]!.includes(notice.body), "the follow-up was refused");
+    assert.doesNotMatch(last, /用户已把这个子任务收回到这项工作|用户把这个子任务收回到这项工作/);
+    assert.equal(register.uses("system:agent-host/tool.feedback.delegate-taken-back").length, 1, "one use in the receiving round");
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);
     // WG-03: on the graph the person ended what of the part was not done, as theirs; nothing was handed to the delegating
     // work's session, whose rounds still stand on its own root.
@@ -407,7 +422,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   let parentStep = 0, childRound = 0; const parentBodies: string[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (isChild ? isChild(body) : JSON.stringify(body.messages).includes("委托的子任务")) return child(childRound++, init.signal);
+    if (isChild ? isChild(body) : roundEvent(JSON.stringify(body.messages))?.source === "delegation") return child(childRound++, init.signal);
     parentBodies.push(JSON.stringify(body));
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
@@ -415,7 +430,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
     partBeforeStart: undefined as (() => Promise<void>) | undefined };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const openHost = async () => {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: QUESTION_CARD_TYPES,
       modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
     host.register(adapter); return { host, adapter };
@@ -467,6 +482,12 @@ test("a sub-task the person put away still counts for the work that handed it ou
     // (specs/prologue-adoption §4.6): the parent's round, the sub-task's, and that hand-back round.
     const parent = await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "child done, handed back");
     const childId = parent.delegated![0]!.work_id;
+    const displayed = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await f.service.read(sent.work.work_id)).rounds[1]!.text)));
+    assert.equal(new Set(displayed).size, 3, "a returned result is drawn in the reader's language");
+    assert.ok(displayed.every(text => text.includes("起草")));
+    assert.ok(displayed.every(text => !JSON.stringify(f.parentBodies).includes(text)));
+    assert.equal(f.store.rounds(sent.work.work_id)[1]!.text, "起草");
     const before = (await f.service.read(sent.work.work_id)).usage!;
     assert.ok(before.tokens > 0 && before.rounds === 3, JSON.stringify(before));
 
@@ -558,8 +579,8 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     // three may come back in one round or more; every one of them comes back, and the work ends with all of them back.
     await until(async () => {
       const later = f.store.rounds(sent.work.work_id).slice(2);
-      return later.length >= 1 && ["A", "B", "C"].every(title => later.some(one => one.written_by === "host" && one.text.includes(`「${title}」`)))
-        && later.at(-1)!.text.includes("子任务都已交回") && (await f.service.read(sent.work.work_id)).work.state === "completed";
+      return later.length >= 1 && ["A", "B", "C"].every(title => later.some(one => one.written_by === "host" && one.text.includes(title)))
+        && later.at(-1)!.written_by === "host" && (await f.service.read(sent.work.work_id)).work.state === "completed";
     }, "the three parts handed back");
   } finally { held.resolve(); await f.close(); }
 });
@@ -786,14 +807,29 @@ test("a long child report reaches the parent with a readable reference bound to 
     const range = { work_id: child.work_id, request_id, run_id: continued.run_id!, offset: 0 };
     const marker = truncateForModel(report, TEXT_READ_UNITS, `check-delegated-work ${JSON.stringify({ report: range })}`);
     const before = f.parentBodies.length;
-    script[before] = () => reply({ name: "check-delegated-work", input: { report: { ...range, offset: report.length - "原稿の終わり".length } } });
+    const requestReport = (report: typeof range) => () => reply({ name: "check-delegated-work", input: { report } });
+    script[before] = requestReport({ ...range, run_id: binding.run.run_id });
+    script[before + 1] = requestReport({ ...range, request_id: "long-report-parent" });
+    script[before + 2] = requestReport({ ...range, offset: report.length + 1 });
+    script[before + 3] = requestReport({ ...range, offset: report.length - "原稿の終わり".length });
     await f.service.send({ work_id: root.work_id, text: "核对更新", request_id: "long-report-read" }, { project_ref: f.project });
-    await until(() => f.parentBodies.length >= before + 2, "the parent reads the tail through the report tool");
+    await until(() => f.parentBodies.length >= before + 5, "the parent reads the tail through the report tool");
     const first = roundParts(f.parentBodies[before]!).data;
     assert.ok(notices.some(notice => notice.includes(marker)));
     assert.ok(first.includes(range.run_id) && first.includes("追加説明"));
     assert.ok(!first.includes("原稿の終わり"));
-    assert.ok(roundParts(f.parentBodies[before + 1]!).data.includes("原稿の終わり"));
+    const registry = homePrompts(f.home);
+    for (const [index, code, id] of [
+      [1, "assistant.not_found", "no-report"], [2, "assistant.scope", "delegate-scope"], [3, "assistant.invalid", "report-range"],
+    ] as const) {
+      const result = JSON.stringify(JSON.parse(f.parentBodies[before + index]!).messages.at(-1));
+      const prompt = registry.inForce("system:agent-host", `tool.feedback.${id}`);
+      assert.ok(result.includes(code), code);
+      assert.ok(result.includes(prompt.body), id);
+      assert.ok(!result.includes("原稿の終わり"));
+      assert.equal(registry.uses(`system:agent-host/tool.feedback.${id}`).length, 1);
+    }
+    assert.ok(roundParts(f.parentBodies[before + 4]!).data.includes("原稿の終わり"));
     const read = f.service.delegation(root)!.readReport!;
     let whole = "", offset: number | null = 0;
     do {
@@ -1016,6 +1052,7 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       const queued = answered.queued_inputs!.find(item => item.key === `answer.${question.pending_id}`)!;
       assert.equal(queued.left_by?.run_id, binding.run.run_id);
       f.store.update("web-user", child.work_id, null, { draft: "keep the independent composer" }, false);
+      const extra = await f.adapter.inputs!.send(binding.run, { text: "UNRELATED_QUEUE_47", key: "send.unrelated-47", mode: "after-run" });
       const resume = { request_id: "sai-resume-original-answer", subtask: binding, pending_id: question.pending_id, queued_input_id: queued.input_id };
       await f.service.workSubtasks.resume(child.work_id, resume);
       await f.service.workSubtasks.resume(child.work_id, resume);
@@ -1023,6 +1060,8 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       const after = await f.service.read(child.work_id);
       assert.equal(after.rounds.length, original.view.rounds.length + 1);
       assert.equal(after.work.draft, "keep the independent composer");
+      assert.deepEqual(after.queued_inputs?.map(item => item.input_id), [extra.input_id]);
+      assert.ok(!after.rounds.at(-1)!.turns.some(turn => turn.text.includes("UNRELATED_QUEUE_47")));
       assert.ok(after.rounds.at(-1)!.turns.some(turn => turn.text.includes("45")));
     } else await until(async () => (await f.service.read(child.work_id)).rounds.at(-1)?.phase === "completed", "answered live child");
     assert.equal((await f.service.read(parent.work.work_id)).rounds.length, beforeParent, "the answer and explicit child continuation never start the parent");

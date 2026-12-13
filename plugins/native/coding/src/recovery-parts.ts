@@ -1,3 +1,4 @@
+import { materialLabel } from "./material-labels.js";
 import { languageRow } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
@@ -317,7 +318,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
   const items: MwCodingRoundMaterialItem[] = [];
   for (const item of inline) {
     const ver = item.read_revision ? " · #" + item.read_revision : "";
-    const name = (item.title || item.material_id) + ver;
+    const name = (materialLabel(item) || item.material_id) + ver;
     const clipped = item.delivery === "clipped";
     if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
       items.push({

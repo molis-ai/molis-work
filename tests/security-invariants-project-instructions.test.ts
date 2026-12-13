@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -54,7 +55,7 @@ test("BCD-05 BCD-07 S-project-instructions-trust S-directory-read-only a trusted
     folders: [{ workspace_id: "w-out", canonical_path: output, access: "read_write" as const }, { workspace_id: "w-in", canonical_path: input, access: "read" as const },
       { workspace_id: "w-other", canonical_path: other, access: "read_write" as const }], instructions_trusted: trusted });
   const round = async (trusted: boolean, place = output) => {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const directory = { canonical_path: place, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Rules" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "reader", task: "Read the project." },

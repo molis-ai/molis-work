@@ -1,8 +1,9 @@
+import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginModelClient, pluginModelErrors, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
-import { checkPrologueLocalStructure, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
+import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
+import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -27,7 +28,7 @@ import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
 export function pluginModelFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   assertActive: () => void): PluginModelClient | undefined {
   if (!home) return undefined;
-  const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
+  const gate = { keepRetry: outlivesCall, install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
   return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => pluginPrompts(definition)), gate));
 }
 
@@ -73,7 +74,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
       });
     },
     complete(owner, prompt, dispatch) {
-      const sent = resolved(home.directory, owner, prompt, dispatch.system, declared());
+      const sent = resolved(home.directory, owner, prompt, dispatch, declared());
       return runWithMolisWorkHome(home.directory, () => withPluginModelImages(dispatch, async images => {
         const team = teamPluginModelHome(home.directory);
         const injected = team ? undefined : home.completeText();
@@ -90,14 +91,22 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         } : dispatch.beforeDispatch;
         const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
         const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
+        // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
+        // until the existing final access check succeeds, without making a network check for every token.
+        const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
         let teamReceipt: HostTextReceipt | undefined;
         const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
           onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
-          ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
+          ...(dispatch.onText ? { onProgress: event => {
+            if (event.type !== "text-delta") return;
+            if (teamDeltas) teamDeltas.push(event.text);
+            else dispatch.onText!(event.text);
+          } } : {}) };
         // Team use waits until the member still has access to the answer.
-        const options = team ? { ...request, system: sent.system } : promptRequest(sent, request);
+        const accept = team && sent.holdForRecipient();
+        const options = promptRequest(sent, request);
         if (injected) {
           const answer = await injected(text, options);
           if (!structured?.schema) return { text: answer, validateResult: () => {} };
@@ -112,15 +121,26 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         try { result = await generate(text, options); }
         catch (error) {
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
-          const failure = error instanceof ActionError ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试");
+          // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
+          const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
+          const failure = error instanceof ActionError ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
+            empty ? { reason: error.code } : undefined);
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;
         }
         if (team) {
           signal.throwIfAborted();
-          sent.recordUse();
+          team.authority.assertCurrent();
+          accept?.();
           if (teamReceipt) observe?.(teamReceipt);
+          if (teamDeltas) for (const delta of teamDeltas) {
+            // A callback can itself close the page or leave the account.
+            signal.throwIfAborted();
+            team.authority.assertCurrent();
+            dispatch.onText!(delta);
+          }
+          signal.throwIfAborted();
         }
         const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
         const stopMeta = result.kept === "truncated"
@@ -128,16 +148,28 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
           : result.kept === "cancelled"
             ? { stop_reason: "cancelled" as const }
             : { stop_reason: "end_turn" as const };
-        return { text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured), execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
+        const { validateResult } = result;
+        const recipient = team?.authority;
+        return {
+          text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured),
+          execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel,
+            reportedModels: result.reportedModels, usage: result.usage }),
+          validateResult: () => { recipient?.assertCurrent(); validateResult(); },
+          ...(recipient ? { recheckRecipient: async (signal: AbortSignal) => {
+            recipient.assertCurrent();
+            await readTeamAiAccess(recipient, signal);
+          } } : {}),
+          ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}),
+        };
       }));
     },
   };
 }
 
-/** What the call sends: the plugin's own prompt as the person left it with the reply language, after the one it names as `system`; and its data. */
-function resolved(home: string, owner: string, prompt: PromptCall, system: string | undefined, declared: readonly PromptDefinition[]): PreparedPrompt {
+/** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
+function resolved(home: string, owner: string, prompt: PromptCall, { system, material_notice_offsets }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
   try {
-    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, ...(system === undefined ? {} : { before: [system] }) });
+    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, material_notice_offsets, ...(system ? { before: system } : {}) });
   } catch (error) {
     if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
     throw error;

@@ -263,7 +263,7 @@ export class AssistantContinuations {
     if (!current()) return later("assistant.work_changed");
     this.enter(work.work_id);
     try {
-      const started = await this.ports.start(work, `（Molis 转告）这项工作等待的条件已有结果：${view.wait.reason}。请读取当前状态，依照本对话最新有效的要求，从尚未完成的地方继续；不要重复已完成的操作。等待结果只证明它报告的事实，不证明原任务已经完成。`, current, session.latest_run?.ref);
+      const started = await this.ports.start(work, view.wait.reason, current, session.latest_run?.ref);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : later("assistant.not_started");
     } catch (error) {

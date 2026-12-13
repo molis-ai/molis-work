@@ -32,23 +32,25 @@ export function ownedConditionChecks(checkers: readonly OwnedConditionChecker[],
   };
   return {
     entries,
-    async authorize(id: string, sessionId: string, params: unknown): Promise<string | undefined> {
-      try { await entries.get(id)!.authorize(await scopeOf(sessionId), params); return undefined; }
-      catch { return "这个请求不属于当前会话，或当前读取授权已经失效"; }
+    async authorized(id: string, sessionId: string, params: unknown): Promise<boolean> {
+      try { await entries.get(id)!.authorize(await scopeOf(sessionId), params); return true; }
+      catch { return false; }
     },
     async check(id: string, sessionId: string, params: unknown, signal: AbortSignal): Promise<CheckerResult> {
       const checker = entries.get(id)!;
       let scope: OwnedCheckScope;
-      const denied: CheckerResult = { status: "unknown", refused: { code: agentErrors.collaboration_check_refused("").code }, note: "这个请求不属于当前会话，或当前读取授权已经失效" };
+      const denied: CheckerResult = { status: "unknown", refused: { code: agentErrors.collaboration_check_refused("").code } };
       try { scope = await scopeOf(sessionId); await checker.authorize(scope, params); }
       catch { signal.throwIfAborted(); return denied; }
       signal.throwIfAborted();
       let result: CheckerResult;
       try { result = await checker.read(scope, params, signal); }
-      catch { signal.throwIfAborted(); return { status: "unknown", note: "暂时无法读取请求状态，稍后重试" }; }
+      catch { signal.throwIfAborted(); return { status: "unknown" }; }
       try { await checker.authorize(scope, params); }
       catch { signal.throwIfAborted(); return denied; }
-      signal.throwIfAborted(); return result;
+      signal.throwIfAborted();
+      // The SDK repeats its note in the model's next turn. The owner's UI note may contain an account or display name.
+      return { status: result.status, source: result.source };
     },
   };
 }

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createHash } from "node:crypto";
@@ -102,7 +103,7 @@ test("S-33 a revocation that lands while the answer's own checks wait is refused
 
 test("S-33 a plugin switched off, or a caller in another project, is refused before the answer is read", { timeout: 60_000 }, async t => {
   const fixture = await parked(t);
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
   host.register(fixture.adapter());
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [{ ...role, name: "Helper" }], prompts: [] }, authorizedDirectories: [] }) });

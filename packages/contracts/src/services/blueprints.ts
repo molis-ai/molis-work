@@ -341,8 +341,8 @@ export const blueprintActions: {
   packSave: ActionDefinition<BlueprintPackSaveInput, BlueprintPackSaveResult>;
 } = {
   library: blueprintAction("blueprints.library.read", "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
-  draftSave: blueprintAction("blueprints.drafts.save", "保存场景草稿", "保存场景正文的新稿或更新现有草稿，后写胜出并回传旧版以便撤销", "command", drafting, saveDraftInput, draftResult, false),
-  draftRead: blueprintAction("blueprints.drafts.read", "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
+  draftSave: blueprintAction("blueprints.drafts.save", "保存场景草稿", "Save a new scenario draft or update an existing one. The last write wins. The response includes the previous version for undo.", "command", drafting, saveDraftInput, draftResult, false),
+  draftRead: blueprintAction("blueprints.drafts.read", "读取场景草稿", "Read the scenario draft and its pinned current revision.", "query", drafting, draftReadInput, draftResult, false),
   preview: blueprintAction("blueprints.adoption.preview", "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
   apply: blueprintAction("blueprints.adoption.apply", "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
   read: blueprintAction("blueprints.adoption.read", "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -24,7 +25,7 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
   const directory = await mkdtemp(join(tmpdir(), "molis-card-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file);
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const host = new AgentHost({ permissions: testPermissionService() }), project = { project_id: "trusted-project", storage_key: "memory:card-result" };
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), project = { project_id: "trusted-project", storage_key: "memory:card-result" };
   t.after(async () => { await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let calls = 0;
   const resultDefinition: ActionDefinition = { ...definition, action: { ...definition.action,
@@ -69,7 +70,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
         // A return that does not fit the declared shape after the write is still the write's result (decision 70, D-34).
         return { saved: "invalid" };
       } }] });
-    const host = new AgentHost({ permissions: testPermissionService() });
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
     const service = () => {
       const store = new AssistantStore(db);
       return new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
@@ -96,7 +97,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
 for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`ASC-08 ASC-24: a directly executed setup ${outcome} exposes only its confirmed entry and never runs again from the result card`, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-direct-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file), store = new AssistantStore(db);
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } })), host = new AgentHost({ permissions: testPermissionService() });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } })), host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const project = { project_id: "trusted-project", storage_key: "memory:direct-result" };
   let calls = 0;
   const action: ActionDefinition = { ...definition, action: { ...definition.action,
@@ -141,7 +142,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const project = { project_id: "card-auth-project", storage_key: "memory:card-auth" };
   t.after(async () => { await local.close(); db.close(); });
   let calls = 0;

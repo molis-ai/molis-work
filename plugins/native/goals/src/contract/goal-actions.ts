@@ -21,19 +21,19 @@ export type { GoalReadActionInput } from "../action-schema.js";
 
 /** Goals' complete shared contracts consumed by Coding and installed plugin clients. The action gateway checks who calls and what it holds; Goals keeps no list of plugins. */
 export const goalPluginActions = {
-  list: goalAction<GoalEventDirectoryPage>()("goals.list", "目标目录", "读取当前项目未归档和未丢弃的目标；分页游标来自上次列表结果", "query",
+  list: goalAction<GoalEventDirectoryPage>()("goals.list", "目标目录", "List goals outside archive and trash in this project. Continue with the cursor from the previous page.", "query",
     listInput,
     object({ goals: { type: "array", items: goalDirectoryItemSchema },
       // Installed plugins may read the directory and leave notes; nothing else in Goals is open to them.
       next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true),
   /** Version 2 (S8): the output no longer carries the board's name. */
   contract: goalAction<GoalContractView>()("goals.contract.read", "读取目标约定与历史资料",
-    "读取指定目标的原始约定、上级覆盖、关系、生效规则、项目长期说明和相关结构提案；包含归档及回收站目标。当前工作状态通过 goals.state.read 读取", "query", goalInput, goalContractSchema, true),
-  state: goalAction<GoalEventStateView>()("goals.state.read", "读取目标状态", "读取当前约定、要求、报告摘要、决定及收尾状态；历史正文通过事件读取", "query", goalInput, goalStateSchema, true),
-  progress: affectsGoalSlices(withContinuityRole(goalAction<GoalEventProgressResult>()("goals.progress.record", "记录目标进展", "记录基于当前目标事件游标的进展与下一步；事务内核对预期 Goal 版本。可附成果引用，引用不代表成果内容已验证", "local_write",
+    "Read the original agreement, parent coverage, links, effective policy, project guidance and related proposals, including archived and trashed goals. Use goals.state.read for current work status.", "query", goalInput, goalContractSchema, true),
+  state: goalAction<GoalEventStateView>()("goals.state.read", "读取目标状态", "Reads a goal’s current agreement, requirements, latest progress summary, decisions, and closure status.", "query", goalInput, goalStateSchema, true),
+  progress: affectsGoalSlices(withContinuityRole(goalAction<GoalEventProgressResult>()("goals.progress.record", "记录目标进展", "Record progress and next steps at the current event cursor. Goals checks the expected version when saving. Linking an artifact does not verify its contents.", "local_write",
     progressInput,
     goalProgressResultSchema, true), "progress.record"), "home", "search", "mainline"),
-  receipt: withContinuityRole(goalAction<GoalEventProgressResult | null>()("goals.progress.receipt", "读取进展保存回执", "按当前调用者和原幂等键读取此目标已保存的进展回执；未保存时返回 null，不新建记录", "query",
+  receipt: withContinuityRole(goalAction<GoalEventProgressResult | null>()("goals.progress.receipt", "读取进展保存回执", "Look up this caller's saved progress receipt by original idempotency key. Return null if absent without writing anything.", "query",
     receiptInput, nullable(goalProgressResultSchema), true), "progress.receipt"),
 } as const;
 

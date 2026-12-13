@@ -1,12 +1,8 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { QUESTION_REASK, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
+import { questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
-
-/** The round's words: the Host writes them, the page names only the question. */
-export const reaskTask = (): string => QUESTION_REASK.task;
 
 /**
  * 「请 AI 重新问」 on one of the Assistant's closed question cards (specs/ai-interaction-experience D5): the person's Send
@@ -25,5 +21,5 @@ export async function reaskMaterial(work: StoredWork, reask: unknown, rounds: re
   if (!question) throw assistantErrors.stale("这个问题已经不在了，不能重新问");
   if (question.answerable !== false) throw assistantErrors.state("这个问题还能回答，请直接回答");
   const { title, text } = questionDraftMaterial(question, work.question_drafts?.[pendingId]);
-  return { material_id: `reask-${pendingId}`, kind: "text", title: tryUiText("common.question.reask-draft") ?? title, explicit: true, text, draft: true };
+  return { material_id: `reask-${pendingId}`.slice(0, 80), kind: "text", title, explicit: true, text, draft: true };
 }

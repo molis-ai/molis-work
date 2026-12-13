@@ -1,5 +1,4 @@
 import { readWorkbenchText } from "../ui-error-words.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
@@ -155,8 +154,7 @@ export class AssistantService {
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       // A start the Host writes happens once per key: a repeated settle finds it claimed.
       dispatch: async (work, event, materials, writtenBy, request, stillCurrent) => {
-        const text = event.source === "delegation" ? event.brief
-          : event.results.map(from => readWorkbenchText("workbench.assistant-notice.result", ports.lastLocale?.(), textArgs({ from, title: work.title }))).join("\n");
+        const text = event.source === "delegation" ? event.brief : event.results.join("\n");
         assertSendCurrent(stillCurrent);
         if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
         let handed = false;

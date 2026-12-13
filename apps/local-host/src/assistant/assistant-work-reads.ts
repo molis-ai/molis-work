@@ -1,4 +1,4 @@
-import { reportedTask, scheduledMessage } from "./assistant-saved-text.js";
+import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -387,11 +387,7 @@ export class AssistantWorkReads {
   private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined,
     labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
     const character = storedCharacter(round.character);
-    const scheduled = round.opening?.kind === "scheduled" && scheduledMessage({ label: round.opening.label, text: round.text });
-    const text = scheduled ? readWorkbenchText(scheduled.key, undefined, scheduled.args)
-      : round.opening?.kind === "report" ? round.opening.tasks.map(reportedTask).map(task => readWorkbenchText(task.key, undefined, task.args)).join("\n")
-      : round.opening?.kind === "parked-answer" ? readWorkbenchText("workbench.assistant-parked-answer.resume")
-      : round.opening?.kind === "reask" ? readWorkbenchText("workbench.agent-question-card.ask-again") : round.text;
+    const text = openingText(round);
     const turns = spokenTurns(view?.turns ?? []);
     // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
     const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
@@ -424,4 +420,18 @@ export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pic
   const named = new Map(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
     ? [[skillSelectionKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
   return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillSelectionKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
+}
+
+/** Render a historical opening in the viewer's locale without changing the stored task or re-reading a caption. */
+function openingText(round: StoredRound): string {
+  const event = round.opening;
+  const show = (message: ReturnType<typeof assistantWords>) => readWorkbenchText(message.key, undefined, message.args);
+  switch (event?.kind) {
+    case "scheduled": return show(scheduledMessage({ label: event.label, text: round.text }));
+    case "report": return event.tasks.map(task => show(reportedTask(task))).join("\n");
+    case "handback": return event.results.map(from => show(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
+    case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
+    case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
+    default: return round.text;
+  }
 }

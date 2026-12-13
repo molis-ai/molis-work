@@ -107,6 +107,7 @@ export interface StoredRound {
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
   opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" }
+    | { kind: "handback"; title: string; results: string[]; pending: number }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin">[] };
   text: string;
   materials: AssistantMaterial[];

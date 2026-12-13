@@ -52,8 +52,10 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null
   assertRoundToAddress(Boolean(latest), intent);
 }
 
-function opening(intent: SendIntent | undefined): StoredRound["opening"] {
+function opening(intent: SendIntent | undefined, title: string): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
+  if (intent?.event?.source === "handback") return { kind: "handback", title,
+    results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin }) => ({ title, outcome, origin })) };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
@@ -169,11 +171,17 @@ export class AssistantDispatch {
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
   private async handoverBrief(work: StoredWork, author: StoredRound["written_by"]): Promise<MaterialText> {
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
-    // StoredRound.text is the opening as sent, before materials or a handover brief were composed.
-    const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
-      .map(round => ({ author: round.written_by ?? "person", ...(round.opening ? { kind: round.opening.kind } : {}),
-        ...(round.opening?.kind === "report" ? { tasks: round.opening.tasks.map(({ title, outcome }) => ({ title, outcome })) }
-          : round.opening && round.opening.kind !== "scheduled" ? {} : { text: round.text }) }));
+    // Only the original task or event facts cross the handover. Display captions belong to the reader.
+    const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin").map(round => {
+      const author = round.written_by ?? "person", event = round.opening;
+      switch (event?.kind) {
+        case "report": return { author, kind: event.kind, tasks: event.tasks.map(({ title, outcome }) => ({ title, outcome })) };
+        case "handback": return { author, kind: event.kind, results: event.results, pending: event.pending };
+        case "scheduled": return { author, kind: event.kind, text: round.text };
+        case "parked-answer": case "reask": return { author, kind: event.kind };
+        default: return { author, text: round.text };
+      }
+    });
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
     // Never re-read an unscoped id after checking ownership. It may have moved between the two calls.
     const documents = new Map<AssistantWorkObject, ActionSubjectContext>();
@@ -285,7 +293,7 @@ export class AssistantDispatch {
     // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
     assertCurrent();
     if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent) });
+    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 
@@ -450,7 +458,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

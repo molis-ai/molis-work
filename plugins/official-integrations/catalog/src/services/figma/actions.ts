@@ -28,4 +28,19 @@ const list = serviceAction("figma.comment.list", {
   return { comments: data.comments.map(({ id, message, created_at, user }) => ({ id, message, created_at, user: { handle: user.handle } })) };
 });
 
-export default { actions: [structure, list] } satisfies ServiceActions;
+const send = { method: "POST", path: "/v1/files/{file_key}/comments",
+  definite_failures: { 400: "invalid", 403: "reauth_required", 404: "not_found", 429: "rate_limited" } } as const;
+const scopes = ["file_comments:write"];
+const receipt = objectSchema({ id: str });
+const post = serviceAction("figma.comment.create", {
+  title: "Post a Figma comment", description: "Post a comment on the selected Figma file.",
+  title_text: { key: "figma.comment.create" }, description_text: { key: "figma.comment.create.help" },
+  account: { service_id: "figma", methods: ["oauth", "token"], scopes, send }, effect: "external_send",
+  input: objectSchema({ file_key: str, message: str }), output: receipt,
+}, async ({ message }, { request }) => {
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message }), response: receipt });
+  return { id: data.id };
+});
+
+export default { actions: [structure, list, post], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

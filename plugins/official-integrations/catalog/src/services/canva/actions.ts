@@ -34,4 +34,19 @@ const read = serviceAction("canva.design.read", {
   return metadata(data.design);
 });
 
-export default { actions: [search, read] } satisfies ServiceActions;
+const send = { method: "POST", path: "/rest/v1/designs/{design_id}/comments",
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
+const scopes = ["comment:write"];
+const receipt = objectSchema({ id: str });
+const comment = serviceAction("canva.comment.create", {
+  title: "Comment on a Canva design", description: "Start a comment thread with a plain text message on the selected Canva design.",
+  title_text: { key: "canva.comment.create" }, description_text: { key: "canva.comment.create.help" },
+  account: { service_id: "canva", methods: ["oauth", "token"], scopes, send }, effect: "external_send",
+  input: objectSchema({ design_id: str, message_plaintext: str }), output: receipt,
+}, async ({ message_plaintext }, { request }) => {
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message_plaintext }), response: objectSchema({ thread: receipt }) });
+  return { id: data.thread.id };
+});
+
+export default { actions: [search, read, comment], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

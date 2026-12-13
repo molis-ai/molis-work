@@ -66,7 +66,7 @@ test("Confluence worker keeps search and reviewed JSON writes on the authorized 
       return Response.json({ results: [{ id: "12", title: "April", type: "page" }], _links: {} });
     }
     delivered.push(JSON.parse(init.body));
-    return Response.json(delivered.length === 1 ? { id: "42" } : {});
+    return Response.json(url.endsWith("/footer-comments") ? {} : { id: "42" });
   });
   await assert.rejects(call("confluence.page.create", create), { code: "service.scope_required" });
   assert.deepEqual(sent, []);
@@ -74,9 +74,13 @@ test("Confluence worker keeps search and reviewed JSON writes on the authorized 
     { items: [{ id: "12", title: "April", type: "page" }], next_cursor: null });
   assert.equal(await oauth("confluence", identity, { connectionId, additionalScopes: ["write:page:confluence", "write:comment:confluence"] }), connectionId);
   assert.deepEqual(await call("confluence.page.create", { account: connectionId, ...create }), { id: "42" });
+  const edit = { id: "42", version: { number: 2 }, title: "Notes", status: "current", body };
+  await assert.rejects(call("confluence.page.update", { page_id: "other", ...edit }), { code: "service.invalid" });
+  assert.deepEqual(await call("confluence.page.update", { page_id: "42", ...edit }), { id: "42" });
   await assert.rejects(call("confluence.page.comment", comment), { code: "actions.outcome_unknown" });
-  assert.deepEqual(delivered, [create, comment]);
-  assert.deepEqual(sent, [base + "/rest/api/content/search?cql=type%3Dpage", base + "/api/v2/pages", base + "/api/v2/footer-comments"]);
+  assert.deepEqual(delivered, [create, edit, comment]);
+  assert.deepEqual(sent, [base + "/rest/api/content/search?cql=type%3Dpage", base + "/api/v2/pages",
+    base + "/api/v2/pages/42", base + "/api/v2/footer-comments"]);
 });
 
 test("Slack worker separates bot channel grants from user search and refuses Slack errors in HTTP 200", async t => {
@@ -162,4 +166,183 @@ test("Canva worker can find untitled designs and returns metadata without tempor
   assert.deepEqual(await call("canva.design.search", { query: "A & B" }), { items: [design], next_cursor: null });
   assert.deepEqual(await call("canva.design.read", { design_id: "D1" }), { ...design, page_count: 3 });
   assert.deepEqual(sent, ["https://api.canva.com/rest/v1/designs?query=A+%26+B", "https://api.canva.com/rest/v1/designs/D1"]);
+});
+
+test("Notion worker continues after a page without title matches and sends only the reviewed page fields", async t => {
+  const { call, token } = await setup(t);
+  token("notion");
+  const parent = { page_id: "parent" };
+  const rich_text = [{ type: "text", text: { content: "A  B\n日本語" } }];
+  const properties = { title: { title: rich_text } };
+  const children = [{ object: "block", type: "paragraph", paragraph: { rich_text } }];
+  const writes: unknown[] = [];
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(init.headers["notion-version"], "2026-12-01");
+    const body = JSON.parse(init.body);
+    if (url.endsWith("/search")) {
+      assert.equal(init.method, "POST");
+      if (!body.start_cursor) return Response.json({ results: [], has_more: true, next_cursor: "position" });
+      assert.deepEqual(body, { start_cursor: "position" });
+      return Response.json({ results: [
+        { object: "page", id: "a", properties: { Title: { title: [{ plain_text: "April" }, { plain_text: " Notes" }] } }, url: "https://notion.so/a" },
+        { object: "data_source", id: "b", title: [{ plain_text: "Calendar" }], url: "https://notion.so/b" },
+      ], has_more: false, next_cursor: null });
+    }
+    writes.push([init.method, new URL(url).pathname, body]);
+    return Response.json(url.endsWith("/children") ? { results: [{ id: "b" }] } : { id: "a" });
+  });
+  const page = await call("notion.content.search", { query: "notes" }) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(page.items, []);
+  assert.ok(page.next_cursor);
+  assert.deepEqual(await call("notion.content.search", { query: "notes", cursor: page.next_cursor }),
+    { items: [{ object: "page", id: "a", title: "April Notes", url: "https://notion.so/a" }], next_cursor: null });
+  assert.deepEqual(await call("notion.page.create", { parent, properties }), { id: "a" });
+  assert.deepEqual(await call("notion.page.append", { page_id: "a", children }), { block_ids: ["b"] });
+  assert.deepEqual(await call("notion.page.update", { page_id: "a", properties }), { id: "a" });
+  assert.deepEqual(await call("notion.page.comment", { parent, rich_text }), { id: "a" });
+  await assert.rejects(call("notion.page.update", { page_id: "a", properties, in_trash: true }), { code: "actions.input_invalid" });
+  assert.deepEqual(writes, [["POST", "/v1/pages", { parent, properties }], ["PATCH", "/v1/blocks/a/children", { children }],
+    ["PATCH", "/v1/pages/a", { properties }], ["POST", "/v1/comments", { parent, rich_text }]]);
+  assert.ok(sent.every(url => url.startsWith("https://api.notion.com/v1/")));
+});
+
+test("Teams worker sends to the reviewed chat, channel or reply thread after the same account gains access", async t => {
+  const { call, oauth } = await setup(t);
+  const identity = { id: "U1", userPrincipalName: "editor@example.org" };
+  const connectionId = await oauth("teams", identity);
+  const body = { content: "Line 1\n  Line 2" };
+  const post = { team_id: "T1", channel_id: "19:test@thread", body };
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), { body });
+    return Response.json({ id: "new" }, { status: 201 });
+  });
+  await assert.rejects(call("teams.channel.send", post), { code: "service.scope_required" });
+  assert.deepEqual(sent, []);
+  await oauth("teams", identity, { connectionId, additionalScopes: ["ChannelMessage.Send", "ChatMessage.Send"] });
+  assert.deepEqual(await call("teams.chat.send", { chat_id: "C1", body }), { id: "new" });
+  assert.deepEqual(await call("teams.channel.send", post), { id: "new" });
+  assert.deepEqual(await call("teams.channel.reply", { ...post, message_id: "M1" }), { id: "new" });
+  const base = "https://graph.microsoft.com/v1.0";
+  const channel = base + "/teams/T1/channels/19%3Atest%40thread/messages";
+  assert.deepEqual(sent, [base + "/chats/C1/messages", channel, channel + "/M1/replies"]);
+});
+
+test("Discord worker sends bot replies once and distinguishes forbidden from an uncertain response", async t => {
+  const { call, token } = await setup(t);
+  token("discord");
+  const reply = { content: "Thanks!", message_reference: { message_id: "80" } };
+  const input = { channel_id: "71", ...reply };
+  let status = 200;
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.headers.authorization, "Bot fixture-key-discord");
+    assert.deepEqual(JSON.parse(init.body), reply);
+    return Response.json({ id: "81", channel_id: "71" }, { status });
+  });
+  assert.deepEqual(await call("discord.message.send", input), { id: "81", channel_id: "71" });
+  status = 403;
+  await assert.rejects(call("discord.message.send", input), { code: "service.forbidden" });
+  status = 503;
+  await assert.rejects(call("discord.message.send", input), { code: "actions.outcome_unknown" });
+  assert.deepEqual(sent, Array(3).fill("https://discord.com/api/v10/channels/71/messages"));
+});
+
+test("Figma and Canva workers publish on the reviewed design and surface explicit token scope refusals", async t => {
+  const { call, token } = await setup(t);
+  token("figma");
+  token("canva");
+  const message = "Check  spacing\nここ";
+  let denied = false;
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(init.method, "POST");
+    if (denied) return Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope"' } });
+    if (url.startsWith("https://api.figma.com/")) {
+      assert.deepEqual(JSON.parse(init.body), { message });
+      return Response.json({ id: "FC" });
+    }
+    assert.deepEqual(JSON.parse(init.body), { message_plaintext: message });
+    return Response.json({ thread: { id: "CC" } });
+  });
+  const figma = { file_key: "F1", message };
+  assert.deepEqual(await call("figma.comment.create", figma), { id: "FC" });
+  assert.deepEqual(await call("canva.comment.create", { design_id: "D1", message_plaintext: message }), { id: "CC" });
+  denied = true;
+  await assert.rejects(call("figma.comment.create", figma), { code: "service.scope_required" });
+  const file = "https://api.figma.com/v1/files/F1/comments";
+  assert.deepEqual(sent, [file, "https://api.canva.com/rest/v1/designs/D1/comments", file]);
+});
+
+for (const [service, origin] of [["feishu", "https://open.feishu.cn"], ["lark", "https://open.larksuite.com"]]) {
+  test(service + " worker reads through the tenant exchange and sends messages, replies and documents only to its own origin", async t => {
+    const { call, token } = await setup(t);
+    token(service, "application:fixture-secret");
+    const group = { chat_id: "oc_1", name: "Testing" };
+    const text = { msg_type: "text", content: JSON.stringify({ text: "Testing  123" }) };
+    const message = { message_id: "om_1", msg_type: "text", body: { content: text.content }, create_time: "1700000000" };
+    const document = { folder_token: "folder", title: "New document" };
+    let denied = false;
+    const sent = oauthNetwork(t, (url, init) => {
+      assert.equal(new URL(url).origin, origin);
+      if (url.endsWith("/internal")) {
+        assert.deepEqual(JSON.parse(init.body), { app_id: "application", app_secret: "fixture-secret" });
+        return Response.json({ code: 0, tenant_access_token: "tenant-token" });
+      }
+      assert.equal(init.headers.authorization, "Bearer tenant-token");
+      const ok = (data: unknown) => Response.json({ code: 0, data });
+      switch (url.slice(origin.length)) {
+        case "/open-apis/im/v1/chats": return ok({ items: [group], has_more: true, page_token: "page+2" });
+        case "/open-apis/im/v1/chats?page_token=page%2B2": return ok({ items: [], has_more: false });
+        case "/open-apis/im/v1/messages?container_id_type=chat&container_id=oc_1": return ok({ items: [message], has_more: false });
+        case "/open-apis/docx/v1/documents/doc/raw_content": return ok({ content: "A  B" });
+        case "/open-apis/im/v1/messages?receive_id_type=chat_id":
+          assert.deepEqual(JSON.parse(init.body), { receive_id: group.chat_id, ...text });
+          return ok({ message_id: "om_2" });
+        case "/open-apis/im/v1/messages/om_1/reply":
+          assert.deepEqual(JSON.parse(init.body), text);
+          return denied ? Response.json({ code: 99991672 }) : ok({ message_id: "om_3" });
+        case "/open-apis/docx/v1/documents":
+          assert.deepEqual(JSON.parse(init.body), document);
+          return ok({ document: { document_id: "doc" } });
+        default: throw new Error(url);
+      }
+    });
+    const first = await call(service + ".chat.list", {}) as { items: unknown[]; next_cursor: string };
+    assert.deepEqual(first.items, [group]);
+    assert.ok(first.next_cursor);
+    assert.deepEqual(await call(service + ".chat.list", { cursor: first.next_cursor }), { items: [], next_cursor: null });
+    assert.deepEqual(await call(service + ".chat.messages", { chat_id: group.chat_id }), { items: [message], next_cursor: null });
+    assert.deepEqual(await call(service + ".document.read", { document_id: "doc" }), { content: "A  B" });
+    assert.deepEqual(await call(service + ".message.send", { receive_id: group.chat_id, ...text }), { message_id: "om_2" });
+    const reply = { message_id: message.message_id, ...text };
+    assert.deepEqual(await call(service + ".message.reply", reply), { message_id: "om_3" });
+    assert.deepEqual(await call(service + ".document.create", document), { document_id: "doc" });
+    denied = true;
+    await assert.rejects(call(service + ".message.reply", reply), { code: "service.scope_required" });
+    assert.ok(sent[0].endsWith("/internal"));
+  });
+}
+
+test("WeCom worker uses the application exchange, preserves partial delivery and refuses missing permissions", async t => {
+  const { call, token } = await setup(t);
+  token("wechat", "corporation:fixture-secret");
+  const input = { touser: "u1|u2", agentid: 123, msgtype: "text", text: { content: "Review  draft" } };
+  let denied = false;
+  oauthNetwork(t, (url, init) => {
+    const { origin, pathname, searchParams } = new URL(url);
+    assert.equal(origin, "https://qyapi.weixin.qq.com");
+    if (pathname === "/cgi-bin/gettoken") return Response.json({ errcode: 0, access_token: "temporary-token" });
+    assert.equal(searchParams.get("access_token"), "temporary-token");
+    assert.equal(init.headers.authorization, undefined);
+    if (pathname === "/cgi-bin/user/get") {
+      assert.equal(searchParams.get("userid"), "u1");
+      return Response.json({ errcode: 0, userid: "u1", name: "Ada" });
+    }
+    assert.equal(pathname, "/cgi-bin/message/send");
+    assert.deepEqual(JSON.parse(init.body), input);
+    return Response.json(denied ? { errcode: 48002 } : { errcode: 0, msgid: "m1", invaliduser: "u2" });
+  });
+  assert.deepEqual(await call("wechat.member.read", { userid: "u1" }), { userid: "u1", name: "Ada" });
+  assert.deepEqual(await call("wechat.message.send", input), { msgid: "m1", invaliduser: "u2" });
+  denied = true;
+  await assert.rejects(call("wechat.message.send", input), { code: "service.scope_required" });
 });

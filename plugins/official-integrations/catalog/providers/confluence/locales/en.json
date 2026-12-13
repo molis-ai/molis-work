@@ -24,6 +24,8 @@
     "confluence.page.create": "Create a Confluence page",
     "confluence.page.create.description": "Publish a Confluence page in the selected space, optionally under a parent page.",
     "confluence.page.comment": "Comment on a Confluence page",
-    "confluence.page.comment.description": "Post a comment below the selected Confluence page."
+    "confluence.page.comment.description": "Post a comment below the selected Confluence page.",
+    "confluence.page.update": "Update a Confluence page",
+    "confluence.page.update.help": "Set page_id and id to the same page ID. Supply the next version number, title and full body in storage format."
   }
 }

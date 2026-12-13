@@ -18,6 +18,8 @@
     "figma.file.read": "Figma のファイル構造を読む",
     "figma.file.read.description": "Figma ファイルのドキュメントツリーを取得します。階層の深さも指定できます。",
     "figma.comment.list": "Figma のコメントを読む",
-    "figma.comment.list.description": "Figma ファイルのコメントを取得します。"
+    "figma.comment.list.description": "Figma ファイルのコメントを取得します。",
+    "figma.comment.create": "Figma にコメントを投稿",
+    "figma.comment.create.help": "指定した Figma ファイルにコメントを投稿します。"
   }
 }

@@ -18,6 +18,8 @@
     "figma.file.read": "Read a Figma file’s structure",
     "figma.file.read.description": "Read a Figma file's document tree. Set depth to limit how many levels to retrieve.",
     "figma.comment.list": "Read Figma comments",
-    "figma.comment.list.description": "Read the comments on a Figma file."
+    "figma.comment.list.description": "Read the comments on a Figma file.",
+    "figma.comment.create": "Post a Figma comment",
+    "figma.comment.create.help": "Post a comment on the selected Figma file."
   }
 }

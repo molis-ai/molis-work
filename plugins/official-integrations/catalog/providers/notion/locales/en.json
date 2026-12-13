@@ -21,6 +21,16 @@
     "notion.permission.network.reason": "Read your Notion account info and latest updates",
     "notion.permission.secret.reason": "Use your securely stored Notion connection credentials",
     "notion.page.read": "Read a Notion page",
-    "notion.page.read.description": "Read Notion page content as Markdown. Use returned block IDs to read omitted sections."
+    "notion.page.read.description": "Read Notion page content as Markdown. Use returned block IDs to read omitted sections.",
+    "notion.content.search": "Search Notion titles",
+    "notion.content.search.help": "Match titles on one page of shared pages and data sources. Continue with next_cursor even if this page has no matches.",
+    "notion.page.create": "Create a Notion page",
+    "notion.page.create.help": "Create a child page with the specified title under a shared Notion page.",
+    "notion.page.append": "Append to a Notion page",
+    "notion.page.append.help": "Append text paragraphs at the end of a shared Notion page.",
+    "notion.page.update": "Update Notion properties",
+    "notion.page.update.help": "Set page properties by name using Notion property values.",
+    "notion.page.comment": "Comment on a Notion page",
+    "notion.page.comment.help": "Post a text comment on the selected Notion page."
   }
 }

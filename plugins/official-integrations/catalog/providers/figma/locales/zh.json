@@ -18,6 +18,8 @@
     "figma.file.read": "读取 Figma 文件结构",
     "figma.file.read.description": "读取 Figma 文件的文档树，可指定读取深度。",
     "figma.comment.list": "读取 Figma 评论",
-    "figma.comment.list.description": "查看 Figma 文件上的评论。"
+    "figma.comment.list.description": "查看 Figma 文件上的评论。",
+    "figma.comment.create": "发表 Figma 评论",
+    "figma.comment.create.help": "在指定的 Figma 文件上发表评论。"
   }
 }

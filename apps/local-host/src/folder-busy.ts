@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isPathWithin } from "@molis-ai/molis-work-storage";
 
 /**
@@ -38,11 +37,4 @@ export function folderBusyNotice(home: string, directory: string): PluginFolderB
     if (hold.directories.some(held => within(target, held) || within(held, target))) return { text: FOLDER_BUSY_TEXT, plugin_text: hold.plugin_text };
   }
   return null;
-}
-
-/** The notice in the current language: the platform's sentence with the plugin's own name in it. */
-export function folderBusyWords(notice: PluginFolderBusyNotice): string {
-  const name = say.text(notice.plugin_text);
-  if ("literal" in notice.text) return notice.text.literal;
-  return say.text({ ...notice.text, args: [{ name: "plugin", kind: "text", text: name }] });
 }

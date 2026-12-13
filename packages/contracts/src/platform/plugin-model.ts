@@ -31,6 +31,9 @@ export interface PluginModelSchemaOutput {
 export interface PluginModelRequest {
   /** Copied before the first wait. How many and how large is the plugin's call; the selected model and its provider answer for what they accept. */
   readonly images?: readonly PluginModelImage[];
+  /** Request a temporary check for retrying the save of this answer in a later invocation of this action.
+   * No call, permission or answer is retained by the check. Release it when the retry is no longer offered. */
+  readonly retain_for_retry?: true;
   /** Full text available to this call through read_text_material; identify the material in the prompt data. */
   readonly text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Exact selection for this call; absent uses the Host default. An unavailable selection is refused, never replaced. */
@@ -58,7 +61,18 @@ export interface PluginModelRequest {
   readonly max_output_tokens?: number;
 }
 
+/** Only the activation that produced the answer may hold this in memory. Never persist or return it. */
+export interface PluginModelRetry {
+  /** Recheck the original actor, project and binding under the current model action. No new generation.
+   * A successful check also protects this invocation's following beforeEffect and platform writes. */
+  recheck(): Promise<void>;
+  /** Forget the check after saving, superseding the answer or closing its interaction. */
+  release(): void;
+}
+
 export interface PluginModelResult {
+  /** Present only when explicitly requested by retain_for_retry. Does not extend validateResult. */
+  readonly retry?: PluginModelRetry;
   /** Original inference facts, absent only when the Host injected a text-only implementation. */
   readonly execution?: BoundedInferenceReceipt;
   /**

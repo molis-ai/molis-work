@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.contextual.find.title": "Find in project",
+    "workbench.contextual.find.hint": "Find other occurrences of this word in the project and personal materials.",
     "workbench.assistant-parked-answer.resume": "The question from before the restart was answered. Resuming the original task.",
     "workbench.assistant-notice.report-origin": "Background task report",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "List reminder rules",
@@ -1132,6 +1134,8 @@
     "workbench.account.owner": "Owner",
     "workbench.account.owner-account-id": "Owner account ID",
     "workbench.account.ownership-transferred": "Ownership transferred.",
+    "workbench.account.other-sign-ins": "Other ways to sign in",
+    "workbench.account.welcome-back": "Welcome back",
     "workbench.account.password": "Password",
     "workbench.account.password-reset-please-sign-again": "Password reset. Please sign in again.",
     "workbench.account.passwords-do-not-match": "The passwords do not match.",

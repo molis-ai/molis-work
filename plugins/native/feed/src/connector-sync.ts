@@ -9,7 +9,7 @@ import type { FeedSourceRecord } from "./projection.js";
 import type { FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { createFeedSourceSyncGuard } from "./source-sync-guard.js";
 import type { FeedConnectorSyncPorts, FeedConnectorListener, ConnectorSyncMode } from "./connector-sync-ports.js";
-import { normalizeIdempotencyKey, stableId } from "./source-input.js";
+import { stableId } from "./source-input.js";
 import { toFeedPublicError } from "./application-errors.js";
 import { resolveSourceFaults, safeErrorCode } from "./source-sync-result.js";
 import { journalReason } from "./journal-reason.js";
@@ -31,7 +31,6 @@ export class FeedConnectorSync {
   private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode }): Promise<FeedSourceSyncResult> {
     const source = this.feed.sources.get(this.projectId, sourceId);
     assertConnectorPullable(source);
-    const key = normalizeIdempotencyKey(input.idempotencyKey);
     const connectionAuthority = this.ports.connectionAuthority?.(source);
     const beforeEffect = createFeedSourceSyncGuard(this.feed, source, { ...input, beforeEffect: async () => {
       await input.beforeEffect?.();
@@ -40,7 +39,7 @@ export class FeedConnectorSync {
     // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).
     const write = <T>(operation: () => T): Promise<T> => this.commit(() => { beforeEffect.check(); return operation(); });
     await beforeEffect();
-    const operationId = stableId("connector-operation", `${source.source_id}\u0000${key}\u0000${input.mode ?? "normal"}`);
+    const operationId = stableId("connector-operation", `${source.source_id}\u0000${input.idempotencyKey}\u0000${input.mode ?? "normal"}`);
     const prior = this.feed.sources.runByOperationId(this.projectId, operationId);
     if (prior?.phase === "terminal") {
       return { source: this.feed.sources.get(this.projectId, sourceId), run: prior, created: 0, deduped: 0, replayed: true };

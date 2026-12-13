@@ -1,3 +1,4 @@
+import { ASSISTANT_MATERIAL_TITLE } from "./assistant-attachments.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * The Assistant's 上下文 group (specs/visual-ui-experience §assistant-information, VUX-08/09): what the next Send carries
@@ -32,8 +33,9 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
     box.title = objectDetail(object);
     return box;
   };
+  const materialTitle = ${ASSISTANT_MATERIAL_TITLE};
   const materialTile = ({ material, round }) => {
-    const box = el("div", "assistant-tile"), name = String(material.title || "");
+    const box = el("div", "assistant-tile"), name = materialTitle(material);
     const readable = readBack(material, name);
     const title = el(readable ? "button" : "span", "assistant-item-title", name);
     if (readable) { title.type = "button"; title.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-context.preview-named", { name })); box.classList.add("is-openable"); title.addEventListener("click", readable); }

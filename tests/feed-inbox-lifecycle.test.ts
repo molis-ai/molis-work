@@ -321,13 +321,13 @@ esac
       const source = service.register({ kind: "research_library", repository: "fixture/research", research_source: "obs" }).source;
       const owner: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
       const client = typedActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID })));
-      const sync = (key: string) => client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id, idempotency_key: key });
+      const sync = () => client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id });
       const items = () => [...service.feed.reads.items(DEMO_PROJECT_ID, source.source_id)].map(item => service.feed.getFeedItem(DEMO_PROJECT_ID, item.item_id));
       publish("第一版结论");
-      assert.equal((await sync("research-sync-one")).created, 1);
+      assert.equal((await sync()).created, 1);
       assert.equal(items()[0]!.title, "第一版结论");
       publish("第二版结论");
-      const second = await sync("research-sync-two");
+      const second = await sync();
       assert.equal(second.created, 0);
       assert.equal(items().length, 1);
       assert.equal(items()[0]!.title, "第二版结论", "the item follows the republished package");
@@ -335,7 +335,7 @@ esac
       assert.match(items()[0]!.materials[0]!.preview, /第二版结论/);
       // The next sync of the same version leaves the item alone.
       const revision = items()[0]!.revision;
-      await sync("research-sync-three");
+      await sync();
       assert.equal(items()[0]!.revision, revision);
     } finally { await host.close(); store.close(); }
   } finally {

@@ -23,7 +23,7 @@ test("a failed project switch keeps export on the visible project", async t => {
   await page.command("Page.navigate", { url: server.origin + "/continuity" });
   await page.wait("document.querySelector('#project-title')?.textContent === 'Alpha'");
   await page.click('[data-project="b"]');
-  await page.wait("document.querySelector('#notice').className === 'error'");
+  await page.wait("document.querySelector('#notice.error')?.textContent.trim()");
   assert.equal(await page.evaluate("document.querySelector('#project-title').textContent"), "Alpha");
   await page.click("#export");
   await page.wait("globalThis.exportPath");

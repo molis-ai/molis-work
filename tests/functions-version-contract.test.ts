@@ -33,7 +33,7 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
   const service = new ActionService(undefined, { pluginPermits: permits.pluginPermits });
   // Who may change a saved rule is the Host's permission service (`hostJudgmentRuleEditPermission`, tested in functions-authoring-actions);
   // these tests are about what each audience is offered, so every caller here is one the person allowed.
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, mayEdit: () => true }));
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, holdEdit: () => () => true }));
   t.after(async () => { rules.close(); await permits.close(); await rm(home, { recursive: true, force: true }); });
   const invoke = async (action: ActionDefinition, input: unknown, audience: Audience = "user", actor?: string, project?: string | null, permissions?: string[]) =>
     (await service.invoke(caller(audience, actor, project === undefined && audience === "plugin" ? PERSONAL_SPACE_PROJECT_ID : project, permissions), action, input) as { function: JudgmentRuleRecord }).function;
@@ -143,8 +143,8 @@ test("D-16 undo is create with the deleted rule's content: same key, new id, sam
     rules.delete(again.id);
   }
   // A definition carries its own name, key and kind; samples come only with one.
-  await assert.rejects(invoke(authoring.create, { definition, name: "Other" }), { code: "functions.invalid" });
-  await assert.rejects(invoke(authoring.create, { samples }), { code: "functions.invalid" });
+  await assert.rejects(invoke(authoring.create, { definition, name: "Other" }), { code: "actions.input_invalid" });
+  await assert.rejects(invoke(authoring.create, { samples }), { code: "actions.input_invalid" });
   assert.equal(rules.list().length, 0);
 });
 

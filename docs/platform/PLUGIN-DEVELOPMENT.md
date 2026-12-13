@@ -75,6 +75,10 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **切语言与存盘引用。** 切语言时平台先让每个框存草稿，再整页重新加载，插件按新语言从头渲染，不需要也没有语言变化事件；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（搜索、筛选等瞬时输入不接）；插件自己已在每次输入时存下的字段，在它或容器上写 `data-draft-kept`，切语言就不会为它多问一次；自己停手一会儿才存的输入，在 `document` 上听 `molis-work:draft-flush`，收到就立即存，并把这次保存交给 `event.detail.waitUntil(...)`（`UiDraftFlushDetail`；SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 就做这件事），平台等它落定才判断哪些字没保住（截止时间只由顶层页面定，最多等 10 秒，到点按没存下处理：切语言问一次、确定后照常切换，切换账号与退出登录也先问一次「有的字还没存好，离开当前账号后会丢」、取消就留在当前账号，之后再落定的结果不算；自己不必再设计时器）；插件框里的 `host.drafts` 在框回话之前一直开着：监听里发起的写、以及某次草稿调用落定后接着发起的写（先读后写、冲突后重做）都会等它落定，回话之后的写一律拒绝；等计时器或自己另发请求之后才写的看不到，要交给 `waitUntil`；回话前框会逐键读回自己最后写的值，被别的视图改掉就按没保住处理（仍是启发式），写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」；存失败就去掉 `data-draft-kept`（统一输入框已自带）。禁止在闭包里缓存译文字符串，也禁止裸拼接半句（如 `t("prefix") + kind` 须改为带 `{kind}` 的整句键）或写死中文顿号 `.join("、")`、固定区域 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")` 与 `<html lang="zh-CN">`。存下来稍后显示的通知、状态或错误记录使用 `OwnedTextRef`（键 + 参数），不在业务表或逻辑中存储/比较译文。
 
+`DOCUMENT_GENERATION_PROTOCOL` 中生成请求和生成记录支持可选 `mode`。按 `DOCUMENT_GENERATION_MODE` 和 `DOCUMENT_GENERATION_REQUIREMENTS` 声明字段和分支。`compose` 表示整理成文稿，`verify` 表示列出核查清单，`synthesize` 表示合成新文档。未改过的预填用 `mode` 加空的 `instructions` 传递，界面恢复时再查词条。人一旦编辑就只存本人要求，非空的 `instructions` 优先，不能比较译文来判断是否编辑过。两者都没有时拒绝。请求标识绑定选项或原文与材料选择，重试恢复同一选项和材料快照。提供方用登记正文解释选项，资料带来源进入 `materials`。
+
+划选推荐的 `fragment_offer_choices[]` 按 `offer_id` 区分。同一动作有多个选项时，每个选项各写一条 `hint` 交给模型，官方用英文，第三方保留原文。`title` 和 `hint` 仍必填。可选的 `title_text`、`hint_text` 与创建入口共用同名的无参词条引用。宿主只在绘制推荐栏时使用译文。准备参数不会自动执行该动作。
+
 **清单与提供方展示字段本地化。** 现行合同统一支持 `name_text`、`summary_text`、视图 `title_text`、成果 `title_text`、创建入口与连接服务 `TextRef`，以及可选的 `permissions[].reason_text`、`read_groups[].title_text/description_text` 与 `actions[].action.title_text/description_text`（内置、创作台与第三方插件同等开放；静态无参短句与字数上限由 `packages/plugin-sdk` 统一校验）。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（各参数各自绑定归属主人的 `OwnedTextRef`，如 `{ plugin }` 绑定插件的 `name_text`）在展示与能力包汇总时按读者语言解析，缺词时回退 `title`；插件提供方由 Plugin Runtime 自动将 Manifest 的 `name_text` 绑定到 `provider.title_text`。
 
 **开发和安装。** `molis-work plugin dev --locale <语言>` 选择预览语言；不传用 Manifest 的 `default`。请求的语言不在 `available`，或插件未声明 `ui.locales`，会报 `actions.input_invalid`。开发预览只在渲染时提供文字上下文。随应用和外部安装的插件沿同一声明路径。打包自动带上声明的语言文件，整包摘要覆盖这些文件。安装会拒绝不一致、缺文件或夹带未声明语言文件的包。
@@ -93,6 +97,54 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 清单顶层只能写 `PluginManifest` 定义的字段。打包或安装遇到其他字段时返回 `plugin.manifest_invalid`，`details.field` 指出字段名。
 
 **Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Manifest blocks and refresh](../../skills/molis-plugin-dev/elements.md)
+
+<a id="workbench-directory"></a>
+## 主页面和可选目录
+
+先关掉目录，确认人能在主页面找到内容、打开对象、继续工作。画布、编辑器和列表各用适合自己的布局。列表按需选用 SDK 的 [`renderListDetailStage`、`renderSelectionBar`](../../packages/plugin-sdk/src/ui/list-stage.ts) 和 [`renderDirectoryRow`](../../packages/plugin-sdk/src/ui/directory.ts)。`focus` 和 `split` 是容器的 `mode` 参数。无需声明布局、固定返回键或为切换器预留右上角。
+
+### 只用列表组件
+
+以文章阅读为例。列表和正文沿用页面自己的渲染结果。这里的两个 HTML 片段由现有渲染器安全生成，标签用当前语言的文案。
+
+```ts
+import { renderListDetailStage } from "@molis-ai/molis-work-plugin-sdk/ui"
+
+function renderReader(label: string, list: string, detail: string, reading: boolean) {
+  return renderListDetailStage({ label, list, detail, view: reading ? "detail" : "list" })
+}
+```
+
+用到列表容器或多选条时，在 Manifest 的 `ui` 中加 `style_features: ["list-stage"]`，页面框才会加载这两个组件的样式。这个页面不需要目录贡献。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
+
+### 按需提供导航
+
+需要从别处直达「草稿」时，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加一个目录表面。保留主表面 `workbench`。目录的 `index` 和集合的 `drafts` 是示例名，换成插件自己的稳定标识。
+
+```ts
+surfaces: [
+  { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+  { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
+]
+```
+
+渲染 `index` 时复用已有查询，只取导航行所需的数据。如果声明了 [`stage_surfaces`](../../packages/contracts/src/platform/ui-views.ts)，只列主区表面，其中 `workbench` 恰好一次。宿主会从贡献中找到目录。
+
+内置插件用同一客户端处理多个表面时，按 [Feed 的注册方式](../../plugins/native/feed/src/registration.ts) 在 `clientFactory` 旁设置 `clientMounts: "surfaces"`。外装包沿用 `client.mjs`。在[页面客户端](../../packages/contracts/src/platform/ui.ts)用 `host.mount?.surface` 区分目录和正文，只在当前根节点内绑定点击。下面两行调用分别放在对应的点击处理函数里。
+
+```ts
+// 点「草稿」。主页面需要能定位 drafts。
+host.openView({ surface: "workbench", id: "drafts", intent: "open" })
+
+// 点本插件中能独立打开的文章。第一个参数是本插件 ID。
+host.openItem(host.pluginId, article.id, article.title)
+```
+
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
+
+**走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
+
+[全局目录与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)由 `91B-1`、`111-3a` 后续交付。插件只提供本组内容，不需要自建全局侧栏或操作父页面。
 
 ## 成果类型声明
 
@@ -178,7 +230,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。尚未换写法的插件仍经 `services.artifacts` 写进成果库（第 111 批过渡，`111-2` 逐个换完后删）。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)要等 Coding 执行报告和本人导入文件都切换后，才删除旧的正文写入接口。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 
@@ -354,7 +406,7 @@ Host 的动作客户端和场景客户端共享项目运行时与执行队列。
 同一件工作会在底栏助理、插件页面和用户手动操作之间交替进行。插件的对象、版本和删除状态由插件自己拥有；工作与对象的关系由助理写进 Context Ledger；运行与确认归 Agent Host。插件不另存“助理做过什么”，也不复制正文。要点：
 
 - 每种展示的对象提供 `defineSubjectContextAction("<plugin>.subject.read", 1, "<kind>", …)`，返回当前正文、所有者版本 `revision`、关联 Goal、会话与 `open: { surface, id }`；不存在时抛 `<plugin>.not_found`。个人范围的对象传第五个参数 `"home"`。
-- 修改类动作只声明一种 `subject_kinds`，用 `result_subject` 指出输出里的对象标识与新版本，例如 `{ id: "document.id", revision: "document.version" }`；必须写成对象，两个位置都要在本动作的 `output_schema` 里写出来，写成字符串等别的形状、写错位置、或没有输出合同，注册时就被拒绝（规则见后面“指向别的动作”一条）。修改已有对象可接收可选的 `expected_version`（或 `expected_revision`）作为三方合并基线，不以单人 CAS 阻断本机保存（见 D6）。
+- 修改类动作只声明一种 `subject_kinds`，用 `result_subject` 指出输出里的对象标识与新版本，例如 `{ id: "document.id", revision: "document.version" }`；必须写成对象，两个位置都要在本动作的 `output_schema` 里写出来，写成字符串等别的形状、写错位置、或没有输出合同，注册时就被拒绝（规则见后面“指向别的动作”一条）。修改已有对象后保存的为准；要把别处的改动合并进来时才收读取时的版本（如 `read_version`）作三方合并基线，不以单人 CAS 阻断本机保存（见 D6）。处理器不读的版本字段不要声明。
 - 没写 `result_subject` 时，助理按下面的明文规则认结果对象，只对“恰好涉及一种对象”的修改动作生效（涉及多种对象或不涉及对象的动作，以及查询和导航，不记结果对象）：输出本身是带字符串 `id` 的对象，就用它；否则输出的顶层字段里恰好有一个带字符串 `id` 的对象，就用那一个（有两个或没有，则这一步没有结果对象）；版本取该对象的 `version`，没有就取 `revision`（数字或非空字符串）；输出里认不出，就看输入：输入本身带字符串 `id`，就用它，没有版本。这是兜底，平台不检查它猜得对不对；会写东西的动作最好显式写 `result_subject`。
 - 插件根元素维护 `data-assistant-context`（当前对象、版本、未保存状态与草稿、起步建议）；这只是屏幕说明，发送时才成为材料，不写记录、不授权。
 - 监听 `molis:assistant-effect` 并在没有未保存修改时重读；用户在页面上改变了助理可能展示的对象时发 `molis:assistant-surface-changed`。
@@ -415,6 +467,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `{ prompt_id, data, materials? }`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。文件、网页以及 `services.materials` 的读取结果都要经上述 `materials` 通道发送。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
 - 模型请求可带 `selection: { provider_id, model_id }`，可用性用 `services.model.availability(selection)`；明确选择失败不改用默认模型。仅指定已有目录项，地址、凭据和供应商配置仍由 Host 管理。
 - `services.model.choices()` 只返回当前可用模型的名称与能力，不解密或联网。原图输入用 `images: [{ bytes, label? }]`，首次等待前复制，插件服务不设张数与大小上限（所选模型与供应商收不收照旧由它们答），不收路径或 URL；Host 临时副本和 SDK intake 各自清理。成功结果带真实 `execution` 回执和同步 `validateResult()`，失败及 JSON 解码失败在已有推理事实时也保留回执；未知用量保持未知。写业务前先 `await caller.beforeEffect()`，随后立即 `result.validateResult()` 再同步提交；失败记账用相同检查，不能借另一动作或新模型绑定提交旧结果。细节与示例见 Prologue AI 手册第 4 节。
+- 对于付费回答已经生成、临时保存失败后能从原卡重试的操作，生成时可指定 `retain_for_retry: true`。只在当次插件运行的内存中保留回答、原输入和 `result.retry`。同一人原样重试，先 `await retry.recheck()`，再在写前执行本次 `await caller.beforeEffect()` 并核对业务对象。复核失败不得写入或自动重新生成。成功、换答案或原卡失效后调用 `retry.release()`。原来的 `validateResult()` 仍只对原调用有效。
 - 门禁 `tests/prompt-registration.test.ts`：没登记的指令、收裸字符串的端口、绕开登记直接调模型的 Host 模块都会失败；确需过渡的写进清单并写明原因。
 - 设置“Prompt 与 Character”底部的“开发者诊断”列出每个来源登记了什么、哪些没有生效及原因。
 
@@ -484,7 +537,7 @@ Molis Work 对外只有一个 MCP 进程：`molis-work-mcp`。插件的 MCP 能�
 
 `agent.mcp` 是反过来的：插件里的 Agent 能不能去调外面的 MCP。不要拿它当对外贡献开关。
 
-个人同步的并发分支可能修订数字相同而内容不同。修改已有对象需核对读取内容的版本令牌；Cognia 的 `cognia.material.get` 返回 `etag`，`cognia.material.update` 必传它并在 owner 事务内验证。网页自动携带，MCP 使用 `cognia.material.get`、`cognia.material.update`；固定 v1 的调用须按现行形状补充版本令牌；版本号本身不拒绝旧输入。旧编辑被拒绝后先重读、再由用户决定，不能自动带新令牌重试旧正文。
+Cognia 的网页和 MCP 都用 `cognia.material.update` 保存资料，按 [D6 本机保存原则](../system/CODE-QUALITY-AND-ANTICORRUPTION.md) 由最后一次写入生效，返回修改前的资料和新版本。参数见 [Cognia 动作合同](../../plugins/native/cognia/src/action-schema.ts)。
 
 Shelf 的 `shelf.items.edit` 必传读取动作 `shelf.items.read` 的完整字节 `content_hash` 作为 `expected_content_hash`，同一同步提交前验证；网页使用同次原文件响应的 ETag。Home 和项目的插件二进制响应由宿主对实际发送的所有字节计算 SHA-256，以双引号包住小写十六进制摘要作为强 ETag，响应头由宿主设置。冲突保留输入和旧前提，不能临保存时重取。原件 `origin_hash` 不代表当前内容。对应 MCP 名为 `molis_work_v1_action_shelf.items.edit`（无版本后缀）；现行输入须带所读内容指纹，缺失时拒绝。
 

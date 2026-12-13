@@ -829,7 +829,8 @@ function announcerPage(options: { framed?: boolean } = {}) {
   const api = win.__announcer as { announce(text: string, options?: { urgent?: boolean }): void; installAnnouncer(): void };
   const runFrame = () => { for (const fn of frames.splice(0)) fn(); };
   const said = (kind: "polite" | "assertive") => dom.document.querySelector(`[data-mw-announce="${kind}"]`);
-  return { ...dom, win, api, runFrame, said, pending: () => frames.length };
+  const messages = () => said("polite")!.querySelectorAll("div").map(line => line.textContent);
+  return { ...dom, win, api, runFrame, said, messages, pending: () => frames.length };
 }
 
 test("U-S the announcer reads lines said before one frame together, the same line twice, urgent ones in the alert region, and only the latest few", () => {
@@ -842,7 +843,7 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   page.api.announce("已保存");
   assert.equal(page.pending(), 1, "lines said before the next frame wait for one frame");
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, "已复制\n已保存", "the later line does not cut off the one before it: one sentence per line");
+  assert.deepEqual(page.messages(), ["已复制", "已保存"]);
 
   page.api.announce("已保存");
   assert.equal(page.said("polite")?.textContent, "", "the region is emptied first, so the same words said again are a change");
@@ -859,9 +860,7 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   for (const line of lines) page.api.announce(line);
   assert.equal(page.pending(), 1);
   page.runFrame();
-  const back = page.said("polite")?.textContent ?? "";
-  assert.ok(back.endsWith(lines.at(-1)!), "the latest line is read");
-  assert.ok(!back.split("\n").includes(lines[0]!), "the earliest lines are dropped");
+  assert.deepEqual(page.messages(), lines.slice(-3));
 });
 
 test("U-S a page that replaced its body gets both regions again, and words waiting for a frame reach the new one", () => {
@@ -874,7 +873,7 @@ test("U-S a page that replaced its body gets both regions again, and words waiti
   Object.assign(page.document, { body: fresh, querySelector: (s: string) => fresh.querySelector(s), querySelectorAll: (s: string) => fresh.querySelectorAll(s) });
   page.api.announce("已恢复");
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, "已删除\n已恢复", "the waiting words join what the region the page has now says, and neither is lost");
+  assert.deepEqual(page.messages(), ["已删除", "已恢复"], "the waiting words join what the region the page has now says, and neither is lost");
   assert.notEqual(page.said("polite"), old);
   page.api.announce("出错了", { urgent: true });
   page.runFrame();

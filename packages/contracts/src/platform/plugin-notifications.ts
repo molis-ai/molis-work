@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "./action-input.js";
 import { objectSchema as closed } from "./object-schema.js";
 
 export interface PluginNotificationInput {
@@ -69,4 +70,5 @@ export const PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA = closed({
   notification_id: text, sender_plugin_id: text, sender_name: text, sender_install_id: text, sender_generation: text,
   key: text, title: text, summary: text, body: text, open_plugin_id: text, created_at: text,
 });
+inputSchemaFor<PluginNotificationDelivery>()(PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA);
 export const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA = closed({ item_id: { type: "string" }, created: { type: "boolean" }, judgment_error_code: text }, ["item_id", "created"]);

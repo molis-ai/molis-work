@@ -7,7 +7,7 @@ import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platf
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -509,7 +509,7 @@ test("a project work finds, reads and — after the person approves the exact in
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
     assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
     const directory = roundMaterial(JSON.stringify(f.requests[0]), "capabilities");
-    assert.ok(directory.available.some((entry: { capability_id: string; provider_id: string }) => entry.capability_id === "fixture.notes.write" && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
+    assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
     assert.equal(view.reviews[0]!.summary, "Notes · Save a note");
@@ -681,6 +681,14 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
 test("CPK-07: the activity table names only Agent tools — by the tool set's name or the runtime's own name for one", () => {
   const runtimeNames = [...AGENT_TOOLS.flatMap(tool => tool.runtime_name ? [tool.runtime_name] : []), ...RUNTIME_TOOLS_NOT_OFFERED.map(row => row.runtime_name)];
   assert.deepEqual(Object.keys(TOOL_ACTIVITY_VERBS).filter(name => !isAgentTool(name) && !runtimeNames.includes(name)), []);
+});
+
+test("approval values use the page language for lists, including nested fields", () => {
+  const tags = ["A, B", "C"];
+  for (const locale of ["en", "zh", "ja"] as const) inAssistantPage(locale, () => {
+    const fields = readableInput({}, { tags, details: { tags } });
+    assert.deepEqual(fields.map(field => field.value), [format.list.text(tags), format.list.text(tags)]);
+  });
 });
 
 test("activity and review read in the person's terms", () => {
@@ -1990,6 +1998,24 @@ test("an availability change during final authorization keeps the diagnosis in t
   }
 });
 
+test("the initial directory groups only equal providers, effects and confirmation outcomes", () => {
+  const offer = (provider_id: string, def: ActionDefinition, id: string): ActionView => ({
+    ...def, capability_id: id, provider: { provider_id, title: "Notes", kind: "plugin" }, availability: { available: true },
+  } as ActionView);
+  const reversible = { ...write, action: { ...write.action, undo: { capability_id: "notes.undo", input: { id: "note.id" } } } };
+  const send: ActionDefinition = { ...write, action: { ...write.action, effect: "external_send" } };
+  const offered = [offer("first", count, "notes.read"), offer("first", write, "notes.undo"), offer("first", count, "notes.count"),
+    offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
+  const { available } = JSON.parse(capabilityDirectory(offered, [], new Set()));
+  assert.deepEqual(available, [
+    { provider_id: "first", effect: "read", irreversible: false, capability_ids: ["notes.read", "notes.count"] },
+    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
+    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: true, capability_ids: ["notes.edit"] },
+    { provider_id: "second", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.edit"] },
+    { provider_id: "first", effect: "external_send", irreversible: true, direct_with_undo: false, capability_ids: ["notes.send"] },
+  ]);
+});
+
 test("system directory, blocked action and round report use the same model contract in all three languages", async () => {
   const modelViews: unknown[] = [];
   for (const title of ["工作列表", "Task list", "作業一覧"]) {
@@ -2010,6 +2036,8 @@ test("system directory, blocked action and round report use the same model contr
     assert.ok(!JSON.stringify(sent).includes(title));
     assert.equal(catalog.candidates[0].provider_id, provider.provider_id);
     assert.equal(catalog.capabilities.find((item: { available?: boolean }) => item.available === false).reason, "actions.connection_required");
+    assert.ok(tool.description.includes(provider.provider_id) && tool.description.includes(report.capability_id));
+    assert.ok(tool.description.includes("Submit the result."));
     assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: { type: "string", description: "Task name" } }, examples: schema.examples });
     assert.equal(report.action.input_schema.title, title);
     modelViews.push(sent);
@@ -2123,9 +2151,9 @@ test("the round's capability directory names what cannot run now with its owner'
     assert.deepEqual(directory.unavailable.find((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"),
       { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "请先在设置里配置文字模型" });
     const usable = directory.available.filter((row: { provider_id: string }) => row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff");
-    assert.deepEqual(Object.fromEntries(usable.map((row: { capability_id: string; effect: string }) => [row.capability_id, row.effect])),
+    assert.deepEqual(Object.fromEntries(usable.flatMap((row: { capability_ids: string[]; effect: string }) => row.capability_ids.map(id => [id, row.effect]))),
       { "fixture.notes.write": "local_write", "fixture.notes.count": "read" });
-    assert.ok(!directory.available.some((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"));
+    assert.ok(!directory.available.some((row: { capability_ids: string[] }) => row.capability_ids.includes("fixture.writer.draft")));
   } finally { off(); await f.close(); }
 });
 

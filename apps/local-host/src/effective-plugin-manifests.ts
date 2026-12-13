@@ -12,6 +12,7 @@ import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { BUILTIN_PLUGIN_REGISTRY, projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
+import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 
 export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
 
@@ -20,6 +21,8 @@ export interface PluginManifestView {
   effectiveManifests(): readonly PluginManifest[];
   knownPluginIds(): readonly string[];
   providerId?(pluginId: string): string | undefined;
+  /** The language files of the running release that declared this very Manifest. */
+  text?(manifest: PluginManifest): PluginTextReader | null;
   alive(): boolean;
   readonly project_id?: string | null;
 }
@@ -206,5 +209,22 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
       });
     },
     knownPluginIds: () => supervisor.states().map(state => state.plugin_id),
+    text: manifest => {
+      const record = records.get(manifest.plugin_uuid);
+      let reader: PluginTextReader | null = null;
+      if (record?.state === "running") runtime.contribution(record.install_id, source => {
+        if (source.manifest === manifest && runningInstallationMatches(record, source)) reader = pluginTextReader(source.activation);
+      });
+      return reader;
+    },
   };
+}
+
+/** An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`); null when none runs it. */
+export function effectiveManifestText(manifest: PluginManifest): PluginTextReader | null {
+  for (const view of views.keys()) {
+    const reader = view.alive() ? view.text?.(manifest) : null;
+    if (reader) return reader;
+  }
+  return null;
 }

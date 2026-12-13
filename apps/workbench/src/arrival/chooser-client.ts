@@ -200,13 +200,13 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
       row.hidden = !hit;
       if (hit) any = true;
     });
-    // A heading with nothing under it goes quiet too.
+    // A heading with nothing under it goes quiet too. The empty slot is hidden first, so an empty project section's title follows it.
+    $$('[data-chooser-empty]', list).forEach((slot) => { slot.hidden = Boolean(query); });
     $$('[data-slot="directory-heading"]', list).forEach((heading) => {
       let next = heading.nextElementSibling, shown = false;
       while (next && next.getAttribute('data-slot') !== 'directory-heading') { if (!next.hidden) shown = true; next = next.nextElementSibling; }
       heading.hidden = !shown;
     });
-    $$('[data-chooser-empty]', list).forEach((slot) => { slot.hidden = Boolean(query); });
     none.hidden = any || !query;
     const visible = visibleRows();
     if (!visible.length) {

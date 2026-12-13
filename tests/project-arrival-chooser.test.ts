@@ -42,10 +42,12 @@ test("the chooser is the arrival frame: titlebar, stage, and the resident bar, o
   assert.match(html, /data-tauri-drag-region="deep"/, "D6-01: the same page in the desktop app and a browser; a browser ignores the drag region");
 });
 
-test("the personal space comes first, then projects by when they were last opened, then the rest in catalogue order", () => {
+test("projects come first by when they were last opened, and the daily workspace stays pinned below them", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2), "local-1": hoursAgo(30) } }));
-  assert.deepEqual(rowIds(html), ["personal", "local-2", "local-1", "demo-1"]);
-  assert.match(html, /随时开始[\s\S]*?项目 · 按最近打开/);
+  assert.deepEqual(rowIds(html), ["local-2", "local-1", "demo-1", "personal"]);
+  assert.ok(html.indexOf('<div class="chooser-dir__projects">') < html.indexOf('<div class="chooser-dir__daily">'));
+  assert.match(html, /本地项目/);
+  assert.doesNotMatch(html, /随时开始|项目 · 按最近打开/);
 });
 
 test("the project last opened is preselected, so Enter continues where the person was", () => {
@@ -80,6 +82,7 @@ test("a Home with no project opens on the personal space and offers the first pr
   // The empty project section keeps its name, its way to start one and a slot where projects will be.
   assert.match(html, /<div class="chooser-section" data-slot="directory-heading"><h2 class="mw-dir__heading">本地项目<\/h2><a class="chooser-section__new" href="\/onboarding\?mode=new-project">[\s\S]*?新建/);
   assert.match(html, /<p class="chooser-empty-slot" data-chooser-empty>还没有项目<\/p>/);
+  assert.ok(html.indexOf('<div class="chooser-dir__projects">') < html.indexOf('<div class="chooser-dir__daily">'));
 });
 
 test("a project list that could not be read says so where the list would be, and the personal space still opens", () => {
@@ -158,6 +161,7 @@ test("a team workspace offers only its projects, and says where one starts when 
   assert.doesNotMatch(empty, /随时开始/, "no personal group is drawn for a team");
   assert.match(empty, /团队共享项目/);
   assert.doesNotMatch(empty, /本地项目/);
+  assert.doesNotMatch(empty, /chooser-dir__daily/);
   const withProjects = renderMolisWorkProjectIndex(projects, "", arrival({ space_kind: "team", opened: { "local-2": hoursAgo(2) } }));
   assert.deepEqual(rowIds(withProjects), ["local-2", "local-1", "demo-1"]);
   assert.match(withProjects, /data-selected="local-2"/);
@@ -179,7 +183,9 @@ test("the first paint already names the space kind the Host drew", () => {
 test("the sheet keeps the desk's frame fixed while the directory and the brief scroll inside it", () => {
   const css = renderMolisWorkArrivalStylesheet();
   assert.match(css, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
-  assert.match(css, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: auto;/);
+  assert.match(css, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column;/);
+  assert.match(css, /\.chooser-dir__projects \{ flex: 1; min-height: 0; overflow: auto;/);
+  assert.match(css, /\.chooser-dir__daily \{[^}]*border-top: 1px solid var\(--line\);/);
   assert.match(css, /\.stage-sheet \{[^}]*overflow: auto;/);
   assert.match(css, /\.arrival\[data-screen="chooser"\] \{ --side-w: clamp\(296px, 24vw, 344px\); \}/);
   assert.match(css, /@media \(min-width: 901px\) \{[\s\S]*?grid-template-columns: calc\(var\(--side-w\) - 14px - 8px\) minmax\(0, 1fr\) auto;/);

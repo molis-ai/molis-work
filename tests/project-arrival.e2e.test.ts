@@ -93,8 +93,8 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
   await view(1440);
   await open("/");
   await waitFor("document.querySelectorAll('.chooser-dir [role=option]').length === 5");
-  // Personal space first, then by when each was opened; the one never opened (the seeded order's last) comes after the rest.
-  assert.deepEqual(await evaluate<string[]>(rowIds), ["personal", projectId, others[0], others[1], others[2]]);
+  // Projects first, by when each was opened; the never-opened one comes after them, and the daily workspace stays last.
+  assert.deepEqual(await evaluate<string[]>(rowIds), [projectId, others[0], others[1], others[2], "personal"]);
   assert.equal(await evaluate(selected), projectId);
   await settled();
   assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "目录交互验证");
@@ -255,12 +255,12 @@ test("the arrow keys move through the directory and the brief and the bar follow
   // Progress a plugin publishes with nothing in it draws no focus and no count (M2): what to start with is that plugin's to say on its page.
   assert.equal(await evaluate<boolean>("Boolean(document.querySelector('#chooser-detail .mw-brief__focus'))"), false, "a project with no progress shows no zero");
   await press("End");
-  assert.equal(await evaluate(selected), others[2]);
-  await press("Home");
-  assert.equal(await evaluate(selected), "personal");
+  assert.equal(await evaluate(selected), "personal", "the daily workspace is the last row");
   await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
   assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入日常工作区");
-  await press("ArrowDown");
+  await press("ArrowUp");
+  assert.equal(await evaluate(selected), others[2], "up moves back to the last project");
+  await press("Home");
   assert.equal(await evaluate(selected), projectId);
   await navigate(() => press("Enter"));
   assert.equal(await evaluate("location.pathname"), `/projects/${projectId}/`);
@@ -476,20 +476,26 @@ test("at a desktop width the chooser's bar lines up with the directory and the s
   await view(1440);
   await open("/");
   await settled();
-  const geometry = await evaluate<{ centerLeft: number; sheetLeft: number; startLeft: number; searchLeft: number; labelOverflow: number }>(`(() => {
+  const geometry = await evaluate<{ centerLeft: number; sheetLeft: number; startLeft: number; searchLeft: number; labelOverflow: number; projectsBottom: number; dailyTop: number; personalInDir: boolean }>(`(() => {
     const box = (selector) => document.querySelector(selector).getBoundingClientRect();
     const label = document.querySelector('.mw-workspace-switcher strong');
+    const projects = box('.chooser-dir__projects'), daily = box('.chooser-dir__daily'), dir = box('#chooser-dir'), personal = box('#row-personal');
     return {
       centerLeft: box('.arrival-bar .bar-center').left,
       sheetLeft: box('.stage-sheet').left,
       startLeft: box('.arrival-bar .bar-start').left,
       searchLeft: box('.chooser-search').left,
       labelOverflow: label.scrollWidth - label.clientWidth,
+      projectsBottom: projects.bottom,
+      dailyTop: daily.top,
+      personalInDir: personal.top >= dir.top - 1 && personal.bottom <= dir.bottom + 1,
     };
   })()`);
   assert.ok(geometry.centerLeft >= geometry.sheetLeft - 0.5, `the Assistant starts at the sheet's edge (${geometry.centerLeft} < ${geometry.sheetLeft})`);
   assert.ok(Math.abs(geometry.startLeft - geometry.searchLeft) <= 1, `the switcher starts at the search box's edge (${geometry.startLeft} vs ${geometry.searchLeft})`);
   assert.ok(geometry.labelOverflow <= 0, `the workspace name is not cut off (${geometry.labelOverflow}px over)`);
+  assert.ok(geometry.projectsBottom <= geometry.dailyTop + 1, `the project list ends above the daily workspace (${geometry.projectsBottom} > ${geometry.dailyTop})`);
+  assert.ok(geometry.personalInDir, "the daily workspace stays visible at the bottom of the directory");
 });
 
 test("the personal space opens from the chooser without a project in view", { timeout: 60_000 }, async t => {
@@ -606,7 +612,7 @@ test("sixty projects scroll inside the directory, the keys keep the selection in
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);
     await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
     await waitFor("document.querySelectorAll('.chooser-dir [role=option]').length === 62");
-    assert.ok(await evaluate("(() => { const dir = document.querySelector('.chooser-dir'); return dir.scrollHeight > dir.clientHeight; })()"), "the directory is longer than its column and scrolls there");
+    assert.ok(await evaluate("(() => { const dir = document.querySelector('.chooser-dir__projects'); return dir.scrollHeight > dir.clientHeight; })()"), "the project list is longer than its column and scrolls there");
     const frame = await evaluate<{ title: number; bar: number }>("({ title: document.querySelector('.arrival-titlebar').getBoundingClientRect().top, bar: document.querySelector('.arrival-bar').getBoundingClientRect().top })");
     await evaluate("document.querySelector('.chooser-dir [aria-selected=true]').focus()");
     await press("End");
@@ -619,8 +625,8 @@ test("sixty projects scroll inside the directory, the keys keep the selection in
     assert.deepEqual(inView, { row: true, page: 0, ...frame }, `the last project is in view and nothing else moved at ${width}`);
     await assertLayoutClean(evaluate, `sixty projects, last in view · ${width}`);
     await press("Home");
-    await waitFor("document.querySelector('.chooser').dataset.selected === 'personal'");
-    assert.ok(await evaluate("document.querySelector('.chooser-dir').scrollTop === 0"), "Home brings the top back");
+    await waitFor("document.querySelector('.chooser').dataset.selected === document.querySelector('.chooser-dir [role=option]').dataset.id");
+    assert.ok(await evaluate("document.querySelector('.chooser-dir__projects').scrollTop === 0"), "Home brings the top back");
   }
   // Search reaches into the middle of the list, and ⌘K / Esc come back.
   await evaluate("document.getElementById('chooser-q').focus()");

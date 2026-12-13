@@ -128,10 +128,14 @@ export const ARRIVAL_STYLES = String.raw`
   .chooser-search__key { flex: none; display: inline-flex; }
   .chooser-search__key .mw-kbd { min-height: 18px; padding: 0 6px; font-size: 11px; line-height: 18px; border-radius: 4px; border: 0; background: var(--control-fill); }
   .chooser-personal-search { width: 100%; justify-content: flex-start; margin-top: -4px; }
-  .chooser-dir { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; margin: 0 -8px; padding: 0 8px 8px; }
-  .chooser-dir > [data-slot="directory-heading"] { padding: 10px 8px 4px; }
+  /* Projects scroll in their own section; the daily workspace stays pinned below the list. */
+  .chooser-dir { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; margin: 0 -8px; padding: 0 8px; }
+  .chooser-dir__projects { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; padding-bottom: 8px; }
+  .chooser-dir__daily { flex: none; padding: 8px 0 4px; border-top: 1px solid var(--line); }
+  .chooser-dir__daily:has(> .mw-dir-row[hidden]) { display: none; }
+  .chooser-dir__projects > [data-slot="directory-heading"] { padding: 10px 8px 4px; }
   /* A project section with nothing in it still names itself and offers the way to start one. */
-  .chooser-dir > .chooser-section { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chooser-dir__projects > .chooser-section { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .chooser-section .mw-dir__heading { padding: 0; }
   .chooser-section__new { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 12px; line-height: 16px; text-decoration: none; }
   .chooser-section__new:hover { color: var(--ink); }

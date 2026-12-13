@@ -1,4 +1,4 @@
-import { t as uiText, renderButton, renderDirectoryHeading, renderDirectoryRow, renderEmpty, renderKbd } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderButton, renderDirectoryRow, renderEmpty, renderKbd } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
   COMPOSER_LOADER_CLIENT_SCRIPT,
@@ -93,12 +93,12 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     }).join("");
     const failed = `<div class="mw-empty mw-empty--error chooser-error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><h2>${uiText("workbench.chooser.can-t-read-project-list-right-now")}</h2><p>${uiText("workbench.chooser.project-directory-computer-didn-t-answer-personal-space")}</p>${renderButton({ variant: "secondary", size: "md", icon: "refresh", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</div>`;
     const kind = arrival.space_kind ?? "local";
-    // An empty project section still names the space's projects and offers the way to start one.
+    // Projects first: their own section, then the daily workspace pinned below the list (a team has none).
     const projectHeading = kind === "team" ? "workbench.chooser.projects-team" : kind === "personal" ? "workbench.chooser.projects-cloud" : "workbench.chooser.projects-local";
-    const emptyProjects = `<div class="chooser-section" data-slot="directory-heading"><h2 class="mw-dir__heading">${uiText(projectHeading)}</h2><a class="chooser-section__new" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.chooser.new")}</span></a></div><p class="chooser-empty-slot" data-chooser-empty>${uiText("workbench.chooser.no-projects-yet")}</p>`;
-    const rows = team
-      ? `${arrival.load_error ? failed : projectRows ? `${renderDirectoryHeading(uiText.text("workbench.chooser.projects-most-recently-opened-first"))}${projectRows}` : emptyProjects}`
-      : `${renderDirectoryHeading(uiText.text("workbench.chooser.personal"))}${row(personal, uiText.text("workbench.chooser.materials-work-that-belong-no-project"))}${arrival.load_error ? failed : projectRows ? `${renderDirectoryHeading(uiText.text("workbench.chooser.projects-most-recently-opened-first"))}${projectRows}` : emptyProjects}`;
+    const projectSection = `<div class="chooser-section" data-slot="directory-heading"><h2 class="mw-dir__heading">${uiText(projectHeading)}</h2><a class="chooser-section__new" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.chooser.new")}</span></a></div>`;
+    const projectBody = arrival.load_error ? failed : `${projectSection}${projectRows || `<p class="chooser-empty-slot" data-chooser-empty>${uiText("workbench.chooser.no-projects-yet")}</p>`}`;
+    const daily = team ? "" : `<div class="chooser-dir__daily">${row(personal, uiText.text("workbench.chooser.materials-work-that-belong-no-project"))}</div>`;
+    const rows = `<div class="chooser-dir__projects">${projectBody}</div>${daily}`;
 
     const entry = last ?? personal;
     const subtitle = last && arrival.opened[last.project_id]

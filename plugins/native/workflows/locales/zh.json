@@ -301,7 +301,7 @@
     "workflows.actions.create.title": "新建工作流程",
     "workflows.actions.create.description": "按选好的步骤与交接方式新建一条流程，并锁定当时授权的功能版本。",
     "workflows.actions.update.title": "修改工作流程",
-    "workflows.actions.update.description": "按读取时的版本保存流程标题或步骤配置；如果期间别处已改动，会拒绝覆盖。",
+    "workflows.actions.update.description": "保存流程标题或步骤配置，后保存的为准。",
     "workflows.actions.delete.title": "删除工作流程",
     "workflows.actions.delete.description": "从列表移除一条工作流程，已有运行的历史记录会保留下来。",
     "workflows.actions.stations-items.title": "起点可选内容",

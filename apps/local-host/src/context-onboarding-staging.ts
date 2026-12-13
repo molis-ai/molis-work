@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream, renameSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -40,8 +40,11 @@ export function unreadableReason(error: unknown): string | null {
   return null;
 }
 
-/** Streams one file into the journey's staging under its digest; the same bytes twice are one file. No size limit. */
-export async function stageContextUpload(home: string, id: string, body: Readable | Buffer): Promise<{ sha256: string; size_bytes: number }> {
+/**
+ * Streams one file into the journey's staging under its digest; the same bytes twice are one file. No size limit. `assertCurrent` is asked
+ * right before the file is published: a call that stopped counting leaves nothing under the digest, and takes nothing away that was there (C-09).
+ */
+export async function stageContextUpload(home: string, id: string, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ sha256: string; size_bytes: number }> {
   const directory = join(journeyDirectory(home, id), "files");
   await mkdir(directory, { recursive: true });
   const temporary = join(directory, `.incoming-${randomUUID()}`), hash = createHash("sha256");
@@ -50,7 +53,8 @@ export async function stageContextUpload(home: string, id: string, body: Readabl
     if (Buffer.isBuffer(body)) { hash.update(body); size = body.length; await writeFile(temporary, body, { flag: "wx" }); }
     else await pipeline(body, new Transform({ transform(chunk: Buffer, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk); } }), createWriteStream(temporary, { flags: "wx" }));
     const sha256 = hash.digest("hex");
-    await rename(temporary, join(directory, sha256));
+    assertCurrent?.();
+    renameSync(temporary, join(directory, sha256));
     return { sha256, size_bytes: size };
   } finally { await rm(temporary, { force: true }); }
 }
@@ -69,14 +73,16 @@ export async function readStagedFile(home: string, id: string, sha256: string): 
   return readFile(await stagedFilePath(home, id, sha256));
 }
 
-export async function stageContextText(home: string, id: string, text: string): Promise<StagedText> {
+/** The text read out of a file, under its digest; `assertCurrent` is asked right before it is published, as for an upload. */
+export async function stageContextText(home: string, id: string, text: string, assertCurrent?: () => void): Promise<StagedText> {
   const bytes = Buffer.from(text, "utf8"), sha256 = createHash("sha256").update(bytes).digest("hex");
   const path = staged(home, id, "texts", sha256);
   await mkdir(join(journeyDirectory(home, id), "texts"), { recursive: true });
   const temporary = path + "." + randomUUID();
   try {
     await writeFile(temporary, bytes, { flag: "wx" });
-    await rename(temporary, path);
+    assertCurrent?.();
+    renameSync(temporary, path);
   } finally { await rm(temporary, { force: true }); }
   return { sha256, bytes: bytes.length, chars: text.length };
 }

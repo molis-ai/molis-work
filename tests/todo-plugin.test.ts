@@ -1,3 +1,4 @@
+import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { publishingProject } from "./fixtures/published-object.js";
@@ -106,27 +107,16 @@ test("Todo status history and notifications use the actor, title and status in t
   }
 });
 
-test("RAC-134 stable Todo words keep the formerly displayed English after the global dictionary overrides", () => {
-  // Migration reference: the served EN on f8d1e5ba, including its final Object.assign(...GAP_EN).
-  // These differed from TODO_EN's own values; copying that dictionary alone changed what people saw.
-  const displayed = {
-    "todo.status.open": "To process",
-    "todo.status.doing": "Active",
-    "todo.status.done": "Completed",
-    "todo.field.status": "State",
-    "todo.field.notes": "Description",
-    "todo.action.complete": "Complete",
-    "todo.review.kind-suggestion": "Recommendation",
-    "todo.review.collapse": "Collapse all",
-    "todo.save.unsaved": "Unsaved",
-    "todo.view.unscheduled": "Not scheduled",
-    "todo.view.review": "Waiting for your decision",
-    "todo.detail.more-actions": "More",
-    "todo.link.relation": "Relationships"
-  };
-  runWithLocale("en", () => {
-    for (const [key, expected] of Object.entries(displayed)) assert.equal(pageText("en", "todo")(key), expected, key);
-  });
+test("RAC-134 Todo renders its own words even when the global dictionary overrides them", () => {
+  const todo = pagePack("todo", "en"), platform = pagePack("workbench", "en");
+  const key = "todo.summary.overdue";
+  const globalWords = { ...platform, messages: { ...platform.messages, [key]: "GLOBAL_OVERRIDE" } };
+  const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/list-rows.ts"],
+    bundle: true, platform: "browser", format: "iife", globalName: "rows", write: false }).outputFiles[0]!.text;
+  const rows = runInNewContext(script + "\nrows", { t: { text: pageTextForPacks("en", [todo, globalWords]) } });
+  const text = rows.summaryText({ state: { view: "today", items: [{ flags: ["overdue"] }, { flags: ["due_today"] }] } });
+  const own = pageTextForPacks("en", [todo]);
+  assert.deepEqual(text.split("\n"), [own(key, { count: 1 }), own("todo.summary.due-today", { count: 1 })]);
 });
 
 test("RAC-130 the actual English Skill catalog translates Todo names and usage guidance from its declaration owner", async t => {

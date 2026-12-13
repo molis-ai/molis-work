@@ -1,4 +1,5 @@
 import { lingguangManifest } from "../plugins/native/lingguang/dist/manifest.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pageText, withPageText } from "./fixtures/page-text.js";
@@ -405,7 +406,7 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   const synthesize = objects.find(item => item.offer_id === "synthesize")!.input as { request_id: string; inputs: { item_id: string; revision: number }[]; title: string };
   assert.equal(synthesize.request_id, "r2");
   assert.deepEqual(synthesize.inputs.map(item => [item.item_id, item.revision]), [["d1", 2], ["d2", 5]]);
-  const titles = new Intl.ListFormat("zh", { style: "narrow" }).format(["A", "B"]);
+  const titles = listArg(["A", "B"]);
   assert.equal(synthesize.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles }));
 }));
 
@@ -559,7 +560,7 @@ for (const locale of ["zh", "en", "ja"] as const) test("Pages prepares valid inp
     assert.doesNotThrow(() => assertActionInput(definition.action.input_schema, offer.input), `${offer.offer_id} → ${offer.action.capability_id}`);
   }
   const words = pageText(locale, "pages");
-  const names = new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"].map(title => words("pages.offer.item-name", { title })));
+  const names = listArg(["A", "B"].map(title => words("pages.offer.item-name", { title })));
   assert.equal(documents.find(offer => offer.offer_id === "synthesize")!.summary, words("pages.offer.synthesize-summary", { count: 2, names }));
   assert.equal(documents.find(offer => offer.offer_id === "compare")!.summary, words("pages.offer.compare-summary", { count: 2, names }));
 }));

@@ -31,11 +31,11 @@ export function withCliText<T>(say: CliTextFn, run: () => T): T {
  * One sentence of the command line, read from the catalog `withCliText` installed. Outside one (a test calling `dispatchCli` directly) it is the
  * stable key and its arguments, in no language: this package holds no words of its own.
  */
-export function cliText(key: string, values?: Readonly<Record<string, string | number>>): string {
+export const cliText: CliTextFn = (key, values) => {
   const active = cliTextStore.getStore();
   if (active) return active(key, values);
   return [key, ...Object.entries(values ?? {}).map(([name, value]) => `${name}=${String(value)}`)].join(" ");
-}
+};
 
 export function cliFlagValue(args: string[], name: string): string | undefined {
   const index = args.indexOf(name);

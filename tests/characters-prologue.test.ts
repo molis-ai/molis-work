@@ -1,3 +1,4 @@
+import { newCallId } from "@molis-ai/molis-work-kernel";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -69,7 +70,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     const host = new AgentHost({ prompts: register, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "p", plugin_id, install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
-    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
+    const authority: AgentStartAuthority = { call_id: newCallId(), manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
       resolveCharacter: () => profile, readCharacter: () => profile };
@@ -81,6 +82,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
       });
     });
     assert.equal(view.phase, "completed", view.stop_reason);
+    assert.equal(handle.frozen.call_id, authority.call_id);
     assert.ok(pages > 1 && next === null);
     for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
     assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));

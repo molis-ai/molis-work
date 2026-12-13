@@ -1,6 +1,5 @@
 import { hostNotes } from "./fixtures/host-notes.ts";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -33,6 +32,12 @@ test("sessions of one project write to each other: a request reaches a running r
   let releaseA2!: () => void; const holdA2 = new Promise<void>(resolve => { releaseA2 = resolve; });
   const ids: Record<string, string> = {};
   const seen: Record<string, string[]> = { A: [], A2: [], B: [], C: [], B2: [], X: [] };
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const home = await mkdtemp(join(tmpdir(), "session-prompts-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const correction = (id: string) => prompts.uses(`system:agent-host/tool.session.${id}`);
+  const receipts: number[][] = [];
   let asked = "";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages);
@@ -66,22 +71,24 @@ test("sessions of one project write to each other: a request reaches a running r
       return response("C 等着。");
     }
     if (who === "X") {
+      receipts.push(["self", "no-overlap", "recipients"].map(id => correction(id).length));
       // Writing to itself, to a session of another project and to another person's session of this project is refused.
       if (turn === 1) return takeUp("send");
       if (turn === 2) return response("", { name: "session-send", input: { to: ids.X, kind: "notice", body: "自言自语", idempotencyKey: "x-self" } });
       if (turn === 3) return response("", { name: "session-send", input: { to: ids.other, kind: "notice", body: "隔壁项目", idempotencyKey: "x-other" } });
       if (turn === 4) return response("", { name: "session-send", input: { to: ids.stranger, kind: "notice", body: "别人的会话", idempotencyKey: "x-stranger" } });
+      if (turn === 5) return response("", { name: "session-send", input: { to: "overlapping", kind: "notice", body: "没有交集", idempotencyKey: "x-none" } });
+      if (turn === 6) return response("", { name: "session-send", input: { recipients: Object.values(ids), kind: "notice", body: "超额", idempotencyKey: "x-limit" } });
       return response("X 结束。");
     }
     return response("B 接着做完了。");
   });
-  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions: testPermissionService() });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "23d25576-9035-456c-a50f-e468f453d1ad", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
     return { adapter, host };
   };
   const ended = async (adapter: Awaited<ReturnType<typeof open>>["adapter"], ref: { session_id: string; run_id: string }) =>
@@ -139,9 +146,14 @@ test("sessions of one project write to each other: a request reaches a running r
     // Refused sends: to itself, across projects and to another person's session; the App's reach judgement says no.
     const x = await host.start("prologue", { ...owner, session: sessionX, directory, role_id: "builder", task: "X_TASK 发信", session_title: "自言自语" } as never, authority);
     await ended(adapter, x.ref);
-    assert.match(seen.X[2]!, /收信的必须是另一个会话/);
+    assert.match(seen.X[2]!, /another session/);
+    assert.doesNotMatch(seen.X[2]!, /收信的必须是另一个会话/);
     assert.match(seen.X[3]!, /the app does not let this session write to it/);
     assert.match(seen.X[4]!, /the app does not let this session write to it/);
+    assert.match(seen.X[5]!, /no .*overlap/i);
+    assert.match(seen.X[6]!, /at most 5 sessions/);
+    assert.deepEqual(receipts, [[0, 0, 0], [0, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 1, 0], [1, 1, 1]]);
+    assert.equal((await adapter.messages!.read("b", sessionX.session_id)).length, 0, "all rejected sends leave the outbox empty");
     assert.equal((await adapter.messages!.read("another")).length, 0, "nothing was recorded for the other project");
     assert.equal((await adapter.messages!.read("b", stranger.session_id)).length, 0, "nor for the other person's session");
     // A restart keeps every message and its state; B's next round is handed the answer.

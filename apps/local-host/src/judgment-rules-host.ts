@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
@@ -189,12 +189,14 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
     home: homeDirectory,
     credential, projectRules: id => projectRules(homeDirectory, id, offers()),
     provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
-      resolveRule(record, projectId) {
+      resolveRule(record, state, projectId) {
+        const evidence = fencedMaterialText({ source: record.function_key, owner_id: record.declared_by, state });
+        const input = { data: evidence.text, material_notice_offsets: evidence.material_notice_offsets, caller: "judgment.evaluate" };
         if (isJoinedHomeDock(record)) {
           const prepared = preparePrompt(homeDirectory, { ...HOME_DOCK_INSTRUCTIONS,
-            declared: [HOME_DOCK_INSTRUCTIONS], caller: "judgment.evaluate", data: "" });
+            declared: [HOME_DOCK_INSTRUCTIONS], ...input });
           // A native question has a single body. Keep its exact spelling, including terminal newlines.
-          return { system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
+          return { state: prepared.user, system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
             if (projectId && projectRules(homeDirectory, projectId, offers())(record)?.config_hash !== record.config_hash) {
               throw new Error("The project's judgment choices changed.");
             }
@@ -213,8 +215,8 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
         if (!rule) return;
         const prompt = sceneRulePrompt(rule.function_key, rule.instructions);
         const prepared = preparePrompt(homeDirectory, { owner_id, prompt_id: prompt.prompt_id,
-          declared: [prompt], caller: "judgment.evaluate", data: "" });
-        return { system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
+          declared: [prompt], ...input });
+        return { state: prepared.user, system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
           if (!isDeepStrictEqual(activeRule(), rule)) throw new Error("The calling installation's judgment rule changed.");
           homePrompts(homeDirectory).inForce(owner_id, prompt.prompt_id, prompt);
         } };

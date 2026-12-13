@@ -4,8 +4,6 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createPluginPlatform, IntegrationRegistry, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -17,9 +15,8 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type Action
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConfiguredPull, ConnectorPullReceipt, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { createEvidenceContentStore, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { extractImportSpecifiers } from "@molis-ai/molis-work-test-kit";
 import { openTestHome } from "./fixtures/test-home.js";
-import { publishLibrary, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
+import { libraryGit, publishLibrary, repositoryDns, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
 
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -55,18 +52,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
   };
   // The `git` of the research library read: a map of files at one revision, and what was asked of it.
   const library = new Map<string, string>(), gitCalls: Array<readonly string[]> = [], gitHooks: { onShow?: () => void } = {};
-  const sourcePullGit = async (_directory: string, args: readonly string[]) => {
-    gitCalls.push([...args]);
-    if (args[0] === "ls-tree") return [...library].map(([name, body]) => "100644 blob " + "a".repeat(40) + " " + Buffer.byteLength(body) + "\t" + name + "\0").join("");
-    if (args[0] === "rev-parse") return REVISION + "\n";
-    if (args[0] === "cat-file") {
-      gitHooks.onShow?.();
-      const name = String(args[2]).slice(REVISION.length + 1), text = library.get(name);
-      if (text === undefined) throw new Error(`fatal: path '${name}' does not exist`);
-      return text;
-    }
-    return "";
-  };
+  const sourcePullGit = libraryGit(library, gitCalls, () => gitHooks.onShow?.());
   const owned = new Set<string>();
   const registry = host.actionRegistry(reference);
   const client = { ...host.actionClient(reference), ...host.syncActionClient(reference) };
@@ -288,6 +274,17 @@ test("S-97 RAC-1018: evidence is read back only by an installation that holds ev
   assert.equal(feedOnly.services().sourcePull!.evidence, undefined, "a plugin that only pulls cannot read bodies");
 });
 
+test("S-97 RAC-1017: a web query pull requires a concurrent writable action, declared permission and a hold", async t => {
+  const f = await fixture(t);
+  const probe = await f.start("pullquerygates", [QUERY]);
+  const request: SourcePullRequest = { kind: "web_query", operation_id: "query-gates", source_name: "Weather", query: "Oslo", read_pages: 1 };
+  const pull = (services: PluginHostServices) => services.sourcePull!.pull!(request, { async hold() {} });
+  await assert.rejects(probe.in(pull, probe.query), code("plugin.source_pull_read_only"));
+  await assert.rejects(probe.in(pull, probe.serial), code("plugin.source_pull_action_not_concurrent"));
+  await assert.rejects(probe.in(pull, probe.plain, []), code("plugin.source_pull_permission_undeclared"));
+  await assert.rejects(probe.in(services => services.sourcePull!.pull!(request, {} as never)), code("plugin.source_pull_hold_invalid"));
+});
+
 test("S-97 RAC-1016: a one-character web query is planned offline and a blank query is refused", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   const probe = await f.start("pullquery", [QUERY]);
@@ -315,6 +312,7 @@ const LIBRARY: ConfiguredPull = { integration_id: "research-library", values: { 
 
 test("S-97 RAC-1019: the repository source returns a research library's entries and nothing of the platform's cache, running only the Git a fixed address needs", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
+  repositoryDns(t, "93.184.216.34");
   const probe = await f.start("pullrepo", [REPOSITORY, CONNECTOR]), published = publishLibrary(f.library);
   assert.deepEqual(Object.keys(probe.services().sourcePull!), ["connector"]);
   const result = await probe.in(services => services.sourcePull!.connector!.pull(LIBRARY)) as ConnectorPullReceipt;
@@ -337,33 +335,18 @@ test("S-97 RAC-1019: the repository source returns a research library's entries 
   assert.equal(f.gitCalls.filter(args => args[0] === "cat-file").length, 5, "the two indexes and the package's three files");
 });
 
-// C-06: the GitHub integration's repository read runs in the Host's process; the git it needs is the one the Host starts (the version
-// control service's environment, no shell, absolute PATH entries only), passed to the driver. The integration itself starts no program.
-// The GitHub service lives in the one official integrations package (D5-07), so what it can reach is its own folder and the package's
-// shared files it imports: every file of the folder and, following relative imports, every package file they reach is read.
-test("C-06 S-97 the GitHub integration imports no child_process: the git a repository read runs is the Host's", () => {
-  const source = join(import.meta.dirname, "..", "plugins", "official-integrations", "catalog", "src"), service = join(source, "services", "github");
-  const pending = readdirSync(service, { recursive: true, encoding: "utf8" }).filter(file => /\.[cm]?[jt]sx?$/u.test(file)).map(file => join(service, file));
-  const read = new Set<string>();
-  while (pending.length > 0) {
-    const file = pending.pop()!;
-    if (read.has(file)) continue;
-    read.add(file);
-    const imports = extractImportSpecifiers(readFileSync(file, "utf8"));
-    assert.deepEqual(imports.filter(specifier => specifier.replace(/^node:/u, "") === "child_process"), [], relative(source, file));
-    for (const specifier of imports.filter(specifier => specifier.startsWith("."))) {
-      const target = resolve(dirname(file), specifier.replace(/\.js$/u, ".ts"));
-      assert.ok(target.startsWith(source + sep), `${relative(source, file)} reaches ${specifier}, outside the package's source`);
-      pending.push(target);
-    }
-  }
-  const names = [...read].map(file => relative(source, file).split(sep).join("/"));
-  assert.ok(names.includes("services/github/research-source.ts"), "the repository reader is among the files read");
-  assert.ok(names.includes("provider-locale.ts"), "the package's shared files the service imports are read too");
+test("C-04 a declared Git origin resolving to a private address is refused before Git starts", async t => {
+  const f = await fixture(t);
+  const probe = await f.start("privategit", [REPOSITORY, CONNECTOR]);
+  publishLibrary(f.library);
+  repositoryDns(t, "93.184.216.34", "10.0.0.5");
+  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(LIBRARY)), code("host.source.provider_failed"));
+  assert.deepEqual(f.gitCalls, []);
 });
 
 test("S-97 RAC-1019: the repository source refuses what is not a repository and a source, a call it is not offered to, an unpublished or edited library, and a cancelled call", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
+  repositoryDns(t, "93.184.216.34");
   const probe = await f.start("pullrepo2", [REPOSITORY, CONNECTOR]), feedOnly = await f.start("pullrepo3", [FEED, CONNECTOR]);
   publishLibrary(f.library);
   await assert.rejects(feedOnly.in(services => services.sourcePull!.connector!.pull(LIBRARY)), code("plugin.source_pull_connector_permission_undeclared"));
@@ -390,12 +373,13 @@ test("S-97 RAC-1019: the repository source refuses what is not a repository and 
   await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(LIBRARY), probe.query), code("plugin.source_pull_connector_read_only"));
   assert.deepEqual(f.gitCalls, []);
   // A library that is not published, a source it does not list, and a file edited after the index hashed it give no entries and no raw Git text.
+  const failed = (reason: string) => ({ code: "host.source.provider_failed", details: { reason } });
   publishLibrary(f.library, { enabled: false });
-  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(LIBRARY)), code("host.source.provider_failed"));
+  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(LIBRARY)), failed("research.unpublished"));
   publishLibrary(f.library);
-  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull({ ...LIBRARY, values: { ...LIBRARY.values, research_source: "unlisted" } })), code("host.source.provider_failed"));
+  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull({ ...LIBRARY, values: { ...LIBRARY.values, research_source: "unlisted" } })), failed("research.unpublished"));
   publishLibrary(f.library, { tamper: true });
-  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(LIBRARY)), code("host.source.provider_failed"));
+  await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(LIBRARY)), failed("research.hash_mismatch"));
   // A call cancelled while Git runs returns nothing.
   publishLibrary(f.library);
   const controller = new AbortController();

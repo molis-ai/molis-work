@@ -140,9 +140,7 @@ export class IntegrationRegistry {
     const source = { reader, current: () => [...instances.values()].some(item => item.live()) };
     assertConnectorText(manifest, source);
     if (!instance.current()) return false;
-    this.declarations.assertFree(manifest);
-    if (held) this.declarations.release(id);
-    this.declarations.declare(manifest, source, iconDataUris, installId);
+    this.declarations.declare(manifest, source, iconDataUris, installId, confirmed ? builtinIntegrationDeclarations : undefined);
     this.registrations.set(id, { install_id: installId, instances, declared });
     return true;
   }
@@ -191,8 +189,8 @@ export class IntegrationRegistry {
   }
 
   /**
-   * The account scope of one source call of `integrationId`, pulled through the partition `partitionId` names (as `bind` picks the
-   * instance), or nothing when no enabled integration answers for it. The Home's service sets the request profile.
+   * A source uses its caller's partition. A missing instance means no scope in a project and a refusal in personal space.
+   * The Home's service sets the request profile.
    * The integration declares which read methods it uses (C-04, S-69, S-95).
    */
   sourceAccount(integrationId: string, partitionId = PERSONAL_SPACE_PROJECT_ID): SourceAccountScope | undefined {

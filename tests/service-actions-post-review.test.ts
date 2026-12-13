@@ -4,6 +4,7 @@ import test from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { agentPrompt } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -27,7 +28,6 @@ test("a refused account query reaches the person through change-capability and s
     return (grantedScopes: string[]) => withConnectorProtocols(home, store => store.save({ connectionId, serviceId, protocol: "token", grantedScopes }));
   };
   const grant = connect("notion");
-  grant(["insert_content"]);
   connect("linear")(["issues:create"]);
   connect("dropbox")(["files.content.read", "files.content.write"]);
   const sent: { url: string; body: string; header?: string }[] = [];
@@ -107,6 +107,23 @@ test("a refused account query reaches the person through change-capability and s
   const card = await start(search, input, "same");
   assert.deepEqual(card, { site: "POST " + url + "\nnotion-version: 2026-12-01", body: JSON.stringify(input) });
   assert.deepEqual(sent.splice(0), [{ url, body: card!.body, header: "2026-12-01" }]);
+  const view = catalog.find(row => row.capability_id === search)!;
+  const control = host.prepareActionReview(agent, view, input, project.reference);
+  const stop = new AbortController();
+  let kept = false, reviewed = false;
+  const cancelled = runActionTool({ signal: stop.signal } as Parameters<typeof runActionTool>[0], undefined, async execution => {
+    await execution.invoke({ discover: async () => [view], async invoke(_ref, _fields, _signal, _memory, approval) {
+      reviewed = approval === control;
+      stop.abort();
+      return {};
+    } }, view, input, { control, view, tool: "change-capability", args: JSON.stringify(input),
+      assertChoiceCurrent() {}, automatic: () => undefined, keepLateResult() { kept = true; } });
+    return "";
+  });
+  await assert.rejects(cancelled, { code: "CANCELLED" });
+  assert.ok(reviewed);
+  assert.equal(kept, false);
+  grant(["insert_content"]);
   await start(search, input, "changed");
   assert.ok(observations.at(-1)?.includes("actions.gateway_mismatch"), JSON.stringify(observations));
   assert.deepEqual(sent, []);

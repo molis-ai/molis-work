@@ -174,6 +174,26 @@ test("D0012 nested directory passes share a read and restore the outer pass afte
   assert.equal(inDirectoryPass(() => rememberInDirectoryPass(owner, "key", () => ++reads)), 2);
 });
 
+test("a record written during assert_authority_current is read afresh by the same call", () => {
+  const service = new ActionService(), definition = action(1);
+  const record = { title: "Draft" };
+  const read = () => rememberInDirectoryPass(record, "title", () => record.title);
+  let armed = false, observed = "";
+  service.registerProvider({ provider, definitions: [definition],
+    availability: () => { observed = read(); return { available: true }; },
+    handlers: [{ capability_id: definition.capability_id, execution: "sync", handle(execution) {
+      const before = observed;
+      armed = true;
+      execution.assert_authority_current!();
+      return { before, after: observed };
+    } }] });
+  const caller = { ...context, assert_authority_current() { if (armed) record.title = "Published"; } };
+  inDirectoryPass(() => {
+    assert.equal(read(), "Draft");
+    assert.deepEqual(service.invokeSync(caller, definition, {}), { before: "Draft", after: "Published" });
+  });
+});
+
 // Kernel fix A (C-09): the check before an effect reads what is current. A caller's check between its two halves may stop the provider
 // synchronously; the last half sees it even when a directory pass is open around the call, and the handler writes nothing.
 test("kernel fix A C-09 a provider stopped by a caller's check during the check before an effect refuses the effect, inside a directory pass too", async () => {

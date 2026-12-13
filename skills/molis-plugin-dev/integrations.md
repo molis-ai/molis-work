@@ -49,9 +49,97 @@ A consumer uses `services.sourcePull.connector.catalog()`, `configure` and `pull
 
 Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation. In the catalog, export the actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.
 
+This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. The action reads two notes independently. Put these files together in a project with the SDK and contracts installed. Use your own UUID, service ID and API origin for a real service. The example host serves no data.
+
+`index.mjs`
+
+```js
+import { definePlugin, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+
+const note = objectSchema({ title: { type: "string" } });
+const readNotes = serviceAction("probe.account.read", {
+  title: "Read notes", description: "Read the first two notes in the selected account.",
+  title_text: { key: "probe.read" }, description_text: { key: "probe.service" },
+  account: { service_id: "probe", methods: ["token"] }, effect: "read",
+  input: objectSchema({}), output: objectSchema({ first: note, second: note }),
+}, async (_, { request }) => {
+  const first = await request("/first", { response: note });
+  const second = await request("/second", { response: note });
+  return { first: first.data, second: second.data };
+});
+
+const plugin_uuid = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const pageId = plugin_uuid + ".notes";
+const manifest = {
+  plugin_uuid, name: "Probe", name_text: { key: "probe.name" },
+  publisher: { publisher_id: "example" },
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [{ permission: "connections:use", reason: "Read notes", reason_text: { key: "probe.read" } }],
+  connection_services: [{
+    service_id: "probe", title: { key: "probe.name" }, group_id: "work", summary: { key: "probe.service" },
+    auth_kind: "token", auth: { methods: [{ kind: "token", label: { key: "probe.token" } }] },
+    capabilities: [{ label: { key: "probe.service" }, fulfillment: "live" }], origins: ["https://probe.example.org"],
+  }],
+  capabilities: { provides: [] },
+  artifacts: { produces: [], consumes: [] },
+  actions: [readNotes.definition],
+  ui: {
+    contributions: [pageId],
+    locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" },
+    views: [
+      { view_id: "directory", slot: "navigator", contribution_id: pageId, title: "Probe", icon: "book" },
+      { view_id: "notes", slot: "stage", contribution_id: pageId, title: "Probe" },
+    ],
+  },
+};
+const page = {
+  descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
+  render: () => '<section class="probe-notes">Probe</section>',
+};
+export default definePlugin({
+  manifest,
+  async start() { return { actions: [readNotes.handler], views: [page] }; },
+});
+```
+
+`client.mjs`
+
+```js
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export default function showNotes(host) {
+  host.root.textContent = t("probe.name");
+}
+```
+
+`prepare.mjs`
+
+```js
+import { mkdirSync, writeFileSync } from "node:fs";
+import plugin from "./index.mjs";
+
+writeFileSync("manifest.json", JSON.stringify(plugin.manifest));
+mkdirSync("locales", { recursive: true });
+for (const [locale, read, service, token] of [
+  ["zh", "读取笔记", "读取所选账号的前两条笔记", "令牌"],
+  ["en", "Read notes", "Read the first two notes in the selected account", "Token"],
+  ["ja", "ノートを読む", "選択したアカウントの最初の2件のノートを読む", "トークン"],
+]) {
+  const messages = { "probe.name": "Probe", "probe.read": read, "probe.service": service, "probe.token": token };
+  writeFileSync("locales/" + locale + ".json", JSON.stringify({
+    format_version: 1, owner: plugin.manifest.plugin_uuid, locale, messages,
+  }));
+}
+```
+
+From that directory, run `node prepare.mjs` to write `manifest.json` and the dictionaries, then `molis-work plugin pack . ../probe.json`. Regenerate the Manifest whenever the definitions change.
+
+Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space installation. Preinstalled plugins can declare it too. External packages need the person's confirmation. Each partition gets its own instance, enabled by default and individually switchable. Account access requires separate consent.
+
 - Pass the service ID and supported methods to `connectors.accounts.list`. Show the returned labels. Only pass back an opaque `account` chosen by the person. Lookup and reads follow `connectors.records.read` visibility. A plugin needs action permission and either a matching binding or personal-space access. Show `missing_scopes` on each choice when present.
 - The Host removes the selector. Use relative paths and a response schema. For a POST read declare `account.post` with a path template, `parameters` and either a constant GraphQL query or a `fixed` JSON object. Pass only named parameters to `request`. A JSON search parameter named `query` must match a required string or object input. A declared `cursor_path` takes only the current cursor. See [Linear](../../plugins/official-integrations/catalog/src/services/linear/actions.ts).
-- An Agent needs one approval per JSON POST on an account granted any `additional_scopes`. Supply the same-named inputs in `parameters` order. Declare the cursor position as `cursor_parameter`, for example `pagination.starting_after`. The Host compares the request with the exact bytes shown for review. GET and fixed GraphQL reads do not ask.
+- An Agent needs one approval per JSON POST if the account has any `additional_scopes` grant or the service reports no scope information for a pasted token. Supply the same-named inputs in `parameters` order. Declare the cursor position as `cursor_parameter`, for example `pagination.starting_after`. The Host compares the request with the exact bytes shown for review. GET and fixed GraphQL reads do not ask.
 - If `read-capability` or a fixed action tool returns `service.review_required`, nothing has been sent. The Agent calls `change-capability` with the same `provider_id`, `capability_id` and `input`. The person reviews the account, full URL, declared headers and body for one request.
 - Pass the path template unchanged for both `post` and `send`. A placeholder takes one required string or integer input. Use `origin` on either declaration to select an exact service request origin. Only GET and HEAD actions follow redirects within confirmed origins. A change of origin strips credentials.
 - Declare fixed protocol headers in `account.headers`. Keep credentials and transport headers with the Host. Use `account.response` for text, a material name or an empty answer. For `response_header` read `header`. For a Link parameter or a cursor header seal `nextCursor` using `cursor.next`. Build the next path using `cursor.read()`. Never follow a provider URL.

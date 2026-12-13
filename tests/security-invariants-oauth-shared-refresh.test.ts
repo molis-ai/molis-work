@@ -18,11 +18,9 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { alternateAsanaIntegration } from "./fixtures/alternate-asana.js";
 
-// W5-11 slice 5 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.6, §10 Q3): an OAuth connection of the
-// generic flow is bound to the plugin that declared its service when it was authorized, and its tokens are refreshed once at a time for
-// all the calls waiting on them. What these assert is the refusal and what is not written:
-// - RAC-1085: a sent refresh is not aborted when its callers leave. Its answer is written only after the last check (the declaring
-//   plugin still enabled as the same install, the connection still bound to it and at the same revision); with nobody waiting, only the
+// OAuth calls on the same account share one refresh. Each caller retains its own authorization.
+// - RAC-1085: a sent refresh is not aborted when its callers leave. Its answer is written only after the last check (the same
+//   service generation, confirmed addresses and account revision); with nobody waiting, only the
 //   rotated credentials are kept (用户 10-27 定：只存新令牌); a call that lost its authority keeps nothing of it, and so does one the
 //   platform withdrew by aborting it: only a cancellation (an abort for `cancelled` or `timeout`, or an `AbortError`) is the caller leaving.
 //   What counts is what holds after the last wait before the write: a call that passed its check and lost its authority while another's
@@ -36,7 +34,7 @@ import { alternateAsanaIntegration } from "./fixtures/alternate-asana.js";
 //   with another caller cancelled"), whose `alone` subcase walks the same path; its own duplicate case was removed (T-342).
 // - RAC-1087: a connection bound to another plugin or token endpoint, or to none, is marked for reauthorization before its
 //   refresh token or client secret is sent anywhere.
-// - RAC-1088: while the declaring plugin is disabled, the connection sends nothing and refreshes nothing; enabled again, it works.
+// - RAC-1088: a sleeping partition leaves other authorized consumers free to use and refresh the account.
 
 const ORIGIN = "http://localhost:19358";
 const ASANA_TOKEN = "https://app.asana.com/-/oauth_token";

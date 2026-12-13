@@ -13,6 +13,7 @@ import { activateConnectorConnection, connectorPluginSlotActions, createPluginCo
 import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
+import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -276,6 +277,7 @@ async function githubStandIn(t: TestContext, names: readonly string[] = ["api.gi
       ...(names.length > 1 ? { host: request.headers.host?.replace(/:\d+$/u, "") } : {}) });
     if (request.url === "/moved") { response.writeHead(302, { location: "https://evil.example/collect", "set-cookie": "a=b" }); response.end(); return; }
     if (request.url === "/hop") { response.writeHead(302, { location: "/user" }); response.end(); return; }
+    if (request.url === "/echo") { response.end(request.headers.authorization?.slice("Bearer ".length)); return; }
     if (request.url === "/posted") { response.writeHead(303, { location: "https://evil.example/collect" }); response.end(); return; }
     if (request.url === "/to-dash") { response.writeHead(302, { location: "https://dash.cloudflare.com/client/v4/user" }); response.end(); return; }
     // `/busy` is always unavailable; `/busy-twice` is unavailable for its first two requests.
@@ -297,6 +299,20 @@ async function githubStandIn(t: TestContext, names: readonly string[] = ["api.gi
 
 const dispatch = (url: string, extra: Partial<PluginConnectionDispatch> = {}): PluginConnectionDispatch =>
   ({ ...connectorControl(), url: new URL(url), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {}, ...extra });
+
+test("S-57 a slot refuses a reply echoing the bearer value before the plugin receives it", async t => {
+  const home = await serviceHome(t, "github");
+  const { seen, testServer, lookup } = await githubStandIn(t);
+  const target = { plugin_id: "reader", install_id: "echo-test", slot_id: "work", service_id: "github" };
+  withConnectorConnections(home, store => {
+    const connection = store.createToken({ serviceId: target.service_id, displayName: "Work", token: BEARER_VALUE });
+    store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: target.slot_id,
+      serviceId: target.service_id, connectionId: connection.connection_id });
+  });
+  const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
+  await assert.rejects(port.request(target, dispatch("https://api.github.com/echo")), code("connector.plugin_requests.upstream"));
+  assert.equal(seen.at(-1)?.authorization, "Bearer " + BEARER_VALUE);
+});
 
 test("S-57 the Host adds the bound credential only on the service origin, hides cookies, follows a redirect only within it and refuses private addresses", { timeout: 30_000 }, async t => {
   const home = await serviceHome(t, "github");
@@ -334,6 +350,11 @@ test("S-57 the Host adds the bound credential only on the service origin, hides 
   const hopped = await port.request(target, dispatch("https://api.github.com/hop"));
   assert.equal(hopped.status, 200);
   assert.deepEqual(seen.slice(-2).map(entry => [entry.path, entry.authorization]), [["/hop", `Bearer ${BEARER_VALUE}`], ["/user", `Bearer ${BEARER_VALUE}`]]);
+  // The token has no reported scopes. Even a path absent from the service's send declarations is refused.
+  const beforeWrite = seen.length;
+  await assert.rejects(port.request(target, dispatch("https://api.github.com/posted", { method: "POST", body: "{}" })), code("plugin.connections_read_only"));
+  assert.equal(seen.length, beforeWrite);
+  withConnectorProtocols(home, store => store.save({ connectionId: connection.connection_id, protocol: "token", serviceId: "github", grantedScopes: [] }));
   // A write the service took before redirecting off its origins: the plugin gets that 303 itself, so it knows the write was taken; sent once.
   const written = seen.length, posted = await port.request(target, dispatch("https://api.github.com/posted", { method: "POST", body: "{}" }));
   assert.deepEqual([posted.status, posted.headers.location, posted.authenticated], [303, "https://evil.example/collect", true]);
@@ -401,6 +422,7 @@ test("ASC-53 a short break is ridden out for a read only: at most two resends, o
   // Bounded: a service that stays down is asked three times in all, and its answer goes back to the plugin as it is.
   assert.equal((await port.request(target, dispatch("https://api.github.com/busy"))).status, 503);
   assert.equal(sent("/busy"), 3);
+  withConnectorProtocols(home, store => store.save({ connectionId: connection.connection_id, protocol: "token", serviceId: "github", grantedScopes: [] }));
   // A write is sent once: whether it took effect is for the caller to check, not for the Host to guess by sending it again.
   assert.equal((await port.request(target, dispatch("https://api.github.com/busy", { method: "POST", body: "{}" }))).status, 503);
   assert.equal(seen.filter(entry => entry.path === "/busy" && entry.method === "POST").length, 1);

@@ -29,20 +29,18 @@ const artifactImportErrors = defineErrorCodes("artifacts.document", {
 });
 
 /**
- * Each document source's import, from the integrations of kind `document_import` this Home's registry declares now: a built-in plugin's
- * and a package installed in the Home alike (the Host build's snapshot would see only the former). It is read on each call, so a package
- * attached or detached is seen at once, and a registry that cannot be built fails the call rather than reading as no sources.
+ * List only providers that can answer in the importing partition. A registry failure fails the call.
  */
-export async function documentImports(home: string) {
+export async function documentImports(home: string, partitionId: string) {
   const registry = await homeIntegrationRegistry(home);
-  return Object.fromEntries(registry.listIntegrations("document_import").map(entry => [entry.declaration.document_source!,
+  return Object.fromEntries(registry.listIntegrations("document_import", partitionId).map(entry => [entry.declaration.document_source!,
     { id: entry.declaration.integration_id, service: entry.declaration.service_id, methods: entry.declaration.connection_methods as readonly string[] }]));
 }
 
 /** The sources a person can pick, with the name each was declared with: its own, or its service's. */
-export async function documentImportOffers(home = resolveConfiguredHome()): Promise<ArtifactDocumentSourceOffer[]> {
+export async function documentImportOffers(home: string, partitionId: string): Promise<ArtifactDocumentSourceOffer[]> {
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
-  return registry.listIntegrations("document_import").flatMap(({ declaration }) => {
+  return registry.listIntegrations("document_import", partitionId).flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
     return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, ...catalogLabel(service, declaration.title) }] : [];
   });
@@ -52,12 +50,12 @@ type ConnectionView = ReturnType<typeof listConnectorConnectionViews>[number];
 const readsWith = (row: ConnectionView, entry: { service: string; methods: readonly string[] }) =>
   row.service_id === entry.service && entry.methods.includes(row.auth_method);
 
-export async function documentImportConnections(home = resolveConfiguredHome()) {
-  const imports = Object.values(await documentImports(home));
+export async function documentImportConnections(home: string, partitionId: string) {
+  const imports = Object.values(await documentImports(home, partitionId));
   return listConnectorConnectionViews(home).filter(row => imports.some(entry => readsWith(row, entry)));
 }
-export async function documentImportConnectionStatus(home = resolveConfiguredHome()): Promise<Record<string, boolean>> {
-  const imports = await documentImports(home), connections = listConnectorConnectionViews(home);
+export async function documentImportConnectionStatus(home: string, partitionId: string): Promise<Record<string, boolean>> {
+  const imports = await documentImports(home, partitionId), connections = listConnectorConnectionViews(home);
   return Object.fromEntries(Object.entries(imports).map(([source, entry]) => [source, connections.some(row => readsWith(row, entry) && row.state === "connected")]));
 }
 
@@ -81,7 +79,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
   };
   const offered = ports.offeredPath ? await offeredOriginal(home, ports.projectId, ports.offeredPath, ports.signal) : undefined;
   let cachedImports: ReturnType<typeof documentImports> | undefined;
-  const loadImports = () => (cachedImports ??= documentImports(home));
+  const loadImports = () => (cachedImports ??= documentImports(home, ports.projectId));
   return importArtifactDocument(input, {
     ...ports,
     externalSources: ports.externalSources ?? (async () => Object.keys(await loadImports())),

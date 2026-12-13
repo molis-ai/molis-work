@@ -41,7 +41,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     deadline?.signal.addEventListener("abort", expire, { once: true });
     try {
       const send = () => client.invoke(reference, input, signal, undefined, review?.control);
-      const result = actionReads(view) && !review ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
+      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       return await lifetime.wait(result);
     } catch (error) {

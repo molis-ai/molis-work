@@ -259,7 +259,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 ## 双实例插件（第 109-3 批已退役）
 
-一个插件在它被添加到的每个分区（个人分区与每个项目）各跑一份完整实例，由每个分区的装配按登记起停（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md)）。Home 一半与项目一半的分法、Manifest 的 `runtime.dual_instance` 与登记上的 `runtime` 都已删除：内置目录插件在登记中写 `runtime` 或在 Manifest 中写 `runtime.scope: "home"` 会在启动前被拒（`catalogProblems`），Home 里只跑宿主平台入口（`HOSTED_SURFACES`，如置物架）。原规则见 [specs/archive/dual-instance-plugins](../../specs/archive/dual-instance-plugins/spec.md)。
+一个插件在它被添加到的每个分区（个人分区与每个项目）各跑一份完整实例，由每个分区的装配按登记起停（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md)）。Home 一半与项目一半的分法、Manifest 的 `runtime.dual_instance` 与登记上的 `runtime` 都已删除：Manifest 的 `runtime.scope: "home"` 指定个人空间安装范围，每个分区仍各自运行。Home 里只跑宿主平台入口（`HOSTED_SURFACES`，如置物架）。原规则见 [specs/archive/dual-instance-plugins](../../specs/archive/dual-instance-plugins/spec.md)。
 
 ## 统一工作分区与 Manifest 扩展声明
 
@@ -650,33 +650,97 @@ const accounts = {
 
 本人连接账号后，提供这个服务的插件就能在声明的动作里使用它。跨插件调用还需有调用该动作的权限，且只能用本人为调用方选进槽里的账号。只允许本人使用的动作在 Manifest 的 `action.owner_only` 写 `true`，目录在加载插件前就能判断。
 
-下面在已有的笔记服务插件中声明一个读取动作。服务在 `connection_services` 声明 `service_id: "notes"`、密钥登录和 `origins: ["https://notes.example.org"]`，权限中包含 `connections:use`。标题和说明来自插件自己的词典。
+下面从 [Probe](../../examples/probe-plugin) 取一个服务、一个动作和一个页面。按本文开头的步骤装好 SDK 和合同包，把三个文件放在同一目录。导航和舞台共用一个页面，打开时显示插件名。动作单独从选定账号读取两条笔记。开发自己的服务时换用自己的 UUID、服务 ID 和源站，示例地址不提供真实数据。
 
-```ts
+`index.mjs`
+
+```js
 import { definePlugin, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
-import { manifest } from "./manifest.js";
 
-const field = { type: "string", minLength: 1 } as const;
-const note = objectSchema({ title: field });
-const read = serviceAction("notes.note.read", {
-  title: "Read a note", description: "Read the title of a note by ID.",
-  title_text: { key: "notes.read" }, description_text: { key: "notes.read.help" },
-  account: { service_id: "notes", methods: ["token"] }, effect: "read",
-  input: objectSchema({ id: field }), output: note,
-}, async ({ id }, { request }) => {
-  const { data } = await request("/notes/" + encodeURIComponent(id), { response: note });
-  return { title: data.title };
+const note = objectSchema({ title: { type: "string" } });
+const readNotes = serviceAction("probe.account.read", {
+  title: "Read notes", description: "Read the first two notes in the selected account.",
+  title_text: { key: "probe.read" }, description_text: { key: "probe.service" },
+  account: { service_id: "probe", methods: ["token"] }, effect: "read",
+  input: objectSchema({}), output: objectSchema({ first: note, second: note }),
+}, async (_, { request }) => {
+  const first = await request("/first", { response: note });
+  const second = await request("/second", { response: note });
+  return { first: first.data, second: second.data };
 });
 
+const plugin_uuid = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const pageId = plugin_uuid + ".notes";
+const manifest = {
+  plugin_uuid, name: "Probe", name_text: { key: "probe.name" },
+  publisher: { publisher_id: "example" },
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [{ permission: "connections:use", reason: "Read notes", reason_text: { key: "probe.read" } }],
+  connection_services: [{
+    service_id: "probe", title: { key: "probe.name" }, group_id: "work", summary: { key: "probe.service" },
+    auth_kind: "token", auth: { methods: [{ kind: "token", label: { key: "probe.token" } }] },
+    capabilities: [{ label: { key: "probe.service" }, fulfillment: "live" }], origins: ["https://probe.example.org"],
+  }],
+  capabilities: { provides: [] },
+  artifacts: { produces: [], consumes: [] },
+  actions: [readNotes.definition],
+  ui: {
+    contributions: [pageId],
+    locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" },
+    views: [
+      { view_id: "directory", slot: "navigator", contribution_id: pageId, title: "Probe", icon: "book" },
+      { view_id: "notes", slot: "stage", contribution_id: pageId, title: "Probe" },
+    ],
+  },
+};
+const page = {
+  descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
+  render: () => '<section class="probe-notes">Probe</section>',
+};
 export default definePlugin({
-  manifest: { ...manifest, actions: [read.definition] },
-  start() { return { actions: [read.handler] }; },
+  manifest,
+  async start() { return { actions: [readNotes.handler], views: [page] }; },
 });
 ```
 
-- 调用 `connectors.accounts.list`，传入 `{ service_id: "notes", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts` 和各选项的 `missing_scopes`，Agent 请本人选择。只有一个账号已补权限时也要让本人选。指定的账号不可用时保留原选择，按错误提示修复。
+`client.mjs`
+
+```js
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export default function showNotes(host) {
+  host.root.textContent = t("probe.name");
+}
+```
+
+`prepare.mjs`
+
+```js
+import { mkdirSync, writeFileSync } from "node:fs";
+import plugin from "./index.mjs";
+
+writeFileSync("manifest.json", JSON.stringify(plugin.manifest));
+mkdirSync("locales", { recursive: true });
+for (const [locale, read, service, token] of [
+  ["zh", "读取笔记", "读取所选账号的前两条笔记", "令牌"],
+  ["en", "Read notes", "Read the first two notes in the selected account", "Token"],
+  ["ja", "ノートを読む", "選択したアカウントの最初の2件のノートを読む", "トークン"],
+]) {
+  const messages = { "probe.name": "Probe", "probe.read": read, "probe.service": service, "probe.token": token };
+  writeFileSync("locales/" + locale + ".json", JSON.stringify({
+    format_version: 1, owner: plugin.manifest.plugin_uuid, locale, messages,
+  }));
+}
+```
+
+在该目录运行 `node prepare.mjs` 生成 `manifest.json` 和三份词典，再运行 `molis-work plugin pack . ../probe.json`。声明和处理器共用同一个 `readNotes`，修改声明后重新生成清单再打包。
+
+要装到个人空间，在 Manifest 顶层加 `runtime: { scope: "home" }`。预装插件也可以这样声明。外部包须经本人确认。插件默认在所有项目生效，每个分区有自己的实例，可单独关闭。安装范围不授予账号使用权。
+
+- 调用 `connectors.accounts.list`，传入 `{ service_id: "probe", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts` 和各选项的 `missing_scopes`，Agent 请本人选择。只有一个账号已补权限时也要让本人选。指定的账号不可用时保留原选择，按错误提示修复。
 - Host 在调用前拿走 `account`。处理器只用相对路径。普通读取用 GET 或 HEAD。POST 读取仍声明 `effect: "read"`，在 `account.post` 写 `{ path: "/search", fixed: { kind: "note" }, parameters: ["term"] }`。处理器调用 `request("/search", { parameters: { term }, response })`。搜索参数叫 `query` 时，输入 schema 必须有同名的必填字符串或对象，原样传给 `parameters`。分开翻页的接口可在 `post.cursor_path` 声明固定路径，只传 `{ cursor: cursor.read() }`。见 [Dropbox 搜索](../../plugins/official-integrations/catalog/src/services/dropbox/actions.ts)。GraphQL 把 `fixed` 换成常量 `graphql: "query ..."`，参数只进入 `variables`。Host 核对方法、路径、固定字段和参数名，拒绝改写文档或夹带其他操作。见 [Linear 读取](../../plugins/official-integrations/catalog/src/services/linear/actions.ts)。
-- 账号已有服务声明的任一 `additional_scopes` 时，代为执行普通 JSON POST 查询须逐次确认。按 `parameters` 顺序传同名输入字段，翻页参数用 `cursor_parameter` 声明位置，例如 `start_cursor` 或 `pagination.starting_after`。宿主在运行处理器前生成预期正文，实际请求须与确认内容逐字节一致。GET 和声明了固定查询的 GraphQL 读取不受影响。
+- 账号已有服务声明的任一 `additional_scopes`，或服务未报告粘贴密钥的权限时，代为执行普通 JSON POST 查询须逐次确认。按 `parameters` 顺序传同名输入字段，翻页参数用 `cursor_parameter` 声明位置，例如 `start_cursor` 或 `pagination.starting_after`。宿主在运行处理器前生成预期正文，实际请求须与确认内容逐字节一致。GET 和声明了固定查询的 GraphQL 读取不受影响。
 - 遇到 `service.review_required` 时，`read-capability` 和固定动作工具都还没发出请求。Agent 用原来的 `provider_id`、`capability_id` 和 `input` 调用 `change-capability`。本人核对账号、完整地址、请求头和正文后，这次确认只允许发送一次。
 - `post.path` 和 `send.path` 共用下述路径模板规则，处理器传模板原文。用 `post.origin` 或 `send.origin` 指定服务 `origins` 中的精确源站，不能用 `account_origins`。多个源站时 OAuth 身份查询写完整网址。GET 和 HEAD 的每次跳转都要通过同一账号的源站检查，跨源时移除凭据。POST 和发送动作不跟随跳转。
 - 默认解析 JSON。对其他响应，在 `account.response` 用 `"text"` 读取原文，用 `{ material: "report.pdf" }` 把字节存为资料并取得引用，用 `"empty"` 将成功的空响应读成 `null`。解压后上限 1 MiB。处理器的 `response` schema 分别校验字符串、资料引用对象和 `{ type: "null" }`。见 [README](../../plugins/official-integrations/catalog/src/services/huggingface/actions.ts)。

@@ -86,7 +86,7 @@ test("the Host checks the complete POST body and extracts continuation values wi
   const filter = port({ post: { path: "/search", fixed: {}, parameters: ["query"] } }, { query: "notes" });
   await assert.rejects(filter.request("/search", post({ query: "other" })), { code: "service.forbidden" });
   const search = port({ post: { path: "/search", fixed: { kind: "notes" }, parameters: ["term"] },
-    headers: { "LinkedIn-Version": "202601", "X-Restli-Protocol-Version": "2.0.0" }, cursor: { link: "after" }, response_header: "X-RestLi-Id" });
+    headers: { "LinkedIn-Version": "202601", "X-Restli-Protocol-Version": "2.0.0" }, cursor: { link: "after" }, response_header: "X-RestLi-Id" }, { term: "a b" });
   for (const body of [{ kind: "write" }, { term: "missing" }, { kind: "notes", extra: true }]) {
     await assert.rejects(search.request("/search", post(body)), { code: "service.forbidden" });
   }
@@ -402,7 +402,11 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
     if (url.endsWith("/pages")) return Response.json({ id: "created" });
     return Response.json({ results: [], has_more: true, next_cursor: "page two" });
   });
-  await call(id, input, agent);
+  await assert.rejects(call(id, input, agent), { code: "service.review_required" });
+  assert.deepEqual(sent, []);
+  const pasted = host.prepareActionReview(agent, view(id), input, project.reference);
+  await call(id, input, { ...agent, reviewed_account: pasted.reviewedAccount });
+  await assert.rejects(call(id, input, agent), { code: "service.review_required" });
   grant([]);
   await call(id, input, agent);
   assert.equal(sent.splice(0).length, 2);

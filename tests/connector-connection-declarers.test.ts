@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { startService } from "./fixtures/integration-plugins.js";
+import { serviceInstance, servicePlugin, startFixture, startService } from "./fixtures/integration-plugins.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
+import { homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, registerHostCode, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 const probeToken = (n: number) => `fixture-declarer-token-${String(n).padStart(4, "0")}`;
@@ -15,6 +16,51 @@ async function home(t: TestContext) {
   await startService(directory, "github");
   return directory;
 }
+
+test("S-104 only the Host registration can reclaim a reserved service and its accounts require fresh confirmation", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "reserved-service-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  installHostUiText();
+  const services = new HomeServices(directory);
+  const plugin = servicePlugin("github"), { manifest } = plugin;
+  const other = { ...manifest, plugin_uuid: "79a7ea39-e43c-4b0b-8829-c2fbf78012a0" };
+  services.register(other, other.plugin_uuid, null);
+  const before = services.get("github")!;
+  const account = withConnectorConnections(directory, store => store.createToken({ serviceId: "github", displayName: "Probe", token: probeToken(3) }));
+  const registry = new IntegrationRegistry({}, directory);
+  assert.throws(() => registry.attach(serviceInstance(manifest, manifest.plugin_uuid)), { code: "plugin.integration_declaration_conflict" });
+  assert.equal(services.get("github")!.owner, other.plugin_uuid);
+  await startFixture(registry, plugin);
+  const after = services.get("github")!;
+  assert.equal(after.owner, manifest.plugin_uuid);
+  assert.notEqual(after.generation, before.generation);
+  assert.ok(registry.integration("github"));
+  withConnectorConnections(directory, store => {
+    const view = store.view(account);
+    assert.equal(view.state, "reauth_required");
+    assert.ok(view.confirmation);
+    assert.equal(view.confirmation.generation, after.generation);
+    assert.deepEqual(view.confirmation.previous, view.confirmation.current);
+    assert.throws(() => store.resolveToken(account.connection_id, "github"), { code: "connector.connection.disconnected" });
+    store.confirmAddresses(account.connection_id, account.updated_at, after.generation!);
+    assert.equal(store.resolveToken(account.connection_id, "github"), probeToken(3));
+  });
+});
+
+test("a failed replacement leaves the current installation's sources available", async t => {
+  const directory = await home(t);
+  const registry = await homeIntegrationRegistry(directory);
+  const original = registry.sourceAccount("github");
+  assert.ok(original && original.live());
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"));
+  try { db.exec("CREATE TRIGGER refuse_service BEFORE INSERT ON connector_services BEGIN SELECT RAISE(ABORT, 'registration refused'); END"); }
+  finally { db.close(); }
+  const definition = registerHostCode(servicePlugin("github"));
+  const replacement = { ...serviceInstance(definition.manifest, "replacement"), definition };
+  assert.throws(() => registry.attach(replacement, registeredBuiltinText(definition.manifest)), /registration refused/);
+  assert.ok(original.live());
+  assert.equal(registry.sourceAccount("github")?.install_id, original.install_id);
+});
 
 test("S-104 RAC-2520 an account without confirmed addresses keeps its key and only needs confirmation", async t => {
   const directory = await home(t);

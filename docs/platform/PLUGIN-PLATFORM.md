@@ -106,7 +106,7 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 
 ## 8. 历史实现边界（FD3 与扩展进程演进）
 
-当前参考链路是：Host 安装官方或外部 Manifest → 用户经统一权限服务一次性授予长期权限（行为即授权）→ Runtime 启动 Plugin → Plugin 返回 Connector Driver 和 Signal Adapter → Listener Host 可靠投递 → Signals Module 保存正式 Signal。
+以拉取来源为例，插件在 Manifest 中声明服务和来源，Host 按调用方分区选择提供来源的实例。需要账号时，Host 核对授权，只向本人确认的地址发送凭据。插件在隔离进程中把响应转换为事件草稿，由 Listener Host 投递给 Signals 校验、去重并保存。
 
 - 安装以插件 UUID 寻址，安装记录（存于 `<Home>/home/home.db` 的 `plugin_runtime_installs`）的整包摘要选择当前运行的内容。
 - 按 UUID 加内容摘要认安装：同一 UUID 内容不同由本人确认替换，不会静默变化。

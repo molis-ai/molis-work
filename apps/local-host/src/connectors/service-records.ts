@@ -98,7 +98,8 @@ export class HomeServices {
     return readConnectorsStore(this.home, [], db => (db.prepare("SELECT * FROM connector_services ORDER BY rowid").all() as ServiceRow[]).map(registered));
   }
 
-  register(manifest: PluginManifest, installId: string, reader: PluginLocaleReader | null, icons?: Readonly<Record<string, string>>): void {
+  register(manifest: PluginManifest, installId: string, reader: PluginLocaleReader | null, icons?: Readonly<Record<string, string>>,
+    displaced?: ReadonlyMap<string, string>): void {
     const entries = (manifest.connection_services ?? []).map(service => ({ service, words: serviceWords(manifest, service, reader),
       mark: service.mark && icons?.[service.mark.svg_path] }));
     this.change(manifest.plugin_uuid, (db, held, changed) => {
@@ -111,9 +112,10 @@ export class HomeServices {
           continue;
         }
         const result = db.prepare(`INSERT INTO connector_services(service_id,plugin_id,install_id,declaration,words,mark,generation,installed,facts)
-          VALUES (?,?,?,?,?,?,?,1,?) ON CONFLICT(service_id) DO UPDATE SET install_id=excluded.install_id,declaration=excluded.declaration,words=excluded.words,
-          mark=excluded.mark,generation=excluded.generation,installed=1,facts=excluded.facts WHERE plugin_id=excluded.plugin_id`)
-          .run(id, manifest.plugin_uuid, installId, declaration, words, mark ?? null, randomUUID(), facts(service));
+          VALUES (?,?,?,?,?,?,?,1,?) ON CONFLICT(service_id) DO UPDATE SET plugin_id=excluded.plugin_id,install_id=excluded.install_id,
+          declaration=excluded.declaration,words=excluded.words,mark=excluded.mark,generation=excluded.generation,installed=1,facts=excluded.facts
+          WHERE plugin_id=excluded.plugin_id OR plugin_id=?`)
+          .run(id, manifest.plugin_uuid, installId, declaration, words, mark ?? null, randomUUID(), facts(service), displaced?.get(id) ?? null);
         if (!result.changes) throw pluginErrors.integration_declaration_conflict(`连接服务 ${id} 已由其他插件登记`);
         changed.push(id);
       }

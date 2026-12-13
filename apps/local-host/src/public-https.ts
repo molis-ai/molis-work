@@ -30,6 +30,7 @@ const MAX_BODY = 1024 * 1024;
 export const DOCUMENT_RESPONSE_BYTES = 2 * 1024 * 1024;
 // A UTF-16 code unit occupies at most three bytes in a valid UTF-8 response.
 const MAIL_RESPONSE_CHARS = 4_000_000;
+const READER_BYTES = { document_import: DOCUMENT_RESPONSE_BYTES, recent_mail: 3 * MAIL_RESPONSE_CHARS, material: 1024 * 1024 };
 const NO_BODY_STATUSES = new Set([101, 204, 205, 304]);
 /** How many redirects one request follows. It stops a loop between sites; it is not a quota (the WHATWG fetch value). */
 const MAX_REDIRECTS = 20;
@@ -374,8 +375,8 @@ function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<P
 }
 
 // L5-16: the Host chooses the buffer for the operation. Slots and OAuth retain the S-57 ceiling.
-export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "document_import" | "recent_mail" | "material"): Promise<PublicHttpsResponse> {
-  const limit = reader === "document_import" ? DOCUMENT_RESPONSE_BYTES : reader === "recent_mail" ? 3 * MAIL_RESPONSE_CHARS : MAX_BODY;
+export async function sendPublicHttps(request: PublicHttpsRequest, reader?: keyof typeof READER_BYTES): Promise<PublicHttpsResponse> {
+  const limit = reader ? READER_BYTES[reader] : MAX_BODY;
   const { url, method, body, signal, failure } = request;
   const outcome = new Outcome();
   const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail, outcome.of(reason));

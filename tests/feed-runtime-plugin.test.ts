@@ -32,7 +32,7 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { libraryGit, publishLibrary } from "./fixtures/research-library.js";
+import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -687,6 +687,7 @@ test("RAC-518 a tick pulls the sources that are due, moves their next pull on, a
 test("RAC-518 a research library is read through the platform: one item per published package, and the same package again is not new", async t => {
   const files = new Map<string, string>(), calls: Array<readonly string[]> = [];
   publishLibrary(files);
+  repositoryDns(t, "93.184.216.34");
   const f = await platform(t, { git: libraryGit(files, calls) });
   const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   const sourceId = registered.source.source_id;
@@ -711,6 +712,7 @@ test("RAC-518 a research library is read through the platform: one item per publ
 test("FI-C-04 an item synced from a research library is read by every read action, with its library's text and its reference left as synced", async t => {
   const files = new Map<string, string>();
   const published = publishLibrary(files);
+  repositoryDns(t, "93.184.216.34");
   const f = await platform(t, { git: libraryGit(files) });
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId });
@@ -1872,6 +1874,7 @@ test("FI-C-05 a public source paused, edited or deleted while a pull waits to co
 test("FI-C-05 a research library paused, edited or deleted while a pull waits to commit gets nothing of that pull written", async t => {
   const files = new Map<string, string>();
   publishLibrary(files);
+  repositoryDns(t, "93.184.216.34");
   const f = await platform(t, { git: libraryGit(files) });
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   const probe = caller(SYNC);

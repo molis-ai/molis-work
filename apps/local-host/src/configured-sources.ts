@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, type SourceConfiguration, type SourceValues } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorCallControl, ConnectorPollResult } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
@@ -116,10 +116,10 @@ export function configuredSources(options: {
         let result: ConnectorPollResult;
         try {
           result = structuredClone(await untilAborted(driver.poll({ cursor: request.cursor }, control), signal));
-        } catch {
+        } catch (error) {
           current();
           requireKey();
-          throw errors.provider_failed("Source poll failed");
+          throw errors.provider_failed("Source poll failed", error instanceof ActionError ? { reason: error.code } : undefined, { key: "common.error.unavailable" });
         }
         await beforeEffect();
         requireKey();

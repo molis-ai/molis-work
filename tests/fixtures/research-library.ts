@@ -1,4 +1,13 @@
 import { createHash } from "node:crypto";
+import dns from "node:dns/promises";
+import { syncBuiltinESMExports } from "node:module";
+import type { TestContext } from "node:test";
+
+export function repositoryDns(t: TestContext, ...addresses: string[]) {
+  const lookup = t.mock.method(dns, "lookup", async () => addresses.map(address => ({ address, family: 4 })));
+  syncBuiltinESMExports();
+  t.after(() => { lookup.mock.restore(); syncBuiltinESMExports(); });
+}
 
 /** A research library as Git would hold it, for the reader's `git` seam: one repository at one immutable revision. */
 export const RESEARCH_REVISION = "0123456789abcdef0123456789abcdef01234567";

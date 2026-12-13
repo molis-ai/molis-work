@@ -198,7 +198,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
       const read = connection && !delivery && !action?.declaration.post;
-      const checkRead = read ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch) : undefined;
+      const checkRead = read ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection, dispatch) : undefined;
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
         const body = await response.text();
@@ -230,7 +230,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
           headers[header] = value;
           url.searchParams.set(query, value);
         }
-        const secrets = [parts.token, ...(exchanged ? [exchanged] : []), ...Object.values(headers).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
+        const secrets = exchanged ? [parts.token, exchanged] : [parts.token];
         const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
         // Only GET/HEAD actions may follow. Identity checks and declared POSTs stay at their exact destination.
         const redirect = action && read ? followWithin(service, pinned, url, "Service action", checkRead) : undefined;
@@ -706,18 +706,21 @@ function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) 
   return isGraphqlRead(query) && dispatch.body === JSON.stringify({ query });
 }
 
-/** Only a reviewed delivery can use an upgraded grant to write, including through a GET endpoint. */
-function checkAccountRead(home: string, reader: AccountReader, connectionId: string, dispatch: PluginConnectionDispatch) {
+/** Slots cannot use an upgraded grant or a pasted token of unknown scope to write. */
+function checkAccountRead(home: string, reader: AccountReader, connection: Pick<ConnectorConnectionRecord, "connection_id" | "auth_method">,
+  dispatch: PluginConnectionDispatch) {
   const service = integrationRegistryFor(home).connectionService(reader.service_id);
-  const additional = service?.declaration.additional_scopes;
   if (!service) return;
-  const upgraded = additional?.length && withConnectorProtocols(home, store =>
-    store.get(connectionId)?.grantedScopes?.some(scope => additional.includes(scope)), true);
   const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
-  if (!upgraded && (!write || readerQuery(reader, dispatch))) return;
+  const additional = service.declaration.additional_scopes;
+  const tokenWrite = write && !reader.readMethods && connection.auth_method === "token";
+  if (!additional?.length && !write) return;
+  const granted = withConnectorProtocols(home, store => store.get(connection.connection_id)?.grantedScopes, true);
+  const restricted = granted === undefined ? tokenWrite : granted.some(scope => additional?.includes(scope));
+  if (!restricted && (!write || readerQuery(reader, dispatch))) return;
   const check = (url: URL) => {
     const delivery = service.sendRequests.some(({ method, path }) => method === dispatch.method && matchesDeliveryPath(path, url));
-    if (upgraded && write || delivery) {
+    if (restricted && write || delivery) {
       throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
     }
   };
@@ -761,10 +764,10 @@ async function sendThrough(home: string, reader: AccountReader, service: Connect
   const origin = dispatch.url.origin, tenant = service.tenant;
   if (connection === null) {
     if (tenant) throw pluginRequestErrors.origin_refused(`${what}要先由人选好账号，才知道请求哪个站点`);
-    return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options);
+    return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options, []);
   }
   const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
-  const checkRead = checkAccountRead(home, reader, connection_id, dispatch);
+  const checkRead = checkAccountRead(home, reader, connection, dispatch);
   const exchange = auth_method === "token" && integrationRegistryFor(home).connectionService(service_id)?.declaration.card?.credential?.exchange;
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.
@@ -790,10 +793,13 @@ async function sendThrough(home: string, reader: AccountReader, service: Connect
         const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
         return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token]);
       }
-      let header: Record<string, string>;
-      try { if (!url) throw new Error("no gateway"); header = credentialHeader(scheme, auth_method === "token" ? tokenParts(service_id, token, home) : { token }); }
-      catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
-      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what, checkRead), options);
+      let header: Record<string, string>, parts: ReturnType<typeof tokenParts>;
+      try {
+        if (!url) throw new Error("no gateway");
+        parts = auth_method === "token" ? tokenParts(service_id, token, home) : { token };
+        header = credentialHeader(scheme, parts);
+      } catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
+      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what, checkRead), options, [parts.token]);
     };
     const answer = async (): Promise<PluginConnectionResponse> => {
       const first = await sendWith(await access(resolveApiConnection(home, connection_id, control, service_id, false, options)));
@@ -908,12 +914,12 @@ const TRANSIENT_STATUS = new Set([502, 503, 504]);
 const TRANSIENT_FAILURE = new Set(["connector.plugin_requests.timeout", "connector.plugin_requests.upstream", "actions.outcome_unknown"]);
 
 async function send(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
-  options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+  options: PluginConnectionsPortOptions, secrets: string[]): Promise<PluginConnectionResponse> {
   const resendable = dispatch.method === "GET" || dispatch.method === "HEAD";
   for (let attempt = 0; ; attempt++) {
     const wait = resendable ? RESEND_AFTER_MS[attempt] : undefined;
     try {
-      const response = await sendOnce(dispatch, credential, check, options);
+      const response = await sendOnce(dispatch, credential, check, options, secrets);
       if (wait === undefined || !TRANSIENT_STATUS.has(response.status)) return response;
     } catch (error) {
       if (wait === undefined || !(error instanceof ActionError && TRANSIENT_FAILURE.has(error.code))) throw error;
@@ -923,7 +929,7 @@ async function send(dispatch: PluginConnectionDispatch, credential: Record<strin
 }
 
 async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: ((next: URL) => void) | undefined,
-  options: PluginConnectionsPortOptions, secrets: string[] = [], reader?: ReaderTarget["kind"], action?: AccountAction): Promise<PluginConnectionResponse> {
+  options: PluginConnectionsPortOptions, secrets: string[], reader?: ReaderTarget["kind"], action?: AccountAction): Promise<PluginConnectionResponse> {
   const headers = { "user-agent": "Molis-Work", ...dispatch.headers, ...credential };
   const body = action?.upload ?? dispatch.body;
   const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, body,
@@ -942,7 +948,8 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
   const cursorHeader = cursor && "header" in cursor ? cursor.header.toLowerCase() : undefined;
   const visible: Record<string, string> = {};
   for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes" || name === declaration?.response_header?.toLowerCase() || name === cursorHeader)) visible[name] = value;
-  if (secrets.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))
+  const sent = [...secrets, ...Object.values(credential ?? {}).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
+  if (sent.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))
     throw pluginRequestErrors.upstream("服务响应包含凭据");
   // RFC 6750 §3.1. A generic 403 alone says nothing about the missing grant.
   if (response.status === 403 && action?.scopeRefused) {

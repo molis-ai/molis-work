@@ -181,7 +181,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const page = pageCursor(["text"], pageCaller({ ...caller, current_action }), [row.connection_id, canonicalJsonText(query)]);
   const position = () => page.decode(cursor as string | null)?.[0] ?? null;
   const jsonPost = post && post.graphql === undefined ? post : undefined;
-  const confirmedPost = first.upgraded ? jsonPost : undefined;
+  const confirmedPost = first.upgraded || first.unknownScopes ? jsonPost : undefined;
   const nextPath = jsonPost?.cursor_path && position() ? jsonPost.cursor_path : undefined;
   const path = send?.path ?? nextPath ?? post?.path;
   const target = path ? actionTarget(path, fields, origin, id) : undefined;
@@ -217,7 +217,8 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     lifetime?.assertActive();
     const now = resolve();
     file?.current();
-    if (now.origin !== origin || now.upgraded !== first.upgraded || selection.delivery?.url !== destination() || now.row.connection_id !== row.connection_id ||
+    if (now.origin !== origin || now.upgraded !== first.upgraded || now.unknownScopes !== first.unknownScopes ||
+        selection.delivery?.url !== destination() || now.row.connection_id !== row.connection_id ||
         now.row.updated_at !== row.updated_at || now.service.generation !== service.generation || !isDeepStrictEqual(now.uses, first.uses))
       refuse("account_unavailable", id);
   };

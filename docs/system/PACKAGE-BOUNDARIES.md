@@ -120,7 +120,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 - SQLite、Filesystem、Blob：`packages/storage/src/adapters/`
 - PTY：`horizontal/runtime-host/src/adapters/`
 - Tauri、Keychain、Updater：`apps/desktop/adapters/`
-- GitHub、Gmail、RSS 等官方集成：统一收口于 `plugins/official-integrations/catalog/`（官方集成 4 合 1）。来源拉取、账号检查和预览、网页搜索、文档导入、最近邮件与网站解析由 `ExtensionHost` 运行。宿主只向确认的地址附加凭据，负责公开抓取与本机命令执行。该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明和测试替代入口。
+- GitHub、Gmail、RSS 等插件的服务声明和实现位于 `plugins/official-integrations/catalog/`。来源拉取、账号检查和预览、网页搜索、文档导入、最近邮件与网站解析由 `ExtensionHost` 运行。宿主只向确认的地址附加凭据，负责公开抓取与本机命令执行。该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明。
 
 Adapter 只翻译 Port 与具体技术调用，不拥有业务事实。只有形成独立发布物或多个真实消费者的版本压力时，才升格为 package。
 
@@ -224,7 +224,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | 状态 | 代码里的判定 |
 | --- | --- |
 | 在用 | 从产品入口 `apps/desktop` 可达，且不是内置插件 |
-| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；目录插件不得写 `runtime: { scope: "home" }`），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
+| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；预装插件可在 Manifest 中声明 `runtime: { scope: "home" }`，外部包安装到个人空间须经本人确认，见 S-80），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
 | 构建期 | 可达的内置插件，没有上述 Runtime 声明且项目监督器没有其包名；旧路径冻结名单在 `tests/builtin-plugin-assembly-gate.test.ts`，只许减少 |
 | 非产品 | 从产品入口不可达；有自己的启动器或仅被测试导入不等于从产品入口可达 |
 

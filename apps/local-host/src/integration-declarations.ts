@@ -159,15 +159,19 @@ export class IntegrationDeclarations {
     }
   }
 
-  /** Refuse when an id this Manifest declares is held by another. Nothing is recorded. */
-  assertFree(manifest: PluginManifest): void {
+  /** The build can reserve a service after a different owner registered it in this Home. */
+  assertFree(manifest: PluginManifest, build?: () => IntegrationDeclarationsView) {
+    const displaced = new Map<string, string>();
     for (const id of manifest.source_presentations ?? []) {
       const holder = this.presentations.get(id);
       if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("来源展示", id, holder.plugin_id);
     }
     for (const service of manifest.connection_services ?? []) {
       const holder = this.connectionService(service.service_id);
-      if (holder && holder.owner !== manifest.plugin_uuid) throw conflict("连接服务", service.service_id, holder.owner);
+      if (!holder || holder.owner === manifest.plugin_uuid) continue;
+      if (!this.home || this.services.has(service.service_id) || build?.().connectionService(service.service_id)?.owner !== manifest.plugin_uuid)
+        throw conflict("连接服务", service.service_id, holder.owner);
+      displaced.set(service.service_id, holder.owner);
     }
     // T-302 二审登记 (T-330): a document import is known by its document_source, which the Home's `documentImports` reads as a table.
     // Two plugins writing one source would silently replace the first (an artifact document import would read with the later plugin's
@@ -207,12 +211,13 @@ export class IntegrationDeclarations {
         && entry.declaration.document_source === integration.document_source && entry.plugin_id !== manifest.plugin_uuid);
       if (owner) throw conflict("文档来源", integration.document_source, owner.plugin_id);
     }
+    return displaced;
   }
 
-  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>, installId = manifest.plugin_uuid): void {
-    if (this.declared.has(manifest.plugin_uuid)) return;
-    this.assertFree(manifest);
-    this.home?.register(manifest, installId, source?.reader ?? null, icons);
+  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>, installId = manifest.plugin_uuid,
+    build?: () => IntegrationDeclarationsView): void {
+    const displaced = this.assertFree(manifest, build);
+    this.home?.register(manifest, installId, source?.reader ?? null, icons, displaced);
     const services = this.home ? [] : manifest.connection_services ?? [];
     const integrations = manifest.integrations ?? [];
     const presentations = manifest.source_presentations ?? [];
@@ -220,6 +225,8 @@ export class IntegrationDeclarations {
     const current = () => this.declared.get(manifest.plugin_uuid) === held && source?.current?.() !== false;
     const textOwner = pluginTextOwner(manifest);
     const word = connectorWords(textOwner, source?.reader ?? null, current);
+    // Keep the current activation until validation and the Home transaction have succeeded.
+    this.release(manifest.plugin_uuid);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const markUri = declaration.mark && icons?.[declaration.mark.svg_path];

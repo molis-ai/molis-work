@@ -136,6 +136,7 @@ if (serviceOnly(plugin)) services.push(plugin); else rows.push(render(plugin));
 }
 if (services.length) {
 const item = el("li"), group = el("details", "settings-advanced"), summary = el("summary");
+item.dataset.serviceGroup = "";
 services.sort((a, b) => Number(!!serviceStatus(b)) - Number(!!serviceStatus(a)) || a.name.localeCompare(b.name, document.documentElement.lang));
 const label = el("span");
 label.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions")), " ", el("span", "plugin-trust-count", services.length));
@@ -286,7 +287,9 @@ body.append(retry);
 }
 // A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
 if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin)); box.append(summary, body);
-const item = el("li"); item.append(box); return item;
+const item = el("li");
+if (compact && act === homeApi) item.dataset.homeService = plugin.plugin_id;
+item.append(box); return item;
 };
 const notice = (tone, title, role) => { const box = el("div", "mw-alert mw-alert--" + tone + " mw-alert--rise"); box.dataset.slot = "alert"; box.setAttribute("role", role); box.append(el("strong", "", title)); return box; };
 let outcome = null, broken = null;
@@ -311,10 +314,21 @@ const target = $("list"), empty = target.children.length === 1 && target.firstEl
 if (empty) target.replaceChildren(item); else target.insertBefore(item, target.children[outcome.index] || null);
 if (outcome.fresh) { outcome.fresh = false; item.focus(); }
 };
-// F-20: only update the cross-list note. A late Home answer must not replace an open or focused project row.
+// Late answers update the note and service visibility in place so the other list keeps its focus and open rows.
 let homeIds = null;
 const syncPersonal = () => {
 const copies = $("list").querySelectorAll("[data-project-plugin]");
+const group = $("home").querySelector("[data-service-group]");
+if (group) {
+const projectIds = new Set([...copies].map(copy => copy.dataset.projectPlugin));
+let count = 0;
+for (const item of group.querySelectorAll("[data-home-service]")) {
+item.hidden = projectIds.has(item.dataset.homeService);
+if (!item.hidden) count++;
+}
+group.querySelector(".plugin-trust-count").textContent = count;
+group.hidden = !count;
+}
 $("unknown").hidden = homeIds !== null || !copies.length;
 for (const copy of copies) {
 const note = copy.querySelector("[data-personal-copy]");
@@ -335,12 +349,10 @@ let plugins = null;
 try {
 const data = await (home ? homeApi("list") : api("/overview"));
 if (revision !== loading[name]) return;
-// A plugin that only brings services and actions is listed once, in the project's services group.
-const shown = home ? data.plugins.filter(plugin => !serviceOnly(plugin)) : data.plugins;
-draw(target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"),
-shown, plugin => installed(plugin, home ? homeApi : undefined));
 plugins = data.plugins;
-if (home) homeIds = new Set(shown.map(plugin => plugin.plugin_id));
+draw(target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"),
+plugins, plugin => installed(plugin, home ? homeApi : undefined));
+if (home) homeIds = new Set(plugins.filter(plugin => !serviceOnly(plugin)).map(plugin => plugin.plugin_id));
 } catch (failure) {
 if (revision !== loading[name]) return;
 const item = el("li"), message = el("p", "settings-form-error"), retry = button(readText("common.control.retry"), "mw-btn--secondary");

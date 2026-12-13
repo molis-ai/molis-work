@@ -108,7 +108,7 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
   const { signal } = call;
   for (let hop = 0; ; hop++) {
     await call.beforeEffect();
-    const pinned = proxy || (ports.fetch && !ports.lookup) ? undefined : await checkedAddress(url.hostname, ports.lookup ?? lookupPublicAddresses, signal);
+    const pinned = proxy || (ports.fetch && !ports.lookup) ? undefined : await checkedAddress(url.hostname, signal, ports.lookup);
     call.current();
     const result = pinned && await readPinnedResponse({ url, ...pinned, headers, signal, limit: MAX_BYTES, consume: response => readBoundedResponse(response, MAX_BYTES) });
     const response = result?.response ?? await (ports.fetch ?? fetch)(url.href, { method: "GET", redirect: "manual", headers, signal });
@@ -133,10 +133,10 @@ async function lookupPublicAddresses(hostname: string): Promise<readonly string[
   return (await dns.lookup(hostname, { all: true, verbatim: true })).map((record) => record.address);
 }
 
-async function checkedAddress(
+export async function checkedAddress(
   hostname: string,
-  lookup: (hostname: string) => Promise<readonly string[]>,
   signal: AbortSignal,
+  lookup = lookupPublicAddresses,
 ): Promise<{ address: string; family: 4 | 6 }> {
   signal.throwIfAborted();
   let addresses: readonly string[];

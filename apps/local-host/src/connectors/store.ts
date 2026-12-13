@@ -284,6 +284,7 @@ export const CONNECTOR_CONNECTIONS_SCHEMA = `
   );
   CREATE TABLE connector_connection_confirmations (
     connection_id TEXT PRIMARY KEY,
+    plugin_id TEXT NOT NULL,
     facts TEXT NOT NULL,
     FOREIGN KEY(connection_id) REFERENCES connector_connections(connection_id)
   );
@@ -328,18 +329,18 @@ export class ConnectorConnectionStore {
   }
 
   private rememberAddresses(id: string, service: string): void {
-    this.db.prepare(`INSERT OR REPLACE INTO connector_connection_confirmations(connection_id,facts)
-      SELECT ?,facts FROM connector_services WHERE service_id=?`).run(id, service);
+    this.db.prepare(`INSERT OR REPLACE INTO connector_connection_confirmations(connection_id,plugin_id,facts)
+      SELECT ?,plugin_id,facts FROM connector_services WHERE service_id=?`).run(id, service);
   }
 
-  /** Absence of a confirmation is different from a confirmation of an empty list of origins. */
+  /** Consent follows the service owner across installations. A new owner needs consent even for identical addresses. */
   addressChange(connection: ConnectorConnectionRecord) {
     if (connection.disconnected_at || HOST_CORE_CONNECTION_SERVICES.some(service => service.service_id === connection.service_id)) return;
-    const row = this.db.prepare(`SELECT s.generation, s.facts, c.facts AS previous FROM connector_services s
+    const row = this.db.prepare(`SELECT s.generation, s.facts, c.facts AS previous, s.plugin_id=c.plugin_id AS same_owner FROM connector_services s
       LEFT JOIN connector_connection_confirmations c ON c.connection_id=? WHERE s.service_id=?`)
-      .get(connection.connection_id, connection.service_id) as { generation: string; facts: string; previous: string | null } | undefined;
+      .get(connection.connection_id, connection.service_id) as { generation: string; facts: string; previous: string | null; same_owner: number | null } | undefined;
     if (!row) return "missing" as const;
-    if (row.facts === row.previous) return;
+    if (row.same_owner && row.facts === row.previous) return;
     return { revision: connection.updated_at, generation: row.generation,
       previous: row.previous === null ? null : JSON.parse(row.previous) as ConnectorAddressFacts, current: JSON.parse(row.facts) as ConnectorAddressFacts };
   }

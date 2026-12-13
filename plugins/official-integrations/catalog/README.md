@@ -49,7 +49,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog build
 
 - 负责：RSS、GitHub、Gmail 三个服务的 Provider、授权方式声明、账户展示与 RSS 读取适配；其余服务的账号检查、来源读取、动作和 OAuth 方法声明（[src/oauth-methods.ts](src/oauth-methods.ts) 的 `CATALOG_OAUTH_METHODS`，写进 Manifest 的 `auth.methods`，由 Host 的解释器读，W5-11 第 4 片）；本机与远程 MCP 配置在 [src/mcp-methods.ts](src/mcp-methods.ts)，写入所属服务的同一方法声明，目录、接入与调用由 Host 共用解释。
 - 不负责：Source/Signal/Feed 事实、密钥持久化、宿主业务决定。
-- 公开入口：`@molis-ai/molis-work-integration-catalog`（`src/index.ts`）及子路径 `/registration`、`/cli`（经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
+- 公开入口：`@molis-ai/molis-work-integration-catalog`（`src/index.ts`）及子路径 `/registration`（经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖合同与 plugin SDK；Provider 协议留在本包（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 读取与外部发送分别按动作声明授权。宿主只读声明，平台代码不按服务名选择实现。

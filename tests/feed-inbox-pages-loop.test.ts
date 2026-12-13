@@ -54,7 +54,7 @@ test("research adapter verifies publication hashes and retains reading boundarie
   assert.match(entries[0]!.body, /没有独立复现/);
   assert.match(entries[0]!.url, /\/blob\/a{40}\//);
   files.set("packages/twitter-ai-observation/daily-v1/research.json", "{}");
-  await assert.rejects(readResearchLibrary(input), /哈希/);
+  await assert.rejects(readResearchLibrary(input), { code: "research.hash_mismatch" });
 });
 
 function request(): PagesGenerationRecord {

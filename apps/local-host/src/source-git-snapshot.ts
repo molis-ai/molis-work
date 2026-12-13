@@ -1,16 +1,17 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { checkedAddress } from "./source-https.js";
 import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 
-export type SnapshotGit = (directory: string, args: readonly string[], signal: AbortSignal) => Promise<string>;
+export type SnapshotGit = (directory: string, args: readonly string[], signal: AbortSignal, resolve: string) => Promise<string>;
 const OUTPUT_LIMIT = 16 * 1024 * 1024;
 const REVISION = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
-const hostGit: SnapshotGit = async (directory, args, signal) => {
+const hostGit: SnapshotGit = async (directory, args, signal, resolve) => {
   const env = vcsEnvironment(process.env, { ceiling: directory, configuration: [
     ["core.hooksPath", "/dev/null"], ["http.followRedirects", "false"], ["fetch.recurseSubmodules", "false"],
-    ["protocol.allow", "never"], ["protocol.https.allow", "always"],
+    ["http.curloptResolve", resolve], ["protocol.allow", "never"], ["protocol.https.allow", "always"],
   ] });
   const result = await spawnVcsProcess({ program: GIT, argv: ["-C", directory, ...args], cwd: directory, purpose: "probe",
     env, signal, output_limit: OUTPUT_LIMIT });
@@ -20,7 +21,7 @@ const hostGit: SnapshotGit = async (directory, args, signal) => {
 
 /** Each pull owns its bare directory. No checkout, shared FETCH_HEAD, or caller-selected revision. */
 export function gitSnapshot(home: string, url: URL, call: Pick<ConnectorCallControl, "current" | "beforeEffect" | "signal">, git = hostGit) {
-  let directory: string;
+  let directory: string, resolve: string;
   let creating: Promise<string> | undefined;
   let pending: Promise<string> | undefined;
   async function run(...args: string[]) {
@@ -28,7 +29,7 @@ export function gitSnapshot(home: string, url: URL, call: Pick<ConnectorCallCont
     call.current();
     if (pending) throw new Error("Another snapshot operation is running");
     try {
-      pending = git(directory, args, call.signal);
+      pending = git(directory, args, call.signal, resolve);
       const output = await pending;
       call.current();
       return output;
@@ -37,8 +38,11 @@ export function gitSnapshot(home: string, url: URL, call: Pick<ConnectorCallCont
   return {
     async snapshot() {
       await call.beforeEffect();
+      const { address, family } = await checkedAddress(url.hostname, call.signal);
       call.current();
-      creating = mkdtemp(join(home, "source-"));
+      resolve = url.hostname + ":443:" + (family === 6 ? "[" + address + "]" : address);
+      const root = join(home, "cache", "temp");
+      creating = mkdir(root, { recursive: true }).then(() => mkdtemp(join(root, "source-")));
       directory = await creating;
       await run("init", "--bare", "--template=");
       await run("fetch", "--depth=1", "--no-tags", url.href, "main");

@@ -30,7 +30,7 @@ type Translate = (text: string, values?: Record<string, string | number>) => str
 function projectSideTabs(enabled: readonly string[], routePrefix: string, directory: PluginDirectory) {
   const home = homePluginSideTabs(routePrefix, directory);
   return [...home, ...sideEntries(enabled, directory).filter(side => !home.some(tab => tab.key === `${side.plugin_id}/${side.view_id}`))
-    .map(side => ({ key: `${side.plugin_id}/${side.view_id}`, title: side.title, ...(side.context_binding ? { contextOwner: side.plugin_id, contextSurface: side.plugin_id } : {}), icon: (side.icon ?? "package") as PageIcon, order: side.order,
+    .map(side => ({ key: `${side.plugin_id}/${side.view_id}`, title: side.title, ...(side.keys ? { keys: side.keys } : {}), ...(side.context_binding ? { contextOwner: side.plugin_id, contextSurface: side.plugin_id } : {}), icon: (side.icon ?? "package") as PageIcon, order: side.order,
       src: `${routePrefix}/side/${encodeURIComponent(side.plugin_id)}/${encodeURIComponent(side.view_id)}` }))];
 }
 function stagedFrameSource(view: WorkbenchShellPageView, id: string) {

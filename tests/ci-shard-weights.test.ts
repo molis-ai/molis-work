@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { stableTimings, mergeWeights, refreshWeights } from "../scripts/ci-shard-weights.mjs";
+import { fullSuiteWorkflow } from "./fixtures/ci-workflow.js";
 
 test("CIP-08 Full and product stable samples exclude failures and both retry styles", () => {
   const logs = [
@@ -35,6 +36,9 @@ test("CIP-19 refreshing Linux and macOS runs writes stable timings only to their
   const linuxTable = "tests/ci-shard-weights.json", macTable = "tests/ci-shard-weights-macos.json";
   const shared = "tests/shared.test.ts", linuxOnly = "tests/linux.test.ts", native = "tests/native.test.mjs";
   mkdirSync(path.join(root, "tests"));
+  mkdirSync(path.join(root, ".github/workflows"), { recursive: true });
+  const workflow = ".github/workflows/full-suite.yml";
+  put(workflow, fullSuiteWorkflow);
   put(shared, "");
   put(linuxOnly, "");
   put(native, "// @requires-platform darwin\n");
@@ -71,4 +75,17 @@ test("CIP-19 refreshing Linux and macOS runs writes stable timings only to their
   assert.deepEqual(JSON.parse(read(linuxTable)), linux);
   assert.deepEqual(JSON.parse(read(macTable)), macos);
   assert.ok(log.mock.calls.some(call => /^macOS: 2 files, 2 timed; predicted shard seconds: 80, 40;/.test(String(call.arguments[0]))));
+  const predictions = () => {
+    const line = log.mock.calls.map(call => String(call.arguments[0])).findLast(text => text.startsWith("Full:"));
+    assert.ok(line);
+    return line.split("predicted shard seconds: ")[1]!.split(";")[0]!.split(", ").map(Number);
+  };
+  assert.equal(predictions().length, 14, "the standard Full matrix, not the single targeted dispatch");
+  put(workflow, fullSuiteWorkflow.replace(/\|\| '\[1, 2,[^']+\]'/, "|| '[1, 2]'"));
+  assert.equal(await refreshWeights(root, ["1"], gh), 0);
+  assert.deepEqual(predictions(), [10, 7], "the report follows the workflow even if max-parallel stays unchanged");
+  put(workflow, fullSuiteWorkflow.replace(/\|\| '\[1, 2,[^']+\]'/, "|| '[1, 3]'"));
+  put(linuxTable, previousLinux);
+  await assert.rejects(refreshWeights(root, ["1", "--write"], gh), /shard matrix/);
+  assert.equal(read(linuxTable), previousLinux, "an unreadable matrix never publishes new weights");
 });

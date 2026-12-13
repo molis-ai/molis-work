@@ -6,8 +6,44 @@ import {
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentPromptResolver, AgentStartAuthority } from "./index.js";
-import type { promptDispatch } from "./model-dispatch.js";
+import type { MaterialDispatch, MaterialSpan, SelectPrompt, promptDispatch } from "./model-dispatch.js";
 import { agentErrors } from "./errors.js";
+
+/** A selected prompt is data. Assemble it last to measure its escaped value without searching authored text. */
+export function promptBody<T extends object>(header: T, body: string, use: PromptUse) {
+  const value = Object.freeze({ ...header, body });
+  const text = JSON.stringify(value);
+  // The closing quote and brace are not part of the body.
+  const span: MaterialSpan = { start: JSON.stringify({ ...header, body: "" }).length - 2, end: text.length - 2, use };
+  return { value, text, span };
+}
+
+interface PromptRead {
+  readonly notice: number;
+  readonly span: MaterialSpan;
+  assertCurrent(): void;
+}
+
+// Only a scoped Host read can mark its own result. A plugin returning identical JSON has no marker.
+const reads = new WeakMap<object, PromptRead>();
+const noticeWidth = JSON.stringify(MATERIALS_NOTICE.body).length - 2;
+export function promptReadResult<T extends object>(header: T, body: string, use: PromptUse, assertCurrent: () => void) {
+  const { value, span } = promptBody({ ...header, notice: MATERIALS_NOTICE.body }, body, use);
+  reads.set(value, { notice: JSON.stringify({ ...header, notice: "" }).length - 2, span, assertCurrent });
+  return value;
+}
+
+/** The read result may be delivered whole or page by page. A pointer alone selects nothing. */
+export function promptReadDelivery(value: unknown, select?: SelectPrompt, dispatch?: MaterialDispatch) {
+  const read = value && typeof value === "object" ? reads.get(value) : undefined;
+  if (!read) return;
+  const { notice, span, assertCurrent } = read;
+  return { assertCurrent, include(start: number, end: number) {
+    if (start >= end) return;
+    if (start < notice + noticeWidth && end > notice) select?.(MATERIALS_NOTICE);
+    dispatch?.replay([span], start, end);
+  } };
+}
 
 /** Validate a supplied coordinate only. Do not search someone's text for evidence of a platform instruction. */
 export function verifiedNotices(text: string, offsets: MaterialNotices["material_notice_offsets"]): readonly number[] {
@@ -24,12 +60,32 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
     if (!resolver) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
     return notice ??= resolver.inForce(MATERIALS_NOTICE.owner_id, MATERIALS_NOTICE.prompt_id, MATERIALS_NOTICE).use;
   };
-  for (const at of verifiedNotices(request.task, request.material_notice_offsets)) {
+  const notices = verifiedNotices(request.task, request.material_notice_offsets);
+  const source = authority.executor_task;
+  if (source) {
+    // Align by an authenticated, complete task, even when the executor prepends its own structured material.
+    const starts = request.task === source.text ? [0] : notices.map(at => at - source.offset);
+    const base = starts.find(at => at >= 0 && request.task.startsWith(source.text, at));
+    if (base !== undefined) {
+      for (const { start, end, use } of source.spans) dispatch.tagMaterial(null, base + start, base + end, use);
+    }
+  }
+  for (const at of notices) {
     dispatch.tagMaterial(null, at, at + MATERIALS_NOTICE.body.length, noticeUse());
   }
   const materials = request.text_materials ?? [];
   const reserved = new Set(materials.map(item => item.material_id));
   if (reserved.size !== materials.length) throw agentErrors.capability_unavailable("文本材料选择重复");
+  if (authority.prompt_materials?.length) {
+    const supplied = new Map(materials.map(item => [item.material_id, item]));
+    for (const { material_id, start, end, use } of authority.prompt_materials) {
+      const item = supplied.get(material_id);
+      if (!item || item.instruction_prompt_id || start < 0 || start >= end || end > item.text.length) {
+        throw agentErrors.capability_unavailable("角色资料与本轮提交不一致");
+      }
+      dispatch.tagMaterial(material_id, start, end, use);
+    }
+  }
   return materials.flatMap(material => {
     const { instruction_prompt_id, material_notice_offsets, ...plain } = material;
     const offsets = verifiedNotices(plain.text, material_notice_offsets);

@@ -13,7 +13,6 @@ import { RUN_DIRECTORY } from "./host-presence.js";
 const FILE = "expired-seen.json";
 const SCHEMA_VERSION = 1;
 /** Marks are dropped only past this many owners, oldest first: an owner's rows may outlive any age, so a mark is never dropped for age alone. */
-const OWNERS_KEPT = 1_000;
 
 export type ExpiredSeen = Readonly<Record<string, string>>;
 
@@ -32,7 +31,7 @@ export function expiredSeen(homeDirectory: string): ExpiredSeen {
 
 /**
  * The person has read the summary made at `through`, which these owners answered: their marks move there, never back and never past
- * `now`. Past `OWNERS_KEPT` owners the oldest marks are dropped. Returns the marks kept.
+ * `now`. Returns the marks kept.
  */
 export function markExpiredSeen(homeDirectory: string, through: string, owners: readonly string[], now: Date): ExpiredSeen {
   const at = Math.min(Date.parse(through), now.getTime()), seen: Record<string, string> = { ...expiredSeen(homeDirectory) };
@@ -40,8 +39,7 @@ export function markExpiredSeen(homeDirectory: string, through: string, owners: 
     const previous = seen[owner];
     if (previous === undefined || Date.parse(previous) < at) seen[owner] = new Date(at).toISOString();
   }
-  const kept = Object.entries(seen).sort((a, b) => b[1].localeCompare(a[1])).slice(0, OWNERS_KEPT);
   mkdirSync(join(homeDirectory, RUN_DIRECTORY), { recursive: true, mode: 0o700 });
-  atomicWriteFileSync(join(homeDirectory, RUN_DIRECTORY, FILE), `${JSON.stringify({ schema_version: SCHEMA_VERSION, seen: Object.fromEntries(kept) })}\n`, { mode: 0o600 });
-  return Object.fromEntries(kept);
+  atomicWriteFileSync(join(homeDirectory, RUN_DIRECTORY, FILE), `${JSON.stringify({ schema_version: SCHEMA_VERSION, seen })}\n`, { mode: 0o600 });
+  return seen;
 }

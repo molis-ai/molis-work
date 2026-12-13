@@ -20,6 +20,7 @@ export function showForm(page: WorkflowsPage, title: string, bodyHtml: string, s
   submit.classList.toggle("mw-btn--danger", tone === "danger"); submit.classList.toggle("mw-btn--primary", tone !== "danger");
   submit.disabled = !onSubmit;
   const error = required(dlg, "[data-wf-dialog-error]"); error.hidden = true; error.textContent = "";
+  page.dialogId += 1;
   page.submitForm = onSubmit;
   if (!dlg.open) dlg.showModal();
 }
@@ -34,21 +35,26 @@ export async function startRun(page: WorkflowsPage) {
   const first = flow.stations[0]!.plugin;
   const hint = `<p class="wf-hint">${esc(uiText.text("workflows.run.starts-from", { plugin: label(page, first) }))}</p>`;
   showForm(page, uiText.text("workflows.run.start"), hint + skeletonPicks(), uiText.text("workflows.run.started"), null);
+  const opening = page.dialogId;
+  const current = () => opening === page.dialogId && dlg.open && ui.workflow === flow;
   try {
-    const { items, can_start_blank: canBlank } = await readPages("/stations/" + first + "/items", path => page.api<PicksAnswer>(path));
+    // The owner sorts across all upstream pages. Ask it once for the entire picker, while still following any cursor.
+    const { items, can_start_blank: canBlank } = await readPages("/stations/" + first + "/items?page_size=" + Number.MAX_SAFE_INTEGER,
+      path => page.api<PicksAnswer>(path), { enough: () => !current() });
     const blank = canBlank ? `<label class="mw-check-row wf-pick wf-pick--blank"><input class="mw-radio" type="radio" name="start" value="" ${items.length ? "" : "checked"}><span><strong>${esc(uiText.text("workflows.run.create-new", { plugin: label(page, first) }))}</strong><input class="mw-input" name="blank_title" placeholder="${esc(uiText.text("workflows.run.name"))}"></span></label>` : "";
     const filter = items.length > 6 ? `<label class="wf-pick-filter">${ico("search")}<input class="mw-input" type="search" data-wf-pick-filter placeholder="${esc(uiText.text("workflows.run.filter"))}" aria-label="${esc(uiText.text("workflows.run.filter"))}"></label>` : "";
     const list = items.length ? `<div class="wf-picks" role="radiogroup" aria-label="${esc(uiText.text("workflows.run.pick-first"))}">` + items.map((item, index) => `<label class="mw-check-row wf-pick" data-wf-pick-text="${esc((item.title + " " + item.caption).toLowerCase())}"><input class="mw-radio" type="radio" name="start" value="${esc(item.item_id)}"${index === 0 ? " checked" : ""}><span><strong>${esc(item.title)}</strong><small>${esc([item.caption, when(item.at)].filter(Boolean).join(" · "))}</small></span></label>`).join("") + `<p class="wf-muted wf-picks-none" data-wf-picks-none hidden>${esc(uiText.text("workflows.run.no-match"))}</p></div>`
       : (blank ? "" : `<p class="wf-muted">${esc(uiText.text("workflows.run.nothing-to-start", { plugin: label(page, first) }))}</p>`);
-    if (!dlg.open) return;
+    if (!current()) return;
     const body = required(dlg, "[data-wf-dialog-body]");
     body.innerHTML = hint + filter + blank + list;
     settle(body.querySelector(".wf-picks") || body.lastElementChild);
     page.submitForm = async () => {
       const picked = formEl.querySelector<HTMLInputElement>("input[name=start]:checked");
-      if (!picked) throw new Error(uiText.text("workflows.run.pick-first"));
+      if (!current() || !picked || picked.closest("[hidden]")) throw new Error(uiText.text("workflows.run.pick-first"));
       const request = picked.value ? { item_id: picked.value } : { title: formEl.querySelector<HTMLInputElement>("input[name=blank_title]")?.value || "" };
       const started = await page.api<InstanceAnswer>("/" + flow.workflow_id + "/instances", request);
+      if (!current()) return;
       dlg.close();
       await showFlow(page, flow.workflow_id, { keepInstance: true });
       await openRun(page, started.instance.instance_id, 0);
@@ -56,6 +62,7 @@ export async function startRun(page: WorkflowsPage) {
     required<HTMLButtonElement>(dlg, "[data-wf-dialog-submit]").disabled = !(items.length || canBlank);
     (body.querySelector<HTMLElement>("[data-wf-pick-filter]") || body.querySelector<HTMLElement>("input[name=start]:checked") || body.querySelector<HTMLElement>("input[name=blank_title]"))?.focus();
   } catch (error) {
+    if (!current()) return;
     const el = required(dlg, "[data-wf-dialog-error]"); el.textContent = messageOf(error); el.hidden = false;
   }
 }
@@ -74,5 +81,7 @@ export function filterPicks(page: WorkflowsPage, query: string) {
   const checked = dlg.querySelector<HTMLInputElement>("[data-wf-pick-text] input:checked");
   const holder = checked?.closest<HTMLElement>("[data-wf-pick-text]");
   const radio = (firstShown as HTMLElement | null)?.querySelector<HTMLInputElement>("input");
-  if (checked && holder?.hidden && radio) radio.checked = true;
+  if (checked && holder?.hidden) checked.checked = false;
+  if (!dlg.querySelector("input[name=start]:checked") && radio) radio.checked = true;
+  required<HTMLButtonElement>(dlg, "[data-wf-dialog-submit]").disabled = !dlg.querySelector("input[name=start]:checked");
 }

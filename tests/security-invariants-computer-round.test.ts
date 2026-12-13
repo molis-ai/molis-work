@@ -259,3 +259,15 @@ test("APR-11: watch_failed on the same helper connection requires successful mon
   assert.equal(f.frames.filter(frame => frame.op === "monitor" && frame.params.on === true).length, 2);
   assert.equal(f.inputs().length, before + 1);
 });
+
+test("the native partial flag takes precedence over a generic presence refusal", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), original = context(); await f.open(original);
+  for (const partial of [false, true]) {
+    const held = f.holdNext("input.key");
+    const refused = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control),
+      error => isHostSurfaceRefusal(error) && error.partial === partial && error.refusal === "screen-locked");
+    await held.reached;
+    held.reject("presence.unavailable", "availability changed", partial);
+    await refused;
+  }
+});

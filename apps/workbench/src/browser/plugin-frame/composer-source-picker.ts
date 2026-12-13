@@ -1,4 +1,4 @@
-import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
+import { mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerDown, ComposerSourcePickItem, ComposerSourcePickerUp } from "./composer-bridge.js";
@@ -161,9 +161,9 @@ export function pageComposerSourcePicker(
           });
           scope.assertCurrent(sessionSignal);
           if (active === session && !closed && scope.visible && visible() && !frame.hidden) closeActive(picked);
-          else closeActive(null);
+          else if (active === session) closeActive(null);
         } catch {
-          closeActive(null);
+          if (active === session) closeActive(null);
         }
       })();
     };
@@ -376,12 +376,9 @@ export function pageComposerSourcePicker(
         initialQuery,
         null,
         async (query, signal) => {
-          const found = await molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), {
-            body: { query, scope: "all", limit: 8 },
-            scope,
-            signal,
-          });
-          return (Array.isArray(found?.hits) ? found.hits : []).map((hit: SearchHit) => ({
+          const hits = await mentionSearchHits(query, signal, body =>
+            molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), { body, scope, signal }));
+          return hits.map((hit: SearchHit) => ({
             title: hit.title,
             hint: searchHitCaption(hit, globalThis.t.text),
             // Return only the human-selected MaterialRef without private search snippet text (C-11 / S-composer-source-call item 5).
@@ -407,12 +404,13 @@ export function pageComposerSourcePicker(
           body: {}, scope, signal: sessionSignal, headers: { "x-molis-plugin-page": pageId },
         });
         scope.assertCurrent(sessionSignal);
-        if (closed || active !== session || !scope.visible || !visible() || frame.hidden) { closeActive(null); return; }
+        if (closed || active !== session) return;
+        if (!scope.visible || !visible() || frame.hidden) { closeActive(null); return; }
         const root = mountOverlay();
         if (mode === "sources") renderSourcesList(root);
         else renderMention(root);
       } catch {
-        closeActive(null);
+        if (active === session) closeActive(null);
       }
     })();
   };

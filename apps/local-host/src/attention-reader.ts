@@ -188,7 +188,8 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     const { record, drift } = effectiveAttention(projectId, owner.owner_plugin_uuid, checked.entry,
       dispositions.get(projectId, owner.owner_plugin_uuid, checked.entry.entry_id));
     if (drift) reportOnce("content_changed_without_revision", owner.owner_plugin_uuid, checked.entry.entry_id, { revision: checked.entry.revision });
-    return record;
+    const subject = owner.declaration.subjects.find(candidate => candidate.type === record.subject_type);
+    return subject?.object_kind ? { ...record, object_kind: subject.object_kind } : record;
   };
   const ownerOf = (uuid: string) => {
     const owner = byUuid.get(uuid);

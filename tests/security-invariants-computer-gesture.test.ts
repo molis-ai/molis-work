@@ -168,6 +168,19 @@ do {
     }
 } catch let error as HelperError { check(error.code == "permission.input_monitoring" && error.partial == true, "permission loss after press remains partial") }
 check(environmentalEffects == 1 && environmentalReleases == 1, "cleanup of our original press survives revoked permissions")
+for count in [14, 15, 16] {
+    let expected = String(repeating: "a", count: count) + "🙂!\n日本語🙂"
+    var typed = ""
+    let keyboard = Input(postEvent: { event in
+        if event.type != .keyDown { return }
+        var length = 0
+        var units = [UniChar](repeating: 0, count: 16)
+        event.keyboardGetUnicodeString(maxStringLength: 16, actualStringLength: &length, unicodeString: &units)
+        typed += length == 0 ? "\n" : String(decoding: units.prefix(length), as: UTF16.self)
+    }, releaseEvent: { _, _ in }, validateEnvironment: {})
+    try keyboard.perform(24685) { try keyboard.typeLines(expected, check: {}) }
+    check(typed == expected, "separately decoded key events must preserve each Unicode scalar and line")
+}
 print("original-gesture-refusals-passed")
 `);
   binary = join(home, "gesture-test");

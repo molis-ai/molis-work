@@ -17,6 +17,7 @@ export function materialLabel(item: { material_id: string; title?: string }): st
     return t.text(autoCatalog.title.key) + " · " + item.material_id.slice(autoCatalog.material_id.length + 1);
   }
   if (item.material_id.startsWith("coding-earlier-words-")) return t.text("coding.material.earlier-words");
+  if (item.material_id.startsWith("reask-")) return t.text("common.question.reask-draft");
   if (item.material_id === knowledgeCatalogId) return t.text("coding.material.knowledge-catalog");
   return item.title;
 }

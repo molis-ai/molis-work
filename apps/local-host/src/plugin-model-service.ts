@@ -3,7 +3,7 @@ import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
-import { checkPrologueLocalStructure, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -121,7 +121,10 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         try { result = await generate(text, options); }
         catch (error) {
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
-          const failure = error instanceof ActionError ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试");
+          // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
+          const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
+          const failure = error instanceof ActionError ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
+            empty ? { reason: error.code } : undefined);
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;

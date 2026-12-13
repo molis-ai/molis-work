@@ -13,7 +13,7 @@
 
 `window.mwKit` 现有：`renderButton`、`renderStatusMark`、`renderBadge`、`renderAlert`、`renderStateRing`、`icon`、`escapeHtml`（plugin-sdk `ui`）；`renderDiff`、`compareChange`（plugin-sdk `diff-view`；文字由调用方传 `primitives.text`，SDK 不带翻译）；`renderMenu`、`renderMenuItem`、`renderMenuGroup`、`renderPopover`、`renderTooltip`（design-system `primitives/overlay`）；`renderToggleGroup`、`renderTabs`、`renderCollapsible`（`primitives/navigation`）；`renderFileKind`、`renderFileRow`、`renderFileGroup`、`renderBarStatus`、`renderSteps`（`primitives/arrival`）；`renderEmpty`、`renderInput`、`renderSkeleton`、`renderToast`、`renderRadioGroup`（plugin-sdk `ui`）；第 09 批能力包的组件板部件 `renderNowBlock`（状态与去处块，带锚在按钮下沿的菜单）、`renderPickRow`、`renderItemGroup`（条目组）、`renderCells`（紧凑条目格）、`renderDetailTrail`（第三层返回与路径）、`renderIconCounts`（图标计数）、`renderStateRows`（分项状态行）、`renderUsage`（用量）（design-system `primitives/capability-pack`）。
 
-`kit.css` 另带条目行规则（`ITEM_ROW_STYLES`、`.mw-mark` 的 `MARK_STYLES`）和列表＋详情一组部件（第 08 批 `SKILL_PACK_BOARD_STYLES`、第 09 批 `CAPABILITY_PACK_BOARD_STYLES`，含「详情贴顶」修饰 `data-sticky-detail`）。`window.mwKitClients.anchoredMenu` 是状态与去处块里那个菜单的放置脚本（按钮写 `data-anchored-menu` 与 `popovertarget`）。
+`kit.css` 另带条目行规则（`ITEM_ROW_STYLES`、`.mw-mark` 的 `MARK_STYLES`）和列表＋详情一组部件（第 08 批 `SKILL_PACK_STYLES`、第 09 批 `CAPABILITY_PACK_STYLES`，含「详情贴顶」修饰 `data-sticky-detail`）。`window.mwKitClients.anchoredMenu` 是状态与去处块里那个菜单的放置脚本（按钮写 `data-anchored-menu` 与 `popovertarget`）。
 
 ## 重新生成
 
@@ -54,11 +54,33 @@ node docs/design/kit/build.mjs
 
 看图放大、复制反馈、溢出渐隐和工艺底随 `mwKitClient` 一起生效，不用另挂；需要拖放区时，再把 `window.mwKitClients.dropZone` 作为脚本文本挂上；用到锚在按钮下沿的菜单时，同样挂上 `window.mwKitClients.anchoredMenu`。原型自己的样式只管布局，颜色、阴影、时长、曲线一律引用 `kit.css` 里的变量。
 
-从 `docs/design` 起服务，`../kit/` 才找得到：
+在仓库根目录运行下面的命令。它在临时目录下仅为本机提供设计稿和 `settings.css` 使用的字体。按 Ctrl+C 停止服务后，临时目录自动清理。
 
 ```bash
-python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
+python3 - <<'PY'
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from shutil import copyfile, copytree
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as root:
+    copytree("docs/design", root, dirs_exist_ok=True)
+    assets = Path(root) / "assets"
+    assets.mkdir(exist_ok=True)
+    for name in ("inter-latin-variable", "noto-sans-sc-400", "noto-sans-sc-500-common", "noto-sans-sc-600-common"):
+        filename = f"{name}.woff2"
+        copyfile(Path("packages/design-system/fonts") / filename, assets / filename)
+    handler = partial(SimpleHTTPRequestHandler, directory=root)
+    with ThreadingHTTPServer(("127.0.0.1", 4416), handler) as server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+PY
 ```
+
+在网络面板核对上述四个 `/assets/` 字体路径。未自动请求的字重可直接打开对应字体地址核验。
 
 ## 要加东西时改哪里
 

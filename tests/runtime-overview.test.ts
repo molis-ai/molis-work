@@ -73,6 +73,14 @@ const overview = (source: string, upcoming: unknown[], missed: unknown[] = [], e
   return { source: { surface: source, title }, upcoming, missed, expired } as RunsOverview;
 };
 
+test("RES-05 all visible runs in the upcoming window are available after the twentieth", async () => {
+  const runs = Array.from({ length: 21 }, (_, i) => row("p1", SCHEDULE_PLUGIN_ID, "task-" + i,
+    new Date(Date.parse("2026-11-11T10:00:00Z") + i * 60_000).toISOString()));
+  const { ports } = harness(runs.reverse(), { "home:assistant.runs.overview": () => ({ source: { title: "Home", surface: "assistant" }, upcoming: [], expired: [], missed: [] }) });
+  const result = await runtimeOverview(ports);
+  assert.deepEqual(result.upcoming.map(item => item.run_id), Array.from({ length: 21 }, (_, i) => "task-" + i));
+});
+
 test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home owners asked once; all side by side, sorted, each with where it came from", async () => {
   const title = "Follow up with the project owner.\n".repeat(12) + "Last detail";
   const { ports, calls } = harness([

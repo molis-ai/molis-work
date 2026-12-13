@@ -16,8 +16,8 @@ export interface ModelChoice {
 /** The round the controls read, as far as they read it. */
 export interface ComposerRun {
   readonly ref: { readonly run_id: string };
-  readonly frozen?: { readonly model_id?: string; readonly reasoning_effort?: string; readonly thinking?: unknown };
-  readonly model_switch?: { readonly now?: string; readonly requested?: string };
+  readonly frozen?: { readonly provider_id?: string; readonly model_id?: string; readonly reasoning_effort?: string; readonly thinking?: unknown };
+  readonly model_switch?: { readonly now?: string; readonly now_provider_id?: string; readonly requested?: string; readonly requested_provider_id?: string };
 }
 
 export interface ComposerModelPorts extends Pick<PagePorts, "lifetime" | "translate" | "q" | "status"> {
@@ -64,6 +64,10 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
   let list: readonly ModelChoice[] = [], live: ComposerRun | null = null, busy = false, switching = false, round: ComposerRun | null = null;
   let value = "", effort = "", listed = "", effortListed = "";
   const key = (item: Pick<ModelChoice, "provider_id" | "model_id">) => JSON.stringify([item.provider_id, item.model_id]);
+  const inUse = (run: ComposerRun, choice: ModelChoice) => {
+    const provider = run.model_switch?.now ? run.model_switch.now_provider_id : run.frozen?.provider_id;
+    return choice.model_id === (run.model_switch?.now ?? run.frozen?.model_id) && (!provider || choice.provider_id === provider);
+  };
   const chosen = () => list.find((item) => key(item) === value) || null;
   /** No model chosen yet (a session started before any was set up): the first the catalog lists, as the select shows it. */
   const settle = () => { if (!value && list.length) value = key(list[0]!); };
@@ -79,7 +83,7 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
     // The round's model is said beside the composer only when it is not the one the composer shows: a switch taken or
     // asked for, or a round started with another model (screen-polish §6.3). The results panel's run details always name it.
     const using = round?.model_switch?.now || round?.frozen?.model_id;
-    note.hidden = !parts.length || !(round?.model_switch?.now || round?.model_switch?.requested || (using && chosen() && chosen()!.model_id !== using));
+    note.hidden = !parts.length || !(round?.model_switch?.now || round?.model_switch?.requested || (using && chosen() && !inUse(round!, chosen()!)));
     note.textContent = parts.join(" · ");
     draw(parts);
     redraw();
@@ -173,8 +177,11 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
   };
   /** A running round can be sent to another model from its next call; the one it already uses or asked for is no switch. */
   const switchable = () => {
-    const model = chosen(), using = live?.model_switch?.now || live?.frozen?.model_id;
-    return live && model && model.model_id !== using && live.model_switch?.requested !== model.model_id ? model : null;
+    const model = chosen();
+    if (!live || !model || inUse(live, model)) return null;
+    const pending = live.model_switch;
+    if (pending?.requested === model.model_id && (!pending.requested_provider_id || pending.requested_provider_id === model.provider_id)) return null;
+    return model;
   };
   async function switchTo() {
     const model = switchable();

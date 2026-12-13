@@ -538,6 +538,25 @@ export function nodeFromUnknown(value: unknown) {
   try {
     return pagesSchema.nodeFromJSON(value ?? EMPTY_PAGES_BODY);
   } catch {
-    return pagesSchema.nodeFromJSON(EMPTY_PAGES_BODY);
+    // Unrecognized blocks stay in storage. The editor checks the original document separately before enabling writes.
+    const content = (value as { content?: unknown } | null)?.content;
+    if (!Array.isArray(content)) return pagesSchema.nodeFromJSON(EMPTY_PAGES_BODY);
+    const blocks = content.map(raw => {
+      try {
+        const block = pagesSchema.nodeFromJSON(raw);
+        block.check();
+        if (block.isBlock && pagesSchema.topNodeType.contentMatch.matchType(block.type)) return block;
+      } catch { /* Preserve readable text in the read-only projection. */ }
+      const text: string[] = [];
+      const visit = (part: unknown) => {
+        if (!part || typeof part !== "object") return;
+        const node = part as { text?: unknown; content?: unknown };
+        if (typeof node.text === "string") text.push(node.text);
+        if (Array.isArray(node.content)) node.content.forEach(visit);
+      };
+      visit(raw);
+      return pagesSchema.node("paragraph", null, pagesSchema.text("… " + text.join(" ")));
+    });
+    return blocks.length ? pagesSchema.node("doc", null, blocks) : pagesSchema.nodeFromJSON(EMPTY_PAGES_BODY);
   }
 }

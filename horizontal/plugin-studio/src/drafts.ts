@@ -144,6 +144,9 @@ export class StudioDrafts {
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
     const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
     const unbuilt = () => studioErrors.package_unbuilt("先成功构建一次：安装包要有 manifest.json 和 index.mjs", { build_uuid: draft.build_uuid });
+    // A successful build replaces the directory in one rename. Paths alone can't distinguish two generations.
+    const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
+    if (!generation?.isDirectory()) throw unbuilt();
     const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
     if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
     const changed = () => studioErrors.package_changed("打包时构建被换掉了，请再试一次", { build_uuid: draft.build_uuid });
@@ -164,6 +167,9 @@ export class StudioDrafts {
       const bytes = path === PLUGIN_PACKAGE_FILES.manifest ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : await read(path);
       files.push({ path, content_base64: bytes.toString("base64") });
     }
+    const current = lstatSync(build, { bigint: true, throwIfNoEntry: false });
+    if (!current?.isDirectory() || current.dev !== generation.dev || current.ino !== generation.ino
+      || current.birthtimeNs !== generation.birthtimeNs) throw changed();
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 

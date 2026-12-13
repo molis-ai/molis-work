@@ -926,9 +926,10 @@ test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复�
   await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: declaredCleanCap, origin: "explicit_grant", source: "approval_card" });
 
   const copied = await service.copyGrantsFrom(me(), fromUuid, toUuid, { capabilities: [declaredCap, declaredCleanCap, predCap] });
-  // Copies declaredCap (allow beside existing deny), declaredCleanCap (allow), and deniedCap (deny even though not in capabilities).
-  // Skips undeclaredCap (allow not in capabilities) and predCap (plugin:read-predecessor:* never transfers).
-  assert.equal(copied, 3);
+  // Copies declaredCleanCap (allow) and deniedCap (deny even though not in capabilities).
+  // Skips declaredCap (target already carries explicit deny — never stores a stray dormant allow beside deny, C-09),
+  // undeclaredCap (allow not in capabilities), and predCap (plugin:read-predecessor:* never transfers).
+  assert.equal(copied, 2);
 
   const heir: PermissionSubject = { kind: "plugin", pluginUuid: toUuid };
   assert.equal(service.check(ask(p1, heir, declaredCleanCap, "external_send")).verdict, "allow", "declared allow copied");
@@ -936,6 +937,9 @@ test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复�
   assert.deepEqual(service.check(ask(p1, heir, predCap, "read")), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.predecessor_not_held" }, "plugin:read-predecessor:* never copied and never falls through to scope_default (C-10)");
   assert.equal(service.check(ask(p1, heir, deniedCap, "external_send")).verdict, "deny", "source explicit deny still carried over");
   assert.equal(service.check(ask(p1, heir, declaredCap, "external_send")).verdict, "deny", "existing target deny is never lifted by copied allow");
+  const heirRows = (await service.listGrants(me(), { scopeKey: permissionScopeKey(p1), subjectKey: toKey }, { page_size: 20 })).items
+    .map(row => `${row.capability}:${row.effect}`);
+  assert.equal(heirRows.includes(`${declaredCap}:allow`), false, "no stray allow row stored alongside existing target deny (C-09)");
 });
 
 test("权限服务：check 不碰盘，库只在第一次用与文件被替换后读一次；每页条数不是正整数就拒", async (t) => {

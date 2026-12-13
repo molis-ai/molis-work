@@ -22,6 +22,7 @@ import type {
   PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { openHomeSqliteFile, OWNER_FILES_DIRECTORY, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { assertReadStatement } from "./plugin-database-client.js";
 import { ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files-paths.js";
@@ -102,13 +103,49 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
   const subjectKey = pluginSubjectKey(options.manifest.plugin_uuid);
   const requiredCapability = capability.readPredecessor(oldUuid);
 
-  const checkGrant = (): boolean => isExplicitGrant(permissions.check({
-    scope,
-    subject,
-    caller: { principal, project_id: options.partitionId },
-    capability: requiredCapability,
-    effect: "read",
-  }));
+  const isHomeScoped = options.manifest.runtime?.scope === "home";
+  const homeGrantState = (): "allow" | "deny" | "none" => {
+    if ("listGrantsSync" in permissions && typeof permissions.listGrantsSync === "function") {
+      const rows = (permissions as Pick<LocalPermissionService, "listGrantsSync">).listGrantsSync({
+        scopeKey: "home",
+        subjectKey,
+        capabilityPrefix: requiredCapability,
+      }).filter(row => row.capability === requiredCapability);
+      if (rows.some(row => row.effect === "deny")) return "deny";
+      if (rows.some(row => row.effect === "allow" && (row.origin === "action_as_grant" || row.origin === "explicit_grant"))) return "allow";
+      return "none";
+    }
+    const decision = permissions.check({
+      scope: { kind: "home" },
+      subject,
+      caller: { principal, project_id: options.partitionId },
+      capability: requiredCapability,
+      effect: "read",
+    });
+    if (isExplicitGrant(decision)) return "allow";
+    if (decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") return "deny";
+    return "none";
+  };
+
+  const checkGrant = (): boolean => {
+    const decision = permissions.check({
+      scope,
+      subject,
+      caller: { principal, project_id: options.partitionId },
+      capability: requiredCapability,
+      effect: "read",
+    });
+    if (isExplicitGrant(decision)) {
+      return !(options.partitionId !== null && isHomeScoped && homeGrantState() === "deny");
+    }
+    if (options.partitionId === null || !isHomeScoped) return false;
+    // Fail closed: only fall back to Home-scoped consent when the partition check passed every other floor (C-09, C-03, explicit deny, cross-space, etc.)
+    // and refused solely because no partition-scoped predecessor grant was held (`permissions.deny.predecessor_not_held`).
+    if (decision.verdict !== "deny" || decision.reasonKey !== "permissions.deny.predecessor_not_held") {
+      return false;
+    }
+    return homeGrantState() === "allow";
+  };
 
   if (!checkGrant()) return undefined;
 

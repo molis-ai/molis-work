@@ -120,8 +120,8 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
   const assertCurrent = () => {
     requireSynchronous(transport.assert_authority_current?.());
     const now = records.get(target.installation.install_id);
-    if (now && (now.plugin_id !== member || hasStoredPackage(now))) throw changed();
-    // A card drawn from the build's Manifest (taken out before it ever ran here) has no row behind it: until the member is shown again, the
+    if (now && now.plugin_id !== member) throw changed();
+    // A card drawn from an installed Manifest (taken out before it ever ran here) has no row behind it: until the member is shown again, the
     // card must still be current and no installation may have appeared since.
     if (target.installation.installation_generation === UNSTARTED_GENERATION) {
       if (card.isShownMember(member)) return;
@@ -129,7 +129,7 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
       card.assertCurrent();
       return;
     }
-    if (!now || now.plugin_id !== entry.plugin.plugin_id || hasStoredPackage(now)
+    if (!now || now.plugin_id !== entry.plugin.plugin_id
       || !sameInstalledRelease(target.installation, now)) throw changed();
     if (card.isShownMember(member)) return;
     card.assertCurrent();

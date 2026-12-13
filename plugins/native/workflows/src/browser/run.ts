@@ -1,4 +1,5 @@
 import { tint } from "./chain.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { arrive, calm, fill, ico, kindName, required, settle, when } from "./dom.js";
@@ -172,7 +173,12 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
     settle(slot.firstElementChild);
     return;
   }
-  const src = step.item.plugin + ":" + step.item.item_id;
+  const boundProvider = station?.content?.provider_id;
+  const surface = step.item.plugin_uuid
+    || stnMeta(page, step.item.plugin).plugin_uuid
+    || (boundProvider && isUuid(boundProvider) ? boundProvider : undefined)
+    || step.item.plugin;
+  const src = surface + ":" + step.item.item_id;
   if (slot.dataset.src === src) return;
   slot.dataset.src = src;
   slot.classList.remove("is-empty");
@@ -180,7 +186,7 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
   region.style.cssText = "width:100%;height:100%";
   slot.replaceChildren(region);
   slot.classList.add("is-loading", "is-cold");
-  const embedded = page.host.view.embed(region, { surface: step.item.plugin, itemId: step.item.item_id, title: step.item.title || label(page, step.plugin) });
+  const embedded = page.host.view.embed(region, { surface, itemId: step.item.item_id, title: step.item.title || label(page, step.plugin) });
   embedded.ready.then(() => {
     if (slot.dataset.src === src) slot.classList.remove("is-loading", "is-cold");
   }).catch((error) => {

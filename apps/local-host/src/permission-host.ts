@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -576,7 +576,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
   };
 }
 
-type ConsentManifest = Pick<PluginManifest, "plugin_uuid" | "permissions" | "local_access" | "supersedes">;
+type ConsentManifest = Pick<PluginManifest, "plugin_uuid" | "permissions" | "local_access" | "supersedes"> & Partial<Pick<PluginManifest, "runtime">>;
 
 const consentScope = (partitionId: string | null): PermissionScope => partitionId === null
   ? { kind: "home" } : { kind: "partition", partitionId };
@@ -601,7 +601,8 @@ function recordConfirmedConsent(service: LocalPermissionService, caller: Permiss
 /** The confirmed install sheet covers the whole manifest. Its machine-wide items are agreed for the Home at install. */
 export async function recordInstallConsent(service: LocalPermissionService, manifest: ConsentManifest,
   partitionId: string | null, caller: PermissionCaller): Promise<void> {
-  recordConfirmedConsent(service, caller, manifest, manifest.permissions.map(item => item.permission), consentScope(partitionId), { kind: "home" });
+  const scope: PermissionScope = manifest.runtime?.scope === "home" ? { kind: "home" } : consentScope(partitionId);
+  recordConfirmedConsent(service, caller, manifest, manifest.permissions.map(item => item.permission), scope, { kind: "home" });
 }
 
 const PREDECESSOR_CAPABILITY_PREFIX = "plugin:read-predecessor:";
@@ -653,48 +654,12 @@ export async function inheritPredecessorGrants(service: UnifiedPermissionService
   manifest: Pick<PluginManifest, "plugin_uuid" | "permissions"> & Partial<Pick<PluginManifest, "local_access" | "supersedes">>,
   caller: PermissionCaller): Promise<number> {
   if (!manifest.supersedes || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) return 0;
-  const declared = new Set(declaredPluginCapabilities(manifest));
-  const reader: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: [] };
-  const sourceRows = await listAllSubjectGrants(service, reader, pluginSubjectKey(manifest.supersedes));
-  if (sourceRows.length === 0) return 0;
-  const targetSubject = pluginSubjectKey(manifest.plugin_uuid);
-  const existingTarget = await listAllSubjectGrants(service, reader, targetSubject);
-  const targetDenies = new Set(existingTarget.filter(row => row.effect === "deny").map(row => `${permissionScopeKey(row.scope)}\0${row.capability}`));
-  const targetAllows = new Set(existingTarget.filter(row => row.effect === "allow").map(row => `${permissionScopeKey(row.scope)}\0${row.capability}`));
-  let copied = 0;
-  // Copy denies first so no copied allow can precede or lift a deny.
-  for (const row of sourceRows) {
-    if (row.capability.startsWith(PREDECESSOR_CAPABILITY_PREFIX)) continue;
-    const key = `${permissionScopeKey(row.scope)}\0${row.capability}`;
-    if (row.effect === "deny") {
-      if (targetDenies.has(key)) continue;
-      await service.recordGrant(caller, {
-        scope: row.scope, subjectKey: targetSubject, capability: row.capability,
-        origin: row.origin, effect: "deny",
-        ...(row.source ? { source: row.source } : {}),
-        ...(row.subjectLabel ? { subjectLabel: row.subjectLabel } : {}),
-        ...(row.coverage ? { coverage: row.coverage } : {}),
-      });
-      targetDenies.add(key);
-      copied += 1;
-    }
+  if (!service.copyGrantsFrom) {
+    throw new ActionError("actions.unavailable", "权限服务不支持原子继承前代授权");
   }
-  for (const row of sourceRows) {
-    if (row.effect !== "allow" || row.capability.startsWith(PREDECESSOR_CAPABILITY_PREFIX)) continue;
-    if (!declared.has(row.capability)) continue;
-    const key = `${permissionScopeKey(row.scope)}\0${row.capability}`;
-    if (targetDenies.has(key) || targetAllows.has(key)) continue;
-    await service.recordGrant(caller, {
-      scope: row.scope, subjectKey: targetSubject, capability: row.capability,
-      origin: row.origin, effect: "allow",
-      ...(row.source ? { source: row.source } : {}),
-      ...(row.subjectLabel ? { subjectLabel: row.subjectLabel } : {}),
-      ...(row.coverage ? { coverage: row.coverage } : {}),
-    });
-    targetAllows.add(key);
-    copied += 1;
-  }
-  return copied;
+  return service.copyGrantsFrom(caller, manifest.supersedes, manifest.plugin_uuid, {
+    capabilities: declaredPluginCapabilities(manifest),
+  });
 }
 
 /** Q3: an explicit enable agrees only in the caller's space, up to the current installation's confirmed permissions. */

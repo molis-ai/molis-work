@@ -5,7 +5,7 @@ import test from "node:test";
 import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
-import { builtinPluginDirectory, clientPluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { builtinPluginDirectory, clientPluginDirectory, pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-workbench.js";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -123,4 +123,29 @@ test("the switcher shows available updates and the market can retry a failed upd
   await turn();
   assert.equal(retry.hidden, true);
   assert.equal(picker.get("data-market-updates"), true);
+});
+
+test("P1-10 pluginMarketCards builds from runtime directory so external plugins remain visible alongside built-ins", () => {
+  const externalUuid = "d1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+  const directory = [
+    ...builtinPluginDirectory(),
+    {
+      plugin_id: externalUuid,
+      name: "External Board",
+      summary: "Custom project board from an outside author",
+      chosen: false,
+      ui: {
+        icon: "board",
+        views: [{ view_id: "board", slot: "stage" as const, title: "External Board", icon: "board" }],
+      },
+    },
+  ];
+  const cards = pluginMarketCards(directory);
+  const externalCard = cards.find(card => card.id === externalUuid);
+  assert.ok(externalCard, "external plugin from runtime directory must appear in pluginMarketCards");
+  assert.equal(externalCard.label, "External Board");
+  assert.equal(externalCard.copy, "Custom project board from an outside author");
+  assert.equal(externalCard.surface, externalUuid);
+  const html = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, directory);
+  assert.match(html, new RegExp(`data-market-plugin="${externalUuid}"`), "rendered market includes external plugin card");
 });

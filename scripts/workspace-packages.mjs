@@ -594,7 +594,8 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-runtime",
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-translation-check"
-    ]
+    ],
+    extraDependencies: { esbuild: "^0.28.2" }
   }),
   entry("tooling/translation-check", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "production",

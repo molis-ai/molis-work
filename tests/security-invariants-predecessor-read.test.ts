@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, permissionScopeKey, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -387,6 +387,16 @@ test("S-predecessor-read install preview shows predecessor info and opt-in grant
   assert.equal(s2Space.includes("service:connections:use:allow"), false);
   assert.ok(s2Space.includes("service:terminal:run:deny"), "existing target deny is never lifted by inherited allow (C-09)");
   assert.equal(s2Space.includes("service:terminal:run:allow"), false);
+  const terminalDecision = permissions.service.check({
+    scope: scopeA,
+    subject: permissionSubjectOf({ kind: "plugin", plugin_uuid: successor2 }),
+    caller: { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A },
+    capability: capability.service("terminal:run"),
+    effect: "exec",
+  });
+  assert.equal(terminalDecision.verdict, "deny", "atomic UPS.copyGrantsFrom keeps existing target deny authoritative (C-09)");
+  assert.equal(terminalDecision.reasonKey, "permissions.deny.explicit");
+  assert.equal(permissions.service.holdsService({ plugin_uuid: successor2, space: PROJECT_A, permission: "terminal:run", effect: "exec" }), false);
 
   // Non-human caller cannot invoke inheritPredecessorGrants (C-05).
   const pluginCaller: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A };
@@ -587,4 +597,89 @@ test("P1-08 C-11 pluginPredecessorFor enforces readDatabaseSpace match, cleans u
   const db2 = handleC.client.database()!;
   assert.equal(db1, db2, "repeated database() calls reuse the cached read-only handle");
   assert.deepEqual(db1.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "legit-note" });
+});
+
+test("P1-11 home-scoped supersedes plugin records consent in home scope, reads predecessor partition data, and stops immediately on home revoke, partition disable, or partition deny (C-09)", async t => {
+  const home = makeTempHome(t);
+  seedPredecessorPartition(home, PROJECT_A, PREDECESSOR_UUID, "home-note-a");
+  seedPredecessorPartition(home, PROJECT_B, PREDECESSOR_UUID, "home-note-b");
+  const active = new Map<string, Set<string>>([
+    [PROJECT_A, new Set([SUCCESSOR_UUID])],
+    [PROJECT_B, new Set([SUCCESSOR_UUID])],
+  ]);
+  const permissions = makePermissions(t, home, active);
+  const manifest = baseManifest({ supersedes: PREDECESSOR_UUID, runtime: { scope: "home" } });
+
+  // Before consent, services.predecessor is unavailable even though the home-scoped plugin is active in both partitions.
+  assert.equal(pluginPredecessorFor({
+    home, partitionId: PROJECT_A, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  }), undefined);
+
+  // Install consent for a home-scoped plugin records plugin:read-predecessor:<old> in home scope.
+  await recordInstallConsent(permissions.service, manifest, null, personCaller(null));
+  const homeGrants = (await permissions.service.listGrants(personCaller(null), { scopeKey: "home", subjectKey: pluginSubjectKey(SUCCESSOR_UUID) }, { page_size: 20 })).items;
+  assert.ok(homeGrants.some(row => row.capability === capability.readPredecessor(PREDECESSOR_UUID) && row.effect === "allow"),
+    "home-scoped install consent writes read-predecessor in home scope");
+
+  // Running inside partition PROJECT_A and PROJECT_B resolves the home-scoped consent and reads predecessor data.
+  const handleA = pluginPredecessorFor({
+    home, partitionId: PROJECT_A, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  });
+  const handleB = pluginPredecessorFor({
+    home, partitionId: PROJECT_B, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  });
+  assert.ok(handleA && handleB);
+  t.after(() => { handleA.dispose(); handleB.dispose(); });
+  const readerA = handleA.client.database()!;
+  const readerB = handleB.client.database()!;
+  assert.deepEqual(readerA.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "home-note-a" });
+  assert.deepEqual(readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "home-note-b" });
+  assert.equal(Buffer.from(handleA.client.files!.read("export.txt")!).toString("utf8"), "file:home-note-a");
+
+  // Explicit partition-level deny overrides home-scoped allow for that partition only (C-09).
+  await permissions.service.recordGrant(personCaller(PROJECT_A), {
+    scope: { kind: "partition", partitionId: PROJECT_A },
+    subjectKey: pluginSubjectKey(SUCCESSOR_UUID),
+    capability: capability.readPredecessor(PREDECESSOR_UUID),
+    origin: "explicit_grant",
+    effect: "deny",
+    source: "ui_toggle",
+  });
+  assert.throws(() => readerA.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  assert.deepEqual(readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "home-note-b" }, "partition A deny does not break partition B");
+
+  // Partition disablement immediately refuses reads in partition B and latches the held handle closed (C-09).
+  active.get(PROJECT_B)!.delete(SUCCESSOR_UUID);
+  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  active.get(PROJECT_B)!.add(SUCCESSOR_UUID);
+  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/, "revoked handle stays permanently closed even after re-enabling");
+
+  // Fail closed: any UPS refusal floor other than `permissions.deny.predecessor_not_held` refuses even when Home consent exists.
+  const otherFloorPermissions = {
+    ...permissions.service,
+    check: () => ({ verdict: "deny" as const, floorId: "C-03" as const, reasonKey: "permissions.deny.cross_space_not_allowed" as const }),
+    listGrantsSync: permissions.service.listGrantsSync,
+    onRevoked: permissions.service.onRevoked,
+  };
+  assert.equal(pluginPredecessorFor({
+    home, partitionId: PROJECT_B, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: otherFloorPermissions,
+  }), undefined, "non-predecessor_not_held UPS refusal never falls through to Home consent");
+
+  // Re-enabling allows a fresh activation handle, which is immediately invalidated when Home-scoped read-predecessor is revoked (C-09).
+  const handleB2 = pluginPredecessorFor({
+    home, partitionId: PROJECT_B, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  });
+  assert.ok(handleB2);
+  t.after(() => handleB2.dispose());
+  const readerB2 = handleB2.client.database()!;
+  assert.deepEqual(readerB2.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "home-note-b" });
+
+  await permissions.service.patchToggle(personCaller(null), {
+    scope: { kind: "home" },
+    subjectKey: pluginSubjectKey(SUCCESSOR_UUID),
+    capability: capability.readPredecessor(PREDECESSOR_UUID),
+    enabled: false,
+  });
+  assert.throws(() => readerB2.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  assert.throws(() => handleB2.client.files!.read("export.txt"), /已撤销|未获授权/);
 });

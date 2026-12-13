@@ -249,23 +249,24 @@ export function manifestFor(projectPluginId: ProjectPluginId): PluginManifest | 
  * The market's cards, drawn from the page's directory (W5-02 B1).
  */
 export function pluginMarketCards(directory: PluginDirectory = builtinPluginDirectory()): readonly PluginMarketCard[] {
-  const marked = new Map(directory.filter(entry => entry.chosen).map(entry => [entry.plugin_id, entry]));
-  return BUILTIN_PLUGIN_CATALOG.flatMap((entry) => {
-    const listed = marked.get(entry.manifest.plugin_uuid);
-    if (!listed?.summary) return [];
+  const builtinById = new Map(BUILTIN_PLUGIN_CATALOG.map(entry => [entry.manifest.plugin_uuid, entry.manifest]));
+  return directory.flatMap((listed) => {
+    if (!listed.summary) return [];
     // A plugin whose page lives only in settings (角色) is part of the settings, not something a project adds or
     // removes: it stays out of the market (decision 2026-10-01, specs/post-merge-review §9).
-    const nav = listed.ui.views.find((view) => view.slot === "navigator" || view.slot === "island");
+    const nav = listed.ui.views.find((view) => view.slot === "navigator" || view.slot === "island")
+      ?? (!listed.chosen ? listed.ui.views.find((view) => view.slot === "stage") : undefined);
     if (!nav) return [];
     const svgIcon = !nav.icon ? (nav.icon_svg_data_uri ?? (!listed.ui.icon ? listed.ui.icon_svg_data_uri : undefined)) : undefined;
+    const builtinManifest = builtinById.get(listed.plugin_id);
     return [{
-      id: entry.manifest.plugin_uuid,
+      id: listed.plugin_id,
       surface: listed.plugin_id,
-      label: nav.title,
+      label: nav.slot === "stage" ? listed.name : nav.title,
       glyph: nav.icon ?? listed.ui.icon ?? "package",
       ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
       copy: listed.summary,
-      sites: browserSiteDeclarations(entry.manifest),
+      sites: builtinManifest ? browserSiteDeclarations(builtinManifest) : [],
     }];
   });
 }

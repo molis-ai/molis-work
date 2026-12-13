@@ -149,10 +149,11 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       if (!host) throw cliErrors.host_required("dev 要在 Molis Work 本体的命令里跑：molis-work plugin dev …（仓库里是 node dist/cli/main.js plugin dev …）；molis-work-plugin 是不带 Host 的独立工具，不另建一套数据库");
       const state = read.options.get("state"), locale = read.options.get("locale");
       const file = join(first, PLUGIN_PACKAGE_FILES.manifest);
-      const manifest = await validatePluginManifestFile(file);
+      const advisories: ManifestAdvisory[] = [];
+      const manifest = await validatePluginManifestFile(file, notes => advisories.push(...notes));
       const localeNotes = await validatePluginLocaleFiles(file, manifest);
       const result = await host.runDevelopment({ directory: first, ...(state === undefined ? {} : { state_directory: state }), ...(locale === undefined ? {} : { locale }) });
-      say(output, "stdout", { ...result, ...(localeNotes.length ? { locale_notes: localeNotes } : {}) });
+      say(output, "stdout", { ...result, ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories) });
       return result.health.ok && result.poll.ok ? 0 : 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Plugin development run failed";

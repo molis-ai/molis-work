@@ -141,12 +141,47 @@ class HostAccountSessions implements AccountSessionManager {
     const saved = this.state.load();
     return saved.state === "EMPTY" || !saved.user ? null : structuredClone(saved.user);
   }
+  /**
+   * After an uncertain refresh burned the single-use refresh token (UAS-09), durable storage holds no tokens (`OFFLINE` or idle `REFRESHING`).
+   * While Auth stays unreachable, keep returning `OFFLINE_CACHED` with the cached person. Once Auth answers an unauthenticated read-only
+   * reachability probe (`getLoginCapabilities`), never replay the consumed token; transition cleanly to `EXPIRED` while preserving `localOwner()`
+   * (BLIND-10) so the UI reveals "Sign in again" and lets the person re-authenticate in place without signing out.
+   */
+  private async recoverOffline(user: UserView, control: AccountCallControl): Promise<AccountView> {
+    const epoch = this.state.epoch, guarded = this.guard(control, epoch);
+    const probe = createAccountService(this.config, { currentCredential: () => null, resolveSecret: async () => null, fetch: this.fetcher });
+    try {
+      await probe.invoke("getLoginCapabilities", { query: { clientId: this.config.clientId } }, guarded);
+    } catch {
+      checkAccountControl(control); this.state.assertOpen();
+      if (this.state.epoch !== epoch) {
+        if (this.state.load().state === "EXPIRED") return { state: "EXPIRED" };
+        throw accountErrors.conflict("Current account changed during the operation", { reason: "changed" });
+      }
+      return { state: "OFFLINE_CACHED", user };
+    }
+    checkAccountControl(control); this.state.assertOpen();
+    if (this.state.epoch !== epoch) {
+      if (this.state.load().state === "EXPIRED") return { state: "EXPIRED" };
+      throw accountErrors.conflict("Current account changed during the operation", { reason: "changed" });
+    }
+    this.state.invalidate();
+    this.state.write({ state: "EXPIRED", user });
+    return { state: "EXPIRED" };
+  }
   readSession(control: AccountCallControl): Promise<AccountView> {
     return this.track(async () => {
       checkAccountControl(control); const saved = this.state.load();
       if (this.ending || saved.state === "EMPTY") return { state: "ANONYMOUS" };
       if (saved.state === "EXPIRED") return { state: "EXPIRED" };
-      if (saved.state === "OFFLINE" || (saved.state === "REFRESHING" && !this.rotation)) return { state: "OFFLINE_CACHED", user: saved.user };
+      if (saved.state === "OFFLINE" || (saved.state === "REFRESHING" && !this.rotation)) {
+        if (saved.state === "REFRESHING"
+          && Math.min(Date.parse(saved.session.idleExpiresAt), Date.parse(saved.session.absoluteExpiresAt)) <= this.now()) {
+          this.expire(saved.user, saved.session);
+          return { state: "EXPIRED" };
+        }
+        return this.recoverOffline(saved.user, control);
+      }
       const epoch = this.state.epoch, guarded = this.guard(control, epoch);
       try { return await this.verified(guarded); }
       catch (error) {

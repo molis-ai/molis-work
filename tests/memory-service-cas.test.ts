@@ -831,6 +831,25 @@ for (const source of ["manual", "said", "unverified", "plugin", "auto"] as const
     } finally { await env.close(); }
   });
 
+// The SDK bounds the entire serialized evidence reference, including the personal scope's null project.
+function personalDocumentRef(serializedLength: number) {
+  const kind = "document", overhead = JSON.stringify({ kind, id: "", project_id: null }).length;
+  return { kind, id: "r".repeat(serializedLength - overhead) };
+}
+
+test("ordinary adoption refuses an oversized evidence reference without truncating it or changing the original", async t => {
+  const setup = await fixture(t), env = await setup.open();
+  try {
+    const text = "Prefer concise release notes", who = { ...caller("oversized-adopt"), person: false };
+    const original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "oversized-auto", text, origin: "Original observation",
+      meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
+    await assert.rejects(env.service.write(who, { scope: "personal", text, said: text, kind: "preference", rests_on: personalDocumentRef(201) },
+      { originals: [text] }), { code: "MEMORY_META_INVALID" });
+    assert.deepEqual(await env.raw.list("personal", "memory-owner"), [original]);
+    assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
+  } finally { await env.close(); }
+});
+
 for (const state of ["active", "disabled"] as const) for (const failure of ["sdk-response", "ledger"] as const)
   test(`ordinary adoption recovers ${failure} with bounded evidence and unchanged ${state}`, async t => {
     const setup = await fixture(t); let env = await setup.open();
@@ -842,22 +861,26 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
       if (state !== "active") original = await env.raw.disable({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
         expected_version: original.version, operation_id: "ordinary-original-state", reason: "Original state reason" });
       const who = { ...caller("ordinary-adopt"), person: false };
-      // Long object references exercise the existing bounded evidence serializer on both attempts.
-      const input = { scope: "personal" as const, text, said: text, kind: "preference" as const, rests_on: { kind: "document", id: "reference-".repeat(30) } };
+      const input = { scope: "personal" as const, text, said: text, kind: "preference" as const, rests_on: personalDocumentRef(200) };
+      const interruption = new Error(failure === "sdk-response" ? "ordinary adoption response lost" : "ordinary duplicate ledger interrupted");
       let responses = 0;
-      setup.afterUpdate(async () => { responses++; if (failure === "sdk-response") throw new Error("ordinary adoption response lost"); });
+      setup.afterUpdate(async () => { responses++; if (failure === "sdk-response") throw interruption; });
       const setMarker = env.ledger.setMarker.bind(env.ledger);
       const fail = failure === "ledger" ? t.mock.method(env.ledger, "setMarker", (...args: Parameters<typeof env.ledger.setMarker>) => {
-        if (args[1].endsWith(":duplicate") && (args[2] as { phase?: string }).phase === "committed") throw new Error("ordinary duplicate ledger interrupted");
+        if (args[1].endsWith(":duplicate") && (args[2] as { phase?: string }).phase === "committed") throw interruption;
         return setMarker(...args);
       }) : undefined;
-      await assert.rejects(env.service.write(who, input, { originals: [text] }), { message: failure === "sdk-response" ? "ordinary adoption response lost" : "ordinary duplicate ledger interrupted" });
+      await assert.rejects(env.service.write(who, input, { originals: [text] }), (error: unknown) => error === interruption);
       fail?.mock.restore(); setup.afterUpdate(async () => { responses++; });
       const applied = (await env.raw.list("personal", "memory-owner"))[0]!;
       assert.equal(applied.version, original.version + 1); assert.equal(applied.meta.source, "said");
       assert.equal(applied.meta.evidence!.length, 6);
       assert.deepEqual(applied.meta.evidence!.slice(0, 4), oldEvidence.slice(2));
       assert.deepEqual(applied.meta.evidence!.slice(-2).map(item => item.kind), ["said", "object"]);
+      assert.equal(applied.meta.evidence!.at(-2)!.text, text);
+      const ref = applied.meta.evidence!.at(-1)!.ref!;
+      assert.equal(ref.length, 200);
+      assert.deepEqual(JSON.parse(ref), { ...input.rests_on, project_id: null });
       assert.deepEqual(applied.disabled, original.disabled);
       const key = "memory-operation:ordinary-adopt:duplicate", mark = env.ledger.marker(who.actor_id, key)!;
       assert.equal((mark.body as { evidence_count: number }).evidence_count, 2);

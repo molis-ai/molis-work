@@ -5,12 +5,12 @@ import {
   fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type InferActionInput, type SearchEntry, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
+import { isDirectShelfHuman } from "./direct-human.js";
 
 const ACTION_TEXT = {
   "search-entries": ["shelf.action.search-entries.title", "shelf.action.search-entries.description"],
@@ -54,13 +54,6 @@ export const shelfDocumentsReadAction = withActionText(createActionDefinition<In
   title: "读取置物架文档正文", description: "从置物架中的 PDF、Office 等文档副本提取正文，支持分页。",
   input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
 }), "documents-read");
-
-function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user"
-    && isDirectHuman(caller)
-    && !("parent_action" in caller && caller.parent_action)
-    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
-}
 
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
 type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal };

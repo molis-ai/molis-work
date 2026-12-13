@@ -225,31 +225,31 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
         .run(record.candidate_id, record.actor_id, record.state, JSON.stringify(record));
     }),
     dropCandidate: candidateId => { db.prepare("DELETE FROM memory_candidates WHERE candidate_id=?").run(candidateId); },
-    changes: (actorId, filter) => {
-      const query = typeof filter === "number" ? { limit: filter } : filter ?? {};
-      if (query.scopes !== undefined && query.scopes.length === 0) return [];
+    changes(actorId, limit, filter) {
+      if (limit === 0 || filter?.scopes.length === 0) return [];
       const where = ["actor_id=?"];
-      const values: Array<string | number> = [actorId];
-      if (query.scopes) {
-        if (query.scopes.length <= 256) {
-          where.push(`(json_extract(body, '$.scope'), json_extract(body, '$.owner')) IN (VALUES ${query.scopes.map(() => "(?,?)").join(",")})`);
-          for (const item of query.scopes) values.push(item.scope, item.owner);
-        } else {
-          where.push("EXISTS (SELECT 1 FROM json_each(?) AS allowed WHERE json_extract(allowed.value, '$[0]')=json_extract(memory_changes.body, '$.scope') AND json_extract(allowed.value, '$[1]')=json_extract(memory_changes.body, '$.owner'))");
-          values.push(JSON.stringify(query.scopes.map(item => [item.scope, item.owner])));
-        }
-      }
-      if (query.work_id !== undefined) {
+      const values = [actorId];
+      if (filter?.work_id !== undefined) {
         where.push("json_extract(body, '$.work.work_id')=?");
-        values.push(query.work_id);
+        values.push(filter.work_id);
       }
-      values.push(query.limit ?? -1);
-      const rows = db.prepare(`SELECT body FROM memory_changes WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC LIMIT ?`).all(...values);
+      if (filter) {
+        // A single bound array keeps each authorized scope and owner paired, regardless of the number of characters.
+        where.push(`(json_extract(body, '$.scope'), json_extract(body, '$.owner')) IN
+          (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`);
+        values.push(JSON.stringify(filter.scopes.map(({ scope, owner }) => [scope, owner])));
+      }
+      const select = db.prepare(`SELECT body FROM memory_changes WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC`);
+      // Stop the cursor after the requested number of visible records. Forgetting uses -1 for all records.
+      const result: MemoryChangeRecord[] = [];
       let facts: MemoryForgettingFacts | undefined;
-      return rows.map(row => {
-        const record = JSON.parse(String(row.body)) as MemoryChangeRecord;
-        return visibleChange(record, record.memory_id ? (facts ??= ledger.forgetting.read()) : undefined);
-      });
+      for (const row of select.iterate(...values)) {
+        const change = JSON.parse(String(row.body)) as MemoryChangeRecord;
+        if (filter?.include && !filter.include(change)) continue;
+        result.push(visibleChange(change, change.memory_id ? (facts ??= ledger.forgetting.read()) : undefined));
+        if (result.length === limit) break;
+      }
+      return result;
     },
     changesOf: memoryId => {
       const rows = db.prepare("SELECT body FROM memory_changes WHERE memory_id=? ORDER BY at DESC, rowid DESC").all(memoryId);

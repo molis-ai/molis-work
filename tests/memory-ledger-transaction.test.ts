@@ -220,7 +220,7 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
   assert.deepEqual(ledger.uses({ receipt_id: original.receipt_id }), [strong], "an independent retry obtains current rows and may safely advance evidence");
 });
 
-test("M25: ledger.changes pushes down actor_id, authorized scopes, work_id and limit in SQL past >900 newer rows while scrubbing forgotten memories", t => {
+test("M25: ledger.changes filters by actor, authorized scopes and work before limiting visible results past >900 newer rows while scrubbing forgotten memories", t => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-changes-sql-"));
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
@@ -283,7 +283,7 @@ test("M25: ledger.changes pushes down actor_id, authorized scopes, work_id and l
     { scope: "project", owner: "project-a" },
     { scope: "character", owner: "char-a" },
   ];
-  const found = ledger.changes("actor-main", { scopes: authorizedScopes, work_id: "work-target", limit: 50 });
+  const found = ledger.changes("actor-main", 50, { scopes: authorizedScopes, work_id: "work-target" });
   assert.deepEqual(
     found.map(row => row.change_id),
     ["target-pending-forget", "target-forgotten", "target-char-a", "target-project-a", "target-personal"],
@@ -298,12 +298,12 @@ test("M25: ledger.changes pushes down actor_id, authorized scopes, work_id and l
   }
   assert.equal(found.find(row => row.change_id === "target-project-a")?.text, "Body for target-project-a");
 
-  // Empty scope list never leaks rows, and large scope sets (>256) work via json_each without hitting SQLite bind caps.
-  assert.deepEqual(ledger.changes("actor-main", { scopes: [], work_id: "work-target", limit: 50 }), []);
+  // Empty scope list never leaks rows, and large scope sets work via json_each without hitting SQLite bind caps.
+  assert.deepEqual(ledger.changes("actor-main", 50, { scopes: [], work_id: "work-target" }), []);
   const manyScopes: Array<{ scope: MemoryScope; owner: string }> = [
     ...Array.from({ length: 270 }, (_, index) => ({ scope: "character" as const, owner: `char-extra-${index}` })),
     { scope: "project", owner: "project-a" },
   ];
-  const manyFound = ledger.changes("actor-main", { scopes: manyScopes, work_id: "work-target", limit: 2 });
+  const manyFound = ledger.changes("actor-main", 2, { scopes: manyScopes, work_id: "work-target" });
   assert.deepEqual(manyFound.map(row => row.change_id), ["target-pending-forget", "target-forgotten"]);
 });

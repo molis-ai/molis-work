@@ -1,4 +1,4 @@
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_FORMATS, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 
 export const ASSISTANT_MATERIAL_TITLE = String.raw`(material) => {
   const notes = [];
@@ -30,20 +30,21 @@ export const ASSISTANT_MATERIAL_TITLE = String.raw`(material) => {
  */
 export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api }) => {
   const materialTitle = ${ASSISTANT_MATERIAL_TITLE};
-  const held = new Map(), limits = ${JSON.stringify(CONVERSATION_ATTACHMENT_LIMITS)};
-  // A file the system names no type for (common for a dragged or synced file) is known by its name, as the Host knows it by its bytes.
-  const NAMED_TYPES = { __proto__: null, png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf" };
-  const typeOf = (file) => file.type || NAMED_TYPES[(/\.([a-z0-9]+)$/i.exec(file.name || "") || [])[1]?.toLowerCase()] || "";
+  const held = new Map(), limits = ${JSON.stringify(CONVERSATION_ATTACHMENT_LIMITS)}, formats = ${JSON.stringify(CONVERSATION_ATTACHMENT_FORMATS)};
+  // A file the system names no type for (common for a dragged or synced file) is known by its name from the shared material catalog.
+  const extOf = (file) => (/\.([a-z0-9]+)$/i.exec(file.name || "") || [])[1]?.toLowerCase() || "";
+  const typeOf = (file) => {
+    if (file.type) return file.type;
+    const ext = extOf(file);
+    return ext && Object.hasOwn(formats.mime_by_extension, ext) ? formats.mime_by_extension[ext] : "";
+  };
   const readBase64 = (file) => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
-  const isImage = (file) => /^image\//.test(typeOf(file)) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i.test(file.name);
-  const isDocument = (file) => typeOf(file) === "application/pdf"
-    || typeOf(file) === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    || typeOf(file) === "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    || /\.(pdf|docx|xlsx|pptx)$/i.test(file.name);
-  // Legacy / non-OOXML office files are not read yet: a legacy sheet keeps its table as CSV, legacy slides and documents keep their words as PDF or plain text.
-  const isSheet = (file) => /\.(xls|xlsm|ods|numbers)$/i.test(file.name);
-  const isOffice = (file) => /\.(ppt|odp|key|docm?|odt|rtf|pages)$/i.test(file.name);
-  const isText = (file) => /^text\//.test(file.type) || /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sql|sh|log|ini|toml)$/i.test(file.name);
+  const isImage = (file) => /^image\//.test(typeOf(file)) || formats.image_extensions.includes(extOf(file));
+  const isDocument = (file) => formats.document_mimes.includes(typeOf(file)) || formats.document_extensions.includes(extOf(file));
+  // Non-OOXML office files without a direct reader guide export: a spreadsheet keeps its table as CSV, slides and documents keep their words as PDF or plain text.
+  const isSheet = (file) => formats.unparsed_sheet_extensions.includes(extOf(file));
+  const isOffice = (file) => formats.unparsed_office_extensions.includes(extOf(file));
+  const isText = (file) => /^text\//.test(file.type) || formats.text_extensions.includes(extOf(file));
   const refused = (file) => {
     if (isImage(file)) return "";
     if (isDocument(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
@@ -52,7 +53,8 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     if (isText(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
     return readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
   };
-  const shown = (file) => /^image\/(png|jpeg|gif|webp)$/.test(typeOf(file)) && file.size <= limits.image_bytes;
+  const isShownImageMime = (mime) => formats.shown_image_mimes.includes(mime);
+  const shown = (file) => isShownImageMime(typeOf(file)) && file.size <= limits.image_bytes;
   // A canvas encodes what it can: a browser without WebP output hands back PNG, so JPEG is asked for then.
   const encode = async (canvas, type) => {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.86));
@@ -111,14 +113,14 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     } catch { throw new Error(readText("workbench.assistant-attachments.can-t-read-file")); }
   };
   return {
-    accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,.xlsx,.pptx,text/*,image/png,image/jpeg,image/gif,image/webp,.heic,.heif,image/heic,image/heif",
+    accept: formats.accept,
     /** Read one supported file onto the strip. */
     async upload(file) {
       let one = named(file);
       const why = refused(one);
       if (why) return { state: "failed", reason: why };
       if (isImage(one) && !shown(one)) {
-        const known = /^image\/(png|jpeg|gif|webp)$/.test(typeOf(one)), smaller = await shrink(one);
+        const known = isShownImageMime(typeOf(one)), smaller = await shrink(one);
         if (!smaller) return { state: "failed", reason: readText(known ? "workbench.assistant-attachments.image-still-over-5-mb" : "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can") };
         one = smaller;
       }

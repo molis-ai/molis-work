@@ -42,6 +42,8 @@ export interface MolisWorkWebView {
    * and installed at run time alike (W5-06 余项 2). Absent means a page drawn with no Runtime, which reads the built-in catalog's.
    */
   plugin_directory?: PluginDirectory;
+  /** The settings forms offered by active plugins in this project, alongside custom settings views. */
+  dynamic_plugin_settings?: readonly import("./settings-view.js").DynamicPluginSettingsNavItem[];
   project: WebProjectNavigation | null;
   projects: WebProjectNavigation[];
   /** Empty only for in-process test fixtures; normal Web URLs are project-scoped. */

@@ -113,7 +113,11 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       const id = await this.#runtime.sessions.inputIdByKey?.(sessionId, key);
       return id ? this.inputs.read!({ session_id: sessionId, input_id: id }) : undefined;
     },
-    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isTerminalAgentPhase(record.view.phase), control: record.control, turns: record.view.turns }; }, () => this.#runtime.queue, runId => this.#store.publish(runId)),
+    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isTerminalAgentPhase(record.view.phase), control: record.control, turns: record.view.turns }; }, () => this.#runtime.queue, runId => this.#store.publish(runId),
+      (session, identity, facts, check) => {
+        if (!this.#runtime.sessions.stageSupplement) throw agentErrors.capability_unavailable("当前运行时不能保留这条补充的来源");
+        return this.#runtime.sessions.stageSupplement(session, identity, facts, check);
+      }),
     read: (ref: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputRef) => readSupplementaryInput(ref, {
       locate: async input => this.#runtime.sessions.locateInput?.(input.session_id, input.input_id),
       latest: async id => this.#store.sessions.get(id)?.runs.at(-1) ?? (await this.#runtime.sessions.readStatus?.(id))?.latest?.ref,

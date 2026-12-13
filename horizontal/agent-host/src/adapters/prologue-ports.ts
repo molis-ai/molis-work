@@ -98,6 +98,7 @@ export interface PrologueStartInput {
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   selectPrompt?: import("../model-dispatch.js").SelectPrompt;
+  selectMaterial?: import("../model-dispatch.js").SelectMaterial;
   onModelDispatch?(sidePrompt?: string): void;
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];
@@ -217,6 +218,7 @@ export interface PrologueRuntimePort {
   sessions: {
     lifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
     create(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<{ ref: { id: string } }>;
+    stageSupplement?(sessionId: string, identity: string, facts: import("../supplement-context.js").SupplementContext, check?: () => void): Promise<void>;
     originalInput?(sessionId: string, input: Pick<AgentStartRequest, "original_input" | "continued_from">): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput | undefined>;
     readOriginalInput?: AgentRuntimeAdapter["readOriginalInput"];
     inputIdByKey?(sessionId: string, key: string): Promise<string | undefined>;

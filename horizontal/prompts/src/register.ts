@@ -76,7 +76,7 @@ export interface PreparedPrompt extends ResolvedPrompt {
   /** Record a fixed clause used by an adapter without appending a second copy to system. */
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
-  withInternal(prompt: OwnedPrompt): string;
+  withInternal(prompt: OwnedPrompt, params?: PromptRequest["params"]): string;
   recordUse(call_id?: string): void;
 }
 
@@ -237,14 +237,15 @@ export class PromptRegister {
     const uses = new Map(parts.map(({ text }) => [text.use.key, text.use]));
     if (uses.size !== parts.length) throw promptErrors.invalid("A prompt cannot appear twice in one call");
     const selected = new Set(uses.keys());
-    const selectInternal = (prompt: OwnedPrompt) => {
+    const selectInternal = (prompt: OwnedPrompt, params?: PromptRequest["params"]) => {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
+      const text = params ? fillPrompt(body, params) : body;
       if (!selected.has(use.key)) {
         uses.set(use.key, use);
         selected.add(use.key);
       }
-      return { key: use.key, body };
+      return { key: use.key, body: text };
     };
     for (const prompt of request.accompanying ?? []) selectInternal(prompt);
     const instructions = parts.map(({ prompt, text }) => ({
@@ -260,8 +261,8 @@ export class PromptRegister {
     const additional = new Map<string, string>();
     const instructionParts = () => [...instructions, ...[...additional.values(), ...tail].map(body => ({ body }))];
     const systemText = () => composePrompt("", ...instructionParts().map(part => part.body));
-    const withInternal = (prompt: OwnedPrompt) => {
-      const { body, key } = selectInternal(prompt);
+    const withInternal = (prompt: OwnedPrompt, params: PromptRequest["params"] = {}) => {
+      const { body, key } = selectInternal(prompt, params);
       if (!parts.some(part => part.text.use.key === key)) additional.set(key, body);
       return systemText();
     };

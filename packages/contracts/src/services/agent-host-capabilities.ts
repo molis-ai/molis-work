@@ -1,3 +1,4 @@
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
@@ -227,13 +228,13 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, browser: { const: false },
   history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
-  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, role_id: entryId,
+  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
-    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId } },
+    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId } },
     { type: "object", required: ["material_id", "title", "text", "source_version_uuid"],
-      properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
+      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },

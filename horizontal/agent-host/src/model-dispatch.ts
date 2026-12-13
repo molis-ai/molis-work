@@ -1,3 +1,4 @@
+import type { SupplementClause } from "./supplement-context.js";
 import { randomUUID } from "node:crypto";
 import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptResolver } from "./index.js";
@@ -9,10 +10,19 @@ import type { AgentFrozenSubagentRole } from "@molis-ai/molis-work-contracts/ser
 /** Each handout or continuation owns one send, even when several runs share the same frozen role. */
 export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRole) => ReturnType<typeof promptDispatch>;
 
+/** Offsets address the frozen text itself (not its display title or the reader's header). */
+export type SelectMaterial = (id: string, start?: number, end?: number) => void;
+interface MaterialDispatch {
+  /** Adapters that submit their inputs as given use the Host's inline selection. */
+  inline(): void;
+  /** An adapter that plans its own delivery selects only the blocks and ranges it actually delivers. */
+  select: SelectMaterial;
+}
+
 type Fence = () => void;
 type Sent = (sidePrompt?: string) => void;
 type Check = () => void | Fence | Promise<void | Fence>;
-export type SelectPrompt = (prompt: OwnedPrompt, sidePrompt?: string) => void;
+export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string) => void;
 
 /** Resolve fixed clauses at composition and account only for the calls that cross the dispatch fence.
  * Each logical send owns a set, including clauses selected after a tool result. A retry reuses the set. */
@@ -30,10 +40,15 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
     const call = scope(side);
     if (!call.used.has(use.key)) { call.used.set(use.key, use); call.dirty = true; }
   }
-  function select(prompt: OwnedPrompt, side?: string) {
+  function select(prompt: OwnedPrompt | SupplementClause, side?: string) {
     if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("缺少已登记的内部提示词");
-    if (scope(side).used.has(promptKey(prompt.owner_id, prompt.prompt_id))) return;
-    add(resolver.inForce(prompt.owner_id, prompt.prompt_id, prompt).use, side);
+    const { owner_id, prompt_id } = prompt;
+    if ("body" in prompt && scope(side).used.has(promptKey(owner_id, prompt_id))) return;
+    const { use } = resolver.inForce(owner_id, prompt_id, "body" in prompt ? prompt : undefined);
+    if (!("body" in prompt) && (use.hash !== prompt.hash || use.user_revision !== null)) {
+      throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");
+    }
+    add(use, side);
   }
   function sent(side?: string) {
     const call = calls.get(side);
@@ -45,7 +60,17 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
       call.used.set(key, null);
     }
   }
-  return { add, select, sent };
+  const materials = new Map<string, Array<{ start: number; end: number; use: PromptUse }>>();
+  function tagMaterial(id: string, start: number, end: number, use: PromptUse) {
+    const spans = materials.get(id) ?? [];
+    spans.push({ start, end, use });
+    materials.set(id, spans);
+  }
+  const selectMaterial: SelectMaterial = (id, start = 0, end = Infinity) => {
+    if (end <= start) return;
+    for (const span of materials.get(id) ?? []) if (start < span.end && end > span.start) add(span.use);
+  };
+  return { add, select, sent, tagMaterial, selectMaterial };
 }
 
 const parts = Symbol("model dispatch");
@@ -54,16 +79,17 @@ const parts = Symbol("model dispatch");
  * A model port calls beforeDispatch at send. A port with further checks (the Host, then Prologue) takes the same
  * check and notification apart: it can recheck during setup and after the answer without reporting a send.
  */
-export function modelDispatch(check: () => Promise<Fence>, sent: Sent, select?: SelectPrompt): () => Promise<Fence>;
-export function modelDispatch(check: () => void | Promise<void>, sent: Sent, select?: SelectPrompt): () => Promise<void>;
-export function modelDispatch(check: Check, sent: Sent, select?: SelectPrompt): Check {
+export function modelDispatch(check: () => Promise<Fence>, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch): () => Promise<Fence>;
+export function modelDispatch(check: () => void | Promise<void>, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch): () => Promise<void>;
+export function modelDispatch(check: Check, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch): Check {
+  const submitted = () => { materials?.inline(); sent(); };
   return Object.assign(async () => {
     const fence = await check();
-    if (typeof fence === "function") return () => { requireSynchronous(fence()); sent(); };
-    sent();
-  }, { [parts]: { check, sent, select } });
+    if (typeof fence === "function") return () => { requireSynchronous(fence()); submitted(); };
+    submitted();
+  }, { [parts]: { check, sent, select, selectMaterial: materials?.select } });
 }
 
-export function dispatchParts<T extends Check>(beforeDispatch: (T & { [parts]?: { check: T; sent: Sent; select?: SelectPrompt } }) | undefined) {
-  return beforeDispatch?.[parts] ?? { check: beforeDispatch, sent: undefined, select: undefined };
+export function dispatchParts<T extends Check>(beforeDispatch: (T & { [parts]?: { check: T; sent: Sent; select?: SelectPrompt; selectMaterial?: SelectMaterial } }) | undefined) {
+  return beforeDispatch?.[parts] ?? { check: beforeDispatch, sent: undefined, select: undefined, selectMaterial: undefined };
 }

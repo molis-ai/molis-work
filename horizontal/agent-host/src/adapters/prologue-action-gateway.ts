@@ -67,9 +67,12 @@ const describe = (view: ActionView, direct = false) => {
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
   if (!view.availability.available) return { ...identity, available: false, reason: view.availability.reason };
   const effect = view.action.effect;
+  const scenario = view.action.agent_scenario;
   return { ...identity,
     effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
-    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { instructions: view.action.agent_scenario.instructions } } : {}), input_schema: actionSchemaForModel(view.action.input_schema) };
+    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description,
+    ...(scenario ? { scenario: { title: scenario.title, instructions: scenario.instructions } } : {}),
+    input_schema: actionSchemaForModel(view.action.input_schema) };
 };
 
 /** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
@@ -230,9 +233,9 @@ async function invokeGatewayAction(client: AgentActionClient, args: CapabilityAr
   try {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
-    const result = await execution.invoke(client, view, input, review);
+    const { value: result, assertReadCurrent } = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
-    return results ? results.encode(result, client, view, input, execution.callId) : JSON.stringify(result) ?? "null";
+    return results ? results.encode(result, client, view, input, { callId: execution.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
   } catch (error) {
     throw await inputRefusal(error, view.action.input_schema, fitsContract(client, view, args));
   }
@@ -347,7 +350,7 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   return {
     ...client,
     ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
-    invoke: (reference, input, signal, origin, control) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), signal, origin, control),
+    invoke: (reference, input, ...args) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), ...args),
   };
 }
 

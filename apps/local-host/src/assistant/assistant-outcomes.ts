@@ -1,11 +1,11 @@
 import type { ReviewDecision } from "./assistant-action-schema.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { hostSupplement, INPUT_REJECTION, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
 import { isTerminalAgentPhase, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -131,7 +131,8 @@ export class AssistantOutcomes {
       const latest = await this.link.latestRun(host, work).catch(() => null);
       if (latest && latest.ref.run_id === review.run.run_id && !isTerminalAgentPhase(latest.phase)) {
         const event = { source: "review-rejected", review_id: review.review_id, reason: input.note };
-        await host.adapter(RUNTIME).inputs?.send(latest.ref, { source: "host", text: fencedMaterials(event, "EVENT_" + randomUUID()) }).catch(() => undefined);
+        const text = INPUT_REJECTION.body + "\n" + fencedMaterials(event, "EVENT_" + randomUUID());
+        await host.adapter(RUNTIME).inputs?.send(latest.ref, hostSupplement({ text }, [INPUT_REJECTION, MATERIALS_NOTICE])).catch(() => undefined);
       }
     }
     return this.link.read(workId);

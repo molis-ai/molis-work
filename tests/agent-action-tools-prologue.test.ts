@@ -494,7 +494,8 @@ test("SKL-11: a real SDK run and its reopened session keep both skill identities
   let invocations = 0;
   const handle = await host.start("prologue", { ...owner, directory, session, task: "Compare these methods", role_id: "reader", action_tools: [tool] }, {
     authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
-    actions: async () => ({ discover: async () => [view], invoke: async (ref, args) => {
+    actions: async () => ({ discover: async () => [view], invoke: async (ref, args, _signal, _selection, _review, holdRead) => {
+      holdRead!(() => assert.equal(invocations, 1));
       assert.equal(ref.capability_id, tool.capability_id);
       assert.deepEqual(args, { refs });
       invocations++;

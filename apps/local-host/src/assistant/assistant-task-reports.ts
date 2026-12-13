@@ -299,7 +299,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartA
       ...(all.reader ? { reader: all.reader } : {}),
       direct: () => false,
       check: async (action, input) => { await readable(action); await all.check?.(action, input); },
-      invoke: async (action, input, signal, memorySelection) => { await readable(action); return all.invoke(action, input, signal, memorySelection); },
+      invoke: async (action, ...args) => { await readable(action); return all.invoke(action, ...args); },
       ...(all.budgetSkills ? { budgetSkills: all.budgetSkills.bind(all) } : {}),
     };
     return client;

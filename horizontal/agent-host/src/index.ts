@@ -1,5 +1,4 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { promptDispatch } from "./model-dispatch.js";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
 import { DUTIES, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
 import { randomUUID } from "node:crypto";
@@ -8,7 +7,7 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { REPLY_LANGUAGE, promptKey } from "@molis-ai/molis-work-service-prompts";
-import { modelDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
+import { modelDispatch, promptDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
@@ -65,7 +64,8 @@ export { takeImagesIn } from "./adapters/prologue-run-start.js";
 export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
 export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
-export { ROLE_POINTER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
+export { hostSupplement } from "./supplement-context.js";
+export { INPUT_REJECTION, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
 export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
@@ -297,7 +297,7 @@ export interface AgentStartAuthority {
  * model reads them in parts; the parts joined are the text exactly.
  */
 function instructionMaterials(material: AgentTextMaterial, body: string): AgentTextMaterial[] {
-  const text = [body.trim(), material.text].filter(part => part.length > 0).join("\n\n");
+  const text = [body, material.text].filter(part => part.length > 0).join("\n\n");
   const room = (labelled: AgentTextMaterial) => AGENT_TEXT_MATERIAL_CHARS - agentTextMaterialContent({ ...labelled, text: "" }).length;
   if (text.length <= room(material)) return [{ ...material, text }];
   // The header grows with the part count; the last part's label is the longest, so every part fits once it does.
@@ -500,10 +500,15 @@ export class AgentHost implements AgentHostApi {
       const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
       if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
       const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id, declared);
-      uses.set(resolved.use.key, resolved.use);
-      roundPrompts.add(resolved.use.key);
-      if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
-      return instructionMaterials(rest, resolved.body);
+      const parts = rest.read_by_range ? [{ ...rest, text: resolved.body + "\n\n" + rest.text }] : instructionMaterials(rest, resolved.body);
+      // A range read of just the source or title does not send the registered instruction.
+      let remaining = resolved.body.length;
+      for (const part of parts) {
+        if (remaining <= 0) break;
+        dispatch.tagMaterial(part.material_id, 0, Math.min(remaining, part.text.length), resolved.use);
+        remaining -= part.text.length;
+      }
+      return parts;
     });
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
       const layer = prompt.layer ? { layer: prompt.layer } : {};
@@ -636,7 +641,10 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
+      select: dispatch.selectMaterial,
+      inline() { for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id); },
+    }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

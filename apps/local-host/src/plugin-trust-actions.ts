@@ -18,9 +18,9 @@ import { SkillImportService, localSkillScan, type SkillImportPorts } from "./ski
 import { SkillAuthoringService, draftSkill } from "./skill-authoring.js";
 import { hostAssetEditPermission } from "./board-permission.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { materialPrompt } from "./agent-definitions/instructions.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
-import { hostTextForCommit, textModelAvailability, type HostCompleteText } from "./host-complete-text.js";
+import { skillModel } from "./agent-definitions/skill-workshop.js";
+import { textModelAvailability, type HostCompleteText } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
 import type { SkillAuthoring } from "./plugin-install-actions.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
@@ -62,7 +62,7 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
  */
 export function skillAuthoringFor(home: string, source: ProjectPluginHost, install: PluginInstallService,
   completion?: HostCompleteText | null, permissions?: UnifiedPermissionService): SkillAuthoring {
-  const model = () => hostTextForCommit(home, completion);
+  const model = () => skillModel(home, completion);
   return {
     service: new SkillAuthoringService({ ...skillPackagePorts(home, source, install),
       // The personal pack is the Home's one installation, a member of every partition (user decision 2026-11-28): it comes off at the
@@ -76,7 +76,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
     draft: async (intent, caller) => {
       const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
       return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
-        (prompt, data) => materialPrompt(home, prompt, data, "system.skills"), appliesTo => skillAudienceActive(appliesTo, scenes));
+        appliesTo => skillAudienceActive(appliesTo, scenes));
     },
     draftAvailability: () => textModelAvailability(model, "起草技能"),
   };

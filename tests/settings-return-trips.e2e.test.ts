@@ -550,3 +550,26 @@ test("desktop runtime switches only use the standalone update document and retai
   assert.deepEqual(await settings(), [true, false]);
   assert.equal(await browser.evaluate("sessionStorage.getItem('wrongRuntimePage')"), null);
 });
+
+test("Schedule’s model hint opens settings and returns to the same draft", { timeout: 90_000 }, async t => {
+  const at = await open(t, "single");
+  if (!at) return;
+  const { browser, source } = at;
+  const draft = "Daily status · unsaved 4051";
+  const field = "[data-schedule-create-form] input[name=title]";
+  const link = "[data-schedule-hint=model] a";
+  await source.waitFor("document.querySelector('[data-schedule-new]')?.getClientRects().length > 0", 20_000);
+  await source.click("[data-schedule-new]");
+  await source.waitFor(`document.querySelector('${link}')?.getClientRects().length > 0`);
+  await source.evaluate(`(() => {
+    const title = document.querySelector('${field}');
+    title.value = ${JSON.stringify(draft)};
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await source.click(link);
+  await browser.waitFor("document.body.dataset.desktopSurface === 'settings'");
+  await browser.evaluate(closeCover);
+  await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);
+  await source.waitFor(`document.querySelector('${field}')?.getClientRects().length > 0`);
+  assert.equal(await source.evaluate(`document.querySelector('${field}').value`), draft);
+});

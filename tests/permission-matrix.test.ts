@@ -166,6 +166,24 @@ test("matrix-06 directory two-tier model: read-only blocks everyone; read-write 
   assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "mcp", serverId: "srv-1" }, caller: PLUGIN_CALLER_A, capability: dirCap, effect: "local_write" }).verdict, "deny");
 });
 
+test("a failed mixed permission batch preserves its once grant and emits no revocation", async t => {
+  const { service, close } = rig();
+  t.after(close);
+  const subject = { kind: "plugin", pluginUuid: PLUGIN_A } as const;
+  const capability = cap.action("mail.send");
+  const grant = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey: subjectKeyOf(subject), capability,
+    origin: "explicit_grant", lifespan: "once", call_id: "send" });
+  const events: string[] = [];
+  service.onRevoked(event => { events.push(event.grantId); });
+  assert.throws(() => service.applySync(HUMAN_A, [
+    { kind: "revoke", grantId: grant.grantId },
+    { kind: "store", input: { scope: PROJECT_A, subjectKey: subjectKeyOf({ kind: "system" }), capability, origin: "explicit_grant" } },
+  ]), { code: "actions.forbidden" });
+  assert.deepEqual(events, []);
+  assert.equal(service.check({ scope: PROJECT_A, subject, caller: { ...PLUGIN_CALLER_A, call_id: "send" },
+    capability, effect: "external_send", once_grant_id: grant.grantId }).verdict, "allow");
+});
+
 test("matrix-07 permanent persistence across cache invalidation vs single-use call-bound once grants", async () => {
   const { service, invalidate, endCall } = rig();
   const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };

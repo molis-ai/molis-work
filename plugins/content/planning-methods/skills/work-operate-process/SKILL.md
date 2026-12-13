@@ -1,59 +1,59 @@
 ---
 name: work-operate-process
-summary: "围绕角色、触发、交接、例外和度量建立可运行流程。"
-description: "围绕角色、触发、交接、例外和度量建立可运行流程。工作类型；适用于：运营机制、组织流程、重复性工作。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「运营与流程」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Define roles, triggers, handoffs, exceptions and measures for runnable operations. Type of work; for: Operations, Organizational workflow, Recurring work. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Define roles, triggers, handoffs, exceptions and measures for runnable operations. Type of work; for: Operations, Organizational workflow, Recurring work. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Operate and improve a process” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 运营与流程
+# Operate and improve a process
 
-围绕角色、触发、交接、例外和度量建立可运行流程。
+Define roles, triggers, handoffs, exceptions and measures for runnable operations.
 
-适用于：运营机制、组织流程、重复性工作。
+For: Operations, Organizational workflow, Recurring work.
 
-## 规划路径
+## Planning path
 
-1. 定义触发和服务对象
-2. 明确角色、交接和权限
-3. 设计正常流与例外流
-4. 区分首次能力建设与能力建立后的持续运行
-5. 建立度量、Evidence 与有限改进入口
+1. Define trigger and who the service serves
+2. Set roles, handoffs and permissions
+3. Design normal and exception flows
+4. Separate setup from recurring operation
+5. Define measures, evidence and finite improvement paths
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| roles_responsibilities | 角色与职责 | 谁发起、执行、批准和兜底？ |
-| exception_handling | 例外处理 | 失败、超时和冲突怎样恢复？ |
-| measurement | 衡量方式 | 如何知道流程有效且值得继续？ |
+| roles_responsibilities | Roles | Who starts, executes, approves and takes responsibility on failure? |
+| exception_handling | Exceptions | How do we recover from failure, timeout and conflict? |
+| measurement | Measurement | How will we know the process works and should continue? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| workflow-after-ownership | 流程执行依赖角色、权限和交接责任已经明确。 | workflow depends_on roles and permissions |
-| improvement-after-measurement | 流程改进依赖真实运行记录和结果度量，而不是主观印象。 | improvement depends_on operational evidence |
+| workflow-after-ownership | Execution needs clear roles, rights and handoffs. | workflow depends_on roles and permissions |
+| improvement-after-measurement | Improvement depends on real operational evidence and outcomes, not impressions. | improvement depends_on operational evidence |
 
-## 完成证据
+## Completion evidence
 
-- 真实流程记录
-- 例外案例
-- 结果指标
+- Real operating records
+- Exceptions
+- Outcome metrics
 
-## 收口检查
+## Closeout checks
 
-- 交接无隐含责任
-- 异常有恢复入口
-- 能力建设 Goal 可完成，持续运行另行产生 Evidence
+- Handoffs leave no implied responsibilities
+- Exceptions have recovery
+- Setup Goal can close; ongoing work produces separate evidence
 
-## 常见误拆
+## Common mistakes
 
-- 只画正常流程
-- 套用全职团队责任制
-- 没有可观察结果
-- 把持续运行写成永久未完成 Goal
+- Showing only the normal flow
+- Applying full-time roles to part-time work
+- No observable outcome
+- A permanently open Goal for ongoing work
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

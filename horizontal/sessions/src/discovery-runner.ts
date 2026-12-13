@@ -24,7 +24,6 @@ import type { SessionsStore, StoredSourceRow } from "./store.js";
 
 export interface DiscoveryStartState {
   cursor: string | null;
-  startedFromNull: boolean;
   progressRead: number;
   skippedCount: number;
   connectionId: string | null;
@@ -75,7 +74,8 @@ function prepareDiscoveryStart(
 
     if (!localInfo.exists && tool.sessions.discover.via === "local_record") {
       store.inTransaction(() => {
-        store.markMissingSourceSessionsGone(entryId, locationKey, new Set(), now);
+        store.beginSourceScan(entryId, locationKey);
+        store.finishSourceScan(entryId, locationKey, 0, now);
         store.upsertSource({
           entry_id: entryId, location_key: locationKey, state: "complete", reason: null,
           progress_cursor: null, progress_read: 0, progress_total: 0,
@@ -83,23 +83,26 @@ function prepareDiscoveryStart(
         });
       });
       return {
-        cursor: null, startedFromNull: true, progressRead: 0, skippedCount: 0,
+        cursor: null, progressRead: 0, skippedCount: 0,
         connectionId: scope.connection_id, previousCompletedAt: existingSource?.completed_at ?? null,
         root: localInfo.root, rootExists: false,
       };
     }
 
-    store.upsertSource({
-      entry_id: entryId, location_key: locationKey, state: "reading", reason: null,
-      progress_cursor: resumeCursor, progress_read: progressRead,
-      progress_total: existingSource?.progress_total ?? null,
-      session_count: existingSource?.session_count ?? 0,
-      skipped_count: skippedCount,
-      completed_at: existingSource?.completed_at ?? null, checked_at: now,
+    store.inTransaction(() => {
+      if (startedFromNull) store.beginSourceScan(entryId, locationKey);
+      store.upsertSource({
+        entry_id: entryId, location_key: locationKey, state: "reading", reason: null,
+        progress_cursor: resumeCursor, progress_read: progressRead,
+        progress_total: existingSource?.progress_total ?? null,
+        session_count: existingSource?.session_count ?? 0,
+        skipped_count: skippedCount,
+        completed_at: existingSource?.completed_at ?? null, checked_at: now,
+      });
     });
 
     return {
-      cursor: resumeCursor, startedFromNull, progressRead, skippedCount,
+      cursor: resumeCursor, progressRead, skippedCount,
       connectionId: scope.connection_id, previousCompletedAt: existingSource?.completed_at ?? null,
       root: localInfo.root, rootExists: true,
     };
@@ -113,14 +116,13 @@ function commitDiscoveredBatch(params: {
   startState: DiscoveryStartState;
   batch: AdapterDiscoveryBatch;
   identifiedByPath: ReadonlyMap<string, SessionDirectoryIdentity | null>;
-  seenKeys: Set<string>;
   counters: { progressRead: number; skippedCount: number };
   store: SessionsStore;
   ports: SessionsPorts;
   now: string;
   isCancelled: () => boolean;
 }): Promise<{ committed: boolean; changed: boolean }> {
-  const { tool, entryId, locationKey, startState, batch, identifiedByPath, seenKeys, counters, store, ports, now, isCancelled } = params;
+  const { tool, entryId, locationKey, startState, batch, identifiedByPath, counters, store, ports, now, isCancelled } = params;
   return ports.projects.read(snapshot => {
     if (isCancelled()) return { committed: false, changed: false };
     const currentScope = store.decisions.getReadScope(entryId, locationKey);
@@ -177,7 +179,6 @@ function commitDiscoveredBatch(params: {
           reported_project_id: resolved.reported_project_id, last_activity_at: candidate.last_activity_at,
           forked_from: forkedFromKey, ...(candidate.subagent ? { subagent: true as const } : {}), gone_at: null,
         });
-        seenKeys.add(sessionKey);
         batchChanged = true;
       }
 
@@ -192,16 +193,15 @@ function commitDiscoveredBatch(params: {
           skipped_count: counters.skippedCount, completed_at: startState.previousCompletedAt, checked_at: now,
         });
       } else {
-        if (startState.startedFromNull) {
-          store.markMissingSourceSessionsGone(entryId, locationKey, seenKeys, now);
-          batchChanged = true;
-        }
+        const complete = store.finishSourceScan(entryId, locationKey, counters.skippedCount, now);
+        batchChanged = true;
         store.upsertSource({
-          entry_id: entryId, location_key: locationKey, state: "complete", reason: null,
+          entry_id: entryId, location_key: locationKey,
+          ...(complete ? { state: "complete" as const, reason: null } : { state: "failed" as const, reason: "read_error" as const }),
           progress_cursor: null, progress_read: counters.progressRead,
           progress_total: batch.total ?? counters.progressRead,
           session_count: store.countActiveSessionsForSource(entryId, locationKey),
-          skipped_count: counters.skippedCount, completed_at: now, checked_at: now,
+          skipped_count: counters.skippedCount, completed_at: complete ? now : startState.previousCompletedAt, checked_at: now,
         });
         store.setMeta("directory_snapshot_digest", dirDigest);
         store.setMeta("binding_snapshot_digest", bindingDigest);
@@ -279,7 +279,6 @@ export async function executeDiscoveryJob(params: {
     return;
   }
 
-  const seenKeys = new Set<string>();
   const counters = { progressRead: startState.progressRead, skippedCount: startState.skippedCount };
   let cursor = startState.cursor;
   const adapterContext: AdapterSourceContext = {
@@ -300,7 +299,7 @@ export async function executeDiscoveryJob(params: {
 
       const outcome = await commitDiscoveredBatch({
         tool, entryId, locationKey, startState, batch, identifiedByPath,
-        seenKeys, counters, store, ports, now: nowIso(), isCancelled,
+        counters, store, ports, now: nowIso(), isCancelled,
       });
       if (!outcome.committed) return;
       if (outcome.changed) ports.searchChanged();

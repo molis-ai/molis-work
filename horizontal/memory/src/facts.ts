@@ -65,7 +65,7 @@ export function toEntryMeta(record: Pick<MemoryMetaRecord, "kind" | "source" | "
     ...(Object.keys(when).length ? { applies_when: when } : {}),
     ...(record.evidence.length ? { evidence: record.evidence.slice(-6).map(item => previous.evidence?.find(raw => isDeepStrictEqual(evidenceOf(raw), item))
       ?? ({ kind: item.kind, ...(item.text ? { text: item.text } : {}),
-        ...(item.ref ? { ref: (typeof item.ref === "string" ? item.ref : JSON.stringify(item.ref)).slice(0, 200) } : {}), ...(time(item.at) !== undefined ? { at_ms: time(item.at)! } : {}) })) } : {}),
+        ...(item.ref ? { ref: typeof item.ref === "string" ? item.ref : JSON.stringify(item.ref) } : {}), ...(time(item.at) !== undefined ? { at_ms: time(item.at)! } : {}) })) } : {}),
     ...(time(record.expires_at) !== undefined ? { expires_at_ms: time(record.expires_at)! } : {}),
     ...(record.approved_by === null ? {} : { approved_by: record.approved_by }),
     ...(record.plugin_id ? { namespace: record.plugin_id } : {}),

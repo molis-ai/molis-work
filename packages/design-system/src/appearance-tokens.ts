@@ -24,7 +24,7 @@ const JA_SANS = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "
 const JA_ROUNDED = '"Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP"';
 const JA_SERIF = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP"';
 
-function jaFontOverrides(font: UiResolvedFont): string {
+export function jaFontOverrides(font: UiResolvedFont): string {
   const decls: string[] = [];
   for (const [name, value] of Object.entries(font.tokens)) {
     if (monoTokens.includes(name) || typeof value !== "string") continue;

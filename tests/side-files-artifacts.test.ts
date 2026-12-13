@@ -78,6 +78,14 @@ test("the page's preview renderer is the design system's own, producing the same
     data: ["col1,col2", ...Array.from({ length: 600 }, (_, i) => `r${i + 1},v${i + 1}`)].join("\n"),
     truncated: false,
   };
+  const emptyEnd = { ...csv600, data: 'a,b\n"",""' };
+  for (const render of [renderFilePreview, renderFilePreviewHtml]) {
+    assert.match(render(emptyEnd, primitives), /<tr><td><\/td><td><\/td><\/tr>/);
+    assert.match(render({ ...emptyEnd, data: 'a\n""' }, primitives), /<tr><td><\/td><\/tr>/);
+    assert.match(render({ ...csv600, data: csv600.data + "\n," }, primitives), /data-omitted-rows="101"/);
+    assert.match(render({ ...files[0]!, data: "`**literal** [x](https://example.com)` **bold**" }, primitives),
+      /<code>\*\*literal\*\* \[x\]\(https:\/\/example.com\)<\/code> <strong>bold<\/strong>/);
+  }
   const serverHtml = renderFilePreviewHtml(csv600, primitives);
   assert.equal(renderFilePreview(csv600, primitives), serverHtml);
   assert.match(serverHtml, /file-preview-truncated[^>]*data-omitted-rows="100"/u);

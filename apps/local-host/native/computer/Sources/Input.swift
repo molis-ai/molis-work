@@ -474,13 +474,16 @@ final class Input {
         return try body()
     }
 
-    private func typeLines(_ body: String, check: () throws -> Void) throws {
+    func typeLines(_ body: String, check: () throws -> Void) throws {
         for line in body.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             if line.offset > 0 { try tap(kVK_Return, check: check) }
-            var units = Array(String(line.element).utf16)
+            var units = Array(line.element.utf16)[...]
             while !units.isEmpty {
-                let chunk = Array(units.prefix(16))
-                units.removeFirst(chunk.count)
+                // Each CGEvent is decoded independently. Carry a trailing high surrogate into the next event.
+                var count = min(16, units.count)
+                if count < units.count && (0xD800...0xDBFF).contains(units[units.startIndex + count - 1]) { count -= 1 }
+                let chunk = units.prefix(count)
+                units = units.dropFirst(count)
                 for down in [true, false] {
                     let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
                     chunk.withUnsafeBufferPointer { event?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: $0.baseAddress) }

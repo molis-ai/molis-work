@@ -163,7 +163,7 @@ export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
 /** `search.query` input for a selected word; pure. */
 export function prepareSearchFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const word = input.fragment.granularity === "word" ? (input.fragment.targets[0]?.text ?? "").trim() : "";
-  if (!word || word.length > 40) return [];
+  if (!word) return [];
   return [{ offer_id: "find", title: "在项目里查找", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
 }
 
@@ -234,6 +234,8 @@ export interface SearchIndexDocument {
   open: SearchOpenTarget | null;
   /** `context`: content came from the subject reader, so a caller must be able to read that kind to see it. */
   content_policy: "context" | "summary";
+  /** A reader failed for this revision. Keep the summary searchable and retry the context. */
+  context_pending?: true;
   /** The owner supplied only a partial original without a usable continuation. */
   content_truncated?: true;
 }
@@ -266,14 +268,14 @@ export interface SearchIndexQuery {
   limit: number;
 }
 export interface SearchIndexPort {
-  sources(): SearchIndexSourceRecord[];
+  sources(filter?: { project_id?: string | null; provider_id?: string }): SearchIndexSourceRecord[];
   source(sourceKey: string): SearchIndexSourceRecord | null;
   saveSource(record: SearchIndexSourceRecord): void;
   /** Removes the source and every document it indexed. */
   removeSource(sourceKey: string): number;
   removeProject(projectId: string): number;
-  /** `${kind}\u0000${object_id}` → revision, for one source. */
-  revisions(sourceKey: string): Map<string, string>;
+  /** `${kind}\u0000${object_id}` → revision, for one source, null while context is pending. */
+  revisions(sourceKey: string): Map<string, string | null>;
   count(sourceKey: string): number;
   upsert(documents: readonly SearchIndexDocument[]): void;
   remove(sourceKey: string, keys: readonly { kind: string; object_id: string }[]): void;

@@ -4,7 +4,8 @@ import { availableParallelism } from "node:os";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireLight, acquireSlot } from "./machine-slot.mjs";
-import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
+import { createTestReader } from "./ci-linux-probe/select.mjs";
+import { prepareIsolatedTestEnv, testArguments } from "./ci-linux-probe/run.mjs";
 
 // node scripts/run-tests.mjs [options] [files…]       without files: every test file, the `.mjs` boundary checks included
 //   --jobs <n>              files at once (default: MOLIS_WORK_TEST_JOBS, else 1 locally or half the cores up to 6 in CI)
@@ -31,7 +32,7 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
 // One file: one `node --test` process, as before. Several files: each file runs alone in its own process with its own
 // MOLIS_WORK_HOME and secret store (this script again, with that one file), several at once (scripts/run-tests/pool.mjs).
-// Heavy local batches (4+ files, any `.e2e.test.*` browser test, sharded runs, or `--gate-rules`) share the global machine slot
+// Heavy local batches (4+ files, any browser test, sharded runs, or `--gate-rules`) share the global machine slot
 // with builds and health checks. Under Decision 85 (T0 fast loop), 1..3 explicit non-browser unit test files without `--shard` or
 // `--gate-rules` skip that queue so inner-loop tests finish in seconds, a few at a time per checkout (machine-slot.mjs acquireLight).
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
@@ -111,6 +112,9 @@ const defaultJobs = process.env.CI === "true" ? Math.max(1, Math.min(6, Math.flo
 const jobs = options.jobs ?? fromEnvironment("MOLIS_WORK_TEST_JOBS", defaultJobs);
 const browserJobs = Math.min(jobs, options.browserJobs ?? fromEnvironment("MOLIS_WORK_TEST_BROWSER_JOBS", 2));
 const root = fileURLToPath(new URL("..", import.meta.url));
+const reader = createTestReader(root);
+const testPath = file => relative(root, resolve(file)).split("\\").join("/");
+const isBrowser = file => reader.classify(testPath(file)).marks.includes("browser");
 // A local run that would hold a machine slot for more than LONG_RUN_MINUTES keeps every other checkout waiting that long (one
 // run of 892 files held a slot for over two hours): refuse it before queuing unless --allow-long says it is meant. The estimate
 // uses the durations this checkout recorded, else the CI shard weights, else a guess. CI, shards, gate self-tests and 1..3 files
@@ -120,7 +124,7 @@ if (process.env.CI !== "true" && !options.allowLong && !options.shard && options
   const { durationsFile, plan, readDurations } = await import("./run-tests/pool.mjs");
   const { readWeights } = await import("./run-tests/shard.mjs");
   const planned = targets.length ? targets : (await readdir("tests")).filter(name => /\.test\.(ts|mjs)$/.test(name)).map(name => `tests/${name}`);
-  const entries = planned.map((file) => { const name = relative(root, resolve(file)).split("\\").join("/"); return { file: name, browser: /\.e2e\.test\./.test(name) }; });
+  const entries = planned.map(file => ({ file: testPath(file), browser: isBrowser(file) }));
   const minutes = Math.round(plan(entries, readDurations(durationsFile(root)), readWeights(root)).reduce((sum, entry) => sum + entry.expected, 0) / jobs / 60);
   if (minutes > LONG_RUN_MINUTES) {
     console.error(`run-tests: ${planned.length} files would take about ${minutes} min at ${jobs} at a time, holding a machine slot that long while other checkouts wait (more than ${LONG_RUN_MINUTES} min is refused locally). Run the tests your change needs (node scripts/affected-tests.mjs --run), leave the full suite to CI (docs/system/PARALLEL-DEVELOPMENT.md section 7), or pass --allow-long if this run is really meant.`);
@@ -131,7 +135,7 @@ if (process.env.CI !== "true" && !options.allowLong && !options.shard && options
 // test runs finish in seconds without queueing behind builds or suites in other worktrees. acquireLight lets only a few such runs
 // go at once per checkout and per machine; a further one (a loop starting single files in parallel) queues like a heavy batch.
 const isLightweightT0 = targets.length > 0 && targets.length <= 3 && !options.shard && options.gateRules === undefined
-  && targets.every((file) => !/\.e2e\.test\./.test(file));
+  && targets.every(file => !isBrowser(file));
 if (isLightweightT0) await acquireLight("test", { label });
 else await acquireSlot("test", { label });
 if (!targets.length) {
@@ -165,16 +169,14 @@ if (options.excludeGateMeta || options.excludeVisualAudit) {
 }
 // Empty filters must never reach a bare node --test. Empty shards already exit in the planner.
 if (!targets.length && !options.shard) {
+  if (options.failOnAllSkipped) die("no applicable files after filtering. Run macOS-only files on macOS.");
   console.log("run-tests: 0 of 0 files passed (no applicable files)");
   process.exit(0);
 }
 if (options.shard) {
   const { index, count } = options.shard;
   const { planShards, readWeights, describeShards } = await import("./run-tests/shard.mjs");
-  const { createTestReader } = await import("./ci-linux-probe/select.mjs");
-  const reader = createTestReader(root);
-  const name = (file) => relative(root, resolve(file));
-  const plan = planShards(targets, { count, jobs, browserJobs }, readWeights(root), name, (file) => reader.classify(name(file)).marks.includes("browser"));
+  const plan = planShards(targets, { count, jobs, browserJobs }, readWeights(root), testPath, isBrowser);
   console.log(`run-tests: ${describeShards(plan.loads)}`);
   const mine = plan.executionOrder[index];
   if (!mine.length) { console.log(`run-tests: shard ${index + 1}/${count} of ${targets.length} files has no file`); process.exit(0); }
@@ -199,7 +201,7 @@ if (targets.length > 1 || options.shard || options.retries > 0 || options.hasExp
   // home. Production's Keychain selection and existing ciphertext stay untouched.
   const isolated = await prepareIsolatedTestEnv(process.env);
   try {
-    const child = spawn(process.execPath, ["--import", "tsx", "--test", "--test-concurrency=1", ...testArgs, ...targets], {
+    const child = spawn(process.execPath, [...testArguments(testArgs), ...targets], {
       stdio: "inherit",
       env: isolated.env,
     });

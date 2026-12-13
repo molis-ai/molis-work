@@ -499,7 +499,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const dataAction = pluginSettingsDataAction(pluginSettings.contribution_id);
     const data = dataAction
       ? await bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS).invoke(dataAction, {})
-      : (!disabledInProject && pluginSettings.settings_runtimes && serverOptions.homeDirectory
+      : (!disabledInProject && pluginSettings.settings_mcp_connections && serverOptions.homeDirectory
         ? {
           mcp_connections: listConnectorConnectionViews(serverOptions.homeDirectory)
             .filter(item => item.state === "connected" && (item.service_id === "mcp-bearer" || (item.auth_method === "mcp" && item.agent_available !== false)))

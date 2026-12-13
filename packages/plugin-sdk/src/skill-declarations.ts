@@ -81,7 +81,7 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
     if (seen.has(skill_id)) problems.push({ skill_id, reason: `方法重复：${skill_id}` });
     seen.add(skill_id);
     if (typeof method.name !== "string" || !method.name.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要名称` });
-    if (typeof method.summary !== "string" || !method.summary.trim() || method.summary.length > 300) problems.push({ skill_id, reason: `方法 ${skill_id} 需要适用说明（300 字以内）` });
+    if (typeof method.summary !== "string" || !method.summary.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要适用说明` });
     if (!Array.isArray(method.tools) || method.tools.some(tool => !(SKILL_TOOLS as readonly string[]).includes(tool))) {
       problems.push({ skill_id, reason: `方法 ${skill_id} 只能使用业务工具：${SKILL_TOOLS.join("、")}` });
     }

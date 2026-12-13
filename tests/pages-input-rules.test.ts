@@ -130,3 +130,13 @@ test('inline mentions and inline code keep their literal syntax intact', () => {
   assert.equal(code.view.state.doc.textContent, '**code**');
   assert.deepEqual(code.view.state.doc.firstChild.firstChild.marks.map((m: any) => m.type.name), ['code']);
 });
+
+test("italic shorthand starts after the entire preceding Unicode scalar", () => {
+  for (const prefix of ["文", "🙂", "𠮷"]) {
+    const { view, type } = editor();
+    type(prefix + "*重点*");
+    assert.equal(view.state.doc.textContent, prefix + "重点");
+    assert.deepEqual(view.state.doc.firstChild.firstChild.marks, []);
+    assert.equal(view.state.doc.firstChild.lastChild.marks[0].type.name, "em");
+  }
+});

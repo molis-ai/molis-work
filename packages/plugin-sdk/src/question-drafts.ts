@@ -16,8 +16,8 @@ import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-c
  */
 export const QUESTION_REASK = Object.freeze({
   /** The round's words, written by the Host (the page names only the question), in the person's voice. */
-  task: "请按现在的情况重新问我刚才那个问题；我之前写的草稿附在后面，可以当默认值，但要我确认后再交。",
-  title: "没交出去的回答草稿",
+  task: "Ask me the previous question again in light of the current situation. You may use my attached draft as the default, but ask for my confirmation before submitting it.",
+  title: "Unsent answer draft",
 });
 
 const words = (value: unknown): string => typeof value === "string" ? value.trim() : "";
@@ -30,14 +30,14 @@ function draftOf(item: AgentQuestion, draft: Record<string, unknown>): string {
     const held = value && typeof value === "object" && !Array.isArray(value) ? value as { picked?: unknown; other?: unknown } : { picked: value };
     const picked = (Array.isArray(held.picked) ? held.picked : typeof held.picked === "string" ? [held.picked] : []).map(Number);
     const labels = item.options.filter(option => picked.includes(option.index)).map(option => option.label);
-    return [...labels, ...(words(held.other) ? [words(held.other)] : [])].join("、");
+    return [...labels, ...(words(held.other) ? [words(held.other)] : [])].join(", ");
   }
   if (item.type === "number") return words(value) && item.unit ? `${words(value)} ${item.unit}` : words(value);
   if (item.type === "datetime") {
     const { date, time } = (value && typeof value === "object" ? value : {}) as { date?: unknown; time?: unknown };
     return [words(date), words(time)].filter(Boolean).join(" ");
   }
-  if (item.type === "reference") return (Array.isArray(value) ? value : []).map(ref => words((ref as { label?: unknown })?.label)).filter(Boolean).join("、");
+  if (item.type === "reference") return (Array.isArray(value) ? value : []).map(ref => words((ref as { label?: unknown })?.label)).filter(Boolean).join(", ");
   return words(value);
 }
 
@@ -45,12 +45,12 @@ function draftOf(item: AgentQuestion, draft: Record<string, unknown>): string {
 export function questionDraftMaterial(question: AgentPendingQuestion, draft: unknown): { title: string; text: string } {
   const held = draft && typeof draft === "object" && !Array.isArray(draft) ? draft as Record<string, unknown> : {};
   const lines = question.questions?.length
-    ? question.questions.map(item => `- ${item.prompt}：${draftOf(item, held) || "（没填）"}`)
-    : [`- ${words(held.text) || (Array.isArray(held.pick) ? held.pick.map(words).filter(Boolean).join("、") : words(held.pick)) || "（没填）"}`];
+    ? question.questions.map(item => `- ${item.prompt}: ${draftOf(item, held) || "(blank)"}`)
+    : [`- ${words(held.text) || (Array.isArray(held.pick) ? held.pick.map(words).filter(Boolean).join(", ") : words(held.pick)) || "(blank)"}`];
   const text = [
-    `原来的问题：${question.prompt}`,
-    ...(question.unavailable_code ? [`Question status: ${question.unavailable_code}`] : question.unavailable_reason ? [`它结束的原因：${question.unavailable_reason}`] : []),
-    "用户写了但没交出去、也没确认过的回答草稿：",
+    `Original question: ${question.prompt}`,
+    ...(question.unavailable_code ? [`Question status: ${question.unavailable_code}`] : question.unavailable_reason ? [`Reason it closed: ${question.unavailable_reason}`] : []),
+    "The user’s unsent, unconfirmed draft:",
     ...lines,
   ].join("\n");
   return { title: QUESTION_REASK.title, text };

@@ -861,7 +861,7 @@ test("new rounds keep running and add their receipts to today's and the work's u
     };
     const first = await until(finished, "first receipt");
     assert.ok(first.usage && first.usage.tokens > 0);
-    const prior = { work_id: sent.work.work_id, run_id: "earlier-receipt", ended_at: new Date().toISOString(), input: 2_500_000, output: 0, cached: null, complete: true };
+    const prior = { work_id: sent.work.work_id, run_id: "earlier-receipt", ended_at: new Date().toISOString(), input: 2_500_000, output: 0, cached_input: 0, coverage: { input: "reported", output: "reported", cached_input: "unknown" } as const };
     f.store.usage.record("web-user", prior);
     const before = await f.service.usage.today();
     const again = await f.service.send({ work_id: sent.work.work_id, text: "接着整理", request_id: "usage-next-round" }, {});
@@ -940,6 +940,54 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     assert.equal(after.status, "failed");
     assert.match(outcomeOf(after) ?? "", /」在后台没有完成$/, "the card says how the job ended, as the notice does");
     assert.equal(f.service.notices.notices(null).filter(notice => /后台/.test(noticeText(notice))).length, 2, "one notice for each job's end");
+  } finally { await f.close(); }
+});
+
+test("same-numbered jobs are delivered once per provider, including after a temporary board read failure", { timeout: 60_000 }, async t => {
+  const first = { value: "completed" }, later = { value: "running" };
+  const f = await fixture(t, Array.from({ length: 5 }, () => () => reply(undefined, "收到。")));
+  try {
+    const research = jobActions(first).provider, accounting = jobActions(later).provider;
+    accounting.provider = { ...accounting.provider, provider_id: "dfee1210-46c9-4213-9858-afdea7d1789c", title: "Accounting" };
+    for (const entry of [research, accounting]) f.local.actionRegistry(f.project).registerProvider(entry);
+    lookOften(f);
+    assert.equal(await f.service.notices.attachSchedule(), true);
+    const sent = await f.service.send({ text: "核对任务", request_id: "jobs-initial" }, { project_ref: f.project });
+    const work_id = sent.work.work_id;
+    const finished = (round: number) => until(async () => {
+      const view = await f.service.read(work_id);
+      return view.rounds.length === round && view.work.state === "completed";
+    }, "completed round " + round);
+    await finished(1);
+    const work = f.store.get("web-user", work_id);
+    for (const entry of [research, accounting]) {
+      const start = entry.definitions[0]!;
+      const view: ActionView = { capability_id: start.capability_id, operation: "command", action: start.action!, provider: entry.provider, availability: { available: true } };
+      assert.ok(await f.service.jobs.follow(work, view, { run: { jobId: "1" } }));
+    }
+    const ask = async (round: number) => {
+      await f.service.send({ work_id, text: "查看进度", request_id: "jobs-status-" + round }, {});
+      await finished(round);
+      return JSON.stringify(f.requests.at(-1).messages);
+    };
+    await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "completed"), "first result");
+    const second = await ask(2);
+    assert.match(second, /Research · Start research」（任务 1）：已完成/);
+    assert.match(second, /Accounting · Start research」（任务 1）：仍在进行/);
+    later.value = "failed";
+    await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "failed"), "second result");
+    const boards = f.adapter.collaboration!.boards!;
+    const read = boards.read;
+    let misses = 0;
+    try {
+      boards.read = async () => { misses++; throw new Error("temporary board failure"); };
+      assert.doesNotMatch(await ask(3), /(?:Research|Accounting) · Start research」（任务 1）/);
+      assert.ok(misses > 0);
+    } finally { boards.read = read; }
+    const recovered = await ask(4);
+    assert.match(recovered, /Accounting · Start research」（任务 1）：没有完成/);
+    assert.doesNotMatch(recovered, /Research · Start research」（任务 1）/);
+    assert.doesNotMatch(await ask(5), /(?:Research|Accounting) · Start research」（任务 1）/);
   } finally { await f.close(); }
 });
 
@@ -1789,7 +1837,10 @@ test("a card a page prepared from the person's selection is checked like the Ass
   const source = { surface: builtinPluginUuid("pages"), title: "Pages" };
   try {
     const before = f.requests.length;
-    const placed = await f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
+    const deliver = () => f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
+    const [placed, parallel] = await Promise.all([deliver(), deliver()]);
+    assert.equal(parallel.work_id, placed.work_id);
+    assert.equal(parallel.card.card_id, placed.card.card_id);
     assert.equal(f.requests.length, before, "no model round starts");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "nothing runs before the click");
     assert.deepEqual([placed.card.status, placed.card.effect, placed.card.from, placed.card.source_object?.id], ["ready", "local_write", source, "doc-7"]);

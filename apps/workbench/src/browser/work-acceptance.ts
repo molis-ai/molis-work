@@ -141,9 +141,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     const words = field.value.trim();
     if (!words) { field.focus(); return; }
     const id = `req-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
-    void act(now => post("requirements", { subject: now.target, requirements: [...now.view.requirements.map(each =>
-      ({ id: each.id, statement: each.statement, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })),
-    { id, statement: words, requires_person: false }] }));
+    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{ id, statement: words, requires_person: false }] }));
   };
   const item = (from: Element) => { const card = from.closest<HTMLElement>("[data-requirement]"); return card ? { id: card.dataset.requirement!, version: Number(card.dataset.requirementVersion) } : null; };
   const send = (from: Element) => {
@@ -152,8 +150,8 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     // Sending an item back needs no reason; a changed requirement is not sent without its words, the field asks for them.
     if (ui.returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
     else if (!words) field.focus();
-    else void act(now => post("requirements", { subject: now.target, requirements: now.view.requirements.map(each =>
-      ({ id: each.id, statement: each.id === one.id ? words : each.statement, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
+    else void act(now => post("requirements", { subject: now.target, merge: true, requirements: now.view.requirements.filter(each => each.id === one.id).map(each =>
+      ({ id: each.id, statement: words, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
   };
   column.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null, one = target ? item(target) : null;

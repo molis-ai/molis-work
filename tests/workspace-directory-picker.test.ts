@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -182,4 +182,15 @@ test("pick route reports the window result and does not open one without a proje
   }
   // Starting a Session in a folder stays with Work: the Host's folder routes leave that address alone.
   assert.equal(await handleProjectWorkspaceHttp({ ...base, pathname: "/api/workspaces/current/sessions" }), false);
+});
+
+test("directory output removes the command terminator while preserving filename spaces and embedded newlines", { skip: process.platform === "win32" }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "picked-identity-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const name of ["排期", "排期 ", "排\n期", "排期\n", "排期\\"]) {
+    const directory = path.join(root, name);
+    await mkdir(directory);
+    const picker = createDirectoryPicker(async () => commandResult({ stdout: directory + "\n" }), () => ({ command: "fixture", args: [] }));
+    assert.deepEqual(await picker.pick(), { status: "picked", path: directory });
+  }
 });

@@ -66,7 +66,11 @@ export class FeedConnectorSync {
           priority: item.priority,
           tags: item.tags,
           author: item.author,
-          occurredAt: item.occurredAt ?? occurredAt,
+          occurredAt,
+          ...(item.sourceCreatedAt !== undefined || item.sourceUpdatedAt !== undefined ? {
+            sourceCreatedAt: item.sourceCreatedAt ?? null,
+            sourceUpdatedAt: item.sourceUpdatedAt ?? null,
+          } : {}),
           attention: item.attention,
         });
       };

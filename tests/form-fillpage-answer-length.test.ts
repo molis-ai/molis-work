@@ -32,7 +32,7 @@ class FakeElement {
   hidden = false;
   className = "";
   title = "";
-  maxLength = 0;
+  maxLength = -1;
   lang = "";
   placeholder = "";
   disabled = false;
@@ -55,6 +55,7 @@ class FakeElement {
   replaceChildren(...nodes: Array<FakeElement | { textContent: string }>) { this.children.length = 0; this.append(...nodes); }
   setAttribute(name: string, value: string) {
     this.attributes[name] = value;
+    if (name.toLowerCase() === "maxlength") this.maxLength = Number(value);
     if (name.startsWith("data-")) {
       const key = name.slice(5).replace(/-([a-z])/gu, (_match, letter: string) => letter.toUpperCase());
       (this.dataset as Record<string, string>)[key] = value;
@@ -252,6 +253,7 @@ test("B-F2 the shipped fill page and the workbench fields keep a long answer as 
 
   const page = runFillPage(form);
   const workbench = await runWorkbenchFillPage(form);
+  for (const field of [page.input, workbench.input]) assert.equal(field.maxLength, -1, "neither native text field limits typing");
   for (const text of ["a".repeat(4001), "🟢".repeat(4001), "混🟢".repeat(5000)]) {
     page.input.value = text; page.input.fire("input");
     workbench.input.value = text; workbench.input.fire("input");
@@ -264,5 +266,4 @@ test("B-F2 the shipped fill page and the workbench fields keep a long answer as 
   assert.equal(page.error.textContent, "", "the long answer is not refused on submit");
   const saved = JSON.parse(String(FakeBlob.made.at(-1)?.parts[0])) as { answers: Record<string, string> };
   assert.equal(saved.answers.words, "混🟢".repeat(5000), "the saved answer file carries the answer whole");
-  assert.doesNotMatch(page.html, /maxLength/u, "no maxlength attribute bounds the box");
 });

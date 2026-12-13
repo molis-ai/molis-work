@@ -1334,6 +1334,10 @@ test("home install copies declared workspace assets and native files, not exclud
     const output = await execFileAsync(process.execPath, [first.launchers.cli], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded:workspace-dist:native");
 
+    await rm(join(installedDesktop, "dist", "index.js"));
+    const repaired = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: fixture.source });
+    assert.equal(repaired.status, "repaired");
+    assert.equal((await execFileAsync(process.execPath, [repaired.launchers.cli], { cwd: directory })).stdout.trim(), "cli:embedded:workspace-dist:native");
     await writeFile(fixture.cacheSentinel, "changed-build-cache\n");
     await writeFile(fixture.payloadSentinel, "changed-nested-payload\n");
     await writeFile(join(sdkSources, "historical.tgz"), "updated source archive");

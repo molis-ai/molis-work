@@ -1,6 +1,6 @@
 // Screenshots and layout checks for this prototype, in a throwaway headless Chrome on a throwaway profile. No Home is touched.
 //   python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design     (in another terminal)
-//   node docs/design/capability-pack/shots.mjs <out-dir> [--only A:normal:zh:light:1440,…] [--sheets]
+//   node docs/design/archive/capability-pack/shots.mjs <out-dir> [--only A:normal:zh:light:1440,…] [--sheets]
 // Keeps a picture of every screen of every scheme in every width, language and theme (and a tall one of the detail screens),
 // prints every place a page scrolls sideways or a control leaves the window, and writes contact sheets to <out-dir>/sheets.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const kit = await import(pathToFileURL(join(root, "packages/test-kit/dist/browser/index.js")).href);
 const out = resolve(process.argv[2] || "shots");
 const args = process.argv.slice(3);
@@ -52,8 +52,10 @@ const CHECK = `(() => {
 })()`;
 
 const profile = mkdtempSync(join(tmpdir(), "capability-pack-shots-"));
-const browser = await kit.launchHeadlessChrome({ executable: kit.locateTestChrome(), profileDirectory: profile });
-const harness = await kit.ChromeHarness.connect(browser.debuggerUrl, {}, browser);
+let browser, harness;
+try {
+browser = await kit.launchHeadlessChrome({ executable: kit.locateTestChrome(), profileDirectory: profile });
+harness = await kit.ChromeHarness.connect(browser.debuggerUrl, {}, browser);
 const page = await harness.page();
 const problems = [];
 let n = 0;
@@ -64,14 +66,16 @@ for (const job of jobs) {
   // A fresh load each time (the hash alone would not re-run the page): blank first, then the screen.
   await page.evaluate(`location.href = "about:blank"`);
   await new Promise((done) => setTimeout(done, 150));
-  await page.evaluate(`location.href = "http://127.0.0.1:4461/capability-pack/index.html?n=${n}${hash}"`);
+  await page.evaluate(`location.href = "http://127.0.0.1:4461/archive/capability-pack/index.html?n=${n}${hash}"`);
   await new Promise((done) => setTimeout(done, 150));
+  let ready = false;
   for (let i = 0; i < 60; i += 1) {
-    const ready = await page.evaluate(`document.readyState === "complete" && !!document.querySelector(".kit-settings")`).catch(() => false);
+    ready = await page.evaluate(`document.readyState === "complete" && !!document.querySelector(".kit-settings")`).catch(() => false);
     if (ready) break;
     await new Promise((done) => setTimeout(done, 100));
   }
-  await new Promise((done) => setTimeout(done, 700));
+  if (!ready) throw new Error("The settings panel did not mount for " + hash);
+  await page.evaluate("document.fonts.ready.then(() => true)");
   const found = await page.evaluate(CHECK);
   const name = `${job.s}-${job.v}-${job.l}-${job.t}-${job.w}${job.tall ? "-tall" : ""}`;
   if (found.length) { problems.push([name, found]); process.stdout.write(`${name}: ${found.join("; ")}\n`); }
@@ -114,6 +118,10 @@ if (onlyAt < 0) {
     for (const v of VIEWS) await sheet(`${s}-${v}-matrix.png`, names.filter((name) => name.startsWith(`${s}-${v}-`) && !name.includes("-tall")).sort(), 300, 6);
   }
 }
-await harness.close?.();
-await browser.close();
-rmSync(profile, { recursive: true, force: true });
+} finally {
+  try { await harness?.close?.(); }
+  finally {
+    try { await browser?.close(); }
+    finally { rmSync(profile, { recursive: true, force: true }); }
+  }
+}

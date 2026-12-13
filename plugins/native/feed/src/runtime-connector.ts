@@ -193,6 +193,8 @@ export function providerItemOf(payload: ConnectorRawEvent["payload"]): Integrati
   if (typeof externalId !== "string" || typeof title !== "string" || typeof summary !== "string") throw listenerErrors.delivery_failed("连接器事件缺少消息的必要字段");
   const body = text(payload.body), url = text(payload.url), occurredAt = text(payload.occurredAt), author = text(payload.author), attention = attentionOf(payload.attention);
   return { externalId, title, summary,
+    ...(typeof payload.sourceCreatedAt === "string" ? { sourceCreatedAt: payload.sourceCreatedAt } : {}),
+    ...(typeof payload.sourceUpdatedAt === "string" ? { sourceUpdatedAt: payload.sourceUpdatedAt } : {}),
     ...(body === undefined ? {} : { body }), ...(url === undefined ? {} : { url }), ...(occurredAt === undefined ? {} : { occurredAt }), ...(author === undefined ? {} : { author }),
     ...(KINDS.has(kind) ? { kind: kind as IntegrationProviderItem["kind"] } : {}), ...(PRIORITIES.has(priority) ? { priority: priority as IntegrationProviderItem["priority"] } : {}),
     ...(Array.isArray(tags) ? { tags: tags.filter((tag): tag is string => typeof tag === "string") } : {}),

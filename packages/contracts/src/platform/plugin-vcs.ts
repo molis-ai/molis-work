@@ -72,6 +72,7 @@ export interface PluginVcsRunInput {
 export interface PluginVcsRunResult {
   readonly exit_code: number;
   readonly stdout: string;
+  readonly stdout_utf8_invalid?: true;
   readonly stderr: string;
 }
 

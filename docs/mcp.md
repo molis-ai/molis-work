@@ -24,8 +24,8 @@ MOLIS_WORK_MCP_AUDIENCE="runtime" \
 
 > **宿主身份**：Molis Work 优先读取单次调用 `_meta["molis-work/sessionId"]`、`_meta.threadId`、`_meta.sessionId`，再沿用宿主启动时提供的身份。是否提供这些字段由 Runtime host 决定；不能假设所有版本都会提供。没有 Session 信号时，唯一已验证 workspace membership 仍可只读恢复；其他情况按返回的候选/未绑定状态处理。
 
-- `bound`：返回唯一项目与固定连接。会话或目录默认绑定已有项目时如此；另外，当前工作目录本身或它上面任何一层文件夹关联的项目合起来只有一个时，也直接连上它（用户决定 2026-12-10），哪怕那是一个很大的文件夹。后续普通调用省略 `project_id` 和操作者字段，由Host从该连接与Session注入；记录某个Goal时仍明确传 `goal_id`。
-- `choose`：当前工作目录本身及上面各层文件夹关联的项目合起来有两个或更多（例如项目文件夹在主目录下，主目录又关联了另一个项目）。不连接任何项目；`suggested_projects` 列出全部候选，离当前目录最近的在前，每个带原因代码 `reason_code`（`linked_exact` 正好是关联文件夹，`linked_ancestor` 在关联文件夹里面），由人选一个，选定后调用 `context_bind`。项目名称不参与判断：改名或通用名不会指错项目，名字像也不会被推荐。
+- `bound` 返回唯一项目和固定连接。先查当前会话已有绑定，再查有效的目录默认项目。若都没有且会话未明确解绑，当前目录与所有祖先目录只关联一个项目时也自动连接。后续普通调用省略 `project_id` 和操作者字段，由宿主从连接与会话注入。记录某个 Goal 时仍须提供 `goal_id`。
+- `choose`：当前工作目录本身及上面各层文件夹关联的项目合起来有两个或更多（例如项目文件夹在主目录下，主目录又关联了另一个项目）。`project` 和 `connection` 均为 `null`，`next_action` 为 `ask_user_to_choose_one_linked_project`。`suggested_projects` 列出全部候选，离当前目录最近的在前，每个带原因代码 `reason_code`（`linked_exact` 正好是关联文件夹，`linked_ancestor` 在关联文件夹里面），由人选一个，选定后调用 `context_bind`。项目名称不参与判断：改名或通用名不会指错项目，名字像也不会被推荐。
 - `suggested`：没有关联文件夹时，同一 Runtime 的其他 Session 最近确认过某个项目（`reason_code: confirmed_history`）；或者这个 Session 明确解绑过，唯一关联的项目只作候选、不自动连上。结果只含候选项目与原因代码，不含原始路径，没有项目连接。若当前用户消息已经明确要求用 Molis Work 连接或推进一个已命名项目，且返回的现有项目中只有一个无歧义匹配，Runtime 直接调用 `context_bind`；否则才展示候选并询问。都不成立时返回 `unbound`，由 Runtime 的模型拿项目列表询问或选择。
 - `unbound`：返回 `missing_stable_context` 或 `unknown_context`，不连接任何项目；同样先复用当前消息中对一个现有项目的明确选择，否则展示项目列表并询问选择或新建。
 - 用户明确拒绝某个 `suggested` 候选时，Runtime 调用 `molis_work_v1_context_reject_suggestion`。它只在这个 Session 不再提示该候选，随后可返回另一个候选或显式的项目列表／新建路径；不会解绑、删除或影响其他 Session。
@@ -81,7 +81,7 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 每条 `tools/call` 是一次操作，Molis Work 给它一个编号（`call_id`，界面上叫「诊断编号」）：这次操作引起的所有调用在调用记录里共用它。编号只由 Molis Work 给，不读工具参数、`_meta` 或请求里自带的值；它不是身份，不授予任何权限。
 
-- 失败时，错误文本末尾的 JSON 里有 `call_id`，例如 `{"code":"actions.input_invalid","call_id":"…"}`；留了调用记录的命令成功时，结果的 `_meta["molis-work/callId"]` 有它。
+- 失败时将整个 `text` 解析为一个 JSON 对象，包含 `error`、`code` 及可选的 `details`、`call_id`。宿主记录了诊断编号时，可从 `call_id` 读取。已记录调用的命令成功时，编号在 `_meta["molis-work/callId"]`。
 - 只有这次操作在调用记录里留了行才给编号：命令（成功或失败）、处理器之前就被拒绝的调用（记为「未执行」）、失败的读取。读取成功不留行，什么都不带；还没走到动作的失败（例如工具未授权、`mcp.tool_unknown`、常驻服务不在）也没有编号。
 - 向用户报告失败时把编号（至少前 6 位）和错误码一起带上，用户和维护者据此在 Molis Work 的调用记录里找到这次操作的每一步（界面上按编号查找随后续版本）。
 - 常驻服务和 `molis-work-mcp` 进程要是同一个版本：旧版本的 MCP 进程调用动作时不带编号，会被新版常驻服务以 `actions.input_invalid` 拒绝，重启 MCP 进程即可。

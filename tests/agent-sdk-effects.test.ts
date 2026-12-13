@@ -382,7 +382,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
       // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
       // sending: the view shows the switch, no request left over, and usage from the first model only.
-      assert.deepEqual(view.model_switch, { now: "B" });
+      assert.deepEqual(view.model_switch, { now: "B", now_provider_id: "fixture" });
       assert.deepEqual(view.usage.tokens, { input: 20, output: 10 }, "only START's call is counted");
     }
     assert.equal(view.frozen.model_id, "START");

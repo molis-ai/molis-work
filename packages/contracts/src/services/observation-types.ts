@@ -2,12 +2,6 @@ import { objectSchema } from "../platform/object-schema.js";
 
 export const OBSERVATION_LIMITS = {
   /**
-   * What one reporter (a plugin installation, or the shell) may have accepted in a UTC day, all its projects together (L5-15 disk guard).
-   * Past this serialized content-byte allowance, every report is turned down until the UTC day ends, and the coverage register keeps one
-   * `lost` stretch for that reporter, not one per fact name.
-   */
-  content_bytes_per_reporter_day: 64 * 1024 * 1024,
-  /**
    * Total observation store disk envelope across `records` and `evidence_blobs` (L5-15, Decision 87 `A4-1`).
    * When a write pushes stored bytes past this rolling cap, the oldest non-held records and unreferenced snapshots roll off cleanly
    * so disk usage stays bounded without blocking business actions.

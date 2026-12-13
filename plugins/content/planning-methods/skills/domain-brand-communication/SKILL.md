@@ -1,61 +1,61 @@
 ---
 name: domain-brand-communication
-summary: "从受众认知、独特机制和可信证据形成一致且可传播的品牌表达。"
-description: "从受众认知、独特机制和可信证据形成一致且可传播的品牌表达。领域；适用于：品牌定位、发布传播、内容与视觉表达。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「品牌与传播」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Build a consistent, shareable story from audience perception, a distinct mechanism and credible evidence. Domain; for: Brand positioning, Launch communication, Editorial and visual expression. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Build a consistent, shareable story from audience perception, a distinct mechanism and credible evidence. Domain; for: Brand positioning, Launch communication, Editorial and visual expression. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Brand and communication” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 品牌与传播
+# Brand and communication
 
-从受众认知、独特机制和可信证据形成一致且可传播的品牌表达。
+Build a consistent, shareable story from audience perception, a distinct mechanism and credible evidence.
 
-适用于：品牌定位、发布传播、内容与视觉表达。
+For: Brand positioning, Launch communication, Editorial and visual expression.
 
-## 规划路径
+## Planning path
 
-1. 明确目标受众、使用时刻和希望建立的核心认知
-2. 提炼现有替代方案的不足、独特机制、结果和 Why us
-3. 建立信息层级、事实证据、语气和视觉原则
-4. 按渠道与场景制作可复用的表达资产
-5. 用理解、记忆、主动转述和行为反馈校验认知
+1. Name the audience, moment and perception to establish
+2. Identify alternatives, their gaps, the distinct mechanism, outcome and why us
+3. Establish message hierarchy, evidence, tone and visual principles
+4. Create reusable assets for each channel and situation
+5. Verify understanding, recall, unsolicited retelling and behavior
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| brand_audience | 目标受众 | 希望改变谁的哪一种认知或选择？ |
-| positioning | 定位 | 我们替代什么，独特机制和结果是什么，为什么由我们实现？ |
-| message_hierarchy | 信息层级 | 一句话、三点展开和完整叙事分别传达什么？ |
-| proof_assets | 可信证据 | 哪些产品事实、案例或演示支撑主张？ |
-| expression_system | 表达系统 | 语气、视觉和渠道适配怎样保持同一核心认知？ |
-| perception_feedback | 认知反馈 | 如何知道用户真正理解、记住并愿意转述？ |
+| brand_audience | Audience | Whose perception or choice should change, and how? |
+| positioning | Position | What do we replace, what is distinctive and why can we do it? |
+| message_hierarchy | Message hierarchy | What belongs in a line, three points and the full story? |
+| proof_assets | Credible evidence | Which facts, cases or demonstrations support the claims? |
+| expression_system | Expression | How do tone, visuals and channel variants retain the same idea? |
+| perception_feedback | Audience feedback | How will we know people understand, remember and retell it? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| expression-after-positioning | 文案、视觉和渠道资产消费已经确认的受众、定位与证据。 | expression system depends_on positioning and proof |
-| launch-after-assets | 大规模发布消费已经验证的核心信息和可复用表达资产。 | launch depends_on validated message assets |
+| expression-after-positioning | Copy, visuals and channel assets consume agreed audience, positioning and evidence. | expression system depends_on positioning and proof |
+| launch-after-assets | A broad release needs a proven core message and reusable assets. | launch depends_on validated message assets |
 
-## 完成证据
+## Completion evidence
 
-- 可追溯到产品事实的主张清单
-- 关键受众对核心信息的理解或转述反馈
-- 跨主要渠道的一致表达样例
+- Claims traceable to product facts
+- Target audience interpretation or retelling
+- Consistent examples across main channels
 
-## 收口检查
+## Closeout checks
 
-- 受众、时刻、独特机制和结果都能用一句人话说明
-- 传播主张没有超出可验证证据
-- 渠道差异没有改变品牌的核心认知
+- Describe audience, moment, mechanism and result in plain words
+- Claims stay within evidence
+- Channel differences keep the same brand idea
 
-## 常见误拆
+## Common mistakes
 
-- 先做 Logo 和口号再补定位
-- 用行业套话代替独特机制
-- 把曝光量当成理解和信任
+- Making a logo before defining position
+- Using industry slogans instead of the actual mechanism
+- Mistaking exposure for understanding and trust
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

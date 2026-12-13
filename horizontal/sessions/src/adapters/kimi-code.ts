@@ -204,15 +204,15 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
     if (!matched) throw sessionsErrors.not_found("外部会话不存在或已被移除");
 
     const root = context.root;
-    const relative = matched.context ?? matched.wire!;
-    const transcript = await withFileTranscriptCache(context.ports, root, relative, signal, async () => {
-      let parsed = await parseKimiTranscript(context, relative, signal, false) as { parsed: ParsedTranscriptResult };
-      if (parsed.parsed.entries.length === 0 && matched!.wire && matched!.context) {
-        const wire = await parseKimiTranscript(context, matched!.wire, signal, false) as { parsed: ParsedTranscriptResult };
-        if (wire.parsed.entries.length > 0) parsed = wire;
-      }
-      return parsed.parsed;
+    const read = (relative: string) => withFileTranscriptCache(context.ports, root, relative, signal, async () => {
+      const { parsed } = await parseKimiTranscript(context, relative, signal, false);
+      return parsed!;
     });
+    let transcript = await read(matched.context ?? matched.wire!);
+    if (transcript.entries.length === 0 && matched.wire && matched.context) {
+      const wire = await read(matched.wire);
+      if (wire.entries.length > 0) transcript = wire;
+    }
     return paginateAndSearchTranscript(transcript, input);
   },
 };

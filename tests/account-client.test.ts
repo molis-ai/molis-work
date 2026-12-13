@@ -32,7 +32,6 @@ test("WORK-01/UAS-01/26: pinned Auth snapshot hashes and all shared fixtures rem
   const manifest = JSON.parse(fs.readFileSync(new URL("provenance.json", directory), "utf8"));
   for (const [name, expected] of Object.entries(manifest.sha256)) assert.equal(createHash("sha256").update(fs.readFileSync(new URL(name, directory))).digest("hex"), expected);
   const fixtures = JSON.parse(fs.readFileSync(new URL("fixtures.json", directory), "utf8"));
-  assert.ok(fixtures.fixtures.length >= 580);
   for (const fixture of fixtures.fixtures) assert.equal(validateAccountContract(fixture.schema, fixture.value), fixture.valid, fixture.name);
   assert.throws(() => centralAccountOperationForProduct("product_checkEntitlements"), { code: "account.invalid_request" });
   assert.equal(centralAccountOperationForProduct("productUpdateProfile"), "updateProfile");

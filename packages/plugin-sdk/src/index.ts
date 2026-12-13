@@ -192,7 +192,7 @@ export function pollingSource({ manifest, createProvider, presentAccount, now }:
             events: result.items.map((item, index) => ({
               raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
               provider_dedupe_id: item.externalId,
-              occurred_at: normalizeDate(item.occurredAt, observedAt),
+              occurred_at: normalizeDate(item.occurredAt) ?? normalizeDate(item.sourceUpdatedAt) ?? normalizeDate(item.sourceCreatedAt),
               observed_at: observedAt,
               payload: structuredClone(item) as unknown as Record<string, unknown>,
               ...(index === result.items.length - 1
@@ -238,8 +238,8 @@ function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
-function normalizeDate(value: string | undefined, fallback: string): string {
-  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : fallback;
+function normalizeDate(value: string | undefined): string | null {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 }
 
 export { defineWorkflowContentActions, bindWorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";

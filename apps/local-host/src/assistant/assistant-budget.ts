@@ -2,7 +2,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import type { AssistantUsage, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { startOfToday } from "./assistant-usage-ledger.js";
+import { assistantTokenUsage, startOfToday } from "./assistant-usage-ledger.js";
 import { RUNTIME, type AssistantServicePorts } from "./assistant-service-shared.js";
 
 /** Usage of the Assistant's finished rounds, from the runtime's receipts. */
@@ -21,7 +21,7 @@ export class AssistantUsageStats {
     const ids = this.store.usage.workIds(this.actorId, owner);
     await this.collect(ids);
     const used = this.store.usage.of(this.actorId, ids);
-    return { tokens: used.input + used.output, rounds: used.rounds, unreported_rounds: used.unreported_rounds };
+    return { ...used, tokens: used.input + used.output };
   }
 
   private async collect(workIds?: readonly string[]): Promise<void> {
@@ -33,15 +33,7 @@ export class AssistantUsageStats {
     for (const { work_id, session_id, run_id } of pending) {
       const view = await adapter.read({ session_id, run_id }).catch(() => null);
       if (!view || !isTerminalAgentPhase(view.phase)) continue;
-      const usage = view.usage;
-      // Prologue receipts distinguish a reported zero from an unknown count and a partial subtotal (PROLOGUE-AI §6).
-      const reported = (field: "input" | "output" | "cached_input") => {
-        const coverage = usage?.coverage?.[field];
-        return !coverage || coverage === "unknown" ? null : usage?.tokens[field] ?? null;
-      };
-      const whole = (field: "input" | "output") => usage?.coverage?.[field] === "reported" || usage?.coverage?.[field] === "estimated";
-      this.store.usage.record(this.actorId, { work_id, run_id, ended_at: view.ended_at ?? this.now().toISOString(),
-        input: reported("input"), output: reported("output"), cached: reported("cached_input"), complete: whole("input") && whole("output") });
+      this.store.usage.record(this.actorId, { work_id, run_id, ended_at: view.ended_at ?? this.now().toISOString(), ...assistantTokenUsage(view.usage) });
     }
   }
 }

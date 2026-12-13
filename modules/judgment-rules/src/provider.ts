@@ -50,7 +50,7 @@ export function readAnswer(
     ? Object.fromEntries(Object.entries(answer.probabilities).filter((entry): entry is [string, number] => typeof entry[1] === "number"))
     : {};
   if (record.primitive === "noul") {
-    if (typeof answer.noul !== "number" || !Number.isFinite(answer.noul)) {
+    if (typeof answer.noul !== "number" || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) {
       throw functionsErrors.provider_failed("TypeSafe 没有返回成立概率");
     }
     return {
@@ -65,7 +65,7 @@ export function readAnswer(
     };
   }
   if (record.primitive === "score") {
-    if (typeof answer.score !== "number" || !Number.isFinite(answer.score)) {
+    if (typeof answer.score !== "number" || !Number.isInteger(answer.score) || answer.score < 0 || answer.score >= record.criteria.length) {
       throw functionsErrors.provider_failed("TypeSafe 没有返回评分");
     }
     return {

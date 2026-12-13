@@ -1,5 +1,4 @@
 import { setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { readTodoPages } from "./request.js";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
@@ -8,7 +7,7 @@ import { installWorks, renderHistory, renderLinks, renderSources, renderWorks } 
 import { installPops } from "./detail-pops.js";
 import { arrive, fitArea, fromLocalInput, make, toLocalInput } from "./dom.js";
 import { undoOf } from "./page.js";
-import type { DetailPayload, ItemPayload, TodoRow, TodoPage } from "./types.js";
+import type { DetailPayload, ItemPayload, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -142,6 +141,7 @@ export function installDetail(page: TodoPage): void {
   const adoptDetail = (payload: DetailPayload) => {
     if (state.selected?.id !== payload.item.id) historyDepth = 0;
     state.history = payload.history;
+    state.related = payload.related;
     state.backlinks = payload.backlinks;
     return payload.item;
   };
@@ -149,9 +149,8 @@ export function installDetail(page: TodoPage): void {
     const ticket = ++state.detailTicket;
     opening = ticket;
     try {
-      const [payload, pool] = await Promise.all([readItem(id), readTodoPages<TodoRow>(page.request, "/items?view=all").catch(() => undefined)]);
+      const payload = await readItem(id);
       if (ticket !== state.detailTicket) return;
-      if (pool) state.linkPool = pool;
       return payload;
     } finally { if (opening === ticket) opening = 0; }
   };
@@ -203,6 +202,7 @@ export function installDetail(page: TodoPage): void {
     } else if (payload.item.revision !== selected.revision || payload.item.reminder_acknowledged_at !== selected.reminder_acknowledged_at) {
       fillEditor(adoptDetail(payload));
     } else {
+      state.related = payload.related;
       state.backlinks = payload.backlinks;
       renderLinks(page, selected);
     }
@@ -256,6 +256,7 @@ export function installDetail(page: TodoPage): void {
         el.heading.textContent = item.title;
         paintOtherEdits(page);
         state.history = detail.history;
+        state.related = detail.related;
         state.backlinks = detail.backlinks || [];
         renderHistory(page);
         page.paintDraft();

@@ -76,7 +76,7 @@ function planWork(word: SampleWord, at: Iso): { view: AssistantWorkView; surroun
       { job_id: "j-research", node_id: "job.board-research", work_id: work.work_id, title: word("workbench.catalog.assistant.research"), state: "running", started_at: at(5) },
       { job_id: "j-dataset", node_id: "job.board-dataset", work_id: work.work_id, title: word("workbench.catalog.assistant.import-survey"), state: "failed", started_at: at(44), ended_at: at(40) },
     ],
-    usage: { tokens: 18200, rounds: 2, unreported_rounds: 0 },
+    usage: { input: 17600, output: 600, cached_input: 0, tokens: 18200, rounds: 2, unreported_rounds: 0, coverage: { input: "reported", output: "reported", cached_input: "unknown" } },
     delegated: [{ work_id: "board-sub-interviews", title: word("workbench.catalog.assistant.interviews", "workbench.catalog.assistant-mixed.interviews"), state: "running", follow_ups: 1, created_at: "2026-10-02T09:12:00.000Z" }, { work_id: "board-sub-survey", title: word("workbench.catalog.assistant.survey", "workbench.catalog.assistant-mixed.survey"), state: "completed", follow_ups: 0, created_at: "2026-10-02T09:12:00.000Z" }],
   });
   const surroundings: AssistantWorkSurroundings = {

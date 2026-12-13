@@ -1,61 +1,61 @@
 ---
 name: overlay-ugc-trust-safety
-summary: "为用户生成内容和社交互动叠加内容生命周期、治理、申诉和受害者保护约束。"
-description: "为用户生成内容和社交互动叠加内容生命周期、治理、申诉和受害者保护约束。附加约束；适用于：内容社区、评论与聊天、用户上传内容。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「UGC 与信任安全」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Add lifecycle, moderation, appeals and victim protection to user content and social interaction. Added constraint; for: Content communities, Comments and messaging, User uploads. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Add lifecycle, moderation, appeals and victim protection to user content and social interaction. Added constraint; for: Content communities, Comments and messaging, User uploads. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “UGC and trust and safety” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# UGC 与信任安全
+# UGC and trust and safety
 
-为用户生成内容和社交互动叠加内容生命周期、治理、申诉和受害者保护约束。
+Add lifecycle, moderation, appeals and victim protection to user content and social interaction.
 
-适用于：内容社区、评论与聊天、用户上传内容。
+For: Content communities, Comments and messaging, User uploads.
 
-## 规划路径
+## Planning path
 
-1. 明确内容与互动类型、参与者和潜在伤害
-2. 建立规则、检测、举报、审核和限制生命周期
-3. 设计分发控制、受害者保护、申诉和恢复机制
-4. 补齐审核人员工具、质量、权限和身心保护
-5. 用对抗案例、误判、漏判和透明度数据持续校正
+1. Identify content and interaction surfaces, participants and harms
+2. Establish policy, detection, reporting, review and enforcement
+3. Design distribution controls, protection, appeal and recovery
+4. Provide reviewer tooling, quality, access and wellbeing
+5. Calibrate against adversarial cases, misses, false positives and transparency data
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| ugc_surface | 内容与互动面 | 用户能创建、上传、评论、私信、直播或传播什么？ |
-| harm_taxonomy | 伤害分类 | 哪些内容或行为伤害个人、群体、平台或公共安全？ |
-| moderation_lifecycle | 治理生命周期 | 预防、检测、举报、审核、处置和复查如何衔接？ |
-| victim_protection | 受害者保护 | 如何停止持续伤害、保留证据并提供恢复入口？ |
-| appeals_transparency | 申诉与透明 | 被处置者如何理解、申诉，平台如何观察误判与偏差？ |
-| moderator_operations | 审核运营 | 人工审核的权限、质量、容量和身心风险怎样管理？ |
+| ugc_surface | Surfaces | What can people create, upload, comment, message, stream or share? |
+| harm_taxonomy | Harms | Which behavior harms individuals, groups, the platform or public safety? |
+| moderation_lifecycle | Moderation lifecycle | How do prevention, detection, reporting, review, enforcement and re-review connect? |
+| victim_protection | Victim protection | How do we stop ongoing harm, preserve evidence and provide recovery? |
+| appeals_transparency | Appeals and transparency | How can people understand and appeal, and how does the platform see bias and mistakes? |
+| moderator_operations | Moderation operations | How are reviewer authority, quality, capacity and health risks managed? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| distribution-after-policy | 内容分发和互动能力消费明确规则、风险分级和处置契约。 | distribution depends_on policy and harm model |
-| launch-after-safety-operations | UGC 或社交功能发布消费举报、审核、申诉、受害者保护和事件响应准备。 | ugc launch depends_on safety operations |
+| distribution-after-policy | Distribution and interaction need clear rules, risk tiers and enforcement contracts. | distribution depends_on policy and harm model |
+| launch-after-safety-operations | Release needs reports, review, appeals, victim protection and incident response ready. | ugc launch depends_on safety operations |
 
-## 完成证据
+## Completion evidence
 
-- 内容面、伤害分类和治理状态地图
-- 举报、审核、申诉和紧急升级演练
-- 误判、漏判、响应时间和受害者结果指标
+- Surface, harm and moderation-state map
+- Report, review, appeal and urgent escalation drill
+- Mistakes, misses, response times and victim outcomes
 
-## 收口检查
+## Closeout checks
 
-- 安全能力与内容发布同时设计而非上线后补充
-- 自动检测不承担最终责任且有人工升级边界
-- 处置、申诉和恢复都可追溯
+- Safety is designed with publication
+- Automation does not own the final decision and has escalation
+- Enforcement, appeal and recovery are traceable
 
-## 常见误拆
+## Common mistakes
 
-- 只做关键词过滤就开放社区
-- 只保护平台指标不保护受害者
-- 只追求审核速度不观察误判和审核员负担
+- Opening a community with only keyword filters
+- Protecting metrics instead of victims
+- Optimizing speed without accuracy or reviewer burden
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

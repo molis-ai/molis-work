@@ -101,6 +101,11 @@ export function wireRoot(page: WorkflowsPage) {
     await resumeRun(page, ui.handoff!.index, manualFields(form));
   });
 
+  dlg.addEventListener("change", () => {
+    if (page.submitForm && dlg.querySelector("input[name=start]:checked") && !dlg.querySelector("[data-loading]")) {
+      required<HTMLButtonElement>(dlg, "[data-wf-dialog-submit]").disabled = false;
+    }
+  });
   // Esc and Close do not pretend to cancel a submit on its way (VUX-29).
   dlg.addEventListener("cancel", (event) => { if (dlg.querySelector("[data-loading]")) event.preventDefault(); });
   formEl.addEventListener("submit", async (event) => {

@@ -8,7 +8,7 @@ import { createPluginPlatform, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginImageGenerationClient, createPluginMaterialsClient, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantMaterials, materialsProbe } from "./fixtures/materials-runtime.js";
 import { switchServicesTo } from "./fixtures/runtime-grants.js";
@@ -335,4 +335,111 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   const result = await client.invoke(as(permissions), queryAction, {});
   assert.equal(result, "ok");
   assert.deepEqual(seen, ["extract"]);
+});
+
+test("P0-05 C-09: materials-service and image-generation use merged scope.signal so revoke->immediate-regrant aborts in-flight I/O and blocks bind/unbind", async t => {
+  // 1. materials-service: revoke -> immediate re-grant while extract is mid-flight aborts options.signal and rejects stale call.
+  const probe = materialsProbe("materialsregrant", { permissions: ["materials:read"] });
+  const { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantMaterials(host, space, probe);
+  const caller = as(probe.permissions);
+  const enteredExtract = deferred(), releaseExtract = deferred();
+  let observedSignal: AbortSignal | undefined;
+  let holdFirst = true;
+  probe.behavior.read = async context => {
+    const service = createPluginMaterialsClient(probe.definition.manifest, {
+      extract: async (_source, options) => {
+        observedSignal = options.signal;
+        if (holdFirst) {
+          holdFirst = false;
+          enteredExtract.resolve();
+          await releaseExtract.promise;
+        }
+        options.signal.throwIfAborted();
+        return { text: "extracted", extractor: "probe", pages: [], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+      },
+      readSource: () => Promise.reject(new Error("unused")),
+      readDocuments: () => Promise.reject(new Error("unused")),
+    }, {
+      install_id: context.install_id,
+      installation_generation: context.installation_generation,
+      project_id: space.project_id,
+      assertActive: () => { context.services!.storage!.get("authority"); },
+      requireGrant: permission => context.requireGrant(permission),
+    });
+    return service.extract!({ file_name: "a.txt", bytes: Buffer.from("payload") });
+  };
+  const inflight = client.invoke(caller, probe.read, {});
+  await enteredExtract.promise;
+  assert.ok(observedSignal, "port.extract received merged AbortSignal");
+  assert.equal(observedSignal.aborted, false);
+  // Revoke and immediately re-grant materials:read while extract is suspended.
+  await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service("materials:read"), enabled: false });
+  await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service("materials:read"), enabled: true });
+  assert.equal(observedSignal.aborted, true, "P0-05: scope.signal must abort immediately upon revocation even when raw caller.signal is intact");
+  releaseExtract.resolve();
+  await assert.rejects(inflight, { code: "plugin.grant_denied" });
+  // Fresh post-regrant call succeeds with a fresh non-aborted signal.
+  const fresh = await client.invoke(caller, probe.read, {}) as { text: string };
+  assert.equal(fresh.text, "extracted");
+
+  // 2. image-generation: bind() and unbind() check merged scope.signal after beforeEffect() so activation revocation blocks writes even after re-grant.
+  const instance = { install_id: "img-inst", installation_generation: "img-gen" };
+  let binds = 0, unbinds = 0;
+  const imgAction = {
+    capability_id: "imgprobe.manage",
+    operation: "command" as const,
+    action: {
+      title: "Manage image bindings",
+      description: "Tests scope.signal enforcement in bind/unbind",
+      kind: "operation" as const,
+      effect: "local_write" as const,
+      scope: "home" as const,
+      audiences: ["user" as const],
+      permissions: ["images:write"],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+    },
+  };
+  const imgClient = createPluginImageGenerationClient(
+    { permissions: [{ permission: "images:read", reason: "r" }, { permission: "images:write", reason: "w" }, { permission: "images:generate", reason: "g" }] },
+    {
+      templates: () => [],
+      connections: () => [],
+      inspect: () => ({ available: false, revision: "r0", connection_id: null, has_key: false, authorization_id: null, reason: "none" }),
+      bind: () => { binds += 1; },
+      unbind: () => { unbinds += 1; },
+      generate: () => Promise.reject(new Error("unused")),
+    },
+    { ...instance, assertActive() {}, requireGrant() {} },
+    { read_permission: "images:read", write_permission: "images:write", generate_permission: "images:generate" },
+  );
+  for (const op of ["bind", "unbind"] as const) {
+    const scopeAbort = new AbortController();
+    const rawCallerAbort = new AbortController();
+    const waited = deferred(), resume = deferred();
+    const rawCaller = {
+      actor_id: "local-person",
+      project_id: null,
+      audience: "user" as const,
+      principal: { kind: "human" as const, entry: "workbench" as const },
+      permissions: ["images:write"],
+      signal: rawCallerAbort.signal,
+      beforeEffect: async () => { waited.resolve(); await resume.promise; },
+      assert_authority_current: () => undefined,
+    };
+    const pendingOp = runInPluginAction(
+      { ...instance, definition: imgAction, caller: rawCaller as never, signal: scopeAbort.signal },
+      () => op === "bind" ? imgClient.bind({ slot_id: "s1", base_url: "https://api.example" }, "conn-1") : imgClient.unbind("s1"),
+    );
+    await waited.promise;
+    // Simulate activation revocation (scope.signal aborts while raw caller.signal stays live and requireGrant still passes after re-grant).
+    scopeAbort.abort(new Error("revoked-activation-signal"));
+    resume.resolve();
+    await assert.rejects(pendingOp, /revoked-activation-signal/u, `P0-05: imageGeneration.${op} must reject when scope.signal aborts during beforeEffect`);
+  }
+  assert.equal(binds, 0, "P0-05: port.bind must never be called after scope.signal aborts");
+  assert.equal(unbinds, 0, "P0-05: port.unbind must never be called after scope.signal aborts");
 });

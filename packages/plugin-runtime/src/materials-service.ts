@@ -94,12 +94,26 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     if (definition.action.scheduling !== "concurrent") throw errors.materials_action_not_concurrent("读取材料的动作必须声明 scheduling: concurrent");
     if (!caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "这次调用没有材料读取权限");
     const allowedDomains = allowedDomainList(request.allowedDomains);
-    const signal = AbortSignal.any([caller.signal, request.signal].filter(item => item !== undefined));
-    const current = () => { signal.throwIfAborted(); gate.assertActive(); gate.requireGrant(permission); };
+    // Use `scope.signal` (merged caller + activation/revocation signal, C-09), never raw `caller.signal`.
+    const signal = AbortSignal.any([scope.signal, request.signal].filter(item => item !== undefined));
+    const current = () => {
+      // Caller/request abort first, then the instance's own error (SHF-IO-S05 / RAC-27), then activation revocation (`scope.signal`, C-09).
+      caller.signal?.throwIfAborted();
+      request.signal?.throwIfAborted();
+      gate.assertActive();
+      gate.requireGrant(permission);
+      scope.signal?.throwIfAborted();
+    };
     const beforeEffect = async () => { current(); await caller.beforeEffect(); current(); };
     await beforeEffect();
     const { limits, timeoutMs, textFormat, pdfMode, ocrLanguages } = request;
-    const result = await invoke({ signal, beforeEffect, limits, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
+    let result: T;
+    try {
+      result = await invoke({ signal, beforeEffect, limits, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
+    } catch (error) {
+      if (scope.signal?.aborted && !caller.signal?.aborted && !request.signal?.aborted) current();
+      throw error;
+    }
     await beforeEffect();
     return result;
   }

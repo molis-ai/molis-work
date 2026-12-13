@@ -4,6 +4,7 @@ import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/pl
 import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
 import { resolveAction, type ActionResolutionSource } from "./action-resolution.js";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { currentInvocationId, withInvocation, withInvocationSync } from "./invocation-scope.js";
 
@@ -138,10 +139,10 @@ export function describeCall(source: ActionResolutionSource,
     ...(found.action.draft ? { draft: true as const } : {}), ...(found.observation_source ? { source_class: found.observation_source } : {}) };
 }
 
-/** How a call failed. The message is recorded to 200 UTF-16 units; a cut between the two halves of a character drops the lone half. */
+/** How a call failed. Secrets are redacted before cutting to 200 UTF-16 units so a token crossing the boundary never leaks (C-02). */
 function failure(error: unknown, call: object): CallOutcome {
   const code = (error as { code?: unknown } | null | undefined)?.code;
-  const said = error instanceof Error ? error.message : String(error);
+  const said = redactSecrets(error instanceof Error ? error.message : String(error));
   return { ok: false, ...(code === undefined ? {} : { code: String(code) }), message: cutHead(said, 200),
     ...(started.has(call) ? {} : { refused: true as const }) };
 }

@@ -2,7 +2,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPromptCall, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
+import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginActionScope, type PluginInstance } from "./action-scope.js";
 
 /** Sending a request to the model: the action declares it, the installation holds it. */
 const MODEL_INVOKE = "model:invoke";
@@ -121,11 +121,11 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
-      const validateAuthority = (activeCaller = caller) => {
-        if (activeCaller === caller) signal.throwIfAborted();
-        else { activeCaller.signal?.throwIfAborted(); request.signal?.throwIfAborted(); }
+      const validateAuthority = (activeScope: PluginActionScope = scope) => {
+        if (activeScope === scope) signal.throwIfAborted();
+        else { (activeScope.signal ?? activeScope.caller.signal)?.throwIfAborted(); request.signal?.throwIfAborted(); }
         gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
-        requireSynchronous(activeCaller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
+        requireSynchronous(activeScope.caller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
       };
       const validateCall = () => {
         if (currentPluginAction() !== scope) throw pluginModelErrors.model_action_required("结果只能由原模型调用提交");
@@ -137,7 +137,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const hold = (validateHost: () => void) => holdPluginResult(scope, () => {
         // A background continuation carries this invocation's checked record and its retained caller, not the finished handler's lifetime.
         const active = currentPluginAction();
-        validateAuthority(scope.checked && active?.checked === scope.checked && inPluginInstance(active, gate) ? active.caller : caller);
+        validateAuthority(scope.checked && active?.checked === scope.checked && inPluginInstance(active, gate) ? active : scope);
         validateHost();
       });
       await authority(caller);

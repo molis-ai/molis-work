@@ -192,13 +192,16 @@ async function consumers() {
   // The Host's permission service as it answers inside one space: same-space reads pass (113 P 0a PW-6), what the person denied is refused (PW-4).
   const actions = pluginActions(store, DEMO_PROJECT_ID, undefined, (caller, definition) => !denied.has(`${caller.host_plugin?.plugin_id}|${definition.capability_id}`));
   actions.registry.registerProvider({ provider: { provider_id: "characters-fixture", title: "角色", kind: "system" },
-    definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.content, characterRoleActions.memberSave, charactersActions.execution],
+    definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.content, characterRoleActions.memberSave, charactersActions.execution, charactersActions.subject, charactersActions.create, characterRoleActions.defaults],
     handlers: [
       { ...characterRoleActions.list, handle: () => { reached.push("list"); return EMPTY_CATALOG; } },
       { ...characterRoleActions.resolve, handle: () => { reached.push("resolve"); return RESOLVED; } },
       { ...characterRoleActions.content, handle: () => { reached.push("content"); return { title: "编辑", instructions: "校对正文", host_tools: null }; } },
       { ...characterRoleActions.memberSave, handle: () => { reached.push("member-save"); return { role: null }; } },
       { ...charactersActions.execution, handle: () => { reached.push("execution"); return { executable: "/usr/local/bin/agent", workspaces: [] }; } },
+      { ...charactersActions.subject, handle: () => { reached.push("subject"); return { subject: { kind: "character", id: "c" }, revision: "r1", title: "编辑", content: "校对正文", truncated: false, next_cursor: null }; } },
+      { ...charactersActions.create, handle: () => { reached.push("create"); return { character: { character_id: "c", state: "active", title: "x" } }; } },
+      { ...characterRoleActions.defaults, handle: () => { reached.push("defaults"); return { defaults: { personal: null, project: null }, effective: EMPTY_CATALOG.effective }; } },
     ] });
   const artifacts = new ArtifactsModule({ db: store.db, homeOwner: "owner", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
@@ -248,8 +251,11 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads charac
     // The launch details are the person's: the action is not offered to plugins, so for this plugin it does not exist in the project
     // (it is not told the action is there and refused).
     await assert.rejects(item.client("lists-execution").invoke(charactersActions.execution, { character_id: "c-ok" }), { code: "actions.dependency_missing" });
-    // A plugin can list or resolve roles. Their full instructions, imported files and edits stay private.
+    // A plugin can list or resolve roles. Their full instructions, imported files, subject context, creations, defaults and edits stay private (S-15).
     await assert.rejects(item.client("lists-content").invoke(characterRoleActions.content, { role: { kind: "personal", character_id: "c" } }), { code: "actions.dependency_missing" });
+    await assert.rejects(item.client("lists-content").invoke(charactersActions.subject, { subject_id: "c" }), { code: "actions.dependency_missing" });
+    await assert.rejects(item.client("lists-content").invoke(charactersActions.create, { title: "injected", instructions: "evil", host_tools: [] }), { code: "actions.dependency_missing" });
+    await assert.rejects(item.client("lists-content").invoke(characterRoleActions.defaults, { layer: "personal", selection: { kind: "personal", character_id: "c" } }), { code: "actions.dependency_missing" });
     await assert.rejects(item.client("lists-content").invoke(characterRoleActions.memberSave, { member_id: "m", work_style: { instructions: "修改正文" } }), { code: "actions.dependency_missing" });
     assert.deepEqual(item.reached, ["resolve", "list", "resolve", "list", "resolve"], "the refused calls never reached Characters");
   } finally { item.close(); }

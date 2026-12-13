@@ -16,7 +16,7 @@ import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHand
 import { PluginInstallService } from "./plugin-install-service.js";
 import { SkillImportService, localSkillScan, type SkillImportPorts } from "./skill-import.js";
 import { SkillAuthoringService, draftSkill } from "./skill-authoring.js";
-import { hostAssetEditPermission } from "./board-permission.js";
+import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { platformPrompt } from "./agent-definitions/instructions.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
@@ -71,6 +71,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
         await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS[scope], keep_data: false }, who, caller);
       },
       mayEdit: (skillId, caller) => hostAssetEditPermission(permissions ?? activePermissionService(home) ?? homePermissionServiceNow(home), "skill")(skillId, caller),
+      holdEdit: (skillId, caller) => holdAssetEditPermission(permissions ?? activePermissionService(home) ?? homePermissionServiceNow(home), "skill")(skillId, caller),
       }),
     cases: homeAgentDefinitions(home).skillCases,
     draft: async (intent, caller) => {

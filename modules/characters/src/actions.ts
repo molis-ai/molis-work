@@ -17,7 +17,7 @@ const run = object({ run_id: id, panel_id: id, title: text, created_at: text, ch
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED) =>
   createActionDefinition<InferActionInput<S>, O>(`characters.${name}`, operation, {
-    title, description, audiences, permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
+    title, description, audiences, ...(audiences.includes("plugin") ? {} : { plugin: false as const }), permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
   });
 
 /** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-bindings.ts). */
@@ -45,7 +45,7 @@ export const charactersActions = {
   state: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord }>("characters.state", "destructive", {
     title: "启用或停用角色", description: "选择你有权编辑的角色原件，再选择启用、停用或删除。",
     description_text: { key: "workbench.capability-library.system-characters--characters-state.description" },
-    audiences: SHARED, permissions: [], subject_kinds: ["character"],
+    audiences: SHARED, plugin: false, permissions: [], subject_kinds: ["character"],
     input_schema: stateInput, output_schema: object({ character }),
   }),
   /** Sessions cleanup SC-2: Characters' own records, without the terminal output. */
@@ -71,7 +71,18 @@ export const charactersActions = {
       folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), [], LOCAL),
   /** System search: the person's Characters (not deleted) by title and how they work. */
   searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "角色", []),
-  subject: defineSubjectContextAction("characters.subject.read", "character", "角色", []),
+  /** Subject context stays private from plugins (S-15, matching `characters.content.read`). */
+  subject: (() => {
+    const defined = defineSubjectContextAction("characters.subject.read", "character", "角色", []);
+    return {
+      ...defined,
+      action: {
+        ...defined.action,
+        audiences: defined.action.audiences.filter(audience => audience !== "plugin"),
+        plugin: false as const,
+      },
+    };
+  })(),
 };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */

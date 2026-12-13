@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -239,6 +240,38 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.deepEqual((await asPerson.invoke(memoryActions.history, { memory_id: byTool.memory!.memory_id })).revisions.map(item => [item.change, item.by]), [["created", "assistant"]],
     "the copy's first version is the Assistant's, as its change is");
   assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));
+
+  // P0-04 C-09: memoryEditCheck holds revocationEpoch across async waits so revoke -> immediate re-grant refuses pre-revocation in-flight edits.
+  const tracked = (await asPerson.invoke(memoryActions.write, { scope: "personal", text: "旧记忆内容" })).memory!;
+  const perms = host.permissions!.service;
+  const grantOwner = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  const editGrant = await perms.recordGrant(grantOwner, {
+    scope: { kind: "home" }, subjectKey: "assistant", capability: capability.assetEdit("memory", tracked.memory_id), origin: "explicit_grant", source: "ui_toggle",
+  });
+  const enteredMemEffect = Promise.withResolvers<void>(), resumeMemEffect = Promise.withResolvers<void>();
+  let holdMemOnce = true;
+  const heldTool = memoryHostFor(host)!.withExecution({
+    beforeEffect: async () => {
+      if (holdMemOnce) {
+        holdMemOnce = false;
+        enteredMemEffect.resolve();
+        await resumeMemEffect.promise;
+      }
+    },
+    assert_current: () => {},
+  }, () => {}, assistantContext);
+  const staleMemoryEdit = heldTool.change({ ...toolCaller, operation_id: crypto.randomUUID() }, { memory_id: tracked.memory_id, expected_version: tracked.version, action: "update", text: "旧在途覆盖" });
+  await enteredMemEffect.promise;
+  await perms.revoke(grantOwner, editGrant.grantId);
+  await perms.recordGrant(grantOwner, {
+    scope: { kind: "home" }, subjectKey: "assistant", capability: capability.assetEdit("memory", tracked.memory_id), origin: "explicit_grant", source: "ui_toggle",
+  });
+  resumeMemEffect.resolve();
+  await assert.rejects(staleMemoryEdit, { code: "memory.forbidden" }, "P0-04: revoke -> re-grant must still refuse pre-revocation memory edit");
+  assert.ok((await asPerson.invoke(memoryActions.list, {})).items.some(item => item.memory_id === tracked.memory_id && item.text === "旧记忆内容"));
+  // A fresh post-regrant request succeeds.
+  const freshMemoryEdit = await viaTool(assistantContext).change({ ...toolCaller, operation_id: crypto.randomUUID() }, { memory_id: tracked.memory_id, expected_version: tracked.version, action: "update", text: "新授权更新" });
+  assert.equal(freshMemoryEdit.memory!.text, "新授权更新");
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
   const project_ref = await testProjectReference(host, home)(PERSONAL_SPACE_PROJECT_ID);
   const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never, () => new Set());

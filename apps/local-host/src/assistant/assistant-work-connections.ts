@@ -23,7 +23,20 @@ export function readWorkSkills<T>(store: Choices, work: StoredWork, categories: 
 /** The round sees the work's actual choices, and its account reads obey them. The user's other works have their own choices. */
 export function assistantWorkConnections(home: string, store: Choices, work: StoredWork, named: ReadonlySet<string> | undefined) {
   const categories = new Set(named);
-  return async (action: ActionReference, input: unknown, invoke: () => Promise<unknown>): Promise<unknown> => {
+  async function visibility() {
+    const chosen = choicesOf(store, work);
+    const active = new Set([...categories, ...Object.keys(chosen)]);
+    if (!active.size) return;
+    const accounts = await homeCategoryAccounts(home);
+    return (id: string) => {
+      const now = choicesOf(store, work);
+      return [...active].every(category => {
+        const rows = accounts.get(category);
+        return !rows?.some(row => row.connection_id === id) || (now[category] ? now[category] === id : rows.length === 1);
+      });
+    };
+  }
+  return Object.assign(async (action: ActionReference, input: unknown, invoke: () => Promise<unknown>): Promise<unknown> => {
     if (action.provider_id === SKILLS_PROVIDER_ID && action.capability_id === skillCatalogActions.readBodies.capability_id)
       return readWorkSkills(store, work, categories, invoke);
     if (action.provider_id === CONNECTOR_PROVIDER_ID && action.capability_id === connectorRecordActions.read.capability_id
@@ -47,7 +60,7 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
       }
     }
     return invoke();
-  };
+  }, { visibility });
 }
 
 /** A model can ask the question. The original answer's commit binds one current account to this work. Whether the question also offered

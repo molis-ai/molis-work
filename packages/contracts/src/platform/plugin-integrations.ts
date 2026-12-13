@@ -68,7 +68,14 @@ export interface PluginCliMethodDeclaration {
   readonly version: readonly string[];
   readonly powershell_module?: string;
   readonly identity: readonly string[];
-  readonly follow_up?: Readonly<Record<string, readonly string[]>>;
+  /** First matching identity shape. Fields are JSON pointers or line:<label> for text clients. */
+  readonly account: readonly {
+    readonly when?: Readonly<Record<string, string | boolean | number>>;
+    readonly label: readonly string[];
+    readonly stable: readonly { from: readonly string[]; format?: "origin" | "lowercase" | "digits"; optional?: true }[];
+    /** Exactly one row must match the label. Its id completes the fingerprint. */
+    readonly follow_up?: { args: readonly string[]; match: string; id: string };
+  }[];
   readonly read?: readonly string[];
   readonly verify_read?: true;
   readonly environment?: Readonly<Record<string, string>>;
@@ -290,6 +297,9 @@ export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies Connecti
 
 /** A service the plugin registers in the Home, including its connection methods and the words shown in settings. This grants no account access. */
 export interface PluginConnectionServiceDeclaration {
+  /** Extra OAuth scopes the person can grant on an existing account. */
+  readonly additional_scopes?: readonly string[];
+  readonly scope_upgrade?: "incremental" | "reconnect";
   readonly mark?: Exclude<UiIconDeclaration, string>;
   readonly service_id: string;
   readonly title: PluginConnectionWord;

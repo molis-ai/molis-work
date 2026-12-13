@@ -131,7 +131,9 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 ## 提供无需账号的来源
 
-在 `connection_services` 声明自己的服务，写 `auth_kind: "none"` 和 `auth: { methods: [] }`。在 `integrations` 的 `kind: "source"` 条目上引用它的 `service_id`，用 `setup.fields` 声明输入，用 `setup.presets` 提供可直接选择的条目。Feed 从 `services.sourcePull.connector.catalog()` 取得文字与表单，保存用户原文和 `configure` 返回的规范值。提供方用 `pollingSource({ manifest, normalize, createProvider })` 实现读取，`normalize` 只处理输入格式。
+在 `connection_services` 声明自己的服务，写 `auth_kind: "none"` 和 `auth: { methods: [] }`。在 `integrations` 的 `kind: "source"` 条目上引用它的 `service_id`。只读本地结果的来源不需要 `setup`，见[样例插件](../../examples/plugin-sample/manifest.json)。
+
+需要宿主代发 HTTPS 请求或读取 Git 仓库时，必须声明 `setup`。用 `setup.fields` 声明输入，可用 `setup.presets` 提供预设。Feed 从 `services.sourcePull.connector.catalog()` 取得文字与表单，保存用户原文和 `configure` 返回的规范值。提供方用 `pollingSource({ manifest, normalize, createProvider })` 实现读取，`normalize` 只处理输入格式。
 
 - HTTPS 来源声明 `sources:pull_public_feed`。`setup.target` 的 `transport` 为 `https`，手填地址用 `url_field`，固定地址用 `url_template`。预设与模板的源站必须列在服务的 `origins`。在 `sync` 里调用一次 `control.request(validators?)`，只能传 `etag` 与 `last_modified`。把下次请求需要的状态放进游标。返回 `304` 时保留游标，成功返回空列表。
 - Git 来源声明 `sources:read_repository`。`target` 写 `transport: "git"`、`origin` 和 `repository_field`。安装页告知用户插件能读取其输入的仓库，含本机 Git 有权访问的私有仓库。`await control.snapshot()` 返回当前提交号 `revision` 与 `readText(path)`。Host 运行本机 Git，插件只读这个提交内的普通文件。
@@ -585,7 +587,43 @@ const accounts = {
 
 有多项输入的密钥在 `card.credential` 声明分隔符 `separator` 和每一项的 `role`。站点是 `site`，用户名是 `username`，最后的 `secret` 保留其中的分隔符。额外的客户端键使用 `{ header: "x-api-key", query: "client_id" }`。应用凭据的 `exchange` 用 `url`、`username`、`secret` 和 `result` 指明交换地址、两个参数名和令牌字段名。指定 `as_query` 时，宿主用临时令牌做一次查询。插件只收到核实的应用标识。声明的地址和凭据格式变化后，已有账号需本人重新确认。
 
-命令行登录在 `auth.methods` 声明 `kind: "cli"`、`binary`、安装页 `install` 和固定参数数组 `login`、`identity`、`version`，按需写 `setup`、`read`、`follow_up`、`environment`、`login_environment` 和 `note`。安装时展示将在本机执行的程序。插件的 `accounts[id].cli(output, followUp?)` 读取去除凭据后的输出，返回 `{ label, stable }`、`{ refused: true }` 或一次 `{ follow_up: "已声明的名称" }`。用稳定账号和组织标识组成 `stable`。只读 API 桥的 `api` 限定源站 `origin`、整条路径的模式 `paths`、含 `GET` 与 `{path}` 的参数数组 `args` 和查询参数名 `params`。
+命令行登录只运行应用随版提供的方式。和本机 stdio MCP 一样，宿主读取 Manifest 时逐项比对整份 `kind: "cli"` 声明。程序、全部命令和参数、环境、身份字段、只读 API 桥或 PowerShell 模块有一处不同就拒绝安装。外装插件可使用密钥、OAuth 或远程 MCP。安装确认单列出本机程序和参数、每一对 `environment`、`login_environment` 的变量名、`api.origin` 和 `api.paths`、`powershell_module` 及账号请求的 `account_reader.read_methods`。声明环境不接受 `*_PROXY`、`SSL_CERT_*`、`*_CA_BUNDLE` 或 `NODE_EXTRA_CA_CERTS`。
+
+登录和身份命令的输出只留在宿主。宿主选取 `account` 中首个符合 `when` 的声明，用 JSON 指针或 `line:字段名` 读取 `label` 和 `stable`，按需执行声明的 `follow_up`，只保留显示名和账号指纹。身份字段最长 256 个 UTF-16 码元，拒绝空白、控制字符、换行和疑似密钥的值。插件的 `identity` 返回的账号名和账号编号也受此限制。宿主在只读 API 请求和预览的 `read` 前后核对账号，检查响应没有回显凭据后才交出数据。
+
+### 给服务写动作
+
+本人连接账号后，提供这个服务的插件就能在声明的动作里使用它。跨插件调用还需有调用该动作的权限，且只能用本人为调用方选进槽里的账号。只允许本人使用的动作在 Manifest 的 `action.owner_only` 写 `true`，目录在加载插件前就能判断。
+
+下面在已有的笔记服务插件中声明一个读取动作。服务在 `connection_services` 声明 `service_id: "notes"`、密钥登录和 `origins: ["https://notes.example.org"]`，权限中包含 `connections:use`。标题和说明来自插件自己的词典。
+
+```ts
+import { definePlugin, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { manifest } from "./manifest.js";
+
+const field = { type: "string", minLength: 1 } as const;
+const note = objectSchema({ title: field });
+const read = serviceAction("notes.note.read", {
+  title: "Read a note", description: "Read the title of a note by ID.",
+  title_text: { key: "notes.read" }, description_text: { key: "notes.read.help" },
+  account: { service_id: "notes", methods: ["token"] }, effect: "read",
+  input: objectSchema({ id: field }), output: note,
+}, async ({ id }, { request }) => {
+  const { data } = await request("/notes/" + encodeURIComponent(id), { response: note });
+  return { title: data.title };
+});
+
+export default definePlugin({
+  manifest: { ...manifest, actions: [read.definition] },
+  start() { return { actions: [read.handler] }; },
+});
+```
+
+- 调用 `connectors.accounts.list`，传入 `{ service_id: "notes", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts`，Agent 请本人选择。指定的账号不可用时保留原选择，按错误提示修复。
+- Host 在调用前拿走 `account`。处理器只能传以单个斜杠开头的相对路径。分页从响应中取下一页标记，用 `cursor.next(value)` 和 `cursor.read()` 传递，始终自己构造路径。不要跟随服务给的链接或传凭据。见 [GitHub 搜索](../../plugins/official-integrations/catalog/src/services/github/actions.ts)。
+- 发送用 `effect: "external_send"`，在 `account` 声明 `scopes` 和固定的 `send: { method: "POST", path: "/messages" }`。把目标和正文直接声明成输入字段，按原值用 `JSON.stringify(input)` 发送，头为 `{ "content-type": "application/json" }`。Agent 每次都要本人确认账号、目标和内容。其他插件和自动工作流不能发送。
+- 服务将可补的权限列在 `additional_scopes`，`scope_upgrade` 选 `incremental` 或 `reconnect`。缺权时按 `service.scope_required` 提示在原账号补授权或更换密钥。补完让本人重新决定是否发送。遇到 `actions.outcome_unknown` 先去目标处核实，禁止自动重发。见 [Slack 发送](../../plugins/official-integrations/catalog/src/services/slack/actions.ts)。
+- 目录包按 `src/services/<service_id>/actions.ts` 发现动作。文件默认导出 `{ actions: [read] }`，额外权限也在同一对象声明。独立安装的插件直接按上例注册，见[探针插件](../../examples/probe-plugin/src/service.ts)。
 
 ### 服务标识和接入方式
 

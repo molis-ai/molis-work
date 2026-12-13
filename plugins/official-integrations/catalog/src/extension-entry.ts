@@ -11,10 +11,10 @@ import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { gmailRecentMail } from "./services/gmail/recent-mail.js";
 import { catalogDocuments } from "./document-import.js";
 import { siteReaders } from "./material-sites/index.js";
+import { services } from "./service-actions.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
-import { cliAccount } from "./cli-account.js";
 import { catalogAccountPresentation, catalogWhoami, createCatalogProvider } from "./provider.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "./request-profiles.js";
 import { researchSource } from "./services/github/research-source.js";
@@ -76,7 +76,6 @@ function accountFetch(control: ConnectorCallControl) {
 
 export const githubAccountReader: PluginAccountReader = {
   identity: control => githubWhoami({ token: "host-account", fetchImpl: accountFetch(control) }),
-  cli: output => cliAccount("github", output),
 };
 
 export const gmailAccountReader: PluginAccountReader = {
@@ -95,8 +94,7 @@ async function authExtras(id: string, control: ConnectorCallControl) {
 
 export function catalogAccounts(id: string, manifest: PluginManifest): Record<string, PluginAccountReader> {
   const service = manifest.connection_services?.find(entry => entry.service_id === id);
-  const cli = service?.auth.methods.some(method => method.kind === "cli");
-  if (!service?.account_reader && !cli) return {};
+  if (!service?.account_reader) return {};
   async function identity(control: ConnectorCallControl) {
     const exchange = service?.card?.credential?.exchange;
     if (exchange && !exchange.as_query) {
@@ -106,10 +104,7 @@ export function catalogAccounts(id: string, manifest: PluginManifest): Record<st
     }
     return catalogWhoami({ connectorId: id, token: "host-account", authExtras: await authExtras(id, control), fetchImpl: accountFetch(control) });
   }
-  return { [id]: {
-    ...(service?.account_reader ? { identity } : {}),
-    ...(cli ? { cli: (output: unknown, extra?: unknown) => cliAccount(id, output, extra) } : {}),
-  } };
+  return { [id]: { identity } };
 }
 
 function presentGmail(): SourcePresentation {
@@ -121,16 +116,17 @@ const UUID_TO_CATALOG_ID = new Map<string, string>(
 );
 
 export function createOfficialIntegration(pluginUuid: string, manifest: PluginManifest): PluginDefinition {
+  const actions = manifest.connection_services?.flatMap(service => services.get(service.service_id)?.actions.map(action => action.handler) ?? []);
   if (pluginUuid === RSS_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
-      return { site_readers: siteReaders, sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
+      return { actions, site_readers: siteReaders, sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     } });
   }
 
   if (pluginUuid === GITHUB_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
       return {
-        accounts: { github: githubAccountReader },
+        actions, accounts: { github: githubAccountReader },
         sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest,
           createProvider(binding) {
@@ -149,7 +145,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
   if (pluginUuid === GMAIL_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
       return {
-        accounts: { gmail: gmailAccountReader },
+        actions, accounts: { gmail: gmailAccountReader },
         recent_mail: { "gmail-recent": gmailRecentMail },
         presentSource: presentGmail,
         sources: { gmail: pollingSource({
@@ -177,7 +173,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     const source = manifest.integrations?.find(entry => entry.kind === "source");
     const web_search = catalogWebSearchDrivers(connectorId);
     return {
-      accounts: catalogAccounts(connectorId, manifest),
+      actions, accounts: catalogAccounts(connectorId, manifest),
       documents: catalogDocuments(manifest),
       ...(web_search ? { web_search } : {}),
       ...(source ? { sources: { [source.integration_id]: pollingSource({

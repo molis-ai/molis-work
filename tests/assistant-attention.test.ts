@@ -25,6 +25,8 @@ import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const rule = (partial: Partial<AssistantRule>): AssistantRule => ({ rule_id: "r", kind: "quiet", surfaces: [], except: [], label: "规则", enabled: true, created_at: "2026-09-28T00:00:00.000Z", ...partial });
 
@@ -145,6 +147,41 @@ test("the person's rules are the Assistant's own actions: found by agents, addin
     assert.deepEqual(removed.rules, []);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "loaded again by its provider"] as const) {
+  test(`C-09 an attention rule whose call is ${change} while the pages are read is not saved; the next request is`, async t => {
+    const home = await mkdtemp(join(tmpdir(), "molis-assistant-rule-held-")), db = new DatabaseSync(":memory:");
+    t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
+    const reading = Promise.withResolvers<void>(), read = Promise.withResolvers<void>(), cancel = new AbortController();
+    const service = new AssistantService(new AssistantStore(db), { personalSpace, pages: async () => { reading.resolve(); await read.promise; return ["home", PAGES_PLUGIN_ID]; },
+      host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const actions = new ActionService(), permissions = testPermissionService();
+    const register = () => registerAssistantRuleActions(actions, () => service, home), unregister = register();
+    const key = { scopeKey: "home" as const, subjectKey: "assistant", capability: capability.action("assistant.rules.add") };
+    const turn = (enabled: boolean) => permissions.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null },
+      { scope: { kind: "home" }, subjectKey: key.subjectKey, capability: key.capability, enabled });
+    // One request of the Assistant: it lives on the person's permission as it was when the request came in.
+    const add = (signal?: AbortSignal) => {
+      const withdrawn = permissions.revocationSignal(key);
+      return actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], ...(signal ? { signal } : {}),
+        assert_authority_current: () => { if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); } }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
+    };
+    const written = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    const before = written(), adding = assert.rejects(add(cancel.signal), change === "cancelled" ? { name: "AbortError" }
+      : { code: change === "loaded again by its provider" ? "actions.provider_changed" : "actions.forbidden" });
+    await reading.promise;
+    if (change === "cancelled") cancel.abort();
+    else if (change === "loaded again by its provider") { unregister(); register(); }
+    else { await turn(false); if (change === "withdrawn and granted again") await turn(true); }
+    read.resolve();
+    await adding;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(written(), before, "nothing was written after the call stopped counting");
+    assert.deepEqual(service.followUps.rules(), []);
+    const { rules } = await add() as { rules: AssistantRule[] };
+    assert.deepEqual(rules.map(item => item.surfaces), [[PAGES_PLUGIN_ID]]);
+  });
+}
 
 test("PG-036: the add action's page field names no plugin and fixes no list: the pages come from the installed plugins when a rule is written", () => {
   const field = (ASSISTANT_RULE_ACTIONS.add.action.input_schema.properties as Record<string, Record<string, unknown>>).surfaces!;

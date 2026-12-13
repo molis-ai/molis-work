@@ -214,7 +214,7 @@ export class LocalHost<Runtime> {
       held.assertCurrent();
       other?.assertCurrent();
     };
-    return { assertCurrent, beforeEffect: async () => { assertCurrent(); await held.beforeEffect(); await other?.beforeEffect(); assertCurrent(); } };
+    return { ...held, assertCurrent, beforeEffect: async () => { assertCurrent(); await held.beforeEffect(); await other?.beforeEffect(); assertCurrent(); } };
   }
 
   /** The same registered scene declarations and visibility rules discovery uses; never an execution grant. */

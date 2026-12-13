@@ -82,7 +82,7 @@ export interface LocalHostOptions<Runtime> {
    */
   pluginPermits?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
   /** Additional input-specific authority; receives the verified caller and registered definition, never a plugin-supplied contract. */
-  inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): (() => void) | undefined;
+  inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): import("@molis-ai/molis-work-contracts/platform/actions").ActionInputAuthority | undefined;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
   admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
   /** Registration and withdrawal both change a provider's offers. Only registration supplies its scenes. */

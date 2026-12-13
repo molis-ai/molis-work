@@ -98,12 +98,8 @@ export type AccountIdentity =
   | { ok: true; login: string; account_id?: string; scopes?: readonly string[] }
   | { ok: false; failure: string; message: string; http_status?: number; retryAfterAt?: string };
 
-export type CliAccount = { label: string; stable: string | number | readonly (string | number)[] }
-  | { follow_up: string } | { refused: true };
-
 export interface PluginAccountReader {
-  identity?(control: import("../services/connector-host.js").ConnectorCallControl): Promise<AccountIdentity>;
-  cli?(output: unknown, followUp?: unknown): CliAccount | Promise<CliAccount>;
+  identity(control: import("../services/connector-host.js").ConnectorCallControl): Promise<AccountIdentity>;
 }
 
 /** Implementations delivered at start, checked against the Manifest before use. */
@@ -210,7 +206,7 @@ export interface PluginDefinition {
 
 export interface PluginExecutorHandle {
   contribution: PluginContribution;
-  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action bindings in the Host. */
+  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action declarations in the Host. */
   readonly actor_id?: string;
 }
 

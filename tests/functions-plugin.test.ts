@@ -7,7 +7,7 @@ import { MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-wo
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
-  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, mayEdit: () => true }));
+  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, holdEdit: () => () => true }));
   return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] }));
 }
 import assert from "node:assert/strict";

@@ -71,6 +71,7 @@ export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
+export { serviceAction, type ServiceCall } from "./service-action.js";
 export { callerProject, createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
@@ -118,7 +119,7 @@ export type { ActionSubject, ActionSubjectContext } from "@molis-ai/molis-work-c
 export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding, ActionSceneDefinition, ActionSceneHandlerBinding,
   ActionSceneReference, ActionSceneBinding, ActionSceneTargetDefinition, ActionSceneTarget, ActionSceneConfigureOptions, ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
-  PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, CliAccount, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
+  PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,

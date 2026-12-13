@@ -1,6 +1,7 @@
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, permissionSubjectOf, type CallPrincipal, type EditableAssetKind, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type EditableAssetKind, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 
 /** Whose conversation is calling (its session owner, from the runtime's own index) and whose board it reaches. */
 export interface BoardPermissionAsk {
@@ -37,6 +38,8 @@ export function hostBoardPermission(service: UnifiedPermissionService | undefine
   };
 }
 
+const editScope = (project_id: string | null): PermissionScope => project_id ? { kind: "partition", partitionId: project_id } : { kind: "home" };
+
 /** Who may change one asset of `kind` (`asset:edit:<kind>:<id>`), as the Home's permission service answers it; only an allow lets it through. */
 export function hostAssetEditPermission(service: UnifiedPermissionService | undefined, kind: EditableAssetKind): (id: string, caller: ActionCallContext) => boolean {
   return (id, { principal, project_id, delegated_by, scene_binding, user_action, call_id }) => {
@@ -44,7 +47,7 @@ export function hostAssetEditPermission(service: UnifiedPermissionService | unde
     try {
       return service.check({
         // The asset is the Home's, but the caller is enabled (C-09) in the space it calls from: a project plugin is enabled in its project.
-        scope: project_id ? { kind: "partition", partitionId: project_id } : { kind: "home" },
+        scope: editScope(project_id),
         subject: permissionSubjectOf(principal),
         caller: { principal, project_id, delegated_by, scene_binding, user_action, call_id },
         capability: capability.assetEdit(kind, id),
@@ -53,5 +56,19 @@ export function hostAssetEditPermission(service: UnifiedPermissionService | unde
     } catch {
       return false;
     }
+  };
+}
+
+/**
+ * `hostAssetEditPermission` held by one request from now until its write: the returned check asks again, and stays false once the person
+ * revoked this asset's edit grant, also when they grant it again at once, which serves only a new request (C-09).
+ */
+export function holdAssetEditPermission(service: LocalPermissionService | undefined, kind: EditableAssetKind): (id: string, caller: ActionCallContext) => () => boolean {
+  const mayEdit = hostAssetEditPermission(service, kind);
+  return (id, caller) => {
+    if (!service) return () => false;
+    const since = service.revocationEpoch();
+    return () => mayEdit(id, caller) && !service.revokedSince(since, permissionScopeKey(editScope(caller.project_id)),
+      subjectKeyOf(permissionSubjectOf(caller.principal)), capability.assetEdit(kind, id));
   };
 }

@@ -111,7 +111,7 @@ function researchPage(seen: { calls: string[]; connections: number }, url: URL, 
 
 /** Script custom RSS at the DNS/HTTPS boundary; the production pinned request, parser, plan and persistence still run. */
 export function scriptRssNetwork(t: test.TestContext, bodies: ReadonlyMap<string, string>, fetched: string[],
-  respond?: (url: string, headers: Headers) => Promise<{ status: number; body: string; etag?: string }>): void {
+  respond?: (url: string, headers: Headers, signal: AbortSignal | undefined) => Promise<{ status: number; body: string; etag?: string }>): void {
   t.mock.method(dns, "lookup", async (host: string) => {
     assert.ok([...bodies.keys()].some(url => new URL(url).hostname === host));
     return [{ address: "1.1.1.1", family: 4 }];
@@ -124,7 +124,7 @@ export function scriptRssNetwork(t: test.TestContext, bodies: ReadonlyMap<string
       fetched.push(url);
       const answer = async () => {
         const body = bodies.get(url);
-        const result = await respond?.(url, new Headers(options.headers as Record<string, string>));
+        const result = await respond?.(url, new Headers(options.headers as Record<string, string>), options.signal);
         const bytes = Buffer.from(result?.body ?? body ?? "missing");
         const response = Object.assign(Readable.from([bytes]), { statusCode: result?.status ?? (body ? 200 : 404), headers: {
           ...(result?.etag ? { etag: result.etag } : {}),

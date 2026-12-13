@@ -568,6 +568,7 @@ export class ConnectorConnectionStore {
     if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("这条连接不能用令牌更新");
     const value = tokenValue(token);
     this.secrets.put(connection.credential_ref, value);
+    if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
     const now = nextChange(this.db, connectionId, this.now());
     this.db.prepare("UPDATE connector_connections SET disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(now, now, connectionId);
     this.onChange?.(connectionId);
@@ -729,7 +730,8 @@ export const CONNECTOR_AUTH_TTL_MS = 10 * 60_000;
 export interface ConnectorProtocolConfiguration {
   connectionId: string;
   serviceId: string;
-  protocol: "mcp" | "oauth" | "cli";
+  protocol: "mcp" | "oauth" | "cli" | "token";
+  grantedScopes?: string[];
 }
 export interface ConnectorAuthorizationSession<T extends ConnectorProtocolConfiguration> {
   state: string;

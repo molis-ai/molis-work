@@ -119,6 +119,7 @@ function isCompleteBody(a: unknown): a is ActionBody {
   if (!isStrings(a.permissions) || !isStrings(a.subject_kinds) || !isStrings(a.audiences) || a.audiences.length === 0) return false;
   if (a.explicit_plugin_permissions !== undefined && !isStrings(a.explicit_plugin_permissions)) return false;
   if (!a.audiences.every(audience => ACTION_AUDIENCES.includes(audience))) return false;
+  if (a.owner_only !== undefined && a.owner_only !== true) return false;
   if (a.external !== undefined && a.external !== true) return false;
   if (a.draft !== undefined && a.draft !== true) return false;
   if (a.requires_trusted_decision !== undefined && a.requires_trusted_decision !== true) return false;

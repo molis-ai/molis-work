@@ -3,6 +3,8 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "zh",
   "messages": {
+    "slack.message.send": "发送消息",
+    "slack.message.description": "用所选 Slack 账号发消息或回复会话。",
     "slack.connection.auth-help": "Slack Bot User OAuth Token。需要 channels:read 或 groups:read。",
     "slack.connection.inbound": "Feed 读取频道列表",
     "slack.connection.summary": "频道、消息与 Canvas。",

@@ -253,8 +253,9 @@ export async function stageHeldSecretDecision(
   home: string,
   journeyId: string,
   prepared: PreparedHeldSecretInMemory,
+  assertCurrent: () => void,
 ): Promise<Awaited<ReturnType<typeof stagePreparedHeldSecretReference>>> {
-  return stagePreparedHeldSecretReference(home, journeyId, prepared);
+  return stagePreparedHeldSecretReference(home, journeyId, prepared, assertCurrent);
 }
 
 /** Commits a user's `strip` | `raw` | `exclude` choice to a held secret material (`C2`, `S-onboarding-secret-hold`). */

@@ -1,5 +1,7 @@
 // Run against the app that ships the probe or the unmodified app that installs its package.
 // Restart in a fresh process so the Host loads the rebuilt registration and the kept package from disk.
+import { mock } from "node:test";
+import { oauthNetwork } from "./oauth-network.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -11,7 +13,7 @@ import { declaredUndo, objectLinkAt } from "@molis-ai/molis-work-contracts/platf
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
+import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
   installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 const [mode, scratch, saved] = process.argv.slice(2);
@@ -108,6 +110,8 @@ async function walk() {
   const { project_id: projectId, database_path: databasePath } = created ? created.body.project : restart;
   const ref = molisWorkHostProjectReference({ databasePath, projectId });
   const prefix = `/projects/${projectId}`, notes = `${prefix}/api/plugins/${id}/notes`, trust = prefix + "/api/plugin-trust";
+  const toggle = (permission, enabled) => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: `service:${permission}`, enabled });
   const owner = () => host.localPersonContext(ref);
   const client = host.actionClient(ref);
   const call = async (capability_id, input) => client.invoke(await owner(), { capability_id, provider_id: id }, input);
@@ -183,6 +187,27 @@ async function walk() {
     assert.equal(project_id, projectId);
     out.provider = provider;
     out.service = await serviceCalls(await homeIntegrationRegistry(home), projectId);
+    const account = withConnectorConnections(home, store => store.createToken({ serviceId: "probe", displayName: "Notes", token: "private-notes-key" }));
+    let restore, withdraw;
+    const sent = oauthNetwork({ mock, after(fn) { restore = fn; } }, async (url, init) => {
+      assert.equal(init.headers.authorization, "Bearer private-notes-key");
+      await withdraw?.();
+      return Response.json({ title: new URL(url).pathname });
+    });
+    try {
+      out.accountRead = await call("probe.account.read", {});
+      withdraw = async () => {
+        await toggle("connections:use", false);
+        await toggle("connections:use", true);
+      };
+      await assert.rejects(call("probe.account.read", {}), { code: "actions.plugin_permission" });
+      withdraw = () => withConnectorConnections(home, store => store.setEnabled(account.connection_id, false));
+      await assert.rejects(call("probe.account.read", { account: account.connection_id }), { code: "service.account_unavailable" });
+      assert.deepEqual(sent.map(url => new URL(url).pathname), ["/first", "/second", "/first", "/first"]);
+    } finally {
+      restore();
+      withConnectorConnections(home, store => store.remove(account.connection_id));
+    }
     const running = await platform();
     const directoryFor = locale => runWithLocale(locale, () => runningPluginDirectory(running.supervisor, home).find(entry => entry.plugin_id === id));
     const directory = directoryFor("zh");
@@ -292,8 +317,6 @@ async function walk() {
   out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };
 
   const running = await platform(), { install_id } = upgraded;
-  const toggle = (permission, enabled) => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
-    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: `service:${permission}`, enabled });
   await running.runtime.stop(install_id);
   await toggle("probe:write", false);
   await running.runtime.start(install_id);

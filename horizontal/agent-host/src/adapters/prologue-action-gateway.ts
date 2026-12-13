@@ -3,6 +3,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
@@ -724,9 +725,15 @@ export function readableInput(schema: Record<string, unknown>, input: unknown): 
 
 interface ReadableProperty { title?: string; description?: string; properties?: Record<string, ReadableProperty> }
 
-const booleanWords = (value: boolean) => [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] as const;
+function valuePresentation(value: unknown) {
+  if (typeof value === "boolean") return { value: [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] };
+  if (Array.isArray(value) && value.every(item => typeof item === "string")) {
+    return { value: [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }] };
+  }
+  return {};
+}
 const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =>
-  actionFieldValue(key, value, declared) || JSON.stringify(value) || "";
+  actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "";
 
 const INPUT_KEYS = {
   title: "workbench.assistant-review.field.title",
@@ -769,7 +776,7 @@ function inputField(key: string, value: unknown, declared?: ReadableProperty): T
   const label = actionFieldLabelSource(key, declared), words = reviewValue(key, value, declared);
   return { key: label.defaultKey ?? key, label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
     ...(label.defaultKey ? { label: [reviewText(INPUT_KEYS[label.defaultKey])] } : {}),
-    ...(typeof value === "boolean" ? { value: booleanWords(value) } : {}),
+    ...valuePresentation(value),
     ...(typeof value === "string" ? { subject: true } : {}),
   } };
 }
@@ -779,7 +786,7 @@ const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 
 function inputFields(schema: Record<string, unknown>, input: unknown): ToolReviewField[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return [reviewField("内容", reviewValue("", input), "content", typeof input === "boolean" ? { value: booleanWords(input) } : {})];
+    return [reviewField("内容", reviewValue("", input), "content", valuePresentation(input))];
   }
   const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ReadableProperty>;
   // Each supplied business value stays visible, except the two bookkeeping fields.
@@ -796,20 +803,20 @@ function inputFields(schema: Record<string, unknown>, input: unknown): ToolRevie
 }
 
 /** The readable review for a requested change: which capability, from whom, what it does, with the exact input. */
-export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change) {
+export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change, accountLabel?: string) {
   const args = JSON.parse(input) as Record<string, unknown>;
   const parsed = parseCapability(args);
-  return actionToolReview(view, tool, gatewayInput(view, parsed));
+  return actionToolReview(view, tool, gatewayInput(view, parsed), accountLabel);
 }
 
 /** Both the round's fixed tools and its searchable gateway present the view held for the original proposal. */
-export function actionToolReview(view: ActionView, tool: string, sent: unknown) {
+export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountLabel?: string) {
   const effect = view.action.effect;
   const review = view.action.agent_scenario?.review;
   const proposal = sent && typeof sent === 'object' && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
   const pluginReview = review && { kind: review.kind, title: review.title, fields: review.fields.flatMap(({ field, label }) =>
     typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
-  return presentToolReview({ kind: "tool-operation", tool, summary: `${view.provider.title} · ${view.action.title}`, ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
+  return presentToolReview({ kind: "tool-operation", tool, summary: [view.provider.title, view.action.title, accountLabel].filter(Boolean).join(" · "), ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
     reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
       { value: [reviewText(isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
     ...inputFields(view.action.input_schema, sent),

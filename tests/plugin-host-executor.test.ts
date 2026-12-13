@@ -12,8 +12,7 @@ import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -21,20 +20,18 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 
 import { hostOwnClient } from "./fixtures/principals.js";
-/** Reuse the real polling lifecycle with this fixture's own literal connection declaration. */
-function githubFixture(): PluginDefinition {
-  const base = createGithubIntegrationPlugin({ providerFor: () => ({
+
+function localSourceFixture(): PluginDefinition {
+  const manifest = parsePluginManifest(declarationManifest({
+    connection_services: [{ service_id: "notes", title: "Notes", group_id: "work", summary: "Local notes",
+      auth_kind: "none", auth: { methods: [] }, capabilities: [{ label: "Read notes", fulfillment: "live" }] }],
+    integrations: [{ integration_id: "notes", service_id: "notes", kind: "source" }],
+  }));
+  const notes = pollingSource({ manifest, createProvider: () => ({
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   }) });
-  // The card and guides reference locale keys owned by the real plugin. This fixture only declares its own literal connection setup.
-  const { card: _card, guides: _guides, ...service } = base.manifest.connection_services![0]!;
-  const { connectionText: _connectionText, ...plugin } = base;
-  return { ...plugin, manifest: { ...base.manifest, runtime: undefined, ui: { contributions: base.manifest.ui.contributions },
-    permissions: base.manifest.permissions.map(({ reason_text: _reasonText, ...permission }) => permission),
-    connection_services: [{ ...service, summary: "Fixture GitHub connection",
-      capabilities: [{ label: "Read notifications", fulfillment: "live" }, { label: "Read the current account", fulfillment: "live" }],
-      outbound_note: "No GitHub writes", setup_links: service.setup_links?.map(({ url }) => ({ label: "GitHub setup", url })) }] } };
+  return { manifest, async start() { return { sources: { notes } }; } };
 }
 
 test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol", async () => {
@@ -51,10 +48,8 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   }), { owners: ISOLATED_OWNERS });
-  const base = githubFixture();
+  const base = localSourceFixture();
   const definition: PluginDefinition = { ...base,
-    manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
-      capabilities: { ...base.manifest.capabilities } },
     async start(context) {
       const sdk = context.services!.actions!;
       const availability = sdk.availability(protectedEntry);
@@ -92,11 +87,11 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   let failStop = false;
   const contexts: PluginStartContext[] = [];
   let firstVersion: string;
-  const base = githubFixture();
-  const id = "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22";
+  const base = localSourceFixture();
+  const id = base.manifest.plugin_uuid;
   // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
   const preview = artifactPreview(id);
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: id,
+  const definition: PluginDefinition = { manifest: { ...base.manifest,
     permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
       .map(permission => ({ permission, reason: "Hosted sample" }))],
     actions: [...(base.manifest.actions ?? []), preview.definition],
@@ -188,7 +183,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
   const contexts: PluginStartContext[] = [];
   let firstVersion: string;
   let failStart = false;
-  const base = githubFixture();
+  const base = localSourceFixture();
   const preview = artifactPreview(base.manifest.plugin_uuid);
   const make = (version: string): PluginDefinition => ({
     ...base,

@@ -1,4 +1,5 @@
 import { catalogDocuments } from "./document-import.js";
+import { services } from "./service-actions.js";
 import { catalogAccounts } from "./extension-entry.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import type {
@@ -64,6 +65,7 @@ const CONNECTION_CARDS: Readonly<Record<string, PluginConnectionCardDeclaration>
 /** The service this connector is, and the card shown for it where a person connects accounts. */
 function catalogConnectionService(connectorId: string): PluginConnectionServiceDeclaration {
   const spec = getCatalogSpec(connectorId);
+  const actions = services.get(connectorId);
   const feed = spec.source_available !== false;
   const oauth = catalogOAuthMethod(connectorId);
   const mcp = catalogMcpMethod(connectorId);
@@ -72,6 +74,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const read_methods = CATALOG_SOURCE_READ_METHODS[connectorId];
   return {
     service_id: connectorId,
+    ...(actions?.additional_scopes ? { additional_scopes: actions.additional_scopes, scope_upgrade: actions.scope_upgrade } : {}),
     ...(!spec.web_search ? { mark: { svg_path: `assets/marks/${connectorId === "lark" ? "feishu" : connectorId}.svg` } } : {}),
     title: connectorId === "wechat" ? { key: "wechat.connection.title" } : connectorId === "feishu" ? { key: "feishu.connection.title" } : spec.title,
     group_id: spec.group_id,
@@ -180,7 +183,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
         reason_text: { key: reasons.secret },
       },
-      ...(spec.token_label ? [{
+      ...(spec.token_label || services.has(connectorId) ? [{
         permission: "connections:use",
         reason: `通过本人选好的 ${spec.title} 账号读取来源动态`,
       }] : []),
@@ -191,6 +194,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },
     connection_services: [catalogConnectionService(connectorId)],
+    actions: services.get(connectorId)?.actions.map(action => action.definition),
     ...(integrations.length > 0 ? { integrations } : {}),
   };
 }
@@ -209,6 +213,7 @@ export function createCatalogIntegrationPlugin(input: {
       const source = manifest.integrations?.find(entry => entry.kind === "source");
       const web_search = catalogWebSearchDrivers(input.connectorId);
       return {
+        actions: services.get(input.connectorId)?.actions.map(action => action.handler),
         accounts: catalogAccounts(input.connectorId, manifest),
         documents: catalogDocuments(manifest),
         ...(web_search ? { web_search } : {}),

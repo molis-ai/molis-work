@@ -3,6 +3,8 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "ja",
   "messages": {
+    "github.issue.search": "Issue を検索",
+    "github.issue.description": "選択した GitHub アカウントで読める Issue を検索します。",
     "github.repository.read": "入力したリポジトリのファイルを読み取ります。ローカル Git がアクセスできる非公開リポジトリも含みます",
     "github.repository.library": "研究ライブラリ",
     "github.repository.name": "GitHub リポジトリ",

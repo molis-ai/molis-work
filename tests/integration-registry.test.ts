@@ -14,7 +14,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { registerHostCode, closeHomeExtensionHost, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { registerHostCode, closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
@@ -42,7 +42,7 @@ test("only the service owner contributes the declared account reader at startup"
   const id = "eb877d5d-6764-43f0-b607-f3d968597d97";
   const manifest = manifestOf(id, [service("lookup", { origins: ["https://api.example.com"], account_reader: {} })], []);
   const reader = { identity: async () => ({ ok: true as const, login: "Alice" }) };
-  for (const accounts of [{}, { lookup: reader, other: reader }, { lookup: { cli: () => ({ refused: true as const }) } }]) {
+  for (const accounts of [{}, { lookup: reader, other: reader }, { lookup: {} }]) {
     await assert.rejects(startFixture(new IntegrationRegistry(), { manifest, async start() { return { accounts }; } }), /account reader/u);
   }
 });
@@ -247,6 +247,32 @@ test("RAC-488 Feed uses the registered integration of an account source", () => 
   assert.equal(integrationKeyOf({ sync_kind: "manual", kind: "manual", definition_id: null }), null);
 });
 
+test("a local source can poll without setup but has no account slot or Host transport", async t => {
+  const home = mkdtempSync(join(tmpdir(), "local-source-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const registry = new IntegrationRegistry();
+  const local = service("notes", { auth_kind: "none", auth: { methods: [] } });
+  const source = { integration_id: "local-notes", service_id: local.service_id, kind: "source" } as const;
+  const plugin = fixturePlugin("89bed334-1f48-4197-ae50-29db5cfac552", [local], [source]);
+  await startFixture(registry, plugin);
+  const bound = await registry.bind(source.integration_id, "source", binding("note", { connection_id: null, credential_ref: null }));
+  const result = await bound.connector_driver.poll({ cursor: null }, connectorControl());
+  assert.ok(result.ok);
+  assert.deepEqual(result.cursor_after, { source: "note" });
+
+  const port = createConnectorSourcePort({ home, registry: async () => registry });
+  assert.equal(registry.hasSource(local.service_id), false);
+  assert.equal(registry.accountSource(local.service_id), undefined);
+  assert.equal((await port.accounts([local.service_id])).notes?.pullable, false);
+  assert.deepEqual(await port.catalog(), []);
+  await assert.rejects(port.open(local.service_id, source.integration_id), { code: "connector.source_pull.integration_unavailable" });
+  await assert.rejects(port.configure({ integration_id: source.integration_id, values: { url: "https://example.org" } }, () => {}),
+    { code: "host.source.unavailable" });
+
+  assert.throws(() => parsePluginManifest({ ...plugin.manifest, connection_services: [{ ...local, origins: ["https://example.org"] }] }),
+    { code: "plugin.declaration_invalid" });
+});
+
 test("RAC-488 a plugin nothing names is registered and bound the way the built-in ones are", async () => {
   const registry = await fixtureIntegrations(() => ({
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
@@ -299,7 +325,9 @@ test("only the plugin declaring the service can supply its account reader", asyn
   await startFixture(registry, definePlugin({ manifest, async start() { return { accounts: { example: reader } }; } }));
   await assert.rejects(startFixture(registry, definePlugin({ manifest: manifestOf(other, [], []),
     async start() { return { accounts: { example: reader } }; } })), { code: "plugin.contribution_unredeemed" });
-  assert.equal(registry.accountReader("example").service.owner, owner);
+  const provider = registry.accountProvider("example");
+  assert.equal(provider.service.owner, owner);
+  assert.equal((await provider.current().accounts!.example!.identity(connectorControl())).login, "Ada");
 });
 
 test("RAC-489 one start per plugin, one provider per bound source, and a source's failure stays that source's", async () => {

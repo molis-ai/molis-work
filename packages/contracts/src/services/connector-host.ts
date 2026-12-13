@@ -248,6 +248,8 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
   "connection_id" | "service_id" | "display_name" | "account_label" | "auth_method" | "source" | "enabled"> & {
     readonly state: ConnectorConnectionState;
     readonly target_origin?: string;
+    readonly missing_scopes?: readonly string[];
+    readonly scope_upgrade?: "incremental" | "reconnect";
     /** Only settings can accept the displayed service addresses, for this revision and service generation. */
     readonly confirmation?: { readonly revision: string; readonly generation: string; readonly previous: ConnectorAddressFacts | null; readonly current: ConnectorAddressFacts };
     readonly mcp_endpoint?: string;

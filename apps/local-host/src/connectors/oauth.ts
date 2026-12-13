@@ -22,7 +22,7 @@ import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollb
 import { activeReleaseProfile } from "../active-release-profile.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
 import { HomeServices } from "./service-records.js";
-import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
+import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, homeIntegrationRegistry, integrationRegistryFor, syncIntegrationRegistry } from "../integration-registry.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { platformChanged } from "../platform-changes.js";
 import { type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
@@ -538,6 +538,25 @@ export function oauthClientAuth(method: PluginOAuthMethodDeclaration, settings: 
 /** Whether the person must give a client secret: never for a public client (`client_auth` comes out `none`). */
 export function oauthSecretRequired(method: PluginOAuthMethodDeclaration, settings: OAuthResolvedSettings): boolean {
   return oauthClientAuth(method, settings) !== "none" && (method.client_secret ?? "required") === "required";
+}
+
+function scopeNames(value: string): string[] {
+  return [...new Set(value.split(/[,\s]+/u).filter(Boolean))];
+}
+
+/** A reconnect may retain existing declared grants. Only the person's request adds another one. */
+function scopeRequest(owner: OAuthServiceOwner, previous: OAuthConfiguration | null | undefined, extra?: string[]) {
+  const allowed = owner.additionalScopes ?? [];
+  if (extra !== undefined && (!previous || !Array.isArray(extra) || !extra.length || extra.some(scope => !allowed.includes(scope))))
+    throw new ApiOAuthError("请从原账号选择服务声明的权限");
+  return [...new Set([...previous?.grantedScopes?.filter(scope => allowed.includes(scope)) ?? [], ...extra ?? []])];
+}
+
+function requestedMethod(method: PluginOAuthMethodDeclaration, extra: string[]) {
+  if (!extra.length) return method;
+  const requested = [...method.scopes, ...extra];
+  const scopes = method.scopes.some(scope => scope.includes(",")) ? [requested.join(",")] : requested;
+  return { ...method, scopes };
 }
 
 export function oauthScope(method: PluginOAuthMethodDeclaration, settings: OAuthResolvedSettings): string {
@@ -1197,6 +1216,7 @@ export interface OAuthConfiguration extends ConnectorProtocolConfiguration {
   protocol: "oauth";
   /** The grant the connection was authorized with, the method it is judged against ever after; the authorization code when left out. */
   grant?: OAuthGrant;
+  requestedScopes?: string[];
   callback?: OAuthCallback;
   sessionId: string;
   displayName: string;
@@ -1359,12 +1379,12 @@ function oauthForReauthorization(home: string, connectionId: string, serviceId: 
     if (store.addressChange(row)) throw new ApiOAuthError("请先确认服务地址");
     const config = readProtocol<OAuthConfiguration>(connectionId);
     if (config && (config.protocol !== "oauth" || config.serviceId !== serviceId)) throw new ApiOAuthError("找不到此连接的 OAuth 配置", serviceId);
-    return { revision: row.updated_at, config };
+    return { revision: row.updated_at, displayName: row.display_name, config };
   }, "required");
 }
 export async function startApiOAuth(home: string, input: {
   serviceId: string; displayName: string; clientId: string; clientSecret?: string; settings?: Record<string, string>;
-  origin: string; redirectUri?: string; connectionId?: string; setupId?: string; returnTo?: OAuthReturn;
+  origin: string; redirectUri?: string; connectionId?: string; setupId?: string; returnTo?: OAuthReturn; additionalScopes?: string[];
 }, fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
   const origin = localOrigin(input.origin);
   checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "oauth", connection_id: input.connectionId });
@@ -1379,6 +1399,8 @@ export async function startApiOAuth(home: string, input: {
   const connectionId = input.connectionId || randomUUID();
   const existing = input.connectionId ? oauthForReauthorization(home, input.connectionId, input.serviceId) : undefined;
   const previous = existing?.config;
+  const requestedScopes = scopeRequest(owner!, previous, input.additionalScopes);
+  if (input.additionalScopes && (input.clientId.trim() || input.clientSecret || input.setupId)) throw new ApiOAuthError("补充权限请沿用原连接的应用");
   if (previous) {
     boundMethod(previous, owner);
     if (!input.clientId.trim()) {
@@ -1424,8 +1446,8 @@ export async function startApiOAuth(home: string, input: {
   const local = redirectUri === `${origin}${OAUTH_CALLBACK}` || redirectUri.startsWith(callbackOrigin) && matchesCallback(callback, redirectUri.slice(callbackOrigin.length));
   if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
   const sessionId = randomUUID();
-  const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId,
-    ...(callback ? { callback } : {}), clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
+  const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId, requestedScopes,
+    ...(callback ? { callback } : {}), clientSource, displayName: existing?.displayName ?? input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
     context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision: existing?.revision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation },
     fingerprint: methodFingerprint(owner!), ...(method.issuer ? { issuer: method.issuer } : {}) };
@@ -1441,7 +1463,7 @@ export async function startApiOAuth(home: string, input: {
     if (brokerOrigin) {
       const result = await withAuthorizationSender(home, authorizationId, fetchImpl, { current: () => assertConnectorAuthorizationPending(home, state) }, send =>
         jsonRequest(send, `${brokerOrigin}/start`, { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ service_id: input.serviceId, return_uri: redirectUri, state, code_challenge: codeChallenge }) }));
+          body: JSON.stringify({ service_id: input.serviceId, return_uri: redirectUri, state, code_challenge: codeChallenge, ...(requestedScopes.length ? { additional_scopes: requestedScopes } : {}) }) }));
       assertConnectorAuthorizationPending(home, state);
       const authorize = new URL(text(result.authorization_url));
       if (authorize.protocol !== "https:" || authorize.username || authorize.password || !text(result.client_id)) throw new ApiOAuthError("产品授权服务返回无效配置");
@@ -1452,7 +1474,7 @@ export async function startApiOAuth(home: string, input: {
       withConnectorProtocols(home, store => store.update(state, configuration));
       href = authorize.href;
     } else {
-      href = declared(() => oauthAuthorizationUrl(method, resolved!, { clientId: configuration.clientId, redirectUri, state, codeChallenge }), input.serviceId);
+      href = declared(() => oauthAuthorizationUrl(requestedMethod(method, requestedScopes), resolved!, { clientId: configuration.clientId, redirectUri, state, codeChallenge }), input.serviceId);
     }
     saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: href });
     beginOAuthReturn(home, input.returnTo, state);
@@ -1578,6 +1600,11 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const label = await authorizedAccount(config, method, tokens, token, send, owner);
   const clientSecret = text(object(JSON.parse(staged.get("client") || "{}")).clientSecret);
   const credentialsToHide = [token, text(tokens.refresh_token), clientSecret].filter(Boolean);
+  const declaredScopes = new Set([...scopeNames(method.scopes.join(" ")), ...owner.additionalScopes ?? []]);
+  const grantedScopes = scopeNames(text(tokens.scope)).filter(scope => declaredScopes.has(scope));
+  if (grantedScopes.some(scope => credentialsToHide.some(secret => scope.includes(secret))) ||
+      config.requestedScopes?.some(scope => !owner.additionalScopes?.includes(scope) || !grantedScopes.includes(scope)))
+    throw new ApiOAuthError("服务没有确认所需权限，原连接保持不变", config.serviceId);
   if ([label, ...Object.values(config.context)].some(value => credentialsToHide.some(secret => value.includes(secret)))) {
     throw new ApiOAuthError("授权服务把凭据放进了账号资料，无法保存连接", config.serviceId);
   }
@@ -1587,18 +1614,21 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   assertConnectorAuthorizationPending(home, state);
   // Rule 8: a reauthorization lands on the revision and the account it started from.
   if (config.previousRevision) {
-    const previous = withConnectorConnections(home, store => store.require(config.connectionId, config.serviceId), "required");
-    if (previous.updated_at !== config.previousRevision) throw new ApiOAuthError("此连接在授权期间已变更，请重新开始");
-    const previousContext = apiOAuthContext(home, config.connectionId);
+    const { revision, config: earlier } = oauthForReauthorization(home, config.connectionId, config.serviceId);
+    if (revision !== config.previousRevision) throw new ApiOAuthError("此连接在授权期间已变更，请重新开始");
+    if (config.requestedScopes?.length && (earlier?.clientId !== config.clientId || earlier.brokerOrigin !== config.brokerOrigin ||
+        !isDeepStrictEqual(earlier.settings, config.settings))) throw new ApiOAuthError("原账号的应用已变化，请重新连接");
+    const previousContext = earlier?.context;
     if (!previousContext?.account_id || previousContext.account_id !== config.context.account_id) throw new ApiOAuthError("无法确认这是原账号：请新增一条连接，并把原来绑在这条连接上的来源重新绑定到新连接");
   }
   const secrets = connectorProtocolSecrets(home, config.connectionId);
-  const refreshToken = text(tokens.refresh_token), expires = oauthExpiry(method, tokens, Date.now());
+  const refreshToken = text(tokens.refresh_token) || (config.requestedScopes?.length ? secrets.get("oauth") : null);
+  const expires = oauthExpiry(method, tokens, Date.now());
   const credentials = { [secrets.reference("client")]: staged.get("client") || "{}", [secrets.reference("access")]: token,
     [secrets.reference("oauth")]: refreshToken || null, [secrets.reference("expires")]: expires ? String(expires) : null };
-  const saved: OAuthConfiguration = { ...config, sessionId: config.connectionId,
+  const saved: OAuthConfiguration = { ...config, grantedScopes, sessionId: config.connectionId,
     binding: { plugin_id: config.plugin!.plugin_id, endpoint: oauthEndpointFingerprint(method) } };
-  delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.callback; delete saved.returnTo;
+  delete saved.requestedScopes; delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.callback; delete saved.returnTo;
   const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, expectedRevision: config.previousRevision },
     credentials, protocol: saved, input: { connectionId: config.connectionId, serviceId: config.serviceId,
       displayName: config.displayName, accountLabel: label, accessRef: secrets.reference("access"),
@@ -1739,7 +1769,8 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   const nextExpiry = oauthExpiry(method, json, Date.now());
   if (nextExpiry) secrets.put("expires", String(nextExpiry)); else secrets.delete("expires");
   if (outcome === "deliver") {
-    const saved: OAuthConfiguration = { ...config, context: { ...config.context, ...kept } };
+    const saved: OAuthConfiguration = { ...config, context: { ...config.context, ...kept },
+      ...(typeof json.scope === "string" ? { grantedScopes: scopeNames(json.scope).filter(scope => config.grantedScopes?.includes(scope)) } : {}) };
     withConnectorProtocols(home, store => store.save(saved));
   }
   return next;
@@ -1813,7 +1844,7 @@ function deviceMethod(method: PluginOAuthMethodDeclaration, serviceId: string): 
 }
 
 /** Starts a device authorization: asks the service for a code, keeps the device code, hands the page what the person needs. */
-export async function startDeviceOAuth(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; setupId?: string; signal?: AbortSignal },
+export async function startDeviceOAuth(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; setupId?: string; signal?: AbortSignal; additionalScopes?: string[] },
   fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
   const origin = localOrigin(input.origin);
   const setup = { service_id: input.serviceId, method: "oauth" as const, connection_id: input.connectionId };
@@ -1836,7 +1867,9 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   // The device code is the vault's to keep: a vault this build cannot write is found before the service is asked for one.
   assertSecretStoreWritable(home);
   assertConnectorCredentialVault(home);
-  const request = declared(() => oauthDeviceRequest(method, settings, clientId), input.serviceId);
+  const requestedScopes = scopeRequest(owner!, existing?.config, input.additionalScopes);
+  if (input.additionalScopes && (input.clientId || input.setupId)) throw new ApiOAuthError("补充权限请沿用原连接的应用");
+  const request = declared(() => oauthDeviceRequest(requestedMethod(method, requestedScopes), settings, clientId), input.serviceId);
   const source = { serviceId: input.serviceId, grant: "device" as const, fingerprint: methodFingerprint(owner!),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation } };
   const currentSource = () => assertStillDeclared(source, owners);
@@ -1862,8 +1895,8 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const verification = verificationAddress(started.verification_uri, request.url);
   const complete = started.verification_uri_complete === undefined ? undefined : verificationAddress(started.verification_uri_complete, request.url);
   const interval = seconds(started.interval, MIN_INTERVAL_SECONDS, MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS);
-  const configuration: DeviceConfiguration = { protocol: "oauth", connectionId: input.connectionId ?? randomUUID(), sessionId,
-    clientSource: input.clientId?.trim() ? "custom" : "product", displayName: input.displayName.trim(), clientId, redirectUri: "", settings: {},
+  const configuration: DeviceConfiguration = { protocol: "oauth", requestedScopes, connectionId: input.connectionId ?? randomUUID(), sessionId,
+    clientSource: input.clientId?.trim() ? "custom" : "product", displayName: existing?.displayName ?? input.displayName.trim(), clientId, redirectUri: "", settings: {},
     context: { auth_method: "oauth", client_id: clientId }, ...(previousRevision ? { previousRevision } : {}),
     ...source,
     interval: interval * 1000, nextPollAt: Date.now() + interval * 1000 };
@@ -2020,7 +2053,7 @@ export { apiOAuthConnectionId } from "./store.js";
 
 /** Split only at declared field boundaries: a secret may itself contain the separator. */
 export function tokenParts(serviceId: string, secret: string, home?: string) {
-  const form = (home ? syncIntegrationRegistry(home) : builtinIntegrationDeclarations())?.connectionService(serviceId)?.declaration.card?.credential;
+  const form = (home ? integrationRegistryFor(home) : builtinIntegrationDeclarations()).connectionService(serviceId)?.declaration.card?.credential;
   const parts: { token: string; site?: string; username?: string; header?: { header: string; query: string; value: string } } = { token: secret };
   if (!form) return parts;
   for (const { role } of form.fields) {

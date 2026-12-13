@@ -30,6 +30,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
   IntegrationDeclarations,
+  acceptsAccounts,
   assertConnectorText,
   hasIntegrationDeclarations,
   matchesSite,
@@ -43,6 +44,7 @@ import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 export type { IntegrationDeclarationsView } from "./integration-declarations.js";
 
 export interface OAuthServiceOwner {
+  readonly additionalScopes?: readonly string[];
   readonly plugin_id: string;
   readonly install_id: string;
   readonly method: PluginAuthMethodDeclaration | null;
@@ -174,7 +176,7 @@ export class IntegrationRegistry {
     if (!service) return undefined;
     const { auth, account_origins: declaredAccountOrigins } = service.declaration;
     const method = auth.methods.find(entry => entry.kind === "oauth" && entry.grant === grant) ?? null;
-    return { ...this.authOwner(service), method, word: service.word, requestService: connectorRequestServiceFrom(service.declaration),
+    return { ...this.authOwner(service), method, additionalScopes: service.declaration.additional_scopes, word: service.word, requestService: connectorRequestServiceFrom(service.declaration),
       accountOrigins: declaredAccountOrigins };
   }
 
@@ -217,25 +219,27 @@ export class IntegrationRegistry {
     };
   }
 
-  /** Only the instance that brought this service may interpret its identity or CLI output. */
-  accountReader(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
+  /** An account call is bound to the service and its live provider, including when the Host reads the identity. */
+  accountProvider(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
     const service = this.connectionService(serviceId);
     if (!service) throw pluginErrors.integration_unavailable("Account service is unavailable");
     const { owner, generation } = service;
     const instance = this.registrations.get(owner)?.instances.get(partitionId);
     const captured = this.capture(owner, partitionId);
     const current = () => {
-      const reader = captured().accounts?.[serviceId];
-      if (!reader || this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account reader is unavailable");
-      return reader;
+      const contribution = captured();
+      if (this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account provider is unavailable");
+      return contribution;
     };
-    return { service, reader: current(), current, granted: (permission: string) => { current(); return instance!.granted(permission); } };
+    current();
+    return { service, current, granted: (permission: string) => { current(); return instance!.granted(permission); } };
   }
 
   /** A service preview uses the source brought by its owner, never a different consumer of that service. */
   accountSource(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
-    const owner = this.connectionService(serviceId)?.owner;
-    return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === owner && entry.declaration.service_id === serviceId)?.declaration;
+    const service = this.connectionService(serviceId);
+    if (!service || !acceptsAccounts(service)) return;
+    return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === service.owner && entry.declaration.service_id === serviceId)?.declaration;
   }
 
   /** Capture the same worker and grant through the caller's final save. */

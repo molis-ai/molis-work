@@ -21,7 +21,8 @@
     "account.profile.update",
     "account.tenant.create",
     "account.tenant.leave",
-    "account.tenant.update"
+    "account.tenant.update",
+    "slack.message.send"
   ],
   "destructive": [
     "characters.members.state",

@@ -37,7 +37,7 @@ import {
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { platformPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
 import { integrationRegistryFor } from "./integration-registry.js";
-import { cliCall, connectorCli, parseCliOutput, readCliIdentity } from "./connectors/cli.js";
+import { cliCall, connectorCli, ConnectorCliError, readCliIdentity } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 import { refreshRefused } from "./connectors/store.js";
@@ -249,7 +249,8 @@ async function runExecFileCapture(
 }
 
 function cliServiceForBinary(home: string, binary: string): string | null {
-  return integrationRegistryFor(home).connectionServices().find(service => connectorCli(service)?.binary === binary)?.declaration.service_id ?? null;
+  const matches = integrationRegistryFor(home).connectionServices().filter(service => connectorCli(service)?.binary === binary);
+  return matches.length === 1 ? matches[0]!.declaration.service_id : null;
 }
 
 function createHostConnectionsPort(
@@ -302,6 +303,9 @@ function createHostConnectionsPort(
         throw sessionSourceFailure("login_expired", "请重新连接官方 CLI", false);
       }
       const cliSpec = connectorCli(integrationRegistryFor(homeDirectory).connectionService(connection.service_id));
+      if (cliServiceForBinary(homeDirectory, config.binary) !== connection.service_id) {
+        throw sessionSourceFailure("read_error", "无法确定此命令行程序对应的服务", false);
+      }
       if (!cliSpec || cliSpec.binary !== config.binary) {
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }
@@ -320,8 +324,12 @@ function createHostConnectionsPort(
         const { fingerprint } = await readCliIdentity(call, signal, undefined, async args => {
           const result = await runExecFileCapture(binary, args, cwd, env, signal);
           if (result.exit_code !== 0) throw sessionSourceFailure("login_expired", `${cliSpec.binary} 登录已失效，请重新登录`, false);
-          return parseCliOutput(result.stdout);
-        }).catch(() => { signal.throwIfAborted(); throw sessionSourceFailure("login_expired", `无法验证 ${cliSpec.binary} 当前登录账号`, false); });
+          return result.stdout;
+        }).catch(error => {
+          signal.throwIfAborted();
+          if (error instanceof ConnectorCliError) throw sessionSourceFailure("parse_error", error.message, false);
+          throw error;
+        });
         if (!fingerprint || fingerprint !== config.fingerprint) {
           throw sessionSourceFailure("account_changed", `${cliSpec.binary} 当前登录账号已切换，请重新核对连接`, false);
         }

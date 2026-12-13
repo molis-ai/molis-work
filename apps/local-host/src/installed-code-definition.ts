@@ -266,7 +266,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       caller?.signal?.throwIfAborted();
       return restarted(instance).then(() => {
         assertWorkerLive(instance);
-        // Repeat admission with the loaded handler's availability and owner restriction, for each waiting caller.
+        // Repeat admission with the loaded handler's availability, for each waiting caller.
         assertCapturedPluginActionCurrent(caller, instance.context);
         return current();
       });
@@ -277,11 +277,8 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   function declared(instance: Instance): PluginContribution {
     const sources: Record<string, PluginSource> = {};
     const accounts: NonNullable<PluginContribution['accounts']> = Object.fromEntries((manifest.connection_services ?? []).flatMap(service => {
-      const id = service.service_id, cli = service.auth.methods.some(method => method.kind === 'cli');
-      return service.account_reader || cli ? [[id, {
-        ...(service.account_reader ? { identity: handler(instance, c => c?.accounts?.[id]?.identity) } : {}),
-        ...(cli ? { cli: handler(instance, c => c?.accounts?.[id]?.cli) } : {}),
-      }]] : [];
+      const id = service.service_id;
+      return service.account_reader ? [[id, { identity: handler(instance, c => c?.accounts?.[id]?.identity) }]] : [];
     }));
     const searches: Record<string, WebSearchDriver> = {};
     const documents: Record<string, DocumentReader> = {};
@@ -299,7 +296,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
         return {
           capability_id,
-          get owner_only() { return live(instance) ? action(instance.contribution)?.owner_only : undefined; },
           availability: handler(instance, c => action(c)?.availability ?? available),
           handle: handler(instance, c => action(c)?.handle),
         };

@@ -2,6 +2,7 @@
 // page's lead, rows on shared rails, few words, and colour that means one thing each. These draw the pieces that language
 // needs and that no single control owns: the page's head, a list in groups on rails, the one row that waits for the person,
 // the mark that stands for the Assistant, and a flat well of settings.
+// A plugin that draws these parts declares `ui.style_features: ["composition"]` for their rules.
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { icon } from "./icon.js";
 import { renderStateRing } from "./state-ring.js";

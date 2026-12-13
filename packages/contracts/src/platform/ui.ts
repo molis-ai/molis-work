@@ -35,9 +35,11 @@ export interface UiRecordRowDeclaration {
 /** R8, directory data: named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
 export const PLUGIN_FRAME_STYLE_FEATURES = [
   "artifact-embed",
+  "charts",
   "command-and-review",
   "companion-panels",
   "composer",
+  "composition",
   "context-toolbar",
   "detail-reading",
   "document-dialogs",
@@ -46,7 +48,9 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "interaction",
   "keep-edits",
   "list-stage",
+  "notices",
   "presentation-form",
+  "resting-state",
   "settings-document",
   "source-ladder",
   "tree-document",

@@ -1,5 +1,21 @@
+import type { PrologueEvent } from "./prologue-stream.js";
 import type { ExactRef, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { ChildOpeningFact, SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+
+/** The Host has already rendered the full submitted task. Its SDK slot may instead contain the registered
+ * range-reader instruction. Suppress that one caller slot in the opening prefix, keeping injections, steering,
+ * carried inputs, peer notices and subsequent messages even when they have exactly the same text. */
+export function submittedOpening(opening: string) {
+  let pending = Boolean(opening);
+  return (event: PrologueEvent) => {
+    if (!pending) return false;
+    if (event.type !== "prompt") { pending = false; return false; }
+    if (event.role !== "user" || event.text !== opening || event.source !== undefined || event.steerId !== undefined
+      || event.carried !== undefined || event.injection !== undefined) return false;
+    pending = false;
+    return true;
+  };
+}
 
 /** Only the caller-only creator contract makes this raw prefix an attestation; callers must first prove that generation. */
 export function canonicalCallerOpening(events: readonly ModelEvent[]): string | undefined {
@@ -17,7 +33,8 @@ export function personalContinuationOpenings(attempts: SessionIndex["attempts"])
   const attempt = attempts[0]!, ids = attempt.subagent_person_continuations;
   if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) return undefined;
   return Object.fromEntries(ids.flatMap(id => {
-    const text = attempt.subagent_retry_tasks?.[id]; return typeof text === "string" && text.trim() ? [[id, text]] : [];
+    const opening = attempt.subagent_retry_tasks?.[id];
+    return opening?.kind === "continue" && typeof opening.text === "string" && opening.text.trim() ? [[id, opening.text]] : [];
   }));
 }
 function childGeneration(facts: unknown, parentRun: string, session: ExactRef<"session">, run: ExactRef<"run">): boolean {
@@ -35,7 +52,8 @@ export function childCallerTask(facts: readonly ChildOpeningFact[], parentRun: s
 }
 
 /** Freeze this Session's accepted caller intents. Raw reading remains independent from model-history attribution. */
-export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore): SessionOpeningReader {
+export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore,
+  bindTask: (attempt: SessionIndex["attempts"][number]) => boolean): SessionOpeningReader {
   const saved = structuredClone(index);
   return async ({ sessionRef, runRef }) => {
     if (!sameRef(sessionRef, saved.ref) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
@@ -51,6 +69,9 @@ export function sessionOpeningReader(index: SessionIndex, store: SessionIndexSto
         || ["project_id", "plugin_id", "install_id", "actor_id"].some(key => parent.owner[key as keyof typeof parent.owner] !== saved.owner[key as keyof typeof saved.owner])
         || !childGeneration(parents[0]!.child_openings ?? [], saved.parent_run.run_id, sessionRef, runRef)) return { status: "unavailable" };
     }
-    return { status: "original", user: [attempt.task] };
+    // Only now may this exact attempt contribute a task or its original prompt-use spans. The SDK verifies
+    // the recorded opening against its own ledger. Re-rendering it from a current template would lose attribution.
+    if (!bindTask(attempt)) return { status: "unavailable" };
+    return { status: "original", user: [attempt.paged_task?.opening ?? attempt.task] };
   };
 }

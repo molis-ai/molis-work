@@ -1,5 +1,5 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
 import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
@@ -254,7 +254,7 @@ export class CapabilityRegistry<Context> {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
     }
     const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
-    if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+    if (availability && !availability.available) throw actionErrorFromAvailability(availability);
     return registered;
   }
 
@@ -266,11 +266,11 @@ export class CapabilityRegistry<Context> {
     }
     if (!registered.availabilityAsync) {
       const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
-      if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+      if (availability && !availability.available) throw actionErrorFromAvailability(availability);
       return registered;
     }
     const availability = await inCheckPassAsync(() => Promise.resolve(registered.availabilityAsync!(context)));
-    if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+    if (availability && !availability.available) throw actionErrorFromAvailability(availability);
     const signal = (context as { readonly signal?: AbortSignal } | null | undefined)?.signal;
     signal?.throwIfAborted();
     if (this.entries.get(key) !== registered) {

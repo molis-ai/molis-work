@@ -1,3 +1,4 @@
+import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-saved-text.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -24,9 +25,9 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
   const store = new AssistantStore(db, () => now);
   const works = new Map<string, Work>([["w1", { work_id: "w1", title: "周报", session_id: "s1", archived: false }]]);
   const changed: string[] = [], notices: Array<{ text: AssistantSavedText; dedupe: string }> = [];
-  // What the collaborator hands the send port: a bound key and its arguments, never a sentence written at the call site.
-  type SendWords = Parameters<AssistantFollowUpPorts<Work>["send"]>[1];
-  const sent: Array<{ words: SendWords; requestId: string }> = [];
+  // Follow the Host boundary: the queue passes the task and label separately, and only the view binds a display key.
+  type ScheduledRequest = Parameters<AssistantFollowUpPorts<Work>["send"]>[1];
+  const sent: Array<{ request: ScheduledRequest; words: AssistantSavedText; requestId: string }> = [];
   const settings = new Map<string, string>();
   let rules: AssistantRule[] = [], workState: AssistantWorkState = "idle";
   const tasks = new Map<string, AgentScheduledTask>();
@@ -46,7 +47,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },
     rules: () => rules, setRules: next => { rules = [...next]; }, pages: async () => ["home"],
     host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
-    send: async (_work, words, requestId) => { sent.push({ words, requestId }); if (options.failSend !== undefined) throw new Error(options.failSend); },
+    send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new Error(options.failSend); },
     schedule: async () => schedule,
   };
   return { followUps: new AssistantFollowUps(ports), tasks, sent, notices, changed, settings, works, db, store,
@@ -104,6 +105,7 @@ test("W4-05-01 a daily follow-up is queued, runs once at its time and queues the
   await h.run(key);
   assert.equal(h.sent.length, 1, "one round, keyed by its due time");
   assert.equal(h.sent[0]!.requestId, key);
+  assert.deepEqual(h.sent[0]!.request, { label: "每天十八点整理", text: "整理今天的进展" });
   assert.deepEqual(h.sent[0]!.words, { owner: "workbench", key: "workbench.assistant-followup.scheduled-message",
     args: [{ name: "label", kind: "text", text: "每天十八点整理" }, { name: "text", kind: "text", text: "整理今天的进展" }] },
   "the timed round carries a bound key and the person's own words, not a Chinese shell built at the call site");

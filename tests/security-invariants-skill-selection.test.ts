@@ -184,7 +184,7 @@ test("SKL-11: resource-only and paged catalog reads record each skill once witho
     const events = [
       { type: "tool-call", call: { id, name: "read-capability", input: { ...action, input: {} } } },
       { type: "tool-result", callId: id, name: "read-capability", outcome: "returned", errorCode,
-        text: await paged.encode(value, {} as never, { capability_id: action.capability_id, provider: { provider_id: action.provider_id } } as never, {}, id) },
+        text: await paged.encode(value, {} as never, { capability_id: action.capability_id, provider: { provider_id: action.provider_id } } as never, {}, { callId: id, signal: controller.signal, assertReadCurrent() {} }) },
     ] as PrologueEvent[];
     for (const event of events) applyRunEvent(state, event, "2026-11-14T00:00:00.000Z");
   };
@@ -209,7 +209,7 @@ test("SKL-11: multiple successful reads fit one small pointer, with identities k
   const name = "非公開の実行記録".repeat(40);
   const body = "secret account data".repeat(500);
   const encoded = await pages.encode({ results: [{ ref: a, ok: true, name, body }, { ref: b, ok: true, name: "B", body }] },
-    {} as never, { capability_id: READ.capability_id, provider: { provider_id: READ.provider_id } } as never, {}, "both");
+    {} as never, { capability_id: READ.capability_id, provider: { provider_id: READ.provider_id } } as never, {}, { callId: "both", signal: controller.signal, assertReadCurrent() {} });
   assert.ok(Buffer.byteLength(encoded) <= budget, "an oversized pointer would be clipped by the SDK");
   assert.ok(!encoded.includes(name) && !encoded.includes("secret account data"));
   const events = [
@@ -232,5 +232,35 @@ test("SKL-11: multiple successful reads fit one small pointer, with identities k
     : event.type === "tool-call" ? { ...event, call: { ...event.call, id: "other" } } : event, null);
   assert.deepEqual(invalid.skill_reads, []);
   await assert.rejects(roundReadResults(new AbortController().signal, 24).encode({ body }, {} as never,
-    { capability_id: READ.capability_id, provider: { provider_id: READ.provider_id } } as never, {}, "tiny"), /budget/);
+    { capability_id: READ.capability_id, provider: { provider_id: READ.provider_id } } as never, {}, { callId: "tiny", signal: new AbortController().signal }), /budget/);
+});
+
+test("S-skill-catalog: a multi-Skill page keeps precisely its successful reads and rechecks settings after discovery", async () => {
+  await withCatalog(async (catalog, [a, b, c], definitions) => {
+    a!.body = "a".repeat(2000);
+    const controller = new AbortController(), pages = roundReadResults(controller.signal, 512);
+    let check: (() => void) | undefined;
+    const held = agent({ consumer: "assistant", named: [], round: "page", auto_chars: 2000 + BODY, hold_read: guard => { check = guard; } });
+    const input = { refs: [a!.ref, b!.ref, c!.ref] };
+    const result = await catalog.readBodies(held, input.refs);
+    assert.deepEqual(result.results.map(row => row.ok), [true, true, false]);
+    assert.ok(check);
+    const view = { ...skillCatalogActions.readBodies, provider: { kind: "system", provider_id: SKILLS_PROVIDER_ID, title: "Skills" },
+      availability: { available: true } } as const;
+    let change = "c";
+    const client = {
+      discover: async () => [view],
+      check: async () => definitions.skills.set("project-a", "install", change, "manual", "person"),
+      invoke: async () => assert.fail("must not rerun the action"),
+    };
+    const tool = { callId: "many", signal: controller.signal };
+    await assert.rejects(pages.encode(result, client, view, input, tool), /authority/u);
+    assert.equal(Object.keys(pages.skill_read_pages).length, 0);
+    const { id } = JSON.parse(await pages.encode(result, client, view, input, { ...tool, assertReadCurrent: check }));
+    assert.ok((await pages.read(id, 0, 500))?.text, "a refused Skill was never part of the page's grant");
+    change = "b";
+    await assert.rejects(pages.read(id, 500, 500), { code: "skills.read_refused" });
+    assert.deepEqual(["a", "b", "c"].map(key => definitions.skills.uses("install", key).length), [1, 1, 0]);
+    controller.abort();
+  });
 });

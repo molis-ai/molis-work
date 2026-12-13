@@ -14,7 +14,7 @@ import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { PrologueCredentialBridge } from "./prologue-credentials.js";
 import { prologueEffects } from "./prologue-effects.js";
-import { createCommandDispatchGuard, modelDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
+import { createCommandDispatchGuard, prepareDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
 import type { ProloguePluginOperationPort } from "./prologue-plugin-operations.js";
 import type { PrologueInferenceClient } from "../inference.js";
 import { createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -159,7 +159,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
     network: { env: process.env },
-    beforeNetworkDispatch: () => modelDispatchFence(dispatchGuards.getStore()),
+    beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.

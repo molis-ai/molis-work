@@ -1,11 +1,11 @@
-import { roundReadResults } from "./prologue-action-invocation.js";
+import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension } from "./prologue-round-extension.js";
+import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -21,7 +21,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
-  input: Pick<PrologueStartInput, "action_gateway" | "actions" | "assertBeforeDispatch" | "character" | "root_path" | "session_id" | "text_materials">,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials">,
   none: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -70,11 +70,16 @@ export function roundGateway(
     } } : {}),
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
-  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page) => {
+  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
     // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
     const origin = callOrigins.get(page.call_id);
     if (!origin?.run || origin.session !== input.session_id) throw new Error("Missing catalog read origin.");
     await deps.index.update(input.session_id, saved => {
+      // Both the session queue and the read of its index can outlast a tool or its authority.
+      check();
+      const active = state.activeRuns.get(origin.run!);
+      if (!active) throw new Error("The original catalog read ended.");
+      active.assertAuthority();
       const attempt = saved.attempts.find(item => item.run_id === origin.run);
       if (!attempt) throw new Error("Missing catalog read attempt.");
       (attempt.skill_read_pages ??= {})[id] = page;
@@ -125,7 +130,7 @@ export function roundGateway(
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
             ...(error instanceof ActionError ? { code: error.code } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
-          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "The original review authorization could not be verified." };
+          return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : error instanceof Error ? error.message : "The original review authorization could not be verified." };
         }
       } });
     }

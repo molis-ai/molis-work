@@ -3,7 +3,6 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
 import { LOOKBACK_DEFAULT, LOOKBACK_KEY, lookbackHours, modelIdleMinutes } from "./assistant-setting-values.js";
@@ -35,9 +34,6 @@ export class AssistantSettingRecords {
     this.db.prepare(`INSERT INTO assistant_settings(actor_id,key,revision,value) VALUES (?, ?, 1, ?)
       ON CONFLICT(actor_id,key) DO UPDATE SET revision=assistant_settings.revision+1, value=excluded.value`).run(actorId, key, value);
   }
-
-  /** @deprecated No-op retained temporarily until hub `apps/local-host/src/project-host.ts` drops `delivered` on `overviewReadProvider` (AST-29 removed). */
-  noteOverview(_actor: string, _workId: string, _rows: readonly OverviewIndexRow[]): void {}
 
   private atomic<T>(write: boolean, run: () => T): T {
     this.db.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");

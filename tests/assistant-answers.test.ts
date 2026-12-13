@@ -97,11 +97,11 @@ test("an answered question shows what was asked and what the person answered, wh
   const [written, picked, open] = presentActivity([
     { call_id: "q1", name: "ask-user", target: "截止日期定在哪天？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: "下周一" }), at: null },
     { call_id: "q2", name: "ask-user", target: "放在哪里？", state: "completed", summary: "ask-user", at: null,
-      output: JSON.stringify({ kind: "questionnaire", picked: [{ question: 0, labels: ["本项目"], other: undefined }, { question: 1, labels: [], other: "等我回来再定" }] }) },
+      output: JSON.stringify({ kind: "questionnaire", picked: [{ question: 0, labels: ["本项目", "资料库"], other: undefined }, { question: 1, labels: [], other: "等我回来再定" }] }) },
     { call_id: "q3", name: "ask-user", target: "还要补充什么？", state: "started", summary: "ask-user", at: null },
   ] as never, undefined);
   assert.deepEqual([written!.verb, written!.target, written!.answer], ["ask", "截止日期定在哪天？", "下周一"]);
-  assert.equal(picked!.answer, "本项目；等我回来再定");
+  assert.equal(picked!.answer, "本项目、资料库\n等我回来再定");
   assert.equal(open!.answer, undefined, "not answered yet");
   // Decision 91: what the person answered is shown back whole, however long (a page may fold it, never cut it).
   const long = "第一行 🟢 答复\n".repeat(6_000);

@@ -55,12 +55,10 @@ function projectPlatform(t: TestContext, home: string, partition: Pick<Parameter
 }
 
 test("RAC-562 an existing catalog project plugin with a declared deletion owner still starts through the real platform", async t => {
-  const home = withHome(t), form = createFormPlugin();
-  const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === form.manifest.plugin_uuid)!.manifest;
-  const definition = { ...form, manifest }, platform = partitionPlatform(t, home, manifest);
+  const home = withHome(t), definition = createFormPlugin(), platform = partitionPlatform(t, home, definition.manifest);
   // Forms keeps a library in each partition (batch 107): its deletion step is declared on that library and runs for the partition.
   const schema = t.mock.method(DatabaseSync.prototype, "exec"), library = definition.manifest.databases!.partition!;
-  assert.deepEqual(library, form.manifest.databases!.partition);
+  assert.deepEqual(library, PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === definition.manifest.plugin_uuid)?.manifest.databases?.partition);
   assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [definition.manifest.plugin_uuid]);
   assert.ok(schema.mock.calls.some(call => call.arguments[0] === library.schema), "a supported real startup exercises the observed schema exec");
   assert.ok(existsSync(partitionLibraryFile(home, DEMO_PROJECT_ID, definition.manifest.plugin_uuid)));

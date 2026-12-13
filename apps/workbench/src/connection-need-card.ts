@@ -35,9 +35,12 @@ export function isConnectionLoginUrl(value: string): boolean {
  * An image target's name is not a service's but the words 图像模型 (the Host's), said in the person's language: in English a common
  * noun, "image model" inside a sentence ("Connect image model") and "Image model" opening one ("Image model API key").
  */
-export const sayNamed = (t: Say, image = false): Say => (text, values) => {
-  const common = image && values?.name && t("common.connection-need.image-model"), said = t(text, common ? { ...values, name: common } : values).replace(/(?<=[㐀-鿿]) (?=[㐀-鿿])/gu, "");
-  return common && said.startsWith(common) ? common[0]!.toUpperCase() + said.slice(1) : said;
+export const sayNamed = (t: Say, image = false): Say => {
+  const named: Say = (text, values) => {
+    const common = image && values?.name && t("common.connection-need.image-model"), said = t(text, common ? { ...values, name: common } : values).replace(/(?<=[㐀-鿿]) (?=[㐀-鿿])/gu, "");
+    return common && said.startsWith(common) ? common[0]!.toUpperCase() + said.slice(1) : said;
+  };
+  return named;
 };
 
 /** The card's heights by width alone (§13.5 三第 2 条, the same steps as the platform area), and the one line it folds into. */

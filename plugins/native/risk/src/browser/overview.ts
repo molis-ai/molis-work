@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { escapeHtml as esc, icon, renderAlert, renderButton, renderCollapsible, renderEmpty, renderFrame, renderPopover } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, choices, severityGrid, statusMark, text } from "./parts.js";
+import { act, choices, severityGrid, statusMark } from "./parts.js";
 import type { RiskPage, RiskRow, RiskStatus } from "./types.js";
 
 /** The project's risks, grouped by status (design A): a row of filters, then open, mitigating, accepted; closed ones folded at the end. */
@@ -54,8 +54,8 @@ const linkedKinds = (page: RiskPage): string[] =>
 
 function linkFilterPicker(): string {
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form data-rk-form="linked-search"><label class="rk-label" for="rk-linked-query">${
-    esc(text("filter.find-linked"))}</label><input class="mw-input mw-input--sm" id="rk-linked-query" name="query" autocomplete="off"
-      placeholder="${esc(text("filter.search-hint"))}"></form><ul class="mw-items rk-found" data-rk-found="linked"></ul>` });
+    esc(globalThis.t.text("risk.filter.find-linked"))}</label><input class="mw-input mw-input--sm" id="rk-linked-query" name="query" autocomplete="off"
+      placeholder="${esc(globalThis.t.text("risk.filter.search-hint"))}"></form><ul class="mw-items rk-found" data-rk-found="linked"></ul>` });
 }
 
 function filterBar(page: RiskPage, count: number): string {
@@ -66,22 +66,22 @@ function filterBar(page: RiskPage, count: number): string {
       .map(([option, name]) => `<option value="${esc(option)}"${option === value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
   const chosen = filter.linkedSubject
     ? `<span class="rk-chip"><span>${esc(filter.linkedLabel)}</span><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-rk-act="clear-linked"
-        aria-label="${esc(text("filter.clear-linked"))}">${icon("x")}</button></span>`
+        aria-label="${esc(globalThis.t.text("risk.filter.clear-linked"))}">${icon("x")}</button></span>`
     : "";
   const pick = kinds.length || filter.linkedSubject
-    ? `<span class="rk-anchor">${act(text("filter.choose-linked"), "pick-linked", { variant: "ghost", icon: "search", value: "" })}${page.state.pop === "linked"
+    ? `<span class="rk-anchor">${act(globalThis.t.text("risk.filter.choose-linked"), "pick-linked", { variant: "ghost", icon: "search", value: "" })}${page.state.pop === "linked"
       ? linkFilterPicker() : ""}</span>` : "";
-  return `<div class="rk-filters">${choices(text("filter.status"), "filter-status", [{ value: "open", label: text("filter.open") },
-    { value: "all", label: text("filter.all") }, { value: "closed", label: text("filter.closed") }], filter.status)}
-    ${select(text("field.impact"), "impact", filter.impact, [["", text("filter.any")], ["high", text("level.high")], ["medium", text("level.medium")], ["low", text("level.low")]])}
-    ${owners.length || filter.owner_name ? select(text("field.owner"), "owner_name", filter.owner_name, [["", text("filter.any")], ...owners.map(owner => [owner, owner] as [string, string])]) : ""}
-    ${select(text("filter.linked"), "linked", filter.linked, [["", text("filter.any")], ["some", text("filter.some-links")], ["none", text("filter.no-links")]])}
+  return `<div class="rk-filters">${choices(globalThis.t.text("risk.filter.status"), "filter-status", [{ value: "open", label: globalThis.t.text("risk.filter.open") },
+    { value: "all", label: globalThis.t.text("risk.filter.all") }, { value: "closed", label: globalThis.t.text("risk.filter.closed") }], filter.status)}
+    ${select(globalThis.t.text("risk.field.impact"), "impact", filter.impact, [["", globalThis.t.text("risk.filter.any")], ["high", globalThis.t.text("risk.level.high")], ["medium", globalThis.t.text("risk.level.medium")], ["low", globalThis.t.text("risk.level.low")]])}
+    ${owners.length || filter.owner_name ? select(globalThis.t.text("risk.field.owner"), "owner_name", filter.owner_name, [["", globalThis.t.text("risk.filter.any")], ...owners.map(owner => [owner, owner] as [string, string])]) : ""}
+    ${select(globalThis.t.text("risk.filter.linked"), "linked", filter.linked, [["", globalThis.t.text("risk.filter.any")], ["some", globalThis.t.text("risk.filter.some-links")], ["none", globalThis.t.text("risk.filter.no-links")]])}
     ${chosen}${pick}
-    <span class="rk-count">${esc(text("overview.count", { count }))}</span></div>`;
+    <span class="rk-count">${esc(globalThis.t.text("risk.overview.count", { count }))}</span></div>`;
 }
 
 function row(risk: RiskRow): string {
-  const sub = risk.links.length ? text("overview.links", { count: risk.links.length }) : text("filter.no-links");
+  const sub = risk.links.length ? globalThis.t.text("risk.overview.links", { count: risk.links.length }) : globalThis.t.text("risk.filter.no-links");
   const owner = risk.owner_name ? `<span class="rk-owner">${icon("user")}${esc(risk.owner_name)}</span>` : "";
   return `<li class="mw-item rk-row" role="button" tabindex="0" data-rk-open="${esc(risk.risk_id)}" data-risk-row data-risk-id="${esc(risk.risk_id)}">
     <span class="mw-mark rk-mark">${severityGrid(risk)}</span><span class="rk-row__text"><strong title="${esc(risk.title)}">${esc(risk.title)}</strong><small>${esc(sub)}</small></span>
@@ -97,38 +97,38 @@ function groups(page: RiskPage): string {
     <ul class="mw-items">${list.map(row).join("")}</ul></section>`).join("");
   const folded = closed.length
     ? renderCollapsible({
-      summary: text("overview.closed", { count: closed.length }),
+      summary: globalThis.t.text("risk.overview.closed", { count: closed.length }),
       className: "rk-closed",
       open: page.state.filter.status === "closed",
       body: `<ul class="mw-items">${closed.map(row).join("")}</ul>`,
     })
     : "";
-  const more = page.state.next ? `<div class="rk-more">${act(text("overview.more"), "more", { variant: "ghost" })}</div>` : "";
+  const more = page.state.next ? `<div class="rk-more">${act(globalThis.t.text("risk.overview.more"), "more", { variant: "ghost" })}</div>` : "";
   return sections + folded + more;
 }
 
 function body(page: RiskPage): string {
   const { state } = page;
-  if (state.loading) return `<p class="rk-muted" aria-busy="true">${esc(text("overview.loading"))}</p>`;
+  if (state.loading) return `<p class="rk-muted" aria-busy="true">${esc(globalThis.t.text("risk.overview.loading"))}</p>`;
   if (state.overviewError) {
-    return renderAlert({ tone: "danger", title: text("overview.failed"), body: `${text("overview.failed-body")} ${state.overviewError}`.trim(),
-      actions: [{ label: text("action.retry"), icon: "refresh", attrs: { "data-rk-act": "reload" } }] });
+    return renderAlert({ tone: "danger", title: globalThis.t.text("risk.overview.failed"), body: `${globalThis.t.text("risk.overview.failed-body")} ${state.overviewError}`.trim(),
+      actions: [{ label: globalThis.t.text("risk.action.retry"), icon: "refresh", attrs: { "data-rk-act": "reload" } }] });
   }
   if (!state.rows.length && !filtered(page) && state.filter.status === "open" && !state.anyClosed) {
-    return renderEmpty({ icon: "shield", title: text("empty.title"), body: text("empty.body"), action: act(text("action.new"), "new", { variant: "primary", icon: "plus" }) });
+    return renderEmpty({ icon: "shield", title: globalThis.t.text("risk.empty.title"), body: globalThis.t.text("risk.empty.body"), action: act(globalThis.t.text("risk.action.new"), "new", { variant: "primary", icon: "plus" }) });
   }
   const top = filterBar(page, state.rows.length);
   if (!state.rows.length && state.anyClosed) {
-    return top + renderEmpty({ icon: "shield", title: text("overview.none-open"), body: text("overview.none-open-body"),
-      action: act(text("overview.show-closed"), "filter-status", { value: "closed" }) });
+    return top + renderEmpty({ icon: "shield", title: globalThis.t.text("risk.overview.none-open"), body: globalThis.t.text("risk.overview.none-open-body"),
+      action: act(globalThis.t.text("risk.overview.show-closed"), "filter-status", { value: "closed" }) });
   }
   if (!state.rows.length) {
-    return top + renderEmpty({ icon: "filter", title: text("overview.no-match"), body: text("overview.no-match-body"), action: act(text("overview.clear"), "clear-filter") });
+    return top + renderEmpty({ icon: "filter", title: globalThis.t.text("risk.overview.no-match"), body: globalThis.t.text("risk.overview.no-match-body"), action: act(globalThis.t.text("risk.overview.clear"), "clear-filter") });
   }
   return top + groups(page);
 }
 
 export function renderOverview(page: RiskPage): string {
-  const newButton = renderButton({ label: text("action.new"), variant: "primary", size: "sm", icon: "plus", attrs: { "data-rk-act": "new" } });
-  return renderFrame({ title: text("overview.title"), description: page.host.projectTitle(), action: newButton, panel: body(page), className: "rk-frame" });
+  const newButton = renderButton({ label: globalThis.t.text("risk.action.new"), variant: "primary", size: "sm", icon: "plus", attrs: { "data-rk-act": "new" } });
+  return renderFrame({ title: globalThis.t.text("risk.overview.title"), description: page.host.projectTitle(), action: newButton, panel: body(page), className: "rk-frame" });
 }

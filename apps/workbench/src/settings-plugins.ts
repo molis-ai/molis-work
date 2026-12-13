@@ -20,8 +20,21 @@ export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential
 
 /** What each kind of thing an uninstall left behind is called, and why it was left (BL-915): typed over the contract's unions so a new kind or reason
  * cannot ship without its words; the page program reads these maps. */
-export const PLUGIN_RETAINED_WORDS = { owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
-export const PLUGIN_RETAINED_REASON_WORDS = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" } as const satisfies Record<PluginRetainedReason, string>;
+function retainedWords(readText: (key: string) => string) {
+  const kinds = {
+    owner_files: readText("workbench.settings-plugins.files-saved"),
+    network_credential: readText("workbench.settings-plugins.network-credentials-used"),
+    declared_rule: readText("workbench.settings-plugins.judgment-rules-brought"),
+    image_slot: readText("workbench.settings-plugins.image-slots-bound"),
+  } as const satisfies Record<PluginRetainedKind, string>;
+  const reasons = {
+    ownership_unverified: readText("workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left"),
+    other_holder: readText("workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space"),
+    inventory_unavailable: readText("workbench.settings-plugins.some-data-couldn-t-read-check-whether"),
+  } as const satisfies Record<PluginRetainedReason, string>;
+  return { kinds, reasons };
+}
+export const { kinds: PLUGIN_RETAINED_WORDS, reasons: PLUGIN_RETAINED_REASON_WORDS } = retainedWords(key => key);
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
   // One part of the page: its title outside, one card under it. The install card's one step sits at its title's end.
@@ -54,8 +67,7 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
  */
 export const PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT = String.raw`
 (() => {
-const renderPluginWord = node => { node.textContent = globalThis.t.text(node.dataset.pluginWord); };
-const pluginWord = (node, key) => { node.dataset.pluginWord = key; renderPluginWord(node); return node; };
+const pluginWord = (node, key) => { node.dataset.pluginWord = key; node.textContent = globalThis.t.text(key); return node; };
 const bind = (root) => {
 if (!root || root.dataset.pluginTrustBound === "1") return;
 root.dataset.pluginTrustBound = "1";
@@ -70,8 +82,7 @@ const STATE = { installed: "workbench.settings-plugins.installed", running: "wor
 const KIND = { default_wiring: "workbench.settings-plugins.default-wiring", default_group: "workbench.settings-plugins.default-input-group", local_directory: "workbench.settings-plugins.local-folders" };
 const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-materials" };
 // What an uninstall that deleted data left in place, and why (BL-915): each owner's own kind and reason, never a path, an id or a credential.
-const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
-const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
+const { kinds: KEPT, reasons: WHY } = (${retainedWords.toString()})(readText);
 ${PERMISSION_WORDS_SOURCE}
 const day = (iso) => iso ? globalThis.format.date(String(iso), "date") : "";
 const error = $("error");
@@ -105,17 +116,18 @@ return box;
 const row = (head, ...notes) => { const item = el("li"); item.append(el("span", "", head)); notes.filter(Boolean).forEach((note) => item.append(el("span", "settings-muted", note))); return item; };
 // What a plugin asked for, by the platform's name for it: the plugin's own reason, and what the platform itself says the permission is. A
 // permission the platform does not name is the plugin's own, and its reason is shown as the plugin's words. Installing granted every one of them.
-const permissionName = (permission) => readText(permissionWords(PERMISSION_WORDS, permission).name);
+const permissionName = (permission) => permissionWords(PERMISSION_WORDS, permission).label(readText);
 const permissions = (items) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), items.map((item) => {
 const words = permissionWords(PERMISSION_WORDS, item.permission), said = words.own && item.reason ? readText("workbench.permission-words.it-says", { said: item.reason }) : item.reason;
-return row(readText(words.name), said, words.meaning ? readText(words.meaning, { target: permissionTarget(item.permission), permission: item.permission }) : "");
+return row(words.label(readText), said, words.describe(readText, item.permission));
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
 row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: globalThis.listArg([...new Set(item.permissions.map(permissionName))]) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
 const connectorMark = ${connectorMarkFallback.toString()};
 const serviceOnly = (plugin) => plugin.manifest_available && plugin.has_views === false;
+const SERVICE_STATE = { failed: "workbench.unavailable-plugin-stage.failed-start", disabled: "workbench.settings-plugins.switched-off" };
 const serviceStatus = (plugin) => plugin.recovery_error || plugin.state === "crashed" || plugin.state === "quarantined"
-  ? "workbench.unavailable-plugin-stage.failed-start" : plugin.state === "disabled" ? STATE.disabled : null;
+  ? "failed" : plugin.state === "disabled" ? "disabled" : null;
 const draw = (target, empty, plugins, render) => {
 const rows = [], services = [];
 for (const plugin of plugins) {
@@ -147,7 +159,7 @@ catch (failure) { fail(failure); } finally { agree.disabled = false; }
 item.append(agree); return item;
 };
 const consents = (plugin, agreements) => group(readText("workbench.settings-plugins.agreements-gave"), readText("workbench.settings-plugins.no-agreements"), (plugin.pending_defaults || []).map((wait) => pending(plugin, wait)).concat(agreements.map((consent) => {
-const item = row(readText(KIND[consent.kind] || consent.kind) + " · " + consent.subject,
+const item = row(readText(KIND[consent.kind] ? KIND[consent.kind] : "common.text.unavailable") + " · " + consent.subject,
 consent.revoked_at ? readText("workbench.settings-plugins.revoked-date", { date: day(consent.revoked_at) }) : readText(consent.granted_by === "user" ? "workbench.settings-plugins.agreed" : "workbench.settings-plugins.agreed-molis-work-plugin-ships") + " · " + day(consent.granted_at));
 if (!consent.revoked_at) {
 const revoke = button(readText("workbench.settings-plugins.revoke-agreement"), "mw-btn--ghost");
@@ -160,8 +172,8 @@ item.append(revoke);
 return item;
 })));
 // An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
-const startRefusal = code => code === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken"
-  : code === "plugin.declaration_invalid" ? "workbench.settings-plugins.invalid-declaration" : null;
+const START_REFUSAL = { "plugin.integration_declaration_conflict": "workbench.settings-plugins.integration-id-taken",
+  "plugin.declaration_invalid": "workbench.settings-plugins.invalid-declaration" };
 const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box, undo) => {
@@ -180,8 +192,7 @@ await load();
 } catch (failure) {
 if (name !== "uninstall") {
 node.disabled = false; node.removeAttribute("aria-busy");
-const reason = name === "enable" && startRefusal(failure?.code);
-fail(reason ? new Error(readText(reason)) : failure); return;
+fail(name === "enable" && Object.hasOwn(START_REFUSAL, failure?.code) ? new Error(readText(START_REFUSAL[failure.code])) : failure); return;
 }
 // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
 broken = { install_id: plugin.install_id, message: failure && failure.message, fresh: true }; await load().catch(() => {});
@@ -222,7 +233,7 @@ const box = el("details", "settings-advanced plugin-trust-item"), summary = el("
 const compact = serviceOnly(plugin), status = el("span", compact ? "settings-muted" : "");
 const state = serviceStatus(plugin);
 status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
-status.append(pluginWord(el("span"), STATE[plugin.state] || state));
+status.append(pluginWord(el("span"), STATE[plugin.state] ? STATE[plugin.state] : state ? SERVICE_STATE[state] : "common.text.unavailable"));
 if (compact) {
 copy.classList.add("plugin-trust-service");
 const mark = el("span", "settings-connector-mark");
@@ -237,7 +248,7 @@ else { mark.classList.add("settings-connector-mark--fallback"); mark.textContent
 copy.append(mark);
 }
 copy.append(el("strong", "", plugin.name));
-if (!compact) copy.append(status); else if (state) copy.append(pluginWord(el("span"), state));
+if (!compact) copy.append(status); else if (state) copy.append(pluginWord(el("span"), SERVICE_STATE[state]));
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
 summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));
 summary.setAttribute("aria-describedby", copy.id);
@@ -248,7 +259,7 @@ if (compact) body.append(status);
 body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
-else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : startRefusal(plugin.recovery_error) || "workbench.settings-plugins.retry-start") })));
+else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : Object.hasOwn(START_REFUSAL, plugin.recovery_error) ? START_REFUSAL[plugin.recovery_error] : "workbench.settings-plugins.retry-start") })));
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
 if (!pending && act !== homeApi && plugin.manifest_available && (plugin.state === "crashed" || plugin.state === "quarantined")) {
@@ -275,7 +286,7 @@ const alert = notice(outcome.retained.some((kept) => kept.reason !== "other_hold
 for (const kept of outcome.retained) {
 const row = el("li"), mark = root.querySelector('[data-plugin-trust-kind="' + kept.kind + '"]');
 if (mark) row.append(mark.content.cloneNode(true));
-row.append(el("strong", "", readText(KEPT[kept.kind]) + (kept.label ? " · " + kept.label : "")), el("span", "", readText(WHY[kept.reason]))); list.append(row);
+row.append(el("strong", "", KEPT[kept.kind] + (kept.label ? " · " + kept.label : "")), el("span", "", WHY[kept.reason])); list.append(row);
 }
 // Put away, the focus goes to the row now in its place (or the one before it, or the list), not to the page: a keyboard user carries on from there.
 done.addEventListener("click", () => { const was = outcome; outcome = null; load().then(() => {
@@ -316,8 +327,8 @@ if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_i
 close(); await load(); toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join")); return;
 }
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
-const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package";
-panel.append(el("h3", "", shown.name), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
+const origin = readText(fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package");
+panel.append(el("h3", "", shown.name), el("span", "settings-muted", view.plugin_id + " · " + origin));
 if (!fromRelease && shown.publisher.publisher_id) { const author = el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })); panel.append(author); }
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
 if (shown.runtime_scope === "home") { const warn = el("p", "mw-alert mw-alert--warning", readText("workbench.plugins.install.personal-space-scope-warning")); warn.dataset.personalSpaceWarning = ""; panel.append(warn); }

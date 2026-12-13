@@ -39,16 +39,16 @@ export const BOARD_PLUGIN_ROW_STYLES = `.mw-cond-plugins{display:grid;grid-templ
   + `.mw-cond-tag{margin-inline-start:auto}`
   + `.mw-cond-plugin__body{min-width:0;overflow:hidden;padding:6px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-1)}.mw-cond-plugin[data-place=page] .mw-cond-plugin__body{padding:12px}`;
 
-const PARAMS: readonly BoardFrameParam[] = [
-  ["lang", "workbench.board-plugin-rows.language", WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
-  ["text", "workbench.board-plugin-rows.sample-words", [["zh", "中文"], ["en", "English"], ["mixed", "workbench.board-plugin-rows.mixed"]]],
-  ["width", "workbench.board-plugin-rows.container", [["760", "workbench.board-plugin-rows.wide-window"], ["420", "workbench.board-plugin-rows.one-split-pane"], ["360", "workbench.board-plugin-rows.phone"]]],
+const params = (say: Say): readonly BoardFrameParam[] => [
+  ["lang", say("workbench.board-plugin-rows.language"), WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
+  ["text", say("workbench.board-plugin-rows.sample-words"), [["zh", "中文"], ["en", "English"], ["mixed", say("workbench.board-plugin-rows.mixed")]]],
+  ["width", say("workbench.board-plugin-rows.container"), [["760", say("workbench.board-plugin-rows.wide-window")], ["420", say("workbench.board-plugin-rows.one-split-pane")], ["360", say("workbench.board-plugin-rows.phone")]]],
 ];
 
 /** The board's section: one strip (read by the board's strip program, which 条件与状态 carries) and the conditions frame's rows part. */
 export function renderPluginRowsSection(say: Say, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   return `<section class="mw-catalog__section" id="plugin-rows" data-primitive="plugin-rows"><h2>${escapeHtml(say("workbench.board-plugin-rows.plugin-rows"))}</h2>
-    <div class="mw-cond-params" data-rows-params>${PARAMS.map((one) => boardFrameParam(say, one, one[0] === "lang" ? lang : undefined)).join("")}</div>
+    <div class="mw-cond-params" data-rows-params>${params(say).map((one) => boardFrameParam(one, one[0] === "lang" ? lang : undefined)).join("")}</div>
     <iframe class="mw-cond-frame mw-rows-frame" data-rows-frame src="/__ui/catalog/conditions?part=rows&amp;lang=${lang}&amp;text=zh" title="${escapeHtml(say("workbench.board-plugin-rows.plugin-rows-specimen"))}" style="width:760px" loading="lazy"></iframe>
   </section>`;
 }

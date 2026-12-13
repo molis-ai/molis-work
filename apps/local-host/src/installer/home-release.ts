@@ -234,14 +234,16 @@ export async function promoteRelease(
   stagingDirectory: string,
   releaseDirectory: string,
   repairing: boolean,
+  refresh?: { backup: string; afterBackup(): Promise<void> },
 ): Promise<PromotedRelease> {
   if (!repairing) {
     await fs.rename(stagingDirectory, releaseDirectory);
     return { releaseDirectory, created: true, backupDirectory: null };
   }
-  const backupDirectory = `${releaseDirectory}.backup-${randomUUID()}`;
+  const backupDirectory = refresh?.backup ?? `${releaseDirectory}.backup-${randomUUID()}`;
   await fs.rename(releaseDirectory, backupDirectory);
   try {
+    await refresh?.afterBackup();
     await fs.rename(stagingDirectory, releaseDirectory);
     return { releaseDirectory, created: false, backupDirectory };
   } catch (error) {

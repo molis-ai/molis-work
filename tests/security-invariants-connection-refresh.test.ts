@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -26,6 +27,7 @@ const target = { plugin_id: "fd5e6158-a6a5-4f9a-ab59-9825cba413d7", install_id: 
 /** A Home with an Asana account connected through API OAuth (access `stale-access`, refresh `refresh-1`), bound to the plugin's slot. */
 async function connected(t: TestContext, refresh = "refresh-1") {
   const home = await mkdtemp(join(tmpdir(), "connection-refresh-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "asana");
   const connection_id = await authorize(home, "stale-access", undefined, refresh);
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "account", serviceId: "asana", connectionId: connection_id }));
   return home;
@@ -155,6 +157,7 @@ test("S-70 RAC-349 GitHub device OAuth has an ordinary secret and no refresh mat
     if (url.endsWith("/login/oauth/access_token")) return json({ access_token: "device-access" });
     return json({ id: 12, login: "octo" });
   }) as typeof fetch;
+  await startService(home, "github");
   const started = await startDeviceOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN }, remote);
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6_000);
   const finished = await pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, remote);

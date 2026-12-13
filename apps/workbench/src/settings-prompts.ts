@@ -34,7 +34,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   root.dataset.promptBound = "1";
   // The settings cover passes the address it loaded; the page itself reads its own.
   const address = context || { search: location.search };
-  const say = (key, values) => globalThis.t.text(key, values);
+  const say = globalThis.t.text;
   const body = root.querySelector("[data-prompt-body]");
   const search = root.querySelector("[data-prompt-search]");
   let prompts = [], roles = [], filter = "all", open = null;

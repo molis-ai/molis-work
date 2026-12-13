@@ -3,7 +3,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
@@ -56,9 +56,11 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
 
     // ASC-39: two accounts of the kind: the candidates, and the model asks once and keeps one for this work.
     const jira = withConnectorConnections(h.home, store => store.createToken({ serviceId: "jira", displayName: "Jira", token: "fixture-jira-token" }).connection_id);
+    const trackers = (await homeConnectorDirectory(h.home)).filter(row => row.connector_id === "linear" || row.connector_id === "jira");
+    assert.deepEqual(trackers.map(row => row.title).sort(), ["Jira", "Linear"]);
     for (const locale of ["zh", "en", "ja"]) {
       const two = await read(locale), word = pageText(locale);
-      const args = { category: "project-tracker", choices: listArg(["Linear", "Jira"]) };
+      const args = { category: "project-tracker", choices: listArg(trackers.map(row => row.title)) };
       assert.ok(two.startsWith(BODY.replace("~~project tracker", word("workbench.skill-connections.candidates", args))), locale);
       assert.ok(two.includes(word("workbench.skill-connections.multiple", args)), locale);
       assert.ok(two.includes(word("workbench.skill-connections.close")), locale);

@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
@@ -23,6 +24,7 @@ const noop = () => {};
 /** A Home and a local server for the generic methods routes, the way the Host mounts them (aliases included). */
 async function served(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "molis-gmail-oauth-"));
+  await startService(home, "gmail");
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
     if (await handleConnectorApiMethodsHttp(req, res, url, home, noop, noop)) return;
@@ -129,6 +131,7 @@ test("RAC-2478: a Gmail reauthorization must come back as the same Google accoun
 test("RAC-2481: the Gmail return address is an alias only when it is exactly the one the authorization saved; no other path, project segment or service gets it", async t => {
   const f = await served(t);
   google(t, { sub: "sub-1", email: "me@example.test" });
+  await startService(f.home, "asana");
   const gmailState = async (redirectUri?: string) => stateOf((await startApiOAuth(f.home, { ...CLIENT, origin: f.origin, ...(redirectUri ? { redirectUri } : {}) })).authorization_url);
   // One project segment is allowed, and the callback is accepted where the record says.
   const projectPath = `/projects/p1${ALIAS}`;
@@ -154,6 +157,7 @@ test("RAC-2481: the Gmail return address is an alias only when it is exactly the
 // accepts the loopback spellings a browser uses (`[::1]` was refused before) and nothing else, and says no before any session exists.
 test("Gmail's return address must be a loopback host: 127.0.0.1, localhost and [::1] start a flow, every other host is refused before a session is stored", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-gmail-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "gmail");
   for (const host of ["127.0.0.1:3000", "localhost:3000", "[::1]:3000"]) {
     const started = await startApiOAuth(home, { ...CLIENT, origin: `http://${host}`, redirectUri: `http://${host}/projects/project-a${ALIAS}` });
     assert.ok(started.authorization_url, `${host} starts a flow`);
@@ -208,6 +212,7 @@ test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on
 
 test("RAC-2485 / RAC-2486: the product's Gmail client is MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_ID/SECRET; the old names are not read, and \"can sign in\" follows the declaration", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-gmail-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "gmail");
   const keys = ["MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_ID", "MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_SECRET", "MOLIS_WORK_GMAIL_CLIENT_ID", "MOLIS_WORK_GMAIL_CLIENT_SECRET", "MOLIS_WORK_CONNECTOR_BROKER_SERVICES"];
   const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   t.after(() => { for (const key of keys) { if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; } });

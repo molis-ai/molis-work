@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS cloud_im_messages(room TEXT NOT NULL,id TEXT NOT NULL
 CREATE INDEX IF NOT EXISTS ix_cloud_im_history ON cloud_im_messages(room,thread,seq);
 CREATE TABLE IF NOT EXISTS cloud_im_threads(room TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(room,id));
 CREATE TABLE IF NOT EXISTS cloud_im_reads(room TEXT NOT NULL,target TEXT NOT NULL,seq INTEGER NOT NULL,PRIMARY KEY(room,target));
+CREATE TABLE IF NOT EXISTS cloud_im_recovery(
+  tenant TEXT NOT NULL,project TEXT NOT NULL,remote TEXT NOT NULL,room TEXT NOT NULL,client TEXT NOT NULL,own_body TEXT NOT NULL,
+  PRIMARY KEY(tenant,room,client));
 CREATE TABLE IF NOT EXISTS cloud_im_outbox(room TEXT NOT NULL,client TEXT NOT NULL,operation TEXT NOT NULL,payload TEXT NOT NULL,own_body TEXT NOT NULL,held INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,client));`,
 };
 export function withImCache<T>(home: string, work: (cache: CloudImCache) => T): T {
@@ -111,13 +114,32 @@ export class CloudImCache {
     this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
   }
-  purgeTenant(tenant: string): void {
+  /** Called inside withImCache's transaction. Only pending text explicitly supplied by this account can leave the room. */
+  isolateTenant(tenant: string): void {
+    this.db.prepare(`INSERT INTO cloud_im_recovery(tenant,project,remote,room,client,own_body)
+      SELECT l.tenant,l.project,l.remote,l.room,q.client,q.own_body FROM cloud_im_links l
+      JOIN cloud_im_outbox q ON q.room=l.room
+      WHERE l.tenant=? AND q.held=0 AND q.own_body<>'' AND q.operation IN ('messages','threads')
+        AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
+      ON CONFLICT(tenant,room,client) DO NOTHING`).run(tenant);
     const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant);
     for (const row of rooms) {
       const room = String(row.room);
       this.revoke(room);
       this.db.prepare("DELETE FROM cloud_im_outbox WHERE room=?").run(room);
     }
+  }
+  recoveryDrafts(tenant: string) {
+    return this.db.prepare("SELECT project,remote,room,client,own_body FROM cloud_im_recovery WHERE tenant=? ORDER BY rowid")
+      .all(tenant).map(row => {
+        const {project,remote,room,client,own_body} = row;
+        if (typeof project !== "string" || !project || typeof remote !== "string" || !remote || typeof room !== "string" || !room ||
+            typeof client !== "string" || !client || typeof own_body !== "string" || !own_body) throw new Error("TEAM_DRAFT_UNREADABLE");
+        return {project,remote,room,client,text:own_body};
+      });
+  }
+  confirmRecovery(tenant: string, room: string, client: string) {
+    this.db.prepare("DELETE FROM cloud_im_recovery WHERE tenant=? AND room=? AND client=?").run(tenant,room,client);
   }
   messages(room: string, thread: string, before: number) {
     return this.db

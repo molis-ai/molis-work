@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
@@ -80,6 +81,7 @@ test("RAC-2480: reconnecting a non-protocol Gmail connection ends with \"add a n
     : (assert.equal(url, USERINFO), Response.json({ sub: "sub-1", email: "me@example.test" })));
   const before = f.everything();
   // The same address as the account label, the very case that must not be taken for the original account.
+  await startService(f.home, "gmail");
   const started = await startApiOAuth(f.home, { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "gmail-secret", connectionId: NON_PROTOCOL, origin: ORIGIN });
   const state = new URL(started.authorization_url).searchParams.get("state")!;
   await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), /请新增一条连接.*重新绑定/u);

@@ -13,6 +13,14 @@ const overview = definePresentationOverviewAction(inboxPresentation.overview.cap
 export const inboxPresentationActions = [values, overview];
 
 type ContentEntry = ReturnType<InboxContentPorts["entry"]>;
+const REASON_KEYS = {
+  artifact_out_failed: "inbox.presentation.artifact_out_failed",
+  goal_decision: "inbox.presentation.goal_decision",
+  manual: "inbox.presentation.manual",
+  source_fault: "inbox.presentation.source_fault",
+  source_rule: "inbox.presentation.source_rule",
+} as const;
+
 const isOpen = (entry: ContentEntry) => entry.status === "open" || entry.status === "in_progress";
 const originUnavailable = (error: unknown) => {
   const kind = actionErrorKind(error);
@@ -86,7 +94,8 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
         if (!found) return noItem(subject, entries.some(entry => attentionEntryKey(entry) === subject.id) ? "forbidden" : "deleted");
         const { entry, title, origin, judgment } = found;
         return { subject, revision: String(entry.revision), state: "ok", values: { title, status: entry.status, updated_at: entry.updated_at,
-          ...(origin ? { origin } : {}), summary: { key: `inbox.presentation.${entry.reason}` },
+          ...(origin ? { origin } : {}),
+          ...(Object.hasOwn(REASON_KEYS, entry.reason) ? { summary: { key: REASON_KEYS[entry.reason as keyof typeof REASON_KEYS] } } : {}),
           ...(judgment ? { judgment: { label: { key: "inbox.presentation.judgment" } } } : {}) } };
       }) };
     }),

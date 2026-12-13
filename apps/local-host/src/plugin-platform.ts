@@ -1,9 +1,8 @@
-import { definitionOrigin, onPluginActivationRevoked, pluginActivationOpen, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, onPluginActivationRevoked, pluginActivationOpen, pluginHoldsNow, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { hasIntegrationDeclarations } from "./integration-declarations.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
 import { buildRegistration } from "./plugin-registry.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -83,7 +82,7 @@ export type PluginPlatformDatabase = PluginEventsDatabase & PluginWiringDatabase
  * (`databases.home`, as `services.database`); `assertDatabaseEntries` says what a list may declare.
  */
 export interface PluginPlatformEntry extends PluginSupervisorEntry {
-  readonly localePacks?: PluginHostExecutorOptions["localePacks"];
+  readonly localePacks?: (definition: PluginDefinition) => PluginLocaleReader | null;
 }
 
 /** An entry in the partition directory, also usable before any partition instance has started. */
@@ -282,7 +281,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     if (closed || !directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
     const registry = integrationRegistryFor(directoryHome);
     const origin = definitionOrigin(definition);
-    const reader = installedLocalePacks(definition) ?? registeredBuiltinText(origin.manifest);
+    const reader = identity.localePacks(definition) ?? installedLocalePacks(definition);
     const icons = installedIcons(definition) ?? buildRegistration(origin.manifest)?.iconDataUris;
     const { plugin_id, install_id, installation_generation } = activation;
     const current = () => {

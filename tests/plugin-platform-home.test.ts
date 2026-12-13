@@ -259,7 +259,7 @@ function serviceProbe(pluginId: string): PluginDefinition {
 function servicePlatform(directory: string) {
   const { options, store } = platformParts(directory);
   const platform = createPluginPlatform({ ...options, home: testPluginPlatformHome(directory) });
-  return { ...platform, actions: options.actions.client, async close() {
+  return { ...platform, actions: options.actions.client, registry: options.actions.registry.registry, async close() {
     try {
       await platform.closeCoordination();
       for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
@@ -346,14 +346,15 @@ test("a service plugin still starting while its platform closes is stopped, not 
     slow.start = async context => { starting.resolve(); await ready.promise; return start(context); };
     let stopped = 0;
     slow.stop = async () => { stopped++; };
-    const started = platform.start([{ definition: slow }]);
-    await starting.promise;
-    await platform.closeCoordination();
-    ready.resolve();
-    await started;
-    assert.equal(registry.connectionService("claimed"), undefined);
-    assert.equal(platform.runtime.get(PROBE).last_error_code, null);
-    await platform.close();
+    try {
+      const started = platform.start([{ definition: slow }]);
+      await starting.promise;
+      await platform.closeCoordination();
+      ready.resolve();
+      await started;
+      assert.equal(registry.connectionService("claimed"), undefined);
+      assert.equal(platform.runtime.get(PROBE).last_error_code, null);
+    } finally { await platform.close(); }
     assert.equal(stopped, 1);
   }));
 
@@ -361,16 +362,20 @@ test("a stop that interrupts a start after its code ran still stops that code",
   withDirectory(async directory => {
     const platform = servicePlatform(directory);
     const slow = serviceProbe(PROBE);
-    let stopped = 0, checks = 0, stopping: Promise<unknown> | undefined;
+    const offered = () => platform.registry.descriptors().some(row => row.capability_id === hello(PROBE).capability_id);
+    let stopped = 0, stopping: Promise<unknown> | undefined;
     slow.stop = async () => { stopped++; };
     platform.runtime.install({ definition: slow, deployment: "local", grants: slow.manifest.permissions.map(item => item.permission) });
     try {
       await assert.rejects(platform.runtime.start(PROBE, { beforeEffect: async () => {
-        // The last check before the start is published, with the contribution already accepted.
-        if (++checks === 3) stopping = platform.runtime.stop(PROBE);
+        if (offered()) stopping = platform.runtime.stop(PROBE);
       } }), { code: "plugin.state_invalid" });
+      assert.ok(stopping);
       await stopping;
       assert.equal(stopped, 1);
+      assert.equal(offered(), false);
+      assert.equal((await homeIntegrationRegistry(directory)).connectionService("claimed"), undefined);
+      assert.equal(platform.runtime.get(PROBE).last_error_code, null);
       assert.equal(platform.runtime.get(PROBE).state, "disabled");
     } finally { await platform.close(); }
   }));

@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -45,6 +46,7 @@ test("ASC-37 the assistant discovers connection management before any project, m
     const client = host.homeActionClient();
     const available = await client.discover(caller);
     assert.ok(available.some(row => row.capability_id === connectorManagementActions.catalog.capability_id && row.availability.available));
+    await startService(home, "asana");
     const catalog = await client.invoke(caller, connectorManagementActions.catalog, { service_id: "asana" }) as { services: Array<{ connector_id: string; method_options: Array<{ kind: string; support: string }> }> };
     assert.equal(catalog.services.length, 1); assert.equal(catalog.services[0]!.connector_id, "asana");
     assert.ok(catalog.services[0]!.method_options.some(method => method.kind === "oauth" && method.support === "in_app"));

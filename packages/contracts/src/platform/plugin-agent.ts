@@ -53,6 +53,15 @@ export interface AgentRoleDeclaration {
   subagent_workspaces?: "required";
 }
 
+/** Optional display words shared by the Host and the Manifest translation check. */
+export const SKILL_DISPLAY_FIELDS = ["name", "description", "when_to_use", "when_not_to_use"] as const;
+export const skillDisplayKey = (prefix: string, id: string, field: typeof SKILL_DISPLAY_FIELDS[number]) =>
+  `${prefix}.skill.${id}.${field.replaceAll("_", "-")}`;
+export const roleDisplayKeys = (prefix: string, id: string) => {
+  const role = id.replaceAll(".", "-");
+  return { name: `${prefix}.agent-role.${role}.name`, purpose: `${prefix}.agent-role.${role}.purpose` };
+};
+
 export interface AgentSubagentRoleDeclaration {
   /** Explicit child tools; omission grants none. */
   host_tools?: string[];

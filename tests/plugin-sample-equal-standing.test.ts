@@ -25,6 +25,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
@@ -69,7 +70,9 @@ test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
   const definition = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
-  const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
+  const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
+  const sample = { definition, localePacks: () => words };
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
   const project = await home.createProject("Sample standing");
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private"] };
   const views = await home.host.inspectActions(person, project.reference);

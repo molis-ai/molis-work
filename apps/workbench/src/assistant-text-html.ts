@@ -76,10 +76,35 @@ export function renderAssistantNoticeText(notice: AssistantNotice, read: UiSayTo
   if (notice.kind === "directory-read") {
     if (!origin || !["person", "agent", "workflow", "mcp", "background"].includes(origin) || "original" in text)
       return read({ owner: "workbench", key: "workbench.assistant-directory.invalid" });
-    return read({ ...text, key: `${text.key}-${origin}` });
+    const directory = {
+      "workbench.assistant-directory.read": {
+        person: "workbench.assistant-directory.read-person",
+        agent: "workbench.assistant-directory.read-agent",
+        workflow: "workbench.assistant-directory.read-workflow",
+        mcp: "workbench.assistant-directory.read-mcp",
+        background: "workbench.assistant-directory.read-background",
+      },
+      "workbench.assistant-directory.denied": {
+        person: "workbench.assistant-directory.denied-person",
+        agent: "workbench.assistant-directory.denied-agent",
+        workflow: "workbench.assistant-directory.denied-workflow",
+        mcp: "workbench.assistant-directory.denied-mcp",
+        background: "workbench.assistant-directory.denied-background",
+      },
+      "workbench.assistant-directory.incomplete": {
+        person: "workbench.assistant-directory.incomplete-person",
+        agent: "workbench.assistant-directory.incomplete-agent",
+        workflow: "workbench.assistant-directory.incomplete-workflow",
+        mcp: "workbench.assistant-directory.incomplete-mcp",
+        background: "workbench.assistant-directory.incomplete-background",
+      },
+    } as const;
+    if (!Object.hasOwn(directory, text.key)) return read({ owner: "workbench", key: "workbench.assistant-directory.invalid" });
+    return read({ ...text, key: directory[text.key as keyof typeof directory][origin] });
   }
   if (notice.kind === "material" && count && count > 0 && "key" in text)
-    return read({ ...text, key: text.key + "-more", args: [...(text.args ?? []), { name: "count", kind: "number", number: count }] });
+    return read({ ...text, key: text.key === "workbench.assistant-notice.material"
+      ? "workbench.assistant-notice.material-more" : "workbench.assistant-notice.material-untitled-more", args: [...(text.args ?? []), { name: "count", kind: "number", number: count }] });
   if ("key" in text && text.owner === "workbench" && text.key === "workbench.assistant-notice.followup-missed")
     return read({ ...text, args: text.args?.map(arg => arg.name === "at" && arg.kind === "date" ? { ...arg, style: "datetime-with-seconds" } : arg) });
   return saved(text, read);

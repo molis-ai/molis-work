@@ -25,7 +25,7 @@ export default class extends RustWorker {
       const channel = url.searchParams.get('channel');
       const room = url.searchParams.get('room');
       const after = url.searchParams.get('after') ?? '0';
-      if (!(channel === 'room' && room || channel === 'hints' && room === null) ||
+      if (!(channel === 'room' && room || channel === 'hints' && room === null && !url.searchParams.has('project') && !url.searchParams.has('plugin')) ||
           !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) {
         return Response.json({error:'INVALID_REALTIME_CHANNEL'}, {status:400});
       }
@@ -34,8 +34,12 @@ export default class extends RustWorker {
       if (!authority.ok) return authority;
       // Only an authenticated tenant can allocate a room. No caller-supplied
       // identity or participant headers are forwarded to its peers.
-      const id = rooms.idFromName(roomKey(this.env, tenant, channel, room));
-      return rooms.get(id).fetch(request);
+      const permit = await authority.json();
+      const id = rooms.idFromName(roomKey(this.env, tenant, channel, permit));
+      const headers = new Headers(request.headers);
+      // Replace any caller-supplied version. The DO also performs live admission.
+      headers.set('X-Molis-Admission', JSON.stringify([permit.proof.versions,permit.epoch,permit.userId]));
+      return rooms.get(id).fetch(new Request(request,{headers}));
     }
     const result = await super.fetch(request);
     if (result.ok && tenant && rooms && request.method !== 'GET' && (changes.has(url.pathname) || url.pathname.startsWith("/v1/team-memory/"))) {

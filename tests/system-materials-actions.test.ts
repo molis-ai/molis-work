@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { installHostUiText, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -15,6 +15,8 @@ import { MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFi
 import { PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import { person } from "./fixtures/home-runtime.js";
+import { pdf } from "./fixtures/material-pdf.js";
+import { blankPng, pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // Files retirement S1 (specs/batch-06-shared-tools §3, materials-ui-contract §1, §5; BSH-05): the platform's materials service opens a file
@@ -444,4 +446,83 @@ test("F-hc2-23 & F-hc2-27: Object.prototype property extensions stay text/plain 
   assert.doesNotMatch(enBinary.data, /这是二进制文件|侧栏只预览文本/u);
   assert.doesNotMatch(jaBinary.data, /这是二进制文件|侧栏只预览文本/u);
   assert.notEqual(enBinary.data, jaBinary.data);
+});
+
+test("M15: materialsFileSource lists and reads .docx, .xlsx, .pptx, .pdf, .md, and .png with accurate catalog MIME types and falls back safely for unlisted text", { timeout: 60_000 }, async t => {
+  installHostUiText();
+  const home = await mkdtemp(join(tmpdir(), "materials-mime-home-"));
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "materials-mime-dir-")));
+  const projectId = "project-m15-mimes";
+  const host = new MolisWorkLocalHost({
+    homeDirectory: home,
+    completeText: null,
+    workspacesFor: async id => id === projectId
+      ? [{ workspace_id: "ws-m15", display_name: "Materials", canonical_path: folder, realpath_verified: true }]
+      : [],
+    directoriesFor: async id => ({
+      project_id: id,
+      directories: id === projectId
+        ? [{
+            workspace_id: "ws-m15",
+            display_name: "Materials",
+            canonical_path: folder,
+            realpath_verified: true,
+            access: "read_write",
+            default: true,
+            state: "ok",
+          }]
+        : [],
+      source_links: [],
+      instructions: { off: true, trusted: false, why_not: "off" },
+      revision: "rev-m15",
+    }),
+  });
+  t.after(async () => {
+    await host.close();
+    await rm(folder, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const docxBytes = wordDocument("季度计划");
+  const xlsxBytes = xlsx([["Item", "Owner"], ["M15", "Materials"]]);
+  const pptxBytes = pptx("Roadmap Review");
+  const pdfBytes = pdf(["Page one"]);
+  const pngBytes = blankPng();
+  await writeFile(join(folder, "notes.md"), "# 标题\n正文\n");
+  await writeFile(join(folder, "plan.docx"), docxBytes);
+  await writeFile(join(folder, "sheet.xlsx"), xlsxBytes);
+  await writeFile(join(folder, "slides.pptx"), pptxBytes);
+  await writeFile(join(folder, "report.pdf"), pdfBytes);
+  await writeFile(join(folder, "diagram.png"), pngBytes);
+  await writeFile(join(folder, "script.ts"), "export const answer = 42;\n");
+  await writeFile(join(folder, "notes.customext"), "plain fallback\n");
+
+  const expectedMimes: Record<string, string> = {
+    "notes.md": "text/markdown",
+    "plan.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "sheet.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "slides.pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "report.pdf": "application/pdf",
+    "diagram.png": "image/png",
+    "script.ts": "text/typescript",
+    "notes.customext": "text/plain",
+  };
+
+  const reference = molisWorkHostProjectReference({ projectId, databasePath: join(home, "m15.sqlite") });
+  const actions = host.actionClient(reference);
+  const caller = person(writing, projectId);
+  const page = await actions.invoke(caller, materialsFileSource.entries, { cursor: null, limit: 500 }) as FileEntriesPage;
+  for (const [title, expectedMime] of Object.entries(expectedMimes)) {
+    const entry = page.entries.find(item => item.title === title);
+    assert.ok(entry, `${title} is listed`);
+    assert.equal(entry.media_type, expectedMime, `${title} entry media_type`);
+    const content = await actions.invoke(caller, materialsFileSource.content, { subject: entry.subject }) as FileContent;
+    assert.equal(content.media_type, expectedMime, `${title} content media_type`);
+    if (title === "report.pdf" || title === "diagram.png") {
+      assert.equal(content.encoding, "base64", `${title} reads whole bytes as base64`);
+      assert.deepEqual(Buffer.from(content.data, "base64"), Buffer.from(title === "report.pdf" ? pdfBytes : pngBytes));
+    } else {
+      assert.equal(content.encoding, "utf8", `${title} reads text or preview notice as utf8`);
+    }
+  }
 });

@@ -2,15 +2,16 @@ import { parentPort, workerData } from "node:worker_threads";
 import type { MaterialExtraction, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { boundedMaterialText } from "./material-text.js";
 
-async function extract(bytes: Uint8Array, limits: MaterialLimits): Promise<MaterialExtraction> {
+async function extract(bytes: Uint8Array, limits: MaterialLimits, startPage = 1): Promise<MaterialExtraction> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = getDocument({ data: bytes, useSystemFonts: false, disableFontFace: true,
     useWorkerFetch: false, isOffscreenCanvasSupported: false, verbosity: 0 });
   try {
     const pdf = await task.promise, pages: MaterialExtraction["pages"] = [], issues: string[] = [];
-    let text = "", truncated = pdf.numPages > limits.maxPages;
-    if (pdf.numPages > limits.maxPages) issues.push(`PDF 超过 ${limits.maxPages} 页，未提取全部页面`);
-    for (let number = 1; number <= Math.min(pdf.numPages, limits.maxPages); number++) {
+    const remaining = Math.max(0, pdf.numPages - startPage + 1);
+    const endPage = startPage + Math.min(remaining, limits.maxPages) - 1;
+    let text = "", hitTextLimit = false;
+    for (let number = startPage; number <= endPage; number++) {
       const page = await pdf.getPage(number);
       try {
         const content = await page.getTextContent();
@@ -22,13 +23,16 @@ async function extract(bytes: Uint8Array, limits: MaterialLimits): Promise<Mater
         const body = boundedMaterialText(raw, available);
         pages.push({ number, text: body, method: "pdf-text", confidence: null });
         if (body) text += separator + body;
-        if (body !== raw) { truncated = true; issues.push("PDF 正文达到提取容量上限，未提取全部内容"); break; }
+        if (body !== raw) { hitTextLimit = true; issues.push("PDF 正文达到提取容量上限，未提取全部内容"); break; }
       } finally { page.cleanup(); }
     }
+    const reachedEnd = startPage > pdf.numPages || (pages.length > 0 && pages.at(-1)!.number >= pdf.numPages);
+    if (!reachedEnd && !hitTextLimit) issues.unshift(`PDF 超过 ${limits.maxPages} 页，未提取全部页面`);
+    const truncated = hitTextLimit || !reachedEnd;
     return { text, extractor: "pdfjs-text", pages, coverage: { status: !text ? "insufficient" : issues.length ? "partial" : "sufficient",
       truncated, processed_pages: pages.length, total_pages: pdf.numPages, issues } };
   } finally { await task.destroy(); }
 }
 
-try { parentPort!.postMessage({ result: await extract(workerData.bytes, workerData.limits) }); }
+try { parentPort!.postMessage({ result: await extract(workerData.bytes, workerData.limits, workerData.startPage) }); }
 catch (error) { parentPort!.postMessage({ error: error instanceof Error ? error.message : "PDF 提取失败", passwordRequired: error instanceof Error && error.name === "PasswordException" }); }

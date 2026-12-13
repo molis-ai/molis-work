@@ -2,6 +2,7 @@ import { personalPartition, personalSpace } from "./fixtures/assistant-partition
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import test from "node:test";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
@@ -349,4 +350,124 @@ test("assistant attachments client factory advertises HEIC/HEIF in accept and cl
   // A .heic image passes `refused()` as an image (does not fail with unsupported-file refusal) and enters image transcoding.
   const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 });
   assert.notEqual(result.reason, "workbench.assistant-attachments.only-text-documents-images-can-be-read");
+});
+
+test("L40: catalog-driven attachment factory preserves classification for dragged files without file.type across OOXML, legacy office, images, and code/text", async () => {
+  const uploaded: Array<{ name: string; data: string }> = [];
+  let seq = 0;
+  class StubFileReader {
+    result = "";
+    onload = () => {};
+    onerror = () => {};
+    error = null;
+    readAsDataURL(file: Blob) {
+      void file.arrayBuffer().then(bytes => {
+        this.result = `data:;base64,${Buffer.from(bytes).toString("base64")}`;
+        this.onload();
+      });
+    }
+  }
+  const createAttachments = new Function(
+    "File",
+    "FileReader",
+    "crypto",
+    "listArg",
+    `return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`,
+  )(
+    File,
+    StubFileReader,
+    { randomUUID: () => `uuid-${++seq}` },
+    listArg,
+  ) as (deps: {
+    readText: (key: string) => string;
+    api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;
+  }) => {
+    accept: string;
+    upload: (file: File | { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string; ref?: string; title?: string }>;
+    material: (ref: string) => { kind: string; title: string; text?: string } | null;
+  };
+  const client = createAttachments({
+    readText: key => key,
+    api: async (_path, _method, body) => {
+      uploaded.push(body);
+      return {
+        material: {
+          material_id: `att-${++seq}`,
+          kind: "file",
+          title: body.name,
+          image: { attachment: {}, media_type: "image/png", byte_length: 4 },
+        },
+      };
+    },
+  });
+
+  // 1. Dragged OOXML & PDF without file.type post to /attachments as documents; >25 MB fails pre-upload.
+  for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf"]) {
+    uploaded.length = 0;
+    const res = await client.upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
+    assert.equal(res.state, "attached", `${docName} with empty file.type attaches`);
+    assert.equal(uploaded.length, 1, `${docName} sent to Host /attachments`);
+    assert.equal(client.material(res.ref!)?.kind, "file", `${docName} treated as document, not image`);
+  }
+  const oversizedDoc = { name: "huge.docx", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1 };
+  assert.deepEqual(await client.upload(oversizedDoc), {
+    state: "failed",
+    reason: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need",
+  });
+
+  // 2. Legacy spreadsheets and legacy office documents/presentations without file.type keep exact guidance keys.
+  for (const sheetName of ["legacy.xls", "macro.xlsm", "table.ods", "apple.numbers"]) {
+    assert.deepEqual(
+      await client.upload(new File([new Uint8Array(4)], sheetName, { type: "" })),
+      { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" },
+      sheetName,
+    );
+  }
+  for (const officeName of ["legacy.doc", "macro.docm", "deck.ppt", "slides.odp", "talk.key", "writer.odt", "memo.rtf", "essay.pages"]) {
+    assert.deepEqual(
+      await client.upload(new File([new Uint8Array(4)], officeName, { type: "" })),
+      { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" },
+      officeName,
+    );
+  }
+
+  // 3. Images without file.type: PNG/JPG/JPEG/GIF/WebP <= 5 MB attach directly; > 5 MB and HEIC/BMP/TIFF enter shrink() with exact failure keys.
+  for (const imgName of ["shot.png", "photo.jpg", "photo.jpeg", "anim.gif", "hero.webp"]) {
+    uploaded.length = 0;
+    const res = await client.upload(new File([new Uint8Array(8)], imgName, { type: "" }));
+    assert.equal(res.state, "attached", `${imgName} attaches directly`);
+    assert.equal(uploaded.length, 1);
+    assert.equal(client.material(res.ref!)?.kind, "image", `${imgName} stored as image`);
+  }
+  const oversizedPng = { name: "big.png", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.image_bytes + 1 };
+  assert.deepEqual(await client.upload(oversizedPng), {
+    state: "failed",
+    reason: "workbench.assistant-attachments.image-still-over-5-mb",
+  });
+  for (const nonDirectImg of ["raw.heic", "raw.heif", "scan.tiff", "bitmap.bmp", "vector.svg"]) {
+    assert.deepEqual(
+      await client.upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" })),
+      { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" },
+      nonDirectImg,
+    );
+  }
+
+  // 4. Source code & text files without file.type read text directly in the browser without calling /attachments.
+  for (const codeName of ["app.ts", "view.tsx", "comp.jsx", "main.py", "lib.rs", "cmd.go", "Main.java", "App.kt", "query.sql", "data.tsv", "events.jsonl", "README.md", "config.yaml", "Cargo.toml"]) {
+    uploaded.length = 0;
+    const body = `// content of ${codeName}`;
+    const res = await client.upload(new File([body], codeName, { type: "" }));
+    assert.equal(res.state, "attached", `${codeName} attaches as text`);
+    assert.equal(uploaded.length, 0, `${codeName} read locally without /attachments upload`);
+    assert.equal(client.material(res.ref!)?.text, body);
+  }
+
+  // 5. Unsupported binary / prototype-property suffixes fail pre-upload with the unsupported key.
+  for (const unsupported of ["bundle.zip", "audio.mp3", "installer.exe", "proto.constructor"]) {
+    assert.deepEqual(
+      await client.upload(new File([new Uint8Array(8)], unsupported, { type: "" })),
+      { state: "failed", reason: "workbench.assistant-attachments.only-text-documents-images-can-be-read" },
+      unsupported,
+    );
+  }
 });

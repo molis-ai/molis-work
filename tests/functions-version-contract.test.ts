@@ -143,8 +143,8 @@ test("D-16 undo is create with the deleted rule's content: same key, new id, sam
     rules.delete(again.id);
   }
   // A definition carries its own name, key and kind; samples come only with one.
-  await assert.rejects(invoke(authoring.create, { definition, name: "Other" }), { code: "functions.invalid" });
-  await assert.rejects(invoke(authoring.create, { samples }), { code: "functions.invalid" });
+  await assert.rejects(invoke(authoring.create, { definition, name: "Other" }), { code: "actions.input_invalid" });
+  await assert.rejects(invoke(authoring.create, { samples }), { code: "actions.input_invalid" });
   assert.equal(rules.list().length, 0);
 });
 

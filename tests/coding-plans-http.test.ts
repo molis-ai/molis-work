@@ -134,9 +134,9 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(initial.status, 200, JSON.stringify(initial.body));
     assert.equal(initial.body.plan, null);
     assert.equal((await start()).status, 400);
-    for (const run_id of ["malformed", "ordinary", "foreign", "ambiguous-prose", "trailing"]) assert.equal((await request("/plan", "POST", { run_id, expected_revision: 0 })).status, 400);
+    for (const run_id of ["malformed", "ordinary", "foreign", "ambiguous-prose", "trailing"]) assert.equal((await request("/plan", "POST", { run_id })).status, 400);
     assert.equal((await request("/plan")).body.plan, null, "failed submissions left no draft");
-    assert.equal((await request("/plan", "POST", { run_id: "proposal", expected_revision: 0 }, "other")).status, 400);
+    assert.equal((await request("/plan", "POST", { run_id: "proposal" }, "other")).status, 400);
     for (const tools of [
       { action_tools: [{ capability_id: "coding.sessions.update", provider_id: codingManifest.plugin_uuid }] },
       { mcp_tools: [{ server: "local", tool: "write", version: "v1", configuration_version: 1 }] },
@@ -145,9 +145,9 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       assert.equal(refused.status, 400);
       assert.equal(refused.body.error, pageText("zh", "coding")("coding.server.plan-tools"));
     }
-    let response = await request("/plan", "POST", { run_id: "proposal", expected_revision: 0, content: { title: "伪造" } });
+    let response = await request("/plan", "POST", { run_id: "proposal", content: { title: "伪造" } });
     assert.equal(response.status, 200, JSON.stringify(response.body));assert.deepEqual(response.body.plan.content, content, "an empty blockers list means none, so the plan can be confirmed");
-    assert.equal((await request("/plan", "POST", { run_id: "malformed", expected_revision: 1 })).status, 400);
+    assert.equal((await request("/plan", "POST", { run_id: "malformed" })).status, 400);
     assert.deepEqual((await request("/plan")).body.plan, response.body.plan, "a refused submission leaves the adopted revision intact");
     assert.equal((await start()).status, 400, "draft is not executable");
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 0 })).status, 400);
@@ -229,10 +229,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(blocked.body.error, pageText("zh", "coding")("coding.turn.redo-unavailable"));
     assert.equal(starts.length, 1, "a skill redo cannot detach execution from the confirmed plan or its board");
     const adjusted = { ...content, title: "新计划", change_reason: "增加边界检查", blockers: "尚缺折扣约定" };
-    response = await request("/plan", "POST", { expected_revision: 1, content: adjusted });assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(response.body.plan.revision, 2);
+    response = await request("/plan", "POST", { content: adjusted });assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(response.body.plan.revision, 2);
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 2 })).status, 400);
     assert.equal((await start()).status, 400, "an old confirmation cannot authorize a changed draft");
-    await request("/plan", "POST", { expected_revision: 2, content: { ...adjusted, blockers: "" } });
+    await request("/plan", "POST", { content: { ...adjusted, blockers: "" } });
     const newer = await request("/plan/confirm", "POST", { expected_revision: 3 });
     assert.equal(newer.status, 200);
     const parallel = { plan_revision:3, plan_version_uuid:newer.body.plan.confirmed.version_uuid, intent:"parallel", writer_assignments:[{worktree_id:"writer-a",task:"只核对既定运费边界并补测试"}] };
@@ -246,13 +246,12 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
     assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`, "GET", undefined, "other")).status, 400);
-    assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=2`)).status, 400, "unconfirmed revisions are not fixed plans");
     const board = (await request()).body;
     assert.equal(board.taskboard_plans.length, 2);
     assert.deepEqual(board.taskboard_plans[0].plan, fixed, "TaskBoard resolves the original confirmed plan instead of the new draft");
     assert.equal(board.taskboard_plans[1].plan.revision, 3);
     assert.equal(board.taskboard_plans[1].run_id, runs.at(-1)!.ref.run_id);
-    assert.equal((await request("/plan", "POST", {expected_revision:3,content:{...adjusted,blockers:"等待产品确认"}})).status, 200);
+    assert.equal((await request("/plan", "POST", {content:{...adjusted,blockers:"等待产品确认"}})).status, 200);
     const childRun=runs.at(-1)!;childRun.phase="failed";
     assert.equal((await request("/runs/"+childRun.ref.run_id+"/subagents/child", "POST", {action:"needs-work",notes:"需要补充负数用例",expected_revision:0})).status,200);
     const changed=(await request()).body;
@@ -364,11 +363,11 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.match(missingPlanReport.report.steps.unavailable_reason, /固定计划暂不可读/);
     assert.equal(missingPlanReport.report.model_answer, "已收到");
     assert.equal(missingPlanReport.report.steps.board, undefined);
-    // P1-17: single-user local plan edits & step verdicts succeed without expected_revision / change_reason (and with stale expected_revision).
+    // P1-17: single-user local plan edits & step verdicts save over whatever is there now, and need no change_reason.
     const noReason = await request("/plan", "POST", { content: { ...content, title: "无理由局部编辑" } });
     assert.equal(noReason.status, 200, JSON.stringify(noReason.body));
     assert.equal(noReason.body.plan.revision, 5);
-    const stalePlan = await request("/plan", "POST", { expected_revision: 1, content: { ...content, title: "旧版本覆盖编辑" } });
+    const stalePlan = await request("/plan", "POST", { content: { ...content, title: "旧版本覆盖编辑" } });
     assert.equal(stalePlan.status, 200, JSON.stringify(stalePlan.body));
     assert.equal(stalePlan.body.plan.revision, 6);
     const staleVerdict = await request(stepPath, "POST", { ...evaluation, expected_revision: 0, notes: "再次覆盖核对" });

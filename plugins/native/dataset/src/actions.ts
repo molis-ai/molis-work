@@ -8,13 +8,15 @@ import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
-import { columnFields, createInput, id, rowFields, stampFields, text, updateInput, version } from "./action-schema.js";
+import { columnFields, createInput, id, rowFields, text, updateInput, version } from "./action-schema.js";
 import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
 import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
 import { datasetDisplayTitle } from "./display-title.js";
 import { datasetErrors } from "./error.js";
 
-const column = object({ ...columnFields, ...stampFields }, Object.keys(columnFields)), row = object({ ...rowFields, ...stampFields }, Object.keys(rowFields));
+const stampFields = { added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 } } as const;
+const storedColumn = { ...columnFields, order: { type: "integer" } } as const;
+const column = object({ ...storedColumn, ...stampFields }, Object.keys(storedColumn)), row = object({ ...rowFields, ...stampFields }, Object.keys(rowFields));
 const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "ready"] }, columns: array(column), rows: array(row), created_at: text, updated_at: text, version };
 const record = object(recordFields);
 const { columns: _columns, rows: _rows, ...summaryFields } = recordFields;

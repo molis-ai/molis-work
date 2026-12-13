@@ -256,7 +256,7 @@ export interface ContextualJudgeRequest {
   readonly focus: SurfaceFocus;
   /** Where it can be put, when the thing in hand is not on the left and the pane there has a landing. */
   readonly landing?: SurfaceLanding;
-  /** Titles of the person's last few actions here, without content. */
+  /** Stable candidate keys of the person's last few actions here, without content. */
   readonly recent?: readonly string[];
   /** Keys under the pointer or keyboard focus right now: the plan keeps their positions. */
   readonly pinned?: readonly string[];

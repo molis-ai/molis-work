@@ -1,3 +1,4 @@
+import { offeredAction } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -62,7 +63,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
         if (seen.length !== 1) {
           reply = cogniaScriptedResponse(undefined, "检查完成。");
         } else {
-          const tool = input.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(readAction.action.title));
+          const tool = offeredAction(input.tools, MEMORY_PROVIDER_ID, readAction.capability_id);
           assert.ok(tool, `the granted ${readAction.capability_id} action must actually be offered to this Run; tools: ${input.tools?.map(item => item.name).join(", ")}`);
           toolNames[round] = tool.name;
           if (round === 0) { firstRequest.resolve(); await releaseFirst.promise; }

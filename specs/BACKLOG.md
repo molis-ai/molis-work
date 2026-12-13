@@ -52,8 +52,6 @@
 
 [BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 查出的中、低影响项。保留原编号和逐项处理情况，按剩余问题排期。
 
-[BL-action-input-declared-vs-actual](backlog/BL-action-input-declared-vs-actual.md) 记第 56-3 批逐包迁移动作输入时查出的声明与实际行为不一致，逐条待你决定。
-
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
 
 ### 状态与状态机

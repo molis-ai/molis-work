@@ -10,9 +10,10 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { hostLog } from "../host-log.js";
-import { pluginReachesPersonalSpace } from "../personal-space.js";
+import { setOffByPluginPage } from "../plugin-page-commands.js";
 export {
   assertConnectorText,
   builtinConnectorText,
@@ -1177,8 +1178,23 @@ export function boundToCallingPlugin(home: string, caller: ActionCallContext, co
  */
 export function requireConnectionForCaller(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string): void {
-  if (caller.audience !== "plugin" || boundToCallingPlugin(home, caller, connectionId)) return;
-  if (!pluginReachesPersonalSpace(service, caller, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
+  const participants = [...new Set([
+    caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
+    caller.host_plugin?.plugin_id,
+    caller.delegated_by,
+    setOffByPluginPage(caller),
+    ...(caller.enclosing_plugins ?? []),
+  ])].filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (!participants.length) {
+    if (caller.audience === "plugin") throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
+    return;
+  }
+  if (participants.length === 1 && caller.host_plugin?.plugin_id === participants[0] && boundToCallingPlugin(home, caller, connectionId)) return;
+  for (const pluginUuid of participants) {
+    if (!personalSpacePluginAllowed(service, { pluginUuid, projectId: caller.project_id, callId: caller.call_id }, capabilityId, "tick_shared")) {
+      throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
+    }
+  }
 }
 
 /**

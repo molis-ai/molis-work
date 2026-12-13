@@ -1425,6 +1425,46 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
   await assert.rejects(beforeEffect(), { code: "actions.forbidden" }, "C-09 unticked during the call: its next effect is refused");
   assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "C-09 unticked: refused at the next call");
   assert.throws(() => requireConnectionForCaller(home, undefined, calling(uuid, "p1"), account.connection_id, "mcp.connector.c1.search"), { code: "actions.forbidden" }, "no permission service");
+
+  // P1-26 C-11/C-09: plugin frontend page or plugin-delegated read-only mcp.connector.* call (with human principal / user or workflow audience)
+  // must NOT bypass personal-space isolation when p1 is unticked.
+  const pageRef = "page-connector-bypass-ref";
+  const unnote = notePageCommand(pageRef, uuid);
+  t.after(unnote);
+  const mcpCap = `mcp.connector.${account.connection_id}.search`;
+  const pageDelegatedCaller: ActionCallContext = {
+    actor_id: "local-person",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "p1",
+    permissions: [],
+    delegated_by: uuid,
+    enclosing_plugins: [uuid],
+    user_action: { source: "web", conversation_ref: "web", message_ref: pageRef },
+  };
+  const workflowDelegatedCaller: ActionCallContext = {
+    actor_id: "local-person",
+    audience: "workflow",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "p1",
+    permissions: [],
+    delegated_by: uuid,
+  };
+  const pageOnlyCaller: ActionCallContext = {
+    actor_id: "local-person",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "p1",
+    permissions: [],
+    user_action: { source: "web", conversation_ref: "web", message_ref: pageRef },
+  };
+  assert.throws(() => requireConnectionForCaller(home, service, pageDelegatedCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "delegated plugin page caller blocked when unticked");
+  assert.throws(() => requireConnectionForCaller(home, service, workflowDelegatedCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "workflow-delegated plugin caller blocked when unticked");
+  assert.throws(() => requireConnectionForCaller(home, service, pageOnlyCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "plugin-page-originated caller blocked when unticked");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.doesNotThrow(() => requireConnectionForCaller(home, service, pageDelegatedCaller, account.connection_id, mcpCap), "delegated plugin page caller allowed once p1 is ticked");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  assert.throws(() => requireConnectionForCaller(home, service, pageDelegatedCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "C-09 delegated plugin page caller blocked immediately once unticked");
 });
 
 test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a partition's supervisors counts as enabled there only while its set lists it and is not released, and under no rule but the service's", async (t) => {

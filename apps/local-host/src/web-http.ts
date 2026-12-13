@@ -150,7 +150,7 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
     response.end(html);
     return;
   }
-  sendLocalWebJson(response, answer.status, { ...answer.body, diagnostic_id: currentCallId() });
+  writeLocalJson(response, answer.status, { ...answer.body, diagnostic_id: currentCallId() });
 }
 
 /** R8 / L5-14: bound the local replay cache while keeping every in-flight mutation. */
@@ -176,7 +176,7 @@ function refuse(response: ServerResponse, locale?: string | null): false {
   const resolved = locale ?? activeLocale();
   const message = readWorkbenchText("workbench.http.local-control-request-was-rejected", resolved);
   const refusal = actionErrorResponse(hostErrors.request_refused(message));
-  sendLocalWebJson(response, refusal.status, refusal.body, resolved);
+  writeLocalJson(response, refusal.status, refusal.body);
   return false;
 }
 

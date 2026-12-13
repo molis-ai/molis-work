@@ -15,7 +15,7 @@ import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { localizeActionErrorResponse, readErrorWord, readWorkbenchText } from "./ui-error-words.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
 // 服务连接 › 插件用的账号 (BL-350, S0b-2b): the installation slots that the Home's plugins and the chosen project's declare, each with
 // the account the person bound to it. Choosing goes through `connectors.plugin_slot.bind@1` as the person, which checks the
@@ -143,7 +143,7 @@ export async function handlePluginSlotsHttp(request: IncomingMessage, response: 
       install_id: body.install_id, plugin_id: body.plugin_id, slot_id: body.slot_id, service_id: body.service_id, connection_id: body.connection_id ?? null }));
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    writeLocalJson(response, failure.status, failure.body);
   }
   return true;
 }
@@ -200,7 +200,7 @@ async function handleRecordSlotHttp(request: IncomingMessage, response: ServerRe
     sendJson(response, 200, await actions.invoke(connectorPluginSlotActions.bindRecord, { ...record, service_id: input.service_id, connection_id: input.connection_id }));
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    writeLocalJson(response, failure.status, failure.body);
   }
   return true;
 }

@@ -54,6 +54,8 @@ export interface NetworkForwarderOptions {
    * never passes it, and nothing a plugin reaches can: it is an argument of the forwarder's own process, set when the Host starts it.
    */
   readonly testRoutes?: Readonly<Record<string, number>>;
+  /** Called once when the forwarder child process exits or errors after listening, so callers can invalidate cached handles. */
+  readonly onExit?: () => void;
 }
 
 /**
@@ -116,10 +118,15 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     throw error;
   });
 
+  let notifiedExit = false;
   const fail = (error: Error) => {
     ended ??= error;
     for (const answer of waiting.values()) answer({ t: "failed", error: error.message });
     waiting.clear();
+    if (!notifiedExit) {
+      notifiedExit = true;
+      options.onExit?.();
+    }
   };
   child.on("message", (reply: ForwarderReply) => {
     if (!("id" in reply)) {

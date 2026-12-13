@@ -21,11 +21,17 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** Reads stay HTTP; each write is the person's call of its `onboarding.context.*` action through the page's door (B9). */
-export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost) {
+export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost, accountCurrent?: () => void) {
   return async (req: IncomingMessage, res: ServerResponse, url: URL, home: string): Promise<boolean> => {
     let signal: AbortSignal | undefined;
     // Only a write needs the request's signal; reads and non-onboarding routes do not attach a close listener.
-    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({ host, request: req, entry: { home, ports, ...entry }, signal: signal ??= responseAbortSignal(res) });
+    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({
+      host,
+      request: req,
+      entry: { home, ports, ...entry },
+      signal: signal ??= responseAbortSignal(res),
+      ...(accountCurrent ? { assertCurrent: accountCurrent } : {}),
+    });
     const prefix = "/api/onboarding/context";
     if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return false;
     try {

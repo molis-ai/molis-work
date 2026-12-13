@@ -156,15 +156,37 @@ export class PluginRouteRouter {
   async dispatch(input: PluginRouteDispatchInput): Promise<PluginRouteResponse | null> {
     const match = this.match(input.method, input.pathname);
     if (!match) return null;
-    // The router's own refusals are the platform's: the same facts the action layer already names, with the same sentences.
-    if (match.permission !== null && !(input.holds?.(match.permission) ?? false)) {
-      return actionErrorResponse(new ActionError("actions.forbidden", "此能力的本地用户授权已失效，请检查插件权限和运行状态"));
-    }
-    if (this.#lifecycle.generation(match.plugin_id) === undefined) {
-      return actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件"));
-    }
+    const assertCallerReady = (): PluginRouteResponse | null => {
+      try {
+        const signal = input.execution?.signal;
+        if (signal?.aborted) {
+          throw isCodedFailure(signal.reason) ? signal.reason : new ActionError("actions.cancelled", "请求已取消");
+        }
+        input.execution?.assert_authority_current?.();
+      } catch (error) {
+        if (isCodedFailure(error)) return actionErrorResponse(error);
+        throw error;
+      }
+      // The router's own refusals are the platform's: the same facts the action layer already names, with the same sentences.
+      if (match.permission !== null && !(input.holds?.(match.permission) ?? false)) {
+        return actionErrorResponse(new ActionError("actions.forbidden", "此能力的本地用户授权已失效，请检查插件权限和运行状态"));
+      }
+      if (this.#lifecycle.generation(match.plugin_id) === undefined) {
+        return actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件"));
+      }
+      return null;
+    };
+    const refusedBeforeStart = assertCallerReady();
+    if (refusedBeforeStart) return refusedBeforeStart;
+    const generationBefore = this.#lifecycle.generation(match.plugin_id);
 
     const instance = await this.#lifecycle.ensureStarted(match.plugin_id);
+    // P1-07 / C-09: re-verify cancellation, caller authority, UPS route permission, enablement, and generation after async start.
+    const refusedAfterStart = assertCallerReady();
+    if (refusedAfterStart) return refusedAfterStart;
+    if (this.#lifecycle.generation(match.plugin_id) !== generationBefore) {
+      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件在启动期间已变更，请重试"));
+    }
     if (!instance || !instance.active()) {
       return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件未运行或已停用"));
     }

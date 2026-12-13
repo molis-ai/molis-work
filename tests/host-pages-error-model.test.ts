@@ -125,7 +125,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "磁盘写满了", code: "actions.execution_failed" }], "a bug or an outage is not the caller's mistake");
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
   const driver = await edge.fail(Object.assign(new Error("no such file"), { code: "ENOENT" }));
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });
@@ -303,7 +303,7 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "读取失败", code: "actions.execution_failed" }]);
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed", text_key: "common.error.internal" }]);
 });
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).

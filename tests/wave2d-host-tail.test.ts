@@ -1,0 +1,430 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
+import { pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import {
+  connectorProtocolSecrets,
+  createLocalOnboardingHttp,
+  createMolisWorkLocalHost,
+  DEMO_PROJECT_ID,
+  installHostUiText,
+  LocalProjectDatabase,
+  molisWorkOnboardingStatus,
+  openHomePluginStore,
+  openProjectVersionStores,
+  pluginInstallRecords,
+  PluginPackageStore,
+  projectDeletedHooksFor,
+  readCodePackage,
+  runWithLocale,
+  seedDemoBoard,
+  sendUnhandledWebError,
+  withConnectorConnections,
+} from "@molis-ai/molis-work-app-local-host";
+import { sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
+import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
+import { effectivePageDirectory, pagePluginDirectory } from "../apps/local-host/dist/plugin-directory.js";
+import { registeredInstallationText } from "../apps/local-host/dist/ui-text-provider.js";
+import { declaredProjectOwners } from "../apps/local-host/dist/project-deleted-owners.js";
+import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { createOfficialIntegration } from "../plugins/official-integrations/catalog/dist/extension-entry.js";
+import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
+import { catalogPluginUuid } from "../plugins/official-integrations/catalog/dist/plugin-uuids.js";
+import { CATALOG_SERVICE_REQUEST_PROFILES } from "../plugins/official-integrations/catalog/dist/request-profiles.js";
+import { payloadOf } from "./fixtures/code-package.js";
+import { pinnedArtifact } from "./fixtures/artifacts.js";
+
+installHostUiText();
+
+function fakeRequest(method: string, body?: unknown): IncomingMessage {
+  const raw = body === undefined ? "" : JSON.stringify(body);
+  const stream = Readable.from(raw ? [raw] : []) as unknown as IncomingMessage;
+  stream.method = method;
+  stream.headers = { "content-type": "application/json" };
+  return stream;
+}
+
+function fakeResponse() {
+  let status = 0;
+  let body = "";
+  const headers: Record<string, string | number | readonly string[]> = {};
+  let ended = false;
+  const listeners = new Map<string, Array<() => void>>();
+  const response = {
+    get statusCode() { return status; },
+    set statusCode(code: number) { status = code; },
+    get headersSent() { return status !== 0; },
+    get writableEnded() { return ended; },
+    destroyed: false,
+    writeHead(code: number, incoming?: Record<string, string | number | readonly string[]>) {
+      status = code;
+      if (incoming) Object.assign(headers, incoming);
+      return response;
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) body += String(chunk);
+      ended = true;
+      for (const listener of listeners.get("finish") ?? []) listener();
+      return response;
+    },
+    once(event: string, listener: () => void) {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      return response;
+    },
+    off(event: string, listener: () => void) {
+      const list = listeners.get(event);
+      if (list) listeners.set(event, list.filter(item => item !== listener));
+      return response;
+    },
+    removeListener(event: string, listener: () => void) {
+      return response.off(event, listener);
+    },
+  } as unknown as ServerResponse;
+  return {
+    response,
+    status: () => status,
+    json: () => JSON.parse(body || "{}") as Record<string, unknown>,
+  };
+}
+
+test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenant OAuth auth_method & safe auth_context while stripping secret-like keys", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-wave2d-oauth-"));
+  t.after(async () => {
+    releaseHeldHomeSqlite(home);
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const connId = randomUUID();
+  const secrets = connectorProtocolSecrets(home, connId);
+  secrets.put("access", "synthetic-access-val");
+  withConnectorConnections(home, store => {
+    store.upsertOAuth({
+      connectionId: connId,
+      serviceId: "sentry",
+      displayName: "Sentry OAuth",
+      accountLabel: "alice@acme.test",
+      accessRef: secrets.reference("access"),
+      refreshRef: null,
+    }, undefined, {
+      connectionId: connId,
+      serviceId: "sentry",
+      protocol: "oauth",
+      context: {
+        account_id: "acct-42",
+        org_slug: "acme",
+        access_token: "must-not-leak",
+        client_secret: "must-not-leak-either",
+      },
+    } as never);
+  });
+
+  const port = sourceAccountRequests(home, {
+    connection_id: connId,
+    service_id: "sentry",
+    origins: CATALOG_SERVICE_REQUEST_PROFILES.sentry.origins,
+    install_id: undefined,
+    granted: () => true,
+  });
+  const described = await port.describe();
+  assert.equal(described.bound, true);
+  assert.equal(described.auth_method, "oauth");
+  assert.deepEqual(described.auth_context, { account_id: "acct-42", org_slug: "acme" });
+
+  // Token connections preserve exact S-95 shape without auth_method / auth_context keys.
+  const tokenConn = withConnectorConnections(home, store =>
+    store.createToken({ serviceId: "sentry", displayName: "Sentry Token", token: randomUUID() }));
+  const tokenPort = sourceAccountRequests(home, {
+    connection_id: tokenConn.connection_id,
+    service_id: "sentry",
+    origins: CATALOG_SERVICE_REQUEST_PROFILES.sentry.origins,
+    install_id: undefined,
+    granted: () => true,
+  });
+  const tokenDescribed = await tokenPort.describe();
+  assert.deepEqual(tokenDescribed, { bound: true, display_name: "Sentry Token", state: "connected" });
+
+  // Catalog extension-entry for a non-tenant OAuth service (huggingface) uses auth_method=oauth -> /oauth/userinfo
+  const hfUuid = catalogPluginUuid("huggingface");
+  const hfManifest = catalogIntegrationManifest("huggingface");
+  const def = createOfficialIntegration(hfUuid, hfManifest);
+  const contribution = await def.start({ requireGrant: () => {} } as never);
+  const sourceIntegration = hfManifest.integrations?.find(entry => entry.kind === "source");
+  assert.ok(sourceIntegration);
+  const sourceFactory = contribution.sources?.[sourceIntegration.integration_id];
+  assert.ok(sourceFactory);
+  const requestedUrls: string[] = [];
+  const source = await sourceFactory({
+    config: {},
+    has_account: true,
+    connection_id: connId,
+    source_id: "src-1",
+    project_id: "p1",
+    service_id: "huggingface",
+  } as never);
+  const health = await source.connector_driver.health({
+    signal: new AbortController().signal,
+    current: () => {},
+    beforeEffect: async () => {},
+    account: {
+      describe: async () => described,
+      request: async (req: { url: string }) => {
+        requestedUrls.push(req.url);
+        return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ preferred_username: "alice-hf" }) };
+      },
+    },
+  } as never);
+  assert.equal(health.ok, true, JSON.stringify(health));
+  assert.ok(requestedUrls.includes("https://huggingface.co/oauth/userinfo"), `expected OAuth userinfo URL, got ${JSON.stringify(requestedUrls)}`);
+});
+
+test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when accountCurrent rejects before or mid-flight", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-wave2d-c09-"));
+  const host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(async () => {
+    await host.close();
+    releaseHeldHomeSqlite(home);
+    await rm(home, { recursive: true, force: true });
+  });
+
+  // 1. Connector connections HTTP write refused when accountCurrent throws account.switched
+  const existing = withConnectorConnections(home, store =>
+    store.createToken({ serviceId: "github", displayName: "Original", token: randomUUID() }));
+  const switched = () => { throw new ActionError("account.switched", "账号已切换", { kind: "conflict" }); };
+
+  const patchRes = fakeResponse();
+  await handleConnectorConnectionsHttp(
+    fakeRequest("PATCH", { display_name: "Renamed" }),
+    patchRes.response,
+    new URL(`http://127.0.0.1/api/settings/connectors/connections/${existing.connection_id}`),
+    home,
+    undefined,
+    undefined,
+    switched,
+  );
+  assert.equal(patchRes.status(), 409);
+  assert.equal(patchRes.json().code, "account.switched");
+  assert.equal(withConnectorConnections(home, store => store.get(existing.connection_id)?.display_name), "Original", "PATCH did not rename after account switch");
+
+  const delRes = fakeResponse();
+  await handleConnectorConnectionsHttp(
+    fakeRequest("DELETE"),
+    delRes.response,
+    new URL(`http://127.0.0.1/api/settings/connectors/connections/${existing.connection_id}`),
+    home,
+    undefined,
+    undefined,
+    switched,
+  );
+  assert.equal(delRes.status(), 409);
+  assert.equal(withConnectorConnections(home, store => store.get(existing.connection_id)?.disconnected_at), null, "DELETE did not disconnect after account switch");
+
+  // 2. Onboarding POST /api/onboarding/personal refuses mid-flight after await withCatalog resolves
+  let allowAccount = true;
+  const handleOnboarding = createLocalOnboardingHttp({
+    cliAvailability: async () => ({}),
+    withCatalog: async (_opts, op) => {
+      // Simulate account switch occurring while catalog query is in flight
+      allowAccount = false;
+      return op({
+        getProject: () => ({ project_id: "personal", display_name: "个人空间", database_path: join(home, "personal.db") }),
+      } as never);
+    },
+    renderOnboarding: () => "",
+    pageCsp: "default-src 'self'",
+  });
+
+  const personalRes = fakeResponse();
+  await handleOnboarding(
+    fakeRequest("POST", {}),
+    personalRes.response,
+    new URL("http://127.0.0.1/api/onboarding/personal"),
+    home,
+    0,
+    host,
+    "token",
+    () => { if (!allowAccount) throw new ActionError("account.switched", "账号已切换", { kind: "conflict" }); },
+  );
+  assert.equal(personalRes.status(), 409);
+  assert.equal(personalRes.json().code, "account.switched");
+  assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "mid-flight account switch prevented onboarding completion write");
+
+  // 3. Onboarding POST /api/onboarding/dismiss refuses when account switched
+  const dismissRes = fakeResponse();
+  await handleOnboarding(
+    fakeRequest("POST", { kind: "first_run" }),
+    dismissRes.response,
+    new URL("http://127.0.0.1/api/onboarding/dismiss"),
+    home,
+    0,
+    host,
+    "token",
+    switched,
+  );
+  assert.equal(dismissRes.status(), 409);
+  assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "account switch prevented onboarding dismiss write");
+});
+
+test("P2 sendUnhandledWebError does not double-localize a keyed refusal body", () => {
+  const res = fakeResponse();
+  runWithLocale("en", () => {
+    const specific = new ActionError("account.switched", "raw internal", {
+      kind: "conflict",
+      text_key: "workbench.onboarding.confirm-which-onboarding-section-want-dismiss",
+    });
+    sendUnhandledWebError(res.response, specific);
+  });
+  assert.equal(res.status(), 409);
+  const body = res.json();
+  assert.equal(body.code, "account.switched");
+  // Must preserve the specific workbench key sentence instead of overwriting it with generic account.switched wording
+  assert.match(String(body.error), /onboarding/i);
+});
+
+test("P2 external plugin localePacks work in inactive/home directories and dynamic project deletion hooks", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-wave2d-ext-parity-"));
+  t.after(async () => {
+    releaseHeldHomeSqlite(home);
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const pluginUuid = "7a1f3b4c-8d2e-4f10-9a3b-123456789abc";
+  const hooks = projectDeletedHooksFor(home);
+  assert.equal(hooks.owners().some(owner => owner.id === pluginUuid), false, "before install, plugin is not a deletion owner");
+
+  const manifest: PluginManifest = {
+    plugin_uuid: pluginUuid,
+    name: "Fallback English Name",
+    name_text: { key: "ext.name" },
+    publisher: { publisher_id: "third-party" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [
+      { permission: "ext:read", reason: "Read partition items" },
+      { permission: "ext:write", reason: "Write partition items" },
+    ],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    databases: {
+      partition: {
+        version: 1,
+        schema: "CREATE TABLE items (id TEXT PRIMARY KEY);",
+        read_permission: "ext:read",
+        write_permission: "ext:write",
+      },
+    },
+    ui: {
+      locales: { default: "en", available: ["en", "zh"], text_prefix: "ext" },
+      contributions: [`${pluginUuid}.main`],
+      views: [{ view_id: "main", slot: "navigator", title: "Fallback Tab", title_text: { key: "ext.tab" }, icon: "note" }],
+    },
+  };
+  const files = {
+    "index.mjs": "export default { start() { return {}; } };",
+    "locales/en.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "en", messages: { "ext.name": "External Notes EN", "ext.tab": "Notes EN" } }),
+    "locales/zh.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "zh", messages: { "ext.name": "外部笔记中文名", "ext.tab": "笔记页签" } }),
+  };
+  const payload = payloadOf(manifest, files);
+  const pkgStore = new PluginPackageStore(home);
+  const saved = pkgStore.save({ payload }, readCodePackage(payload));
+  const now = new Date().toISOString();
+  const record = {
+    install_id: pluginUuid,
+    installation_generation: "gen-1",
+    plugin_id: pluginUuid,
+    publisher_id: "third-party",
+    manifest_digest: pluginManifestDigest(manifest),
+    package_digest: saved.digest,
+    deployment: "local" as const,
+    selected_entrypoint: "./index.mjs",
+    grants: [],
+    execution: "sandbox" as const,
+    state: "installed" as const,
+    recovery_count: 0,
+    last_error_code: null,
+    installed_at: now,
+    updated_at: now,
+    uninstalled_at: null,
+    retain_private_data: true,
+  };
+  pluginInstallRecords(openHomePluginStore(home).db).save(record);
+  pluginChanged(home);
+
+  // 1. registeredInstallationText resolves external plugin localePacks
+  const reader = registeredInstallationText(record, home);
+  assert.ok(reader, "registeredInstallationText returns localePacks for external plugin");
+  assert.equal(reader.pack("zh")?.messages["ext.name"], "外部笔记中文名");
+
+  // 2. effectivePageDirectory and pagePluginDirectory localize external plugin in both zh and en
+  const zhEffective = runWithLocale("zh", () => effectivePageDirectory(undefined, home).find(entry => entry.plugin_id === pluginUuid));
+  const enEffective = runWithLocale("en", () => effectivePageDirectory(undefined, home).find(entry => entry.plugin_id === pluginUuid));
+  assert.equal(zhEffective?.name, "外部笔记中文名");
+  assert.equal(enEffective?.name, "External Notes EN");
+
+  const zhPageDir = runWithLocale("zh", () => pagePluginDirectory(home).find(entry => entry.plugin_id === pluginUuid));
+  assert.equal(zhPageDir?.name, "外部笔记中文名");
+
+  // 3. declaredProjectOwners & cached projectDeletedHooksFor(home) refresh dynamically on plugin.changed and clean partition db
+  const ownersAfter = hooks.owners();
+  const extOwner = ownersAfter.find(owner => owner.id === pluginUuid);
+  assert.ok(extOwner, "cached projectDeletedHooksFor(home) refreshed after pluginChanged(home)");
+  assert.ok(declaredProjectOwners(home).some(owner => owner.id === pluginUuid));
+  const labelZh = runWithLocale("zh", () => extOwner.readLabel?.() ?? "");
+  assert.match(labelZh, /外部笔记中文名/, "external partition deletion label uses installed localePacks");
+
+  const projectId = "proj-ext-delete";
+  const libFile = pluginLibraryFile(partitionRoot(home, projectId), pluginUuid);
+  mkdirSync(dirname(libFile), { recursive: true });
+  writeFileSync(libFile, "sqlite-placeholder");
+  assert.equal(existsSync(libFile), true);
+  assert.equal(await hooks.clear(pluginUuid, projectId), true);
+  assert.equal(existsSync(libFile), false, "external partition database file was removed on project deletion");
+});
+
+test("P2 declared-types refuses unsupervised writes for built-in plugins identically to external plugins", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "molis-wave2d-declared-"));
+  const dbPath = join(dir, "alone.db");
+  seedDemoBoard(dbPath);
+  const store = new LocalProjectDatabase(dbPath);
+  t.after(async () => {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const versions = openProjectVersionStores(store);
+  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+  assert.throws(
+    () => versions.processItems.commands.registerVersion({
+      project_id: DEMO_PROJECT_ID,
+      actor_id: "fixture",
+      artifact_id: "coding-unsupervised",
+      version: 1,
+      artifact_type_id: "coding.changeset.v1",
+      schema_version: 1,
+      producer: coding,
+      content: { kind: "inline", payload: { title: "变更集" } },
+      ...pinnedArtifact("变更集", { kind: "fixture", id: "coding-unsupervised" }, "1"),
+    }),
+    { code: "artifacts.artifact.type_undeclared", message: /没有找到这个项目的插件监督器/ },
+    "built-in plugin without a bound supervisor is refused on write just like an external plugin",
+  );
+});
+
+test("P2 terminal-pty-env resolveLoginShell avoids hardcoded /bin/zsh on hosts without zsh", () => {
+  assert.equal(resolveLoginShell(undefined, candidate => candidate === "/bin/bash" || candidate === "/bin/sh"), "/bin/bash");
+  assert.equal(resolveLoginShell(undefined, candidate => candidate === "/bin/sh"), "/bin/sh");
+  assert.equal(resolveLoginShell("/bin/zsh", candidate => candidate === "/bin/bash"), "/bin/bash");
+  assert.equal(resolveLoginShell("relative/shell", candidate => candidate === "/bin/bash"), "/bin/bash");
+  assert.equal(resolveLoginShell("/usr/bin/fish", candidate => candidate === "/usr/bin/fish"), "/usr/bin/fish");
+  assert.equal(resolveLoginShell(undefined, () => false), "/bin/sh");
+});

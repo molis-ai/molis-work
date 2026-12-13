@@ -4,8 +4,12 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { pluginLocaleReader, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -130,10 +134,22 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   return reader;
 }
 
-/** The installed declaration must match the build before its words can come from the registration. */
-export function registeredInstallationText(record: PluginInstanceRecord): PluginLocaleReader | null {
+function installedPackageLocaleReader(home: string, pluginId: string): PluginLocaleReader | null {
+  let record: PluginInstanceRecord | undefined;
+  withReadOnlyHomePluginStore(home, db => {
+    record = readPluginRuntimeRecords(db).find(row =>
+      row.install_id === row.plugin_id && row.plugin_id === pluginId && row.state !== "uninstalled");
+  });
+  if (!record || !hasStoredPackage(record)) return null;
+  return new PluginPackageStore(home).installedDeclaration(record)?.localePacks ?? null;
+}
+
+/** The installed declaration must match the build before its words come from the registration; external packages read their installed locale packs. */
+export function registeredInstallationText(record: PluginInstanceRecord, home = scopedMolisWorkHome()): PluginLocaleReader | null {
   const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
-  return installedManifestMatches(record, manifest) ? registeredBuiltinText(manifest) : null;
+  if (installedManifestMatches(record, manifest)) return registeredBuiltinText(manifest);
+  if (!home || !hasStoredPackage(record)) return null;
+  return new PluginPackageStore(home).installedDeclaration(record)?.localePacks ?? null;
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */
@@ -145,7 +161,7 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
 
 /** Look up the current release first. An installed release with no locale pack keeps its own fallback title. */
 export function actionProviderReaders(
-  projectReader: (owner: string) => PluginTextReader | null | undefined, shelf?: ShelfPart,
+  projectReader: (owner: string) => PluginTextReader | null | undefined, shelf?: ShelfPart, home = shelf?.homeDirectory ?? scopedMolisWorkHome(),
 ): (owner: string) => PluginTextReader | null {
   const readers = new Map<string, PluginTextReader | null>();
   return owner => {
@@ -155,7 +171,9 @@ export function actionProviderReaders(
     if (reader === undefined) {
       const source = shelf?.lifecycle.activeInstance?.(owner)?.source?.();
       const manifest = source?.manifest ?? shippedPartByManifestId(owner)?.manifest;
-      reader = (source && pluginTextReader(source.activation)) ?? (manifest ? registeredBuiltinText(manifest) : null);
+      reader = (source && pluginTextReader(source.activation))
+        ?? (manifest ? registeredBuiltinText(manifest) : null)
+        ?? (home ? installedPackageLocaleReader(home, owner) : null);
     }
     readers.set(owner, reader);
     return reader;

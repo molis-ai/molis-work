@@ -78,7 +78,8 @@ export async function answerPluginRouteStream(response: ServerResponse,
       write({ type: "result", result: withPluginInteraction(result.body) });
     } else {
       markMutationResponseFailed(response);
-      write(refusalLine({ status: result.status, body: withPluginRefusalWords(result.status, result.body, words?.()) }));
+      const resolved = withPluginRefusalWords(result.status, result.body, words?.());
+      write(resolved !== result.body ? formatStreamErrorLine(result.status, resolved) : refusalLine(result));
     }
     await waitDrained();
   } catch (error) {
@@ -96,16 +97,19 @@ export async function answerPluginRouteStream(response: ServerResponse,
   return true;
 }
 
+function formatStreamErrorLine(status: number, localized: unknown): PluginRouteStreamLine {
+  const body = (localized ?? {}) as { code?: unknown; error?: unknown; details?: unknown };
+  return { type: "error", status, code: typeof body.code === "string" ? body.code : "actions.execution_failed",
+    error: typeof body.error === "string" ? body.error : readErrorWord("common.error.internal"), ...recordedCallIdField(),
+    ...(body.details && typeof body.details === "object" ? { details: body.details as Readonly<Record<string, unknown>> } : {}) };
+}
+
 function errorLine(error: unknown): PluginRouteStreamLine {
   const refusal = localizeActionErrorResponse(error);
-  return refusalLine({ status: refusal.status, body: refusal.body });
+  return formatStreamErrorLine(refusal.status, refusal.body);
 }
 
 /** The same fields a JSON route's refusal carries, as one line. Its `call_id` is the Host's recorded number, never one the plugin's body names. */
 function refusalLine(result: Pick<PluginRouteResponse, "status" | "body">): PluginRouteStreamLine {
-  const localized = localizeWebErrorBody(result.status, result.body);
-  const body = (localized ?? {}) as { code?: unknown; error?: unknown; details?: unknown };
-  return { type: "error", status: result.status, code: typeof body.code === "string" ? body.code : "actions.execution_failed",
-    error: typeof body.error === "string" ? body.error : readErrorWord("common.error.internal"), ...recordedCallIdField(),
-    ...(body.details && typeof body.details === "object" ? { details: body.details as Readonly<Record<string, unknown>> } : {}) };
+  return formatStreamErrorLine(result.status, localizeWebErrorBody(result.status, result.body));
 }

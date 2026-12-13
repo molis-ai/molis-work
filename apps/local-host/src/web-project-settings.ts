@@ -5,7 +5,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
+import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, writeLocalJson } from "./web-http.js";
 import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
@@ -62,7 +62,7 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     });
   } catch (error) {
     const failure = projectSettingsFailure(error);
-    sendJson(response, failure.status, failure.body);
+    writeLocalJson(response, failure.status, failure.body);
   }
 }
 
@@ -104,7 +104,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       } catch (error) {
         const failure = error instanceof ActionError ? projectSettingsFailure(error)
           : { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } };
-        sendJson(response, failure.status, failure.body);
+        writeLocalJson(response, failure.status, failure.body);
       }
       return true;
     }
@@ -161,7 +161,7 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     sendJson(response, 200, { project_id: projectId, ...membership });
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    writeLocalJson(response, failure.status, failure.body);
   } finally { response.off("close", disconnected); }
   return true;
 }

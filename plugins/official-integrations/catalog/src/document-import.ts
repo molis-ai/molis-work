@@ -38,7 +38,6 @@ export const externalDocumentErrors = defineErrorCodes("catalog_integration", {
 export type ExternalDocumentImportErrorCode = keyof typeof externalDocumentErrors;
 
 const MAX_BYTES = 2 * 1024 * 1024;
-const DEADLINE_MS = 30_000;
 const NOTION_VERSION = "2026-03-11";
 const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
 const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
@@ -260,8 +259,7 @@ export async function readExternalDocument(
   if (!token) fail("needs_auth", "请先在设置中连接所选数据源。");
   const fetchImpl = ports.fetch ?? globalThis.fetch?.bind(globalThis);
   if (!fetchImpl) fail("network", "当前环境无法读取在线文档。");
-  const lifetime = createExecutionLifetime({ signal: ports.signal,
-    timeout: { milliseconds: DEADLINE_MS, reason: externalDocumentErrors.timeout("读取文档超时，请稍后重试。") } });
+  const lifetime = createExecutionLifetime({ signal: ports.signal });
   try {
     const reader = createReader(fetchImpl, lifetime, ports.beforeDispatch);
     const content = input.source === "notion" ? await notionDocument(reference.id, token, reader, ports.locale)

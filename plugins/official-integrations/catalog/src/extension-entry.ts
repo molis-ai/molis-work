@@ -146,15 +146,20 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
             connectorId,
             resolveToken: (_forceRefresh, control) => (binding.has_account && control.account ? "host-account" : null),
             fetchForCall: control => accountFetch(control),
-            ...(profile?.tenant
-              ? {
-                  resolveAuthExtras: async control => {
-                    const info = await control.account?.describe();
-                    if (!info?.origin) return undefined;
-                    return { auth_method: "oauth", instance: info.origin, site_url: info.origin, site: info.origin };
-                  },
-                }
-              : {}),
+            resolveAuthExtras: async control => {
+              const info = await control.account?.describe();
+              if (!info) return undefined;
+              const extras: Record<string, string> = {};
+              if (info.auth_context) Object.assign(extras, info.auth_context);
+              if (info.auth_method === "oauth") extras.auth_method = "oauth";
+              if (profile?.tenant && info.origin) {
+                extras.auth_method ??= "oauth";
+                extras.instance ??= info.origin;
+                extras.site_url ??= info.origin;
+                extras.site ??= info.origin;
+              }
+              return Object.keys(extras).length > 0 ? extras : undefined;
+            },
           });
         },
         presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),

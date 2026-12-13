@@ -377,27 +377,35 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
 
 test("Artifact type folds use the names their owners declare, and an undeclared type its last segment", async t => {
   // specs/artifact-positioning A4: no table of type names in the 成果库; Feed declares 「捕获的消息」 for its captures.
-  const { library, surface } = await fixture(t);
+  const { store, library, surface } = await fixture(t);
   library.artifacts.commands.registerVersion(registration({
     artifact_id: "goal-delivery",
     artifact_type_id: "io.molis.work.goal.delivery",
   }));
-  const { artifact: capture } = library.artifacts.commands.registerVersion(registration({
-    artifact_id: "feed-capture",
-    version: 1,
-    artifact_type_id: "io.molis.work.feed.capture",
-    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
-    content: { kind: "inline", payload: { title: "Captured item" } },
-  }));
+  const releaseFeed = installProducers(store.db, { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", artifact_types: ["io.molis.work.feed.capture"] });
+  let capture: ReturnType<typeof library.artifacts.commands.registerVersion>["artifact"];
+  try {
+    capture = library.artifacts.commands.registerVersion(registration({
+      artifact_id: "feed-capture",
+      version: 1,
+      artifact_type_id: "io.molis.work.feed.capture",
+      producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
+      content: { kind: "inline", payload: { title: "Captured item" } },
+    })).artifact;
+  } finally { releaseFeed(); }
   const html = await (await surface("/artifacts")).text();
   assert.match(html, /<strong>delivery<\/strong>/);
   assert.match(html, /<strong>捕获的消息<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.goal\.delivery<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.feed\.capture<\/strong>/);
-  const forged = library.artifacts.commands.registerVersion(registration({
-    artifact_id: "same-plugin-different-binding", artifact_type_id: "io.molis.work.feed.capture",
-    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "different-publisher" },
-  })).artifact;
+  const releaseFeedForged = installProducers(store.db, { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", artifact_types: ["io.molis.work.feed.capture"] });
+  let forged: ReturnType<typeof library.artifacts.commands.registerVersion>["artifact"];
+  try {
+    forged = library.artifacts.commands.registerVersion(registration({
+      artifact_id: "same-plugin-different-binding", artifact_type_id: "io.molis.work.feed.capture",
+      producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "different-publisher" },
+    })).artifact;
+  } finally { releaseFeedForged(); }
   const other = await (await surface(exactPath(forged.version_uuid))).text();
   assert.doesNotMatch(other, /捕获的消息/u, "a same-named producer from another binding cannot lend its type label");
   assert.match(other, /<dd>capture · io\.molis\.work\.feed\.capture · Schema 1<\/dd>/u);
@@ -464,7 +472,7 @@ test("Artifact browser distinguishes no results, unselected versions and missing
 
 
 test("Coding report Artifact reads its fixed body and source, rejects forged ownership and preserves history", async (t) => {
-  const { library, surface, direct } = await fixture(t);
+  const { store, library, surface, direct } = await fixture(t);
   const fixedId = "coding-report:session-fixed:run-original";
   // A report pins its session at one round (artifact-positioning A1); Coding previews it and the link opens that session (A4).
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.report.v1",
@@ -472,7 +480,11 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } } });
-  const original = library.artifacts.commands.registerVersion(input).artifact;
+  const writeCoding = <T>(op: () => T) => {
+    const release = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
+    try { return op(); } finally { release(); }
+  };
+  const original = writeCoding(() => library.artifacts.commands.registerVersion(input).artifact);
   const path = `/artifacts/versions/${original.version_uuid}`;
   const opened = await direct(path);
   assert.equal(opened.status, 302);
@@ -488,7 +500,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     assert.doesNotMatch(html, /<script>attack\(\)<\/script>|href="javascript:/);
   }
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {version_uuid:original.version_uuid}), original);
-  const wrongSource = library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"}).artifact;
+  const wrongSource = writeCoding(() => library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"}).artifact);
   const forged = await (await surface(`/artifacts/versions/${wrongSource.version_uuid}`)).text();
   assert.doesNotMatch(forged, /data-artifact-business-preview|在 Coding 打开原对象/);
   library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});
@@ -503,7 +515,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
 
 test("A Coding changeset is a process item: it never shows in the 成果库, and the 成果库 never renders one", async (t) => {
   // specs/artifact-positioning A2: change sets are exchange data for Git and Diff, kept in Coding's process items.
-  const { library, surface } = await fixture(t);
+  const { store, library, surface } = await fixture(t);
   const fixedId = "coding-changeset:session-fixed:run-original";
   const payload = { scope: "run-frozen", run_id: "run-original", applied: false, coverage: "text-reviews",
     origin: { session_id: "session-fixed", runtime_session_id: "sdk", workspace_id: "w", workspace_name: "授权工作区" },
@@ -512,7 +524,11 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.changeset.v1",
     producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload }, metadata: { title: "购物车的固定变更" } });
-  const recorded = library.processItems.commands.registerVersion(input).artifact;
+  const releaseCodingProcess = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", process_types: ["coding.changeset.v1"] });
+  let recorded: ReturnType<typeof library.processItems.commands.registerVersion>["artifact"];
+  try {
+    recorded = library.processItems.commands.registerVersion(input).artifact;
+  } finally { releaseCodingProcess(); }
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: recorded.version_uuid }), null);
   assert.deepEqual(library.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: recorded.version_uuid }), recorded);
   const list = await (await surface("/artifacts")).text();

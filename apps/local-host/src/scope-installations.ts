@@ -45,12 +45,12 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
  * installed declaration is the build's (`registeredInstallationText`). Since 109-3 no Home host runs a hosted surface such as Shelf, and a
  * partition may list its installation without running it there, so a running instance alone would leave its name and summary unread.
  */
-function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[]): PluginTextReader | null {
+function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[], home?: string): PluginTextReader | null {
   for (const supervisor of supervisors) {
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && activationMatchesInstallation(record, source)) return pluginTextReader(source.activation);
   }
-  return registeredInstallationText(record);
+  return registeredInstallationText(record, home);
 }
 
 /**
@@ -99,15 +99,15 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
     const rows = preparedProjectRows ?? installedPluginEntries(runtime.store.db);
     return { rows, supervisors };
   }) : null;
+  const homeDir = source.options.homeDirectory;
   // A personal Skill pack runs in the partition as a member of every partition, and is the person's (user decision 2026-11-28): its scope is the Home's.
   const projectInstallations: ScopeInstallation[] = (project?.rows ?? []).map((row): ScopeInstallation => ({
     ...row, scope: isPersonalSkillPack(row.manifest) ? "home" : "project", kitEnabled: row.record.state === "running",
-    readLocalePacks: () => currentWords(row.record, project!.supervisors),
+    readLocalePacks: () => currentWords(row.record, project!.supervisors, homeDir),
     assertCurrent: currentInstallation(row.record, () => livePartitionRecord(source, reference, row.record.install_id)),
   }));
   // A personal Skill pack runs in the partitions, not in the Home's own host (user decision 2026-11-28): a Home-level read takes its verified
   // Manifest from its kept package, so the person's own Skills are offered without a project too.
-  const homeDir = source.options.homeDirectory;
   // At Home scope (no project), partition-run plugins (built-in and installed alike) belong to the personal space (`personal`): their durable
   // Home install row stays `installed` (batch 109-3), so we reflect their actual membership, switch-off (`disabled_at`), startup failure, and
   // live personal runtime state without waking a closed partition or special-casing any plugin.
@@ -160,7 +160,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       manifest: projected.manifest,
       kitEnabled: projected.kitEnabled,
       scope: "home" as const,
-      readLocalePacks: () => currentWords(row.record, personalLive?.supervisors ?? []),
+      readLocalePacks: () => currentWords(row.record, personalLive?.supervisors ?? [], homeDir),
       assertCurrent: currentInstallation(projected.record, () => readHomeRecord(row.record.install_id, projected.manifest)),
     }]);
   }
@@ -173,7 +173,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       manifest: shelf.manifest,
       kitEnabled: true,
       scope: "home" as const,
-      readLocalePacks: () => currentWords(shelfRecord, [shelf.lifecycle]),
+      readLocalePacks: () => currentWords(shelfRecord, [shelf.lifecycle], homeDir),
       assertCurrent: currentInstallation(shelfRecord, () => shelf.installation(shelfRecord.install_id)),
     }]);
   }

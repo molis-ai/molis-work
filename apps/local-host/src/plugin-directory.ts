@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { directoryWordResolver, drawRegisteredText, registeredBuiltinText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, buildRegistration } from "./plugin-registry.js";
-import { effectivePluginManifests, installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { effectiveManifestText, effectivePluginManifests, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { isPersonalScopePackage } from "./installed-release.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
@@ -79,17 +79,43 @@ export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
 
 /** The partition's current declarations, including installed plugins that have no bundle in the shell. */
 export function effectivePageDirectory(projectId: string | undefined, home?: string): PluginDirectoryEntry[] {
+  const installations = new Map(installedProjectPlugins(home).map(entry => [entry.plugin_id, entry]));
+  const packages = home ? new PluginPackageStore(home) : undefined;
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
     const builtin = buildRegistration(manifest);
-    const words = builtin ? drawRegisteredText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
+    const record = installations.get(manifest.plugin_uuid)?.record;
+    const reader = effectiveManifestText(manifest)
+      ?? (builtin ? registeredBuiltinText(builtin.manifest) : record && packages?.installedDeclaration(record)?.localePacks)
+      ?? null;
+    const words = builtin
+      ? drawRegisteredText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve))
+      : projectDirectoryWords(manifest, directoryWordResolver(reader));
     return { plugin_id: manifest.plugin_uuid, chosen: !!builtin,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...words };
   });
 }
 
-/** The directory a Home's pages read (the project list's as well as each project's): the shipped market directory. */
+/** The directory a Home's pages read (the project list's as well as each project's): shipped and installed plugins alike. */
 export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
-  return builtinMarketDirectory(home);
+  const builtins = builtinMarketDirectory(home);
+  if (!home) return builtins;
+  const installed = installedProjectPlugins(home);
+  const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
+  const packages = new PluginPackageStore(home);
+  const seen = new Set(builtins.map(entry => entry.plugin_id));
+  const external: PluginDirectoryEntry[] = [];
+  for (const entry of installed) {
+    if (entry.source === "builtin" || !entry.manifest || seen.has(entry.plugin_id) || hostedPart(entry.manifest)) continue;
+    if (entry.record?.state === "uninstalled") continue;
+    const reader = entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
+    external.push({
+      plugin_id: entry.plugin_id,
+      chosen: false,
+      ...pluginDirectoryMarks(entry.plugin_id, entry.manifest, catalog),
+      ...projectDirectoryWords(entry.manifest, directoryWordResolver(reader)),
+    });
+  }
+  return [...builtins, ...external];
 }
 
 /** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */

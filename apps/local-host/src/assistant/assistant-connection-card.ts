@@ -23,11 +23,11 @@ export type AssistantConnectionCardView = { state: "link" }
  * prepared it through: another session's request id draws no card (the page keeps the 「继续接入」 link) and cannot be cancelled. The
  * id comes from the card the Host kept, never from the request. Expired or failed, the card gives way to the link too.
  */
-export async function assistantConnectionCard(host: MolisWorkLocalHost, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say): Promise<AssistantConnectionCardView> {
+export async function assistantConnectionCard(host: MolisWorkLocalHost, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
   const id = card.status === "done" ? card.presentation?.pending_connection?.authorization_id : undefined;
   if (!id) throw assistantErrors.not_found("这张卡没有待完成的接入");
   const reference = workReference(work);
-  const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
+  const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {}), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
   const client = host.actionClient(reference);
   const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
   let status: Awaited<ReturnType<typeof call>>;

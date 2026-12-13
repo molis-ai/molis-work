@@ -1,4 +1,5 @@
 import { isRecord } from "./json-value.js";
+import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
@@ -325,6 +326,115 @@ function mcpEnvironmentValue(value: unknown): boolean {
   return template(value) || isRecord(value) && Object.keys(value).length === 2 && template(value.with_token) && template(value.without_token);
 }
 
+/** C-06: `PATH` overrides in stdio declarations may only list fixed absolute directories (no `.`, `..`, empty, relative, or templated entries). */
+function isSafeStdioPathValue(value: unknown): boolean {
+  const check = (raw: unknown): boolean => {
+    if (typeof raw !== "string" || !raw || /[{}]/u.test(raw)) return false;
+    const segments = raw.split(/[:;]/u);
+    return segments.length > 0 && segments.every(segment => {
+      if (!segment || segment === "." || segment === ".." || /(?:^|[\\/])\.\.?(?:[\\/]|$)/u.test(segment)) return false;
+      return segment.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(segment);
+    });
+  };
+  return typeof value === "string" ? check(value) : isRecord(value) && check(value.with_token) && check(value.without_token);
+}
+
+const MAX_ENDPOINT_PATTERN_CHARS = 256;
+const MAX_ENDPOINT_PATTERN_REPEAT = 100;
+
+/**
+ * Linear-time structural ReDoS guard before compiling `mcp.endpoint_pattern` into `RegExp` (P1-27 / C-04).
+ * Rejects oversized patterns, large repeat bounds, backreferences, lookarounds, consecutive quantifiers,
+ * and nested quantifiers / quantified alternations.
+ */
+function safeEndpointPatternProblem(source: string): string | null {
+  if (source.length === 0 || source.length > MAX_ENDPOINT_PATTERN_CHARS) {
+    return "正则表达式长度超过安全上限";
+  }
+  const readBraceQuantifier = (index: number): { end: number; repeatsMultiple: boolean } | "too_large" | null => {
+    if (source[index] !== "{") return null;
+    const match = /^\{(\d+)(?:,(\d*))?\}/u.exec(source.slice(index));
+    if (!match) return null;
+    const min = Number(match[1]);
+    const maxRaw = match[2];
+    const max = maxRaw === undefined ? min : maxRaw === "" ? Number.POSITIVE_INFINITY : Number(maxRaw);
+    if (min > MAX_ENDPOINT_PATTERN_REPEAT || (Number.isFinite(max) && max > MAX_ENDPOINT_PATTERN_REPEAT)) return "too_large";
+    return { end: index + match[0].length - 1, repeatsMultiple: max > 1 };
+  };
+  type GroupFrame = { hasQuantifier: boolean; hasAlternation: boolean };
+  const stack: GroupFrame[] = [{ hasQuantifier: false, hasAlternation: false }];
+  let inClass = false;
+  let lastAtom: "none" | "char" | "group" | "quantifier" = "none";
+  let lastGroup: GroupFrame | null = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]!;
+    if (ch === "\\") {
+      const next = source[i + 1];
+      if (!next) return "正则表达式转义不完整";
+      if (!inClass && ((next >= "1" && next <= "9") || next === "k")) return "正则表达式不能使用反向引用";
+      i += 1;
+      if (!inClass) lastAtom = "char";
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") { inClass = false; lastAtom = "char"; }
+      continue;
+    }
+    if (ch === "[") { inClass = true; lastGroup = null; continue; }
+    if (ch === "(") {
+      if (source[i + 1] === "?") {
+        const marker = source[i + 2];
+        if (marker === "=" || marker === "!" || (marker === "<" && (source[i + 3] === "=" || source[i + 3] === "!"))) {
+          return "正则表达式不能使用环视断言";
+        }
+      }
+      stack.push({ hasQuantifier: false, hasAlternation: false });
+      lastAtom = "none";
+      lastGroup = null;
+      continue;
+    }
+    if (ch === ")") {
+      if (stack.length <= 1) return "正则表达式括号不匹配";
+      lastGroup = stack.pop()!;
+      const parent = stack[stack.length - 1]!;
+      if (lastGroup.hasQuantifier) parent.hasQuantifier = true;
+      if (lastGroup.hasAlternation) parent.hasAlternation = true;
+      lastAtom = "group";
+      continue;
+    }
+    if (ch === "|") {
+      stack[stack.length - 1]!.hasAlternation = true;
+      lastAtom = "none";
+      lastGroup = null;
+      continue;
+    }
+    if (ch === "*" || ch === "+" || ch === "?" || ch === "{") {
+      let repeatsMultiple = ch === "*" || ch === "+";
+      if (ch === "{") {
+        const brace = readBraceQuantifier(i);
+        if (brace === "too_large") return "正则表达式重复次数超过安全上限";
+        if (!brace) { lastAtom = "char"; continue; }
+        i = brace.end;
+        repeatsMultiple = brace.repeatsMultiple;
+      }
+      if (lastAtom === "quantifier" && ch === "?") continue;
+      if (lastAtom === "quantifier") return "正则表达式包含连续量词";
+      if (repeatsMultiple) {
+        if (lastAtom === "group" && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
+          return "正则表达式包含嵌套量词或重复分支，存在性能风险";
+        }
+        stack[stack.length - 1]!.hasQuantifier = true;
+      }
+      lastAtom = "quantifier";
+      lastGroup = null;
+      continue;
+    }
+    lastAtom = "char";
+    lastGroup = null;
+  }
+  return null;
+}
+
 function stdioProblems(id: string, method: Record<string, unknown>): string[] {
   const { stdio } = method;
   const url = typeof method.endpoint === "string" ? URL.parse(method.endpoint) : null;
@@ -338,7 +448,15 @@ function stdioProblems(id: string, method: Record<string, unknown>): string[] {
     || !isRecord(stdio.environment) || Object.entries(stdio.environment).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(key) || !mcpEnvironmentValue(value))) {
     return [`连接服务 ${id} 的 stdio 需要包名、包内入口、参数数组和有效的环境变量模板`];
   }
-  return [];
+  const problems: string[] = [];
+  for (const [key, value] of Object.entries(stdio.environment)) {
+    if (isStartupCodeVariable(key)) {
+      problems.push(`连接服务 ${id} 的 stdio.environment 不能设置启动注入环境变量 ${key}`);
+    } else if (key.toUpperCase() === "PATH" && !isSafeStdioPathValue(value)) {
+      problems.push(`连接服务 ${id} 的 stdio.environment 不能将 PATH 设为相对路径或模板值`);
+    }
+  }
+  return problems;
 }
 
 function mcpMethodProblems(id: string, method: Record<string, unknown>): string[] {
@@ -371,10 +489,14 @@ function mcpMethodProblems(id: string, method: Record<string, unknown>): string[
   if (method.endpoint_pattern !== undefined) {
     const pattern = method.endpoint_pattern;
     if (!isRecord(pattern) || Object.keys(pattern).some(key => key !== "source" && key !== "flags") || typeof pattern.source !== "string" ||
-      pattern.source.length > 2048 || !pattern.source.startsWith("^") || !pattern.source.endsWith("$") || typeof pattern.flags !== "string" || !["u", "iu"].includes(pattern.flags)) {
+      pattern.source.length > MAX_ENDPOINT_PATTERN_CHARS || !pattern.source.startsWith("^") || !pattern.source.endsWith("$") || typeof pattern.flags !== "string" || !["u", "iu"].includes(pattern.flags)) {
       problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 必须是完整地址的 { source, flags: u 或 iu }`);
     } else {
-      try { new RegExp(pattern.source, pattern.flags); } catch { problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 无法编译`); }
+      const unsafe = safeEndpointPatternProblem(pattern.source);
+      if (unsafe) problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern ${unsafe}`);
+      else {
+        try { new RegExp(pattern.source, pattern.flags); } catch { problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 无法编译`); }
+      }
     }
   }
   return problems;

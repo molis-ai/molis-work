@@ -1,5 +1,7 @@
 import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { shippedParts } from "./plugin-registry.js";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { manifestWordResolver, registeredBuiltinText, registeredInstallationText } from "./ui-text-provider.js";
 import { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions, type AuthorizationChange, type AuthorizationDetail,
   type AuthorizationEntry, type AuthorizationFilter, type AuthorizationKey, type AuthorizationList, type AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -106,16 +108,22 @@ function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantR
   const projectId = grantProjectId(grant);
   const ref = projectId ? ports.projects.get(projectId) : undefined;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  return ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id)?.action.title
-    ?? shippedParts().find(part => part.manifest.plugin_uuid === action.provider_id)?.manifest.actions
-      ?.find(row => row.capability_id === action.capability_id && actionReachesAudience(row.action, "user"))?.action.title
-    ?? action.capability_id;
+  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id)?.action.title;
+  if (live !== undefined) return live;
+  const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === action.provider_id);
+  const manifest = installed?.manifest;
+  const declared = manifest?.actions?.find(row => row.capability_id === action.capability_id && actionReachesAudience(row.action, "user"));
+  if (!manifest || !declared) return action.capability_id;
+  const reader = installed.source === "builtin"
+    ? registeredBuiltinText(manifest)
+    : installed.record ? registeredInstallationText(installed.record, ports.home) : null;
+  return resolveManifestText(pluginTextOwner(manifest), declared.action.title, declared.action.title_text, manifestWordResolver(reader));
 }
 
 async function resolveAuthorizationNames(ports: AuthorizationManagementPorts, projectId: string | null | undefined) {
   const selected = projectId === undefined ? ports.contextProject : projectId;
   const ref = selected ? ports.projects.get(selected) : undefined;
-  const [owners, actions] = await Promise.all([authorizationOwnerTitles(ports.host, ref).catch(() => new Map<string, string>()), actionTitles(ports, ref)]);
+  const [owners, actions] = await Promise.all([authorizationOwnerTitles(ports.host, ref, { home: ports.home, projects: new Set() }).catch(() => new Map<string, string>()), actionTitles(ports, ref)]);
   return { ref, owners, actions };
 }
 

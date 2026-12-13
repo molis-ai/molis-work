@@ -21,6 +21,7 @@ export {
   hostSearchPath,
   hostSearchPathNow,
   localSearchPath,
+  resolveLoginShell,
   resolveNvmBinDirectory,
 } from "./terminal-pty-env.js";
 

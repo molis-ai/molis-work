@@ -99,3 +99,26 @@ test("a failed later Gmail page leaves the watermark uncommitted and a retry inc
   assert.deepEqual(retry.items.map(item => item.externalId), ["gmail-msg-last"]);
   assert.equal(retry.cursor?.historyId, "301");
 });
+
+test("P1-27 C-04 all Gmail fetch calls set redirect: 'error' across health, full sync, and history sync", async () => {
+  const seenRedirects: Array<{ path: string; redirect: RequestRedirect | undefined }> = [];
+  const provider = createGmailProvider({
+    resolveUsableToken: async () => ({ ok: true as const, accessToken: "fixture" }),
+    fetchImpl: async (input, init) => {
+      const url = new URL(input);
+      seenRedirects.push({ path: url.pathname, redirect: init?.redirect });
+      if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "500", emailAddress: "me@example.test" });
+      if (url.pathname.endsWith("/messages")) return Response.json({ messages: [{ id: "m1" }] });
+      if (url.pathname.endsWith("/history")) return Response.json({ historyId: "501", history: [{ id: "501", messagesAdded: [{ message: { id: "m2" } }] }] });
+      return Response.json({ id: url.pathname.split("/").at(-1), snippet: "ok", labelIds: ["INBOX"], payload: { headers: [{ name: "Subject", value: "Subj" }] } });
+    },
+  });
+  assert.equal((await provider.health(connectorControl())).ok, true);
+  const full = await provider.sync({ cursor: null }, connectorControl());
+  assert.equal(full.ok, true);
+  assert.ok(full.ok);
+  const incremental = await provider.sync({ cursor: full.cursor }, connectorControl());
+  assert.equal(incremental.ok, true);
+  assert.ok(seenRedirects.length >= 5, "exercised all Gmail fetch paths");
+  assert.ok(seenRedirects.every(entry => entry.redirect === "error"), JSON.stringify(seenRedirects));
+});

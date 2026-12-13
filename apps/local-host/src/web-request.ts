@@ -45,7 +45,7 @@ import { declaredStageRequests } from "./project-stage-data.js";
 import { matchPageRoute, type ProjectPageRoute } from "./page-routes.js";
 import { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
-import { isCatalogIndexPath, redirectFunctionsPage, resolveWebRequest } from "./web-routing.js";
+import { isCatalogIndexPath, resolveWebRequest } from "./web-routing.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { handleShelfHttp } from "./shelf-part-http.js";
@@ -96,7 +96,7 @@ export async function handleMolisWorkWebRequest(
     }
     if (await homePluginsRoute.handle(context)) return;
     const resolved = await resolveOrChooser(context);
-    if (!resolved || redirectFunctionsPage(request.method, response, url, resolved)) return;
+    if (!resolved) return;
     // Every registered prompt and role, and the person's edits of them: one register per Home, whichever page asks.
     if (serverOptions.homeDirectory && url.pathname.startsWith("/api/agent-definitions/")
       && await handleAgentDefinitionsHttp(request, response, url, agentDefinitionsFor(serverOptions.homeDirectory, builtinRegistrations), localHost.permissions?.service, modelRoundLocale(serverOptions.homeDirectory))) return;

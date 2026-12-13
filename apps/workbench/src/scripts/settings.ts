@@ -116,7 +116,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
   })();
 `;
 
-const PLUGIN_SETTINGS_EDITOR = `
+export const PLUGIN_SETTINGS_EDITOR = `
 document.addEventListener('submit', async event => {
   const form = event.target.closest?.('[data-plugin-setting-editor]');
   if (!form || event.defaultPrevented) return;
@@ -128,7 +128,8 @@ document.addEventListener('submit', async event => {
   button.disabled = true;
   try {
     const submitted = field.type === 'checkbox' ? field.checked : field.value;
-    const value = field.type === 'checkbox' ? field.checked : field.dataset.format === 'json' ? JSON.parse(field.value) : field.value;
+    const value = field.dataset.format === 'json' ? JSON.parse(submitted)
+      : field.dataset.original && submitted === field.defaultValue ? JSON.parse(field.dataset.original) : submitted;
     const result = await molisWorkRequest('/api/settings/plugin-entries/write', { body: {
       plugin_id: identity.dynamicPluginSettings, project_id: identity.dynamicPluginProject || null,
       scope: identity.pluginScope, plugin_install_id: identity.pluginInstallId, installation_generation: identity.installationGeneration,
@@ -136,8 +137,9 @@ document.addEventListener('submit', async event => {
       expected_revision: row.dataset.pluginSettingRevision, change: { set: value }, request_id: crypto.randomUUID()
     } });
     const saved = result.values.find(item => item.key === row.dataset.pluginSettingKey);
-    if (!saved || saved.state !== 'ok') throw Error(saved?.reason || globalThis.t.text('workbench.settings.plugin-value-unavailable'));
+    if (!saved || saved.state !== 'ok') throw Error(globalThis.t.text('workbench.settings.plugin-value-unavailable'));
     row.dataset.pluginSettingRevision = saved.layer_revisions?.[row.dataset.pluginSettingLayer] || saved.revision;
+    row.querySelector('[data-plugin-setting-source]').textContent = JSON.parse(identity.settingSources)[saved.source];
     if ((field.type === 'checkbox' ? field.checked : field.value) !== submitted) { output.textContent = ''; return; }
     if (field.type === 'checkbox') field.checked = saved.value === true;
     else field.value = field.dataset.format === 'json' ? JSON.stringify(saved.value) : saved.value;

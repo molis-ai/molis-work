@@ -32,7 +32,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachState, projectReachStamp } from "./project-action-availability.js";
-import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
+import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, withPartitionMembershipCatalog } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-release.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -201,13 +201,17 @@ export async function prepareInstalledPlugins(source: ProjectPluginHost, referen
 
 /** Prepare the actual providers for the action entrance; a preview reads the prepared directory and cannot reconcile it. */
 export async function prepareProjectActionDirectory(source: ProjectPluginHost, reference: LocalHostProjectReference, signal?: AbortSignal): Promise<void> {
-  const opened = await ensureProjectPluginActions(source, reference);
-  signal?.throwIfAborted();
-  if (inLanguagePreview()) return;
-  await source.agents()?.restoreExternalMcp(reference);
-  signal?.throwIfAborted();
-  await source.host.withRuntime(reference, runtime => prepareInstalledPlugins(source, reference, runtime, opened));
-  signal?.throwIfAborted();
+  const prepare = async () => {
+    const opened = await ensureProjectPluginActions(source, reference);
+    signal?.throwIfAborted();
+    if (inLanguagePreview()) return;
+    await source.agents()?.restoreExternalMcp(reference);
+    signal?.throwIfAborted();
+    await source.host.withRuntime(reference, runtime => prepareInstalledPlugins(source, reference, runtime, opened));
+    signal?.throwIfAborted();
+  };
+  const home = source.options.homeDirectory;
+  return home && !inLanguagePreview() ? withPartitionMembershipCatalog(home, prepare) : prepare();
 }
 
 async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime, platformOpen = false) {

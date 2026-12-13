@@ -4,7 +4,8 @@ import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@moli
 import { readFileSync } from "node:fs";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { freezeActionDeclaration } from "@molis-ai/molis-work-kernel";
+import { freezeCatalogManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
@@ -13,15 +14,20 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 export interface ProjectRuntimeDeclaration {
   readonly manifest: PluginManifest;
   readonly package_name: string;
-  readonly locales: Readonly<Record<string, string>>;
+  readonly localeDigests: Readonly<Record<string, string>>;
   readonly iconDataUris: Readonly<Record<string, string>>;
-  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientFactory" | "clientMounts"> & {
+  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientMounts"> & {
+    readonly hasClient: boolean;
     readonly contributions: readonly Pick<PluginWorkbenchRegistration["contributions"][number], "descriptor">[];
   };
 }
 
 export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] =
   JSON.parse(readFileSync(new URL("../dist/builtin-plugins/catalog.json", import.meta.url), "utf8"));
+for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+  freezeCatalogManifest(manifest);
+  freezeActionDeclaration(manifest.actions);
+}
 
 /** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
 export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;

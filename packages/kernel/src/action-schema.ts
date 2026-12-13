@@ -166,7 +166,9 @@ export function compileActionSchema(schema: ActionSchema): ValidateFunction {
  * (its references are removed after it), so whether it compiles, and its validator, depend on nothing but this text: a changed
  * contract is another key, and a failed compile is not kept.
  */
-const known = new Map<string, { validate?: ValidateFunction }>();
+interface CheckedSchema { validate?: ValidateFunction }
+const known = new Map<string, CheckedSchema>();
+const checkedSnapshots = new WeakMap<ActionSchema, CheckedSchema>();
 const KNOWN_LIMIT = 4096;
 /** What a checked schema's generated code is replaced with: the check needs the generation (where a schema is refused), not the function. */
 const CHECKED = "return function validate() { return true; }";
@@ -180,6 +182,17 @@ export function createActionSchemaCompiler(): (schema: ActionSchema) => ActionVa
   return schemaCompiler().check;
 }
 
+/** Keep the checked contract, not the registration's Ajv instance and its code generation scope. */
+function lazyValidator(schema: ActionSchema, entry: CheckedSchema): ActionValidator {
+  const validator: ActionValidator = value => {
+    const validate = entry.validate ??= compileActionSchema(schema);
+    const valid = validate(value);
+    validator.errors = validate.errors;
+    return valid;
+  };
+  return validator;
+}
+
 function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compile(schema: ActionSchema): ValidateFunction } {
   let checking: ActionSchema | undefined;
   // Ajv's optimiser only rewrites the generated code, for the same results; it costs about half of a compile. Only the schema being
@@ -189,13 +202,16 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
     code: { optimize: false, process: (source: string, env?: { root: { schema: unknown } }) => env && env.root.schema === checking ? CHECKED : source } };
   const instances: Partial<Record<"draft7" | "2020", Ajv | Ajv2020>> = {};
   const dialectOf = (schema: ActionSchema) => schema.$schema === "https://json-schema.org/draft/2020-12/schema" ? "2020" as const : "draft7" as const;
-  const remember = (key: string, entry: { validate?: ValidateFunction }) => {
+  const remember = (key: string, entry: CheckedSchema) => {
     known.set(key, entry);
     if (known.size > KNOWN_LIMIT) known.delete(known.keys().next().value!);
     return entry;
   };
   return {
     check(schema) {
+      const immutable = immutableDeclarations.has(schema);
+      const checked = immutable && checkedSnapshots.get(schema);
+      if (checked) return lazyValidator(schema, checked);
       const dialect = dialectOf(schema), key = dialect + JSON.stringify(schema);
       let entry = known.get(key);
       if (!entry) {
@@ -203,14 +219,8 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
         try { compileFresh(schema, dialect); } finally { checking = undefined; }
         entry = remember(key, {});
       }
-      const found = entry;
-      const validator: ActionValidator = value => {
-        const validate = found.validate ??= compileFresh(schema, dialect);
-        const valid = validate(value);
-        validator.errors = validate.errors;
-        return valid;
-      };
-      return validator;
+      if (immutable) checkedSnapshots.set(schema, entry);
+      return lazyValidator(schema, entry);
     },
     compile(schema) {
       const dialect = dialectOf(schema), key = dialect + JSON.stringify(schema), entry = known.get(key);
@@ -317,6 +327,8 @@ const frozenSchemaAccepts = new WeakMap<object, WeakMap<object, boolean>>();
 const immutableDeclarations = new WeakSet<object>();
 
 const snapshots = new WeakMap<object, object>();
+
+export function isActionSnapshot(value: object): boolean { return immutableDeclarations.has(value); }
 
 /** An author can reuse a declaration across providers, and can also edit it between registrations. */
 export function snapshotActionDeclaration<T extends object>(value: T): T {

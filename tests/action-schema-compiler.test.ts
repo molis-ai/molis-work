@@ -166,6 +166,35 @@ test("provider compilation isolates same-id input and output contracts and retai
   } finally { dispose(); }
 });
 
+test("two projects share a frozen contract but stop, replace and validate their handlers independently", async () => {
+  const service = new ActionService();
+  const caller = (project_id: string): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id, permissions: [] });
+  const capability_id = "schema.partition";
+  const declarations = (minimum: number) => freezeActionDeclaration<ActionDefinition[]>([{
+    capability_id, operation: "query", action: {
+      title: "Read", description: "Read in this project", kind: "query", effect: "read", scope: "project",
+      audiences: ["user"], permissions: [], subject_kinds: [], input_schema: recordSchema(dialects[0]!, minimum),
+    },
+  }]);
+  const register = (project_id: string, definitions: ActionDefinition[]) => service.registerProvider({
+    provider: { provider_id: "probe", title: "Probe", kind: "system", project_id },
+    definitions, handlers: [{ capability_id, handle: () => project_id }],
+  });
+  const first = declarations(1);
+  let stopA = register("a", first);
+  const stopB = register("b", first);
+  try {
+    const read = (project: string, value: number) => service.invoke(caller(project), { capability_id }, { value });
+    assert.equal(await read("a", 2), "a");
+    assert.equal(await read("b", 2), "b");
+    stopA();
+    stopA = register("a", declarations(5));
+    await assert.rejects(read("a", 2), { code: "actions.input_invalid" });
+    assert.equal(await read("b", 2), "b");
+    assert.equal(await read("a", 5), "a");
+  } finally { stopA(); stopB(); }
+});
+
 test("a registration check refuses exactly what a full compile refuses, with the same message", () => {
   const refused: ActionSchema[] = [
     { type: "string", unknownConstraint: true },

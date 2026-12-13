@@ -28,7 +28,8 @@ const membershipCatalog = new AsyncLocalStorage<MembershipRound>();
 /** Borrow one connection for the round. After each await, membership is still read live, including at lease acquisition. */
 export async function withPartitionMembershipCatalog<T>(home: string, run: () => Promise<T>): Promise<T> {
   const runner = pluginCatalogFor(home);
-  if (!runner) return run();
+  const current = membershipCatalog.getStore();
+  if (!runner || (current?.home === home && current.runner === runner && current.catalog)) return run();
   return runner({ homeDirectory: home }, async catalog => {
     const loan: MembershipRound = { home, runner, catalog };
     try { return await membershipCatalog.run(loan, run); }

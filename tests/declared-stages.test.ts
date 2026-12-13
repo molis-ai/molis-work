@@ -31,14 +31,14 @@ test("RAC-2519 a registration outside the builtin catalog mounts its declared su
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
   ] }, render: request => request.surface === "overlays" ? "" : request.surface === "directory" ? `<aside data-directory-panel="${id}"><button>Own directory</button></aside>` : `<main data-work-surface="${id}">Own workbench</main>` };
-  const mounted = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { clientFactory: "host => {}", clientMounts: "surfaces" } });
+  const mounted = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true, clientMounts: "surfaces" } });
   assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
   assert.match(mounted.panels, /data-plugin-surface="directory".*data-plugin-slot="workbench.directory"/);
   assert.doesNotMatch(mounted.panels.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "the outer plugin section owns directory visibility");
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");
   assert.equal(mounted.overlays, "", "empty optional surfaces never mount a second frame");
   assert.match(mounted.html, /data-plugin-document/); assert.match(mounted.panels, /data-plugin-document/);
-  const old = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { clientFactory: "host => {}" } });
+  const old = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true } });
   assert.match(old.html, /data-plugin-document/, "every main plugin stage renders inside an opaque plugin frame");
   assert.equal(old.panels.includes("data-plugin-document"), false, "a preexisting factory is still main-only");
   const runtimeNoClient = renderStagePage(contribution, {}, id, false, undefined, { manifest, producer: "inst-1" });

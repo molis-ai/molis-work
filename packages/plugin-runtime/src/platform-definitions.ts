@@ -18,7 +18,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
  * serialization.
  */
 const snapshots = new WeakSet<object>();
-const views = new WeakMap<PluginDefinition, { readonly manifest: PluginManifest; readonly declaration: string; readonly view: PluginDefinition }>();
+const views = new WeakMap<PluginDefinition, { readonly manifest: PluginManifest; readonly declaration?: string; readonly view: PluginDefinition }>();
 const origins = new WeakMap<PluginDefinition, PluginDefinition>();
 
 /**
@@ -30,7 +30,7 @@ const origins = new WeakMap<PluginDefinition, PluginDefinition>();
 export function platformDefinition<D extends PluginDefinition>(definition: D): D {
   if (origins.has(definition)) return definition;
   const known = views.get(definition);
-  if (known && known.manifest === definition.manifest && JSON.stringify(definition.manifest) === known.declaration) return known.view as D;
+  if (known && known.manifest === definition.manifest && (known.manifest === known.view.manifest || JSON.stringify(definition.manifest) === known.declaration)) return known.view as D;
   const snapshot = reportable(definition) ? snapshotOf(definition.manifest) : undefined;
   if (!snapshot) return definition;
   const bound = new Map<Function, Function>();
@@ -51,7 +51,7 @@ export function platformDefinition<D extends PluginDefinition>(definition: D): D
     defineProperty: (target, key, descriptor) => key !== "manifest" && Reflect.defineProperty(target, key, descriptor),
     deleteProperty: (target, key) => key !== "manifest" && Reflect.deleteProperty(target, key),
   });
-  views.set(definition, { manifest: definition.manifest, declaration: JSON.stringify(snapshot), view });
+  views.set(definition, { manifest: definition.manifest, declaration: snapshot === definition.manifest ? undefined : JSON.stringify(snapshot), view });
   origins.set(view, definition);
   return view;
 }
@@ -80,11 +80,20 @@ function reportable(definition: PluginDefinition): boolean {
 }
 
 function snapshotOf(manifest: PluginManifest): PluginManifest | undefined {
+  if (snapshots.has(manifest)) return manifest;
   if (typeof manifest !== "object" || manifest === null || !plainData(manifest, new Set())) return undefined;
-  const copy = structuredClone(manifest);
-  deepFreeze(copy);
-  snapshots.add(copy);
-  return copy;
+  return freezeSnapshot(structuredClone(manifest));
+}
+
+/** The platform owns freshly decoded catalog data, so each partition can use it directly. */
+export function freezeCatalogManifest(manifest: PluginManifest): void {
+  if (plainData(manifest, new Set())) freezeSnapshot(manifest);
+}
+
+function freezeSnapshot(manifest: PluginManifest): PluginManifest {
+  deepFreeze(manifest);
+  snapshots.add(manifest);
+  return manifest;
 }
 
 function plainData(value: object, path: Set<object>): boolean {

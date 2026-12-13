@@ -1,7 +1,7 @@
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
+export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition, freezeCatalogManifest } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";

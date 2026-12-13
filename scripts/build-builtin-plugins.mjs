@@ -58,7 +58,9 @@ await mkdir(outRoot, { recursive: true });
 
 const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
 const catalog = [];
-const keep = new Set(["catalog.json", "shared"]);
+const keep = new Set(["catalog.json", "shared", "locales"]);
+const localeFiles = new Set();
+await mkdir(join(outRoot, "locales"), { recursive: true });
 const chunks = new Set();
 await mkdir(join(outRoot, "shared"), { recursive: true });
 let builtCount = 0;
@@ -131,12 +133,15 @@ async function writePlugin(package_name, definition, code, readLocale, pkgDir, w
   const uuid = manifest.plugin_uuid;
   if (keep.has(uuid)) throw new Error(`${package_name}: duplicate plugin_uuid ${uuid}`);
   keep.add(uuid);
-  const locales = {};
+  const localeDigests = {};
   for (const lang of manifest.ui.locales?.available ?? []) {
     const path = `locales/${lang}.json`;
     const text = readLocale(path);
     if (text === null) throw new Error(`${package_name}: missing ${path}`);
-    locales[path] = text;
+    const digest = createHash("sha256").update(text).digest("hex");
+    localeDigests[path] = digest;
+    localeFiles.add(digest + ".json");
+    await writeIfChanged(join(outRoot, "locales", digest + ".json"), text);
   }
   const iconDataUris = {};
   for (const path of manifestSvgIconPaths(manifest)) {
@@ -150,9 +155,9 @@ async function writePlugin(package_name, definition, code, readLocale, pkgDir, w
       throw new Error(`${package_name}: the Host must pin ${method.stdio.package} before it can run via stdio`);
     }
   }
-  catalog.push({ package_name, manifest, locales, iconDataUris, workbench: workbench && {
+  catalog.push({ package_name, manifest, localeDigests, iconDataUris, workbench: workbench && {
     contributions: workbench.contributions.map(({ descriptor }) => ({ descriptor })),
-    clientFactory: workbench.clientFactory, clientMounts: workbench.clientMounts,
+    hasClient: Boolean(workbench.clientFactory), clientMounts: workbench.clientMounts,
   } });
   const entrySha256 = createHash("sha256").update(code, "utf8").digest("hex");
   const meta = {
@@ -175,5 +180,6 @@ async function writePlugin(package_name, definition, code, readLocale, pkgDir, w
 
 await writeIfChanged(join(outRoot, "catalog.json"), `${JSON.stringify(catalog)}\n`);
 await pruneStaleEntries(join(outRoot, "shared"), chunks);
+await pruneStaleEntries(join(outRoot, "locales"), localeFiles);
 await pruneStaleEntries(outRoot, keep);
 process.stdout.write(`builtin plugins: ${catalog.length} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);

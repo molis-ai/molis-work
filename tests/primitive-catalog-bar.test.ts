@@ -165,7 +165,7 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
     undefined,
     {
       manifest: thirdPartyManifest,
-      client: { clientMounts: "surfaces", clientFactory: "() => {}" },
+      client: { clientMounts: "surfaces", hasClient: true },
     },
   );
   assert.match(rendered.html, /<script type="application\/json" data-plugin-help>/u, "non-builtin manifest.ui.help flows through renderStagePage as a sibling help payload");

@@ -27,13 +27,13 @@ import {
 
 function startInstallInput(
   entry: PluginSupervisorEntry,
-  installs: readonly PluginInstanceRecord[],
+  runtime: PluginRuntimeApi,
   sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined,
   owns: (definition: PluginDefinition) => boolean,
 ) {
   const manifest = entry.definition.manifest;
-  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
-  if (!owns(entry.definition)) return input;
+  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const };
+  if (!owns(entry.definition)) return { ...input, grants: entry.grants ?? defaultGrants(manifest, runtime.list()) };
   const ownedSource = (pluginId: string): boolean => {
     if (systemOutputSource(pluginId)) return true;
     const source = sources(pluginId);
@@ -574,7 +574,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (installId === null) {
         if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
         assertCurrent?.();
-        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
+        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime, pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
         installId = installed.install.install_id;
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
           return this.#revokedState(pluginId, installId);

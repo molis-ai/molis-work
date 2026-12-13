@@ -49,7 +49,7 @@ const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptio
 /** Canonical lookup key for a Home directory so symlink aliases (such as macOS `/var` vs `/private/var`) share one side entry. */
 function sideKey(home: string): string {
   const resolved = path.resolve(home);
-  try { return realpathSync(resolved); } catch { return resolved; }
+  try { return realpathSync.native(resolved); } catch { return resolved; }
 }
 
 /** An unscoped service call belongs to the personal partition, even before any project page opens. */

@@ -8,7 +8,7 @@ import {
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
   applySqliteBaseline, homeSqlitePath, onHeldHomeSqliteReleased, openExistingHomeBlockDatabase, openHomeBlockDatabase,
-  openSqliteConnection, withHeldHomeSqlite, withHomeDatabase, type SqliteDatabase,
+  openSqliteConnection, readHomeSqliteSnapshot, withHomeDatabase, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { activePermissionService } from "./permission-host.js";
 import { HOME_PLUGIN_RUNTIME_BASELINE, HOME_PLUGIN_RUNTIME_HOME_TABLES } from "./home-table-schemas.js";
@@ -79,18 +79,18 @@ export function withReadOnlyHomePluginStore<T>(
   try { lstatSync(file); }
   catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      withHeldHomeSqlite(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, () => undefined, { existingOnly: true, allowUnbound: true });
+      readHomeSqliteSnapshot(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, () => undefined, { allowUnbound: true });
       return undefined;
     }
     throw error;
   }
   let opened = false;
   try {
-    return withHeldHomeSqlite(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, (db, stamp) => {
+    return readHomeSqliteSnapshot(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, (db, stamp) => {
       if (!hasInstallsTable(db)) return undefined;
       opened = true;
       return work(db, stamp);
-    }, { existingOnly: true, allowUnbound: true });
+    }, { allowUnbound: true });
   } catch (error) {
     throw opened ? error : namedOpenRefusal(error);
   }

@@ -125,8 +125,12 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   if (registeredWords.has(manifest)) return registeredWords.get(manifest)!;
   const entry = buildRegistration(manifest) ?? HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
   if (!entry) return null;
-  const reader = pluginLocaleReader(manifest, "locales" in entry
-    ? path => entry.locales[path] ?? null : registeredPluginLocaleFiles(entry.package_name, manifest));
+  const reader = pluginLocaleReader(manifest, "localeDigests" in entry ? path => {
+    const digest = entry.localeDigests[path];
+    if (!digest) return null;
+    const file = new URL(`../dist/builtin-plugins/locales/${digest}.json`, import.meta.url);
+    return existsSync(file) ? readFileSync(file, "utf8") : null;
+  } : registeredPluginLocaleFiles(entry.package_name, manifest));
   registeredWords.set(manifest, reader);
   return reader;
 }

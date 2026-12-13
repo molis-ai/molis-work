@@ -36,7 +36,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
   const definition = registeredDefinition;
   const provider = registeredDefinition.action_provider;
   const reference = { capability_id: definition.capability_id, provider_id: provider.provider_id };
-  const callWindows = new Map<string, number[]>();
+  let callWindows: Map<string, number[]> | undefined;
   return (context: ActionCallContext, input: unknown) => {
     assertAllowedEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
@@ -46,6 +46,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;
     if (policy?.max_calls_per_minute) {
+      callWindows ??= new Map();
       const now = Date.now();
       for (const [key, calls] of callWindows) {
         const recent = calls.filter(at => now - at < 60_000);

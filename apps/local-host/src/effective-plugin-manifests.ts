@@ -1,12 +1,13 @@
 import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readInstalledManifest, readPluginRuntimeRecords, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { readInstalledManifest, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
 import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
 import { hasStoredPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -44,23 +45,23 @@ export interface PluginDeclaration {
   readonly confirmedGrants?: readonly string[];
 }
 
-// A held read-only connection is replaced on a SQLite data/schema change. The package fallback
-// stays live so a repaired or removed file can never be vouched for by an old cache entry.
-const storedDeclarations = new WeakMap<object, ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }>>();
+// A data or schema change advances the stamp. Package files are checked live even when the rows are unchanged.
+const storedDeclarations = new WeakMap<object, { stamp: string; rows: ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }> }>();
 
 function readPluginDeclarations(home: string | undefined, selection: "effective" | "installed" | "reach"): Map<string, PluginDeclaration> {
   // R8 product decision Q3: the current build confirms its own Manifest. A package uses only its locally confirmed installation.
   const entries = new Map<string, PluginDeclaration>(shippedParts().map(({ manifest }) =>
     [manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
       confirmedGrants: manifest.permissions.map(item => item.permission) }]));
-  if (home) withReadOnlyHomePluginStore(home, db => {
-    const packages = new PluginPackageStore(home);
-    let stored = storedDeclarations.get(db);
+  if (home) withReadOnlyHomePluginStore(home, (db, stamp) => {
+    let packages: PluginPackageStore | undefined;
+    const kept = storedDeclarations.get(db);
+    let stored = kept?.stamp === stamp ? kept.rows : undefined;
     if (!stored) {
-      stored = readPluginRuntimeRecords(db)
+      stored = pluginInstallRecords(db).list()
         .map(record => ({ record, manifest: !entries.has(record.plugin_id) && (record.state !== "uninstalled" || record.retain_private_data)
           ? readInstalledManifest(db, record) : null }));
-      storedDeclarations.set(db, stored);
+      storedDeclarations.set(db, { stamp, rows: stored });
     }
     for (const { record, manifest: storedManifest } of stored) {
       // C-10/C-11: the runtime installs under the manifest UUID. Another live record cannot claim that UUID.
@@ -78,7 +79,7 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
       if (record.state === "uninstalled") {
         if (selection === "reach") {
           entries.set(record.plugin_id, { plugin_id: record.plugin_id, record, source: shipped?.source ?? "installed",
-            manifest: shipped ? shipped.manifest : storedManifest ?? packages.installedManifest(record) });
+            manifest: shipped ? shipped.manifest : storedManifest ?? (packages ??= new PluginPackageStore(home)).installedManifest(record) });
         } else if (shipped) {
           entries.set(record.plugin_id, { ...shipped, confirmedGrants: undefined });
         }
@@ -89,7 +90,7 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         entries.set(record.plugin_id, { ...shipped, record });
         continue;
       }
-      const confirmed = storedManifest ?? packages.installedManifest(record);
+      const confirmed = storedManifest ?? (packages ??= new PluginPackageStore(home)).installedManifest(record);
       entries.set(record.plugin_id, { plugin_id: record.plugin_id, manifest: confirmed,
         record, source: "installed",
         confirmedGrants: confirmed && heldPermissions(confirmed, record.grants) });

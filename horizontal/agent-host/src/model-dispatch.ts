@@ -11,7 +11,7 @@ import type { AgentFrozenSubagentRole } from "@molis-ai/molis-work-contracts/ser
 export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRole) => ReturnType<typeof promptDispatch>;
 
 /** Offsets address the frozen text itself (not its display title or the reader's header). */
-export type SelectMaterial = (id: string, start?: number, end?: number) => void;
+export type SelectMaterial = (id: string | null, start?: number, end?: number) => void;
 interface MaterialDispatch {
   /** Adapters that submit their inputs as given use the Host's inline selection. */
   inline(): void;
@@ -60,8 +60,8 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
       call.used.set(key, null);
     }
   }
-  const materials = new Map<string, Array<{ start: number; end: number; use: PromptUse }>>();
-  function tagMaterial(id: string, start: number, end: number, use: PromptUse) {
+  const materials = new Map<string | null, Array<{ start: number; end: number; use: PromptUse }>>();
+  function tagMaterial(id: string | null, start: number, end: number, use: PromptUse) {
     const spans = materials.get(id) ?? [];
     spans.push({ start, end, use });
     materials.set(id, spans);

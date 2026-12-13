@@ -14,8 +14,8 @@ import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
-import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { materialInstructions } from "./material-instructions.js";
 import { parseExactActionReferences, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
@@ -37,7 +37,6 @@ import type {
   AgentRuntimeDescriptor,
   AgentStartRequest,
   AgentSkillOwner,
-  AgentTextMaterial,
   AgentFrozenCharacter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -274,8 +273,6 @@ export interface AgentStartAuthority {
   project_prompts?: readonly AgentPromptText[];
   /** Fixed directives for this start alone. Placed in the dynamic tail, before the language and never inherited by a child. */
   round_instructions?: readonly OwnedPrompt[];
-  /** Registered frames carried by this round's data, without another copy in system. */
-  material_prompts?: readonly OwnedPrompt[];
   /**
    * The language this round replies in, with the language's own name. Only the Host gives it, like `call_id`: no start request carries a
    * language, so a Plugin cannot set it. The Agent Host says it in its one fixed sentence (`replyLanguageLine`), and the language is
@@ -287,37 +284,6 @@ export interface AgentStartAuthority {
    * Absent or null: the run is given no memory.
    */
   memory?(task: string, context?: { character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
-}
-
-/**
- * A material with a registered instruction prompt, as the runtime takes it: the prompt as the person left it (Settings ›
- * prompts) ahead of the material's own text, both whole (decision 91). The material keeps its own title: nothing of the
- * prompt is lifted into it. When they do not fit one material (`AGENT_TEXT_MATERIAL_CHARS`, the header
- * `agentTextMaterialContent` writes included) they go as several, in order, cut only between whole characters, so the
- * model reads them in parts; the parts joined are the text exactly.
- */
-function instructionMaterials(material: AgentTextMaterial, body: string): AgentTextMaterial[] {
-  const text = [body, material.text].filter(part => part.length > 0).join("\n\n");
-  const room = (labelled: AgentTextMaterial) => AGENT_TEXT_MATERIAL_CHARS - agentTextMaterialContent({ ...labelled, text: "" }).length;
-  if (text.length <= room(material)) return [{ ...material, text }];
-  // The header grows with the part count; the last part's label is the longest, so every part fits once it does.
-  for (let count = 2; ;) {
-    const label = (index: number): AgentTextMaterial => ({ ...material, material_id: `${material.material_id}.${index}`, title: `${material.title} (${index}/${count})` });
-    const parts = wholeCharacterParts(text, room(label(count)));
-    if (parts.length === count) return parts.map((part, index) => ({ ...label(index + 1), text: part }));
-    count = parts.length;
-  }
-}
-
-/** `text` in parts of at most `size` UTF-16 units (`size` at least 2), a character never split across two; joined in order they are `text`. */
-function wholeCharacterParts(text: string, size: number): string[] {
-  const parts: string[] = [];
-  for (let at = 0; at < text.length;) {
-    const part = cutHead(text.slice(at, at + size + 1), size);
-    parts.push(part);
-    at += part.length;
-  }
-  return parts;
 }
 
 /** The Home's prompt register, as a round reads it: the text each prompt runs with now, the person's version when they edited it. */
@@ -490,26 +456,7 @@ export class AgentHost implements AgentHostApi {
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, authority.call_id);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
-    const resolvedTextMaterials = (request.text_materials ?? []).flatMap(material => {
-      if (!material.instruction_prompt_id) return [material];
-      const { instruction_prompt_id, ...rest } = material;
-      if (!resolve) {
-        throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
-      }
-      // The calling installation's own instruction: not a role's prompt, nor what another installation of the same plugin ships.
-      const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
-      if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
-      const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id, declared);
-      const parts = rest.read_by_range ? [{ ...rest, text: resolved.body + "\n\n" + rest.text }] : instructionMaterials(rest, resolved.body);
-      // A range read of just the source or title does not send the registered instruction.
-      let remaining = resolved.body.length;
-      for (const part of parts) {
-        if (remaining <= 0) break;
-        dispatch.tagMaterial(part.material_id, 0, Math.min(remaining, part.text.length), resolved.use);
-        remaining -= part.text.length;
-      }
-      return parts;
-    });
+    const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch);
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
       const layer = prompt.layer ? { layer: prompt.layer } : {};
       const origin = owner_id ? { owner_id } : {};
@@ -582,7 +529,6 @@ export class AgentHost implements AgentHostApi {
         dispatch.add(resolve.inForce(prompt.owner_id, prompt.prompt_id).use);
       } else roundPrompts.add(promptKey(prompt.owner_id ?? request.plugin_id, prompt.prompt_id));
     }
-    for (const part of authority.material_prompts ?? []) dispatch.select(part);
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
     if (request.reask) instructions.push(REASK_QUESTION);
@@ -643,7 +589,10 @@ export class AgentHost implements AgentHostApi {
       },
     }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
       select: dispatch.selectMaterial,
-      inline() { for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id); },
+      inline() {
+        dispatch.selectMaterial(null);
+        for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);
+      },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),

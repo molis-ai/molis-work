@@ -1,3 +1,4 @@
+import { verifiedNotices } from "./material-instructions.js";
 import { MATERIALS_NOTICE, fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { randomUUID } from "node:crypto";
@@ -22,8 +23,10 @@ export function trustedOriginalInput(request: AgentStartRequest, offered: Omit<H
 /** A supplement's author comes from its protected operation, never the plugin's source field. */
 export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runtime_id" | "session_id" | "run_id">,
   offered: HostOfferedOriginalInput | undefined, installId: string, canReadOriginal = false): AgentInputSend {
-  const { source: _source, materials, ...send } = input;
+  const { source: _source, materials, material_notice_offsets, ...send } = input;
   const prompts: OwnedPrompt[] = [];
+  const marked = verifiedNotices(input.text, material_notice_offsets).length > 0;
+  if (marked) prompts.push(MATERIALS_NOTICE);
   let materialNote = "";
   if (materials?.length) {
     const references = materials.map(({ via, ref, read_revision }) => {
@@ -31,7 +34,8 @@ export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runti
       return via === "materials.read" ? { tool: via, input: { ref, mode: "text" } }
         : { tool: via, input: { subject: ref.subject, expected_revision: read_revision } };
     });
-    prompts.push(SUPPLEMENT_FILES, MATERIALS_NOTICE);
+    prompts.push(SUPPLEMENT_FILES);
+    if (!marked) prompts.push(MATERIALS_NOTICE);
     materialNote = `\n\n${SUPPLEMENT_FILES.body}\n${fencedMaterials({ source: "attachments", references }, "MATERIALS_" + randomUUID())}`;
   }
   if (offered?.use !== "supplement") return hostSupplement({ ...send, text: input.text + materialNote, source: "host" }, prompts);
@@ -39,6 +43,7 @@ export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runti
     throw agentErrors.capability_unavailable("缺少这次补充的本人原件证明");
   }
   const ownText = input.text === offered.text || input.text === offered.text.trim();
+  if (marked && ownText) throw agentErrors.capability_unavailable("本人原件不能标成平台资料提示");
   const useReader = canReadOriginal && ownText && input.text.length > AGENT_TEXT_MATERIAL_CHARS;
   if (useReader) prompts.push(SUPPLEMENT_READER);
   const text = useReader ? fillPrompt(SUPPLEMENT_READER.body, { id: JSON.stringify(input.key) }) : input.text;

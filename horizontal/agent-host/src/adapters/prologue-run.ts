@@ -997,7 +997,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       fence();
       if (text !== undefined) {
         const page = readTextRange(text, offset, length);
-        if (original) input.selectMaterial?.(id, offset - original.header, offset - original.header + page.text.length);
+        if (original) input.selectMaterial?.(id === input.task_material_id ? null : id, offset - original.header, offset - original.header + page.text.length);
         return page;
       }
       const page = await gateway.results.read(id, offset, length);

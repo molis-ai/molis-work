@@ -172,7 +172,14 @@ test("words sent to a round under way reach it through the executor's run.contro
   const control = exec.controls().at(-1)!;
   assert.equal(control.input.kind, "steer");
   assert.equal(control.input.text, "顺便补上测试");
+  assert.equal(control.input.material_notice_offsets, undefined);
   assert.equal(control.input.key, `send.${requestId}`, "RC-06: the press of Send is the supplement's key, so a repeat after a lost answer is the same supplement");
+  const text = "再看看 🟢";
+  await service.send({ work_id: first.work.work_id, text, request_id: randomUUID(),
+    materials: [{ material_id: "note", kind: "text", title: "所选", text: "資料 🟡", explicit: true }] }, caller);
+  const attached = exec.controls().at(-1)!.input;
+  assert.deepEqual(attached.material_notice_offsets, [text.length + 2]);
+  assert.equal(executorData(String(attached.text), "supplement").materials[0].text, "資料 🟡");
 });
 
 // RCPT-368, BL-144: the control takes a supplement's source, so the Assistant no longer drops it on the way.
@@ -356,7 +363,8 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref });
   const first = exec.started.at(-1)!.task;
   assert.equal(first, "开始吧");
-  const handedInput = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string } };
+  const handedInput = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string; material_notice_offsets: number[] } };
+  assert.deepEqual(handedInput.material.material_notice_offsets, [0]);
   const data = JSON.parse(handedInput.material.text.split("\n")[2]!);
   assert.equal(data.source, "work-handover");
   assert.ok(data.history.some((message: {author:string;text:string}) => message.author === "person" && message.text.includes("写一个加法函数，放在 calc.js")));
@@ -417,6 +425,7 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   assert.deepEqual(asked, [request], "the text model is asked with the whole request");
   const task = exec.started.at(-1)!.task;
   assert.ok(task.startsWith(request + "\n\n"));
+  assert.deepEqual(exec.calls.filter(call => call.role === "run.start").at(-1)!.input.material_notice_offsets, [request.length + 2]);
   const data = executorData(task, "supplement");
   assert.deepEqual([data.selection.text, data.materials[0].title, data.materials[0].text], [selection, name, material]);
   const round = store.rounds(sent.work.work_id).at(-1)!;
@@ -480,7 +489,8 @@ test("handing a work to a plugin carries what its documents say now, read from t
   await service.send({ work_id: work.work_id, text: "按文档实现", request_id: randomUUID() }, { project_ref });
   const task = exec.started.at(-1)!.task;
   assert.equal(task, "按文档实现");
-  const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string } };
+  const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string; material_notice_offsets: number[] } };
+  assert.deepEqual(start.material.material_notice_offsets, [0]);
   const { contents } = JSON.parse(start.material.text.split("\n")[2]!);
   assert.deepEqual(contents.map(({ title, relation, revision, content }: Record<string, string>) => [title, relation, revision, content]),
     [["calc average 需求", "result", "2", "## 错误处理\n空数组抛 RangeError"]]);

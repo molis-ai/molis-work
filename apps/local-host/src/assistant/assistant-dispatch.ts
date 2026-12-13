@@ -1,5 +1,5 @@
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
-import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MethodHandoff } from "./assistant-method-materials.js";
@@ -149,7 +149,7 @@ export class AssistantDispatch {
   }
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
-  private async handoverBrief(work: StoredWork): Promise<string> {
+  private async handoverBrief(work: StoredWork): Promise<MaterialText> {
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
     // StoredRound.text is the opening as sent, before materials or a handover brief were composed.
     const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
@@ -165,7 +165,7 @@ export class AssistantDispatch {
       if (!read || read === "missing" || !read.content?.trim()) return null;
       return { title: read.title || object.title, relation: object.relation, revision: read.revision, content: read.content, truncated: read.truncated };
     }))).filter(Boolean);
-    return fencedMaterials({ source: "work-handover", work: work.title, history, last_reply: reply,
+    return fencedMaterialText({ source: "work-handover", work: work.title, history, last_reply: reply,
       objects: objects.map(({ subject, title, relation, state, current_revision }) => ({ subject, title, relation, state, current_revision })),
       contents }, "WORK_" + randomUUID());
   }
@@ -229,7 +229,7 @@ export class AssistantDispatch {
     const handover = Boolean(work.handover_brief);
     const brief = work.handover_brief;
     // A handover is a separate data resource. The person's current task keeps its original author and wording.
-    const material = brief ? { material_id: "work-handover", title: work.title, text: brief } : undefined;
+    const material = brief ? { material_id: "work-handover", title: work.title, ...brief } : undefined;
     intent?.handed?.();
     const runId = await executor.start(sessionId, this.inputs.compose(text, told, context), skills, intent?.resume_answer, material);
     handoff?.accepted();
@@ -366,12 +366,11 @@ export class AssistantDispatch {
         const event = inputEvent(intent, text);
         const directives = [...ready.instructions ?? []];
         if (event) directives.push(event.prompt);
-        const task = intent?.reask ? QUESTION_REASK.task : event ? fencedMaterials(event.event, "EVENT_" + randomUUID()) : text;
+        const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
         const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}),
             round_instructions: directives,
-            ...(event ? { material_prompts: [MATERIALS_NOTICE] } : {}),
             handing: () => intent?.handed?.() });
         handoff.accepted(); return started;
       });

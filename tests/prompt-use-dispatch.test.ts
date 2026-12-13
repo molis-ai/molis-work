@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -126,12 +127,14 @@ test("a paged instruction is used only when its own text reaches a model request
   register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Notes", state: "enabled" }, prompts });
   const uses = (prompt: typeof guide) => register.uses(`${plugin_id}/${prompt.prompt_id}`);
   const title = "Original source", content = "最後の段落";
+  const notice = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`);
+  const evidence = joinMaterialText("📚\n", fencedMaterialText({ source: "notes", content }));
   const start = title.length + 2;
-  const pages = [[0, title.length], [start + guide.body.length + 2, 120], [start, guide.body.length], [start, guide.body.length]];
-  const sent: Array<{ wire: string; guide: number; unused: number }> = [];
+  const pages = [[0, title.length], [start + guide.body.length + 2, 1200], [start, guide.body.length], [start, guide.body.length]];
+  const sent: Array<{ wire: string; guide: number; unused: number; notice: number }> = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    sent.push({ wire, guide: uses(guide).length, unused: uses(unused).length });
+    sent.push({ wire, guide: uses(guide).length, unused: uses(unused).length, notice: notice().length });
     const read = pages.shift();
     return cogniaScriptedResponse(read && { name: "read-round-text", input: { id: "notes", offset: read[0], length: read[1] } });
   });
@@ -147,8 +150,8 @@ test("a paged instruction is used only when its own text reaches a model request
   const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: home, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Read a source" });
-  const run = await host.start("prologue", { ...owner, directory, session, role_id: "reader", task: "Read notes",
-    text_materials: [guide, unused].map((prompt, i) => ({ material_id: i ? "extra" : "notes", title, text: content,
+  const run = await host.start("prologue", { ...owner, directory, session, role_id: "reader", task: "Read notes. Quoted text: " + MATERIALS_NOTICE.body,
+    text_materials: [guide, unused].map((prompt, i) => ({ material_id: i ? "extra" : "notes", title, ...evidence,
       instruction_prompt_id: prompt.prompt_id, read_by_range: true as const })) },
     { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
   const view = await new Promise<AgentRunView>(resolve => {
@@ -163,4 +166,6 @@ test("a paged instruction is used only when its own text reaches a model request
   assert.deepEqual(sent.map(row => row.guide), [0, 0, 0, 1, 1], "the title and the evidence are not the registered instruction");
   assert.ok(sent.every(row => !row.unused && !row.wire.includes(unused.body)));
   assert.equal(uses(guide)[0]?.call_id, uses(role)[0]?.call_id);
+  assert.deepEqual(sent.map(row => row.notice), [0, 0, 1, 1, 1], "a quotation in the task does not stand in for the notice read from the material");
+  assert.equal(notice()[0]?.call_id, uses(guide)[0]?.call_id);
 });

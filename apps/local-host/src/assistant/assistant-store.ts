@@ -1,3 +1,4 @@
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
@@ -40,7 +41,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   actor_id: string;
   thread_round?: AssistantThreadRound;
   /** What the next plugin round is told of the work so far, once, after the Assistant handed it over. Never shown as the work. */
-  handover_brief?: string;
+  handover_brief?: MaterialText;
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */

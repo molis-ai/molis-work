@@ -52,7 +52,7 @@
 
 [BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 查出的中、低影响项。保留原编号和逐项处理情况，按剩余问题排期。
 
-[BL-action-input-declared-vs-actual](backlog/BL-action-input-declared-vs-actual.md) 记第 56-3 批查出的动作声明与实际行为不一致里还没处理的三处，等助理规则与判断规则的修复合入后做。
+[BL-action-input-declared-vs-actual](backlog/BL-action-input-declared-vs-actual.md) 记第 56-3 批查出的动作声明与实际行为不一致里还没处理的五处，等助理规则与判断规则的修复合入后做。
 
 [BL-assistant-rules-cancel-and-revoke](backlog/BL-assistant-rules-cancel-and-revoke.md) 记第 56-3 批收口复查复现的四处原有缺陷：助理提醒规则、定时和判断规则在取消或撤权后仍写入，提醒规则的设置页入口不按 schema 检查。
 

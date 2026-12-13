@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * What the Assistant reads to pick an action (AI entry inventory §6, §7.4): a title that names the action, a description that
@@ -12,15 +12,41 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
  */
 const MIN_DESCRIPTION = 14;
 
-test("the Assistant's directory: every action has its own title and a description that says more than the title", async () => {
+test("Assistant actions keep their SDK registration and access in every language, each with a distinct title and description", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   const found = new Map<string, { title: string; description: string }>();
   const scopes = new Set<string>(), effects = new Set<string>(), implementations = new Set<string>();
   try {
     for (const [project, reference] of [["a", ref], [null, undefined]] as const) {
-      for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference)) {
+      const inspect = (locale: WebLocale) => runWithLocale(locale, async () => {
+        const tools = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
+          audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference);
+        // Exercise the SDK encoder for every declaration. Discovery is not permission to invoke one.
+        const { pack } = prologueActionTools({ tools, client: {
+          discover: async () => tools, invoke: async () => assert.fail("listing actions must not execute them"),
+        } });
+        const access = new Map(tools.map(({ provider, capability_id, action, availability }) =>
+          [JSON.stringify([provider.provider_id, capability_id]), {
+            permissions: action.permissions, effect: action.effect, available: availability.available,
+          }]));
+        const registrations = new Map(pack.tools!.map(({ registration }) => [registration.name, registration]));
+        assert.equal(access.size, tools.length);
+        assert.ok(registrations.size >= tools.length);
+        return { tools, access, registrations };
+      });
+      const first = await inspect("zh");
+      for (const locale of ["en", "ja"] as const) {
+        const current = await inspect(locale);
+        assert.deepEqual(current.access, first.access, "same actions, permissions and effects");
+        assert.equal(current.registrations.size, first.registrations.size);
+        for (const [name, entry] of first.registrations) {
+          assert.deepEqual(current.registrations.get(name), entry, "same provider, meaning, input and effect for " + name);
+        }
+      }
+      for (const view of first.tools) {
         scopes.add(view.action.scope);
         effects.add(view.action.effect);
         implementations.add(view.provider.kind);

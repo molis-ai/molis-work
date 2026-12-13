@@ -4,6 +4,12 @@
 
 <a id="section-8"></a>
 
+<a id="later-industry-planning"></a>
+
+## 已编号的后续独立批次
+
+- [130-1 · 行业规划技能与工具、插件协作](batches/130.md#batch-130-item-1)（原 `70-10`，[BL-056](../../backlog/BL-056.md)）。[2026-12-13 调整](decisions.md#policy-industry-planning)后本期暂停，不随技术前置自动开工。现有行业方法继续可用。新增内容随本批做评测和三语验收。
+
 ## 不排进本路径的
 
 这些不是不做，是现在没有足够理由排进来；阶段 4 结束时再看一次。原条件触发项 `BL-925`（「第 3 个 `dual_instance` 插件出现时重评 Manifest 分节」）已随 2026-11-22 [决定 66](decisions.md#decision-66) 废除 `dual_instance` 与 Shelf 纯平台化而正式退役删除（记入 [已删除 BL 墓碑](../../../docs/backlog-removed.md)）。

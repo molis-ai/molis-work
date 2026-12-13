@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SKILL_LIMITS, skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
@@ -91,23 +91,29 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese, Englis
     const { bundle } = await packBundledContent(PACK, out);
     const { manifest, locale_files: files } = parseContentPackage(bundle.payload);
     assert.deepEqual(Object.keys(files ?? {}).sort(), ["locales/en.json", "locales/ja.json", "locales/zh.json"]);
-    const expected = new Map<string, string | null | undefined>([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
+    const expected = new Map([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
+    const names = new Map<string, string>();
     for (const method of manifest.methods ?? []) {
-      // The manifest name is the skill id. Only the dictionaries hold the display name.
-      expected.set(`design-accessibility.skill.${method.skill_id}.name`, null);
+      names.set(skillDisplayKey("design-accessibility", method.skill_id, "name"), method.skill_id);
       for (const field of ["description", "when_to_use", "when_not_to_use"] as const) {
-        expected.set(`design-accessibility.skill.${method.skill_id}.${field.replaceAll("_", "-")}`, method[field]);
+        expected.set(skillDisplayKey("design-accessibility", method.skill_id, field), method[field]);
       }
     }
+    const options = { contentPack: true, owner: pluginTextOwner(manifest) };
     for (const locale of ["zh", "en", "ja"]) {
-      const result = parseLocalePack(files![`locales/${locale}.json`]!, { contentPack: true, owner: pluginTextOwner(manifest) });
+      const result = parseLocalePack(files![`locales/${locale}.json`]!, options);
       assert.ok(result.ok, locale);
       assert.equal(result.value.owner, PLUGIN_ID);
-      assert.deepEqual(Object.keys(result.value.messages).sort(), [...expected.keys()].sort());
-      for (const [key, original] of expected) {
-        const text = result.value.messages[key];
+      assert.equal(result.value.locale, locale);
+      assert.deepEqual(Object.keys(result.value.messages).sort(), [...expected.keys(), ...names.keys()].sort());
+      const source = parseLocalePack(await readFile(join(PACK, "locales", `${locale}.json`), "utf8"), options);
+      assert.ok(source.ok, locale);
+      for (const [key, text] of Object.entries(result.value.messages)) {
         assert.ok(typeof text === "string" && text.trim().length > 0, key);
-        if (locale === "zh" && original !== null) assert.equal(text, original, key);
+        assert.equal(text, source.value.messages[key], key);
+        // A method's declaration names its stable id. Only the dictionary supplies the display name.
+        if (names.has(key)) assert.notEqual(text, names.get(key), key);
+        else if (locale === "zh") assert.equal(text, expected.get(key), key);
         if (locale === "en") assert.doesNotMatch(text, /\p{Script=Han}/u, key);
       }
     }

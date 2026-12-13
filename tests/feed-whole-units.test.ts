@@ -78,22 +78,28 @@ test("BL-975 source sync: title and material preview stay whole, the summary kee
       const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       assert.equal((await service.sync(source.source_id, { idempotencyKey: "bl975-sync-0001" })).created, 3);
       const items = createLocalFeedApplication(store.db).snapshot(DEMO_PROJECT_ID).feed_items;
-      const read = (url: string) => createLocalFeedApplication(store.db).getFeedItem(DEMO_PROJECT_ID, items.find(item => item.url === url)!.item_id);
+      const read = (url: string, preview: string) => {
+        const item = createLocalFeedApplication(store.db).getFeedItem(DEMO_PROJECT_ID, items.find(row => row.url === url)!.item_id);
+        assert.equal(item.body, null, "a preview must not shadow the retained article on read");
+        assert.deepEqual(item.materials.map(material => material.preview), [preview]);
+        whole(item.materials[0]!.preview, "material preview");
+        return item;
+      };
 
-      const across = read("https://example.com/bl975-1");
+      const across = read("https://example.com/bl975-1", acrossPreview);
       assert.equal(across.title, `${"t".repeat(299)}${GREEN}`);
       assert.equal(across.summary, "p".repeat(319));
       assert.equal(across.body, null);
       assert.equal(across.materials[0]!.preview, acrossPreview);
       for (const [label, text] of [["title", across.title], ["summary", across.summary], ["preview", across.materials[0]!.preview]] as const) whole(text, label);
 
-      const inside = read("https://example.com/bl975-2");
+      const inside = read("https://example.com/bl975-2", insidePreview);
       assert.equal(inside.title, `${"t".repeat(298)}${GREEN}x`);
       assert.equal(inside.summary, `${"p".repeat(318)}${GREEN}`);
       assert.equal(inside.body, null);
       assert.equal(inside.materials[0]!.preview, insidePreview);
 
-      const plain = read("https://example.com/bl975-3");
+      const plain = read("https://example.com/bl975-3", "普通 的\n预览");
       assert.equal(plain.title, "普通标题");
       assert.equal(plain.summary, "普通 的 预览");
       assert.equal(plain.body, null);

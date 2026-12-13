@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryChangeResult, type MemoryItem, type MemoryPageResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -66,22 +66,45 @@ test("page Action denies a non-person before the Service, drops an injected owne
   assert.equal(owned.status, 200); assert.deepEqual(await owned.json(), body);
 });
 
-// MEM-22/23/28: complete public output validation, including a duplicate with a different formal kind.
-test("HTTP duplicate saves return the six-kind formal item and all superseded Action versions refuse", { timeout: 30_000 }, async t => {
+// MEM-22/23/28: management supports all six formal kinds. New saves only match entries of the requested kind.
+test("HTTP saves keep reclassified memories separate and deduplicate identical text within a kind", { timeout: 30_000 }, async t => {
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  const expected: MemoryItem[] = [];
+  const identity = ({ memory_id, kind, text, version }: MemoryItem) => ({ memory_id, kind, text, version });
   for (const kind of ["habit", "project-decision"] as const) {
     const text = `Classified formal text ${kind}`;
-    const saved = await client.invoke(memoryActions.write, { scope: "personal", text, kind: "convention" }) as MemoryWriteResult;
-    const change = await env.request("/api/memory/change", { method: "POST", body: { memory_id: saved.memory!.memory_id,
-      action: "reclassify", expected_version: saved.memory!.version, kind, classification: { scenes: ["common"], lifecycle: "long-term" }, operation_id: crypto.randomUUID() } });
-    const corrected = await change.json() as { memory: { version: number }; error?: string };
+    const { memory: saved } = await client.invoke(memoryActions.write, { scope: "personal", text, kind: "convention" });
+    assert.ok(saved);
+    const change = await env.request("/api/memory/change", { method: "POST", body: { memory_id: saved.memory_id,
+      action: "reclassify", expected_version: saved.version, kind, classification: { scenes: ["common"], lifecycle: "long-term" }, operation_id: crypto.randomUUID() } });
+    const corrected = await change.json() as MemoryChangeResult;
     assert.equal(change.status, 200, JSON.stringify(corrected));
-    const duplicate = await env.request("/api/memory/items", { method: "POST", body: { scope: "personal", text, kind: "convention", operation_id: crypto.randomUUID() } });
-    const result = await duplicate.json() as MemoryWriteResult;
-    assert.equal(duplicate.status, 200, JSON.stringify(result)); assert.equal(result.outcome, "duplicate");
-    assert.equal(result.memory!.memory_id, saved.memory!.memory_id); assert.equal(result.memory!.kind, kind); assert.equal(result.memory!.version, corrected.memory.version);
+    assert.ok(corrected.memory);
+    assert.deepEqual(identity(corrected.memory), { memory_id: saved.memory_id, kind, text, version: saved.version + 1 });
+
+    const saveConvention = async () => {
+      const response = await env.request("/api/memory/items", { method: "POST", body: { scope: "personal", text, kind: "convention", operation_id: crypto.randomUUID() } });
+      const result = await response.json() as MemoryWriteResult;
+      assert.equal(response.status, 200, JSON.stringify(result));
+      return result;
+    };
+    const written = await saveConvention();
+    assert.equal(written.outcome, "written");
+    assert.ok(written.memory);
+    assert.notEqual(written.memory.memory_id, saved.memory_id);
+    assert.equal(written.memory.kind, "convention");
+    assert.equal(written.memory.text, text);
+    const duplicate = await saveConvention();
+    assert.equal(duplicate.outcome, "duplicate");
+    assert.ok(duplicate.memory);
+    assert.deepEqual(identity(duplicate.memory), identity(written.memory));
+    expected.push(corrected.memory, written.memory);
   }
-  assert.equal((await (await env.request("/api/memory/overview?scope=personal")).json() as MemoryPageResponse).items.length, 2);
+  const overview = await env.request("/api/memory/overview?scope=personal");
+  assert.equal(overview.status, 200);
+  const { items } = await overview.json() as MemoryPageResponse;
+  assert.equal(items.length, 4);
+  assert.deepEqual(new Set(items.map(identity)), new Set(expected.map(identity)));
 });
 
 test("B4 selected batch and discovery use the actual protected HTTP Actions and drop foreign owner input", { timeout: 30_000 }, async t => {

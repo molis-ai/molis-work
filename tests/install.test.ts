@@ -14,13 +14,10 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { installMolisWorkHome, prepareDesktopHome, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-app-local-host";
-import { shippedPack } from "./fixtures/shipped-language-file.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const execFileAsync = promisify(execFile);
-const installWords = shippedPack("apps/workbench/resources/locales/zh.json").messages;
-const memoryNotice = installWords["workbench.cli.install-next-memory"];
-const installNotice = installWords["workbench.cli.install-next"];
-assert.ok(typeof memoryNotice === "string" && typeof installNotice === "string");
+const zh = pageText("zh");
 
 async function fixtureSource(root: string, version: string): Promise<string> {
   const source = join(root, `source-${version}`);
@@ -549,7 +546,7 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
       assert.equal(installed.written_paths.includes(memoryPath), !interrupted);
       if (beforeRetry) assert.deepEqual(await readFile(memoryPath), beforeRetry, "retry leaves initialized prefs untouched");
-      assert.equal(installed.next_steps.message.split("\n").includes(memoryNotice), !interrupted);
+      assert.equal(installed.next_steps.message.split("\n").includes(zh("workbench.cli.install-next-memory")), !interrupted);
       const ledger = openMemoryLedger({ homeDirectory: home });
       try {
         assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")?.auto, false);
@@ -1285,11 +1282,12 @@ test("public install command is human-readable by default and JSON when requeste
     const output = await execFileAsync(
       process.execPath,
       [join(process.cwd(), "dist", "cli", "main.js"), "install", "--home", home, "--source", source],
-      { cwd: directory },
+      { cwd: directory, env: { ...process.env, MOLIS_WORK_LOCALE: "zh" } },
     );
-    assert.match(output.stdout, /Molis Work 安装完成/);
-    assert.ok(output.stdout.split("\n").includes(memoryNotice));
-    assert.ok(output.stdout.split("\n").includes(installNotice));
+    const lines = output.stdout.split("\n");
+    assert.equal(lines[0], zh("workbench.cli.install-summary", { status: zh("workbench.cli.install-installed"), version: "1.0.0" }));
+    assert.ok(lines.includes(zh("workbench.cli.install-next-memory")));
+    assert.ok(lines.includes(zh("workbench.cli.install-next")));
     assert.doesNotMatch(output.stdout, /^\s*\{/);
 
     const jsonOutput = await execFileAsync(

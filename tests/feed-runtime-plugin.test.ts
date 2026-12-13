@@ -710,14 +710,13 @@ test("RAC-518 a research library is read through the platform: one item per publ
 // package's text after a real Runtime sync, the next rule preview sees it too, and a caller revoked is still refused.
 test("FI-C-04 an item synced from a research library is read by every read action, with its library's text and its reference left as synced", async t => {
   const files = new Map<string, string>();
-  publishLibrary(files);
+  const published = publishLibrary(files);
   const f = await platform(t, { git: libraryGit(files) });
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } }) as { source: { source_id: string } };
   await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId });
   const { item_id: itemId } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(sourceId) as { item_id: string };
   const text = "One verifiable finding", read = (permissions: readonly string[] = BODIES) => caller(permissions).context;
-  type Material = { content_ref?: string | null; content_available?: boolean; preview?: string | null };
-  const { item } = await f.client.invoke(read(), feedQueryActions.item, { item_id: itemId }) as { item: { body: string | null; materials: Material[] } };
+  const { item } = await f.client.invoke(read(), feedQueryActions.item, { item_id: itemId });
   assert.ok(item.body?.includes(text), `the item carries the package's text: ${item.body}`);
   assert.deepEqual(item.materials.map(material => [material.content_ref === null, material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
     "the material is the library's, as the sync recorded it");

@@ -54,7 +54,7 @@ test("SKL-41-2 a Skill's translations are declared (`locales`) and packed beside
     { code: "plugin.declaration_invalid" }, "an undeclared translation is a file the declaration does not have");
 });
 
-test("SKL-41-2 a new Home lists system Skills as auto, reads the same complete body in every language and keeps the person's choice to turn a Skill off or on", sandboxTimeout, async () => {
+test("SKL-41-2 a new Home lists system Skills as `auto` without installation, localizes their names, serves one English body and keeps changes to their state", sandboxTimeout, async () => {
   const base = await mkdtemp(join(tmpdir(), "molis-work-system-skills-")), home = join(base, "home");
   await mkdir(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -72,8 +72,10 @@ test("SKL-41-2 a new Home lists system Skills as auto, reads the same complete b
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);
     const text = (result: SkillBodyReadResult) => result.ok ? result.body : assert.fail(`refused: ${result.reason}`);
-    const original = readFileSync(join(PACK, "skills", pick(zh).ref.skill_id, "SKILL.md"), "utf8");
-    for (const locale of ["zh", "en", "ja"]) assert.equal(text(await body(locale)), original, locale);
+    const original = readFileSync(join(PACK, "skills", "work-analyze-decide", "SKILL.md"), "utf8");
+    for (const locale of ["zh", "en", "ja"]) {
+      assert.equal(text(await body(locale)), original, `${locale}: the complete method includes its frontmatter and instructions`);
+    }
 
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);

@@ -415,9 +415,9 @@ test("repository tools decode a non-ASCII checkout and health checks the target'
     writeFileSync(path.join(repo, file), text);
   };
   execFileSync("git", ["init", "-q"], { cwd: repo });
-  // Health builds the translation checker and its dependencies from source before reading the tracked files.
-  for (const dir of ["scripts", "tooling/translation-check/src", "packages/contracts/src", "packages/plugin-sdk/src"]) {
-    cpSync(path.join(root, dir), path.join(repo, dir), { recursive: true });
+  // The health command bundles the translation checker from source before reading the target's tracked files.
+  for (const directory of ["scripts", "tooling/translation-check/src", "packages/plugin-sdk/src", "packages/contracts/src"]) {
+    cpSync(path.join(root, directory), path.join(repo, directory), { recursive: true });
   }
   symlinkSync(path.join(root, "node_modules"), path.join(repo, "node_modules"));
   put("scripts/workspace-packages.mjs", "export const WORKSPACE_PACKAGES = [], nativePluginEntries = () => [];\n");

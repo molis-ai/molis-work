@@ -11,7 +11,7 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOST_WORKSPACE_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -34,6 +34,8 @@ async function open(t: TestContext, fixture: Fixture, options: HostOptions = {})
 type Home = Awaited<ReturnType<typeof open>>;
 const pagesPath = (projectId: string) => `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`;
 const get = (f: Home, path: string) => fetch(f.origin + path, { headers: { origin: f.origin, "x-molis-work-control-token": f.token } });
+// A body one byte over what Pages declares its create route takes (whole documents fit since #3142, decision 91).
+const createLimit = pagesManifest.routes!.find(route => route.route_id === "pages.create")!.max_body_bytes!;
 const post = (f: Home, path: string, raw: string) => fetch(f.origin + path, { method: "POST", body: raw,
   headers: { origin: f.origin, "content-type": "application/json", "x-molis-work-control-token": f.token, "x-molis-work-idempotency-key": randomUUID() } });
 
@@ -78,7 +80,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     const { opened, openingIds, logs } = observe(t), f = await open(t, fixture), outputs: string[] = [];
     // A different project for each refusal keeps both requests cold; no warm-up can hide a missing opening dependency.
     for (const [raw, status, code, details] of [
-      [" ".repeat(15_000_001), 413, "actions.input_too_large", { max_bytes: 15_000_000 }],
+      [" ".repeat(createLimit + 1), 413, "actions.input_too_large", { max_bytes: createLimit }],
       ["{not json", 400, "actions.input_invalid", undefined],
     ] as const) {
       const project = await f.project(`cold ${status}`, [builtinPluginUuid("pages")]), before = openingIds.length;
@@ -166,11 +168,11 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
         if (projectId === project.project_id) throw new ActionError(code, "directory unavailable");
         return original.call(this, projectId);
       });
-      const response = await post(f, base, " ".repeat(15_000_001));
+      const response = await post(f, base, " ".repeat(createLimit + 1));
       const id = response.headers.get("x-molis-work-call-id");
       assert.ok(id, "an opening failure actually wrote a diagnostic in this request");
       const refused = await response.json() as { code: string; details: unknown; call_id: string };
-      assert.deepEqual([response.status, refused.code, refused.details, refused.call_id], [413, "actions.input_too_large", { max_bytes: 15_000_000 }, id]);
+      assert.deepEqual([response.status, refused.code, refused.details, refused.call_id], [413, "actions.input_too_large", { max_bytes: createLimit }, id]);
       assert.equal(pagesCount(f, project.project_id), 0);
       const rows = f.host.callLog!.find(id);
       assert.equal(rows.length, 1);

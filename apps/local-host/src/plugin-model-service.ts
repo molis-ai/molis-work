@@ -1,3 +1,4 @@
+import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -27,7 +28,7 @@ import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
 export function pluginModelFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   assertActive: () => void): PluginModelClient | undefined {
   if (!home) return undefined;
-  const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
+  const gate = { keepRetry: outlivesCall, install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
   return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => pluginPrompts(definition)), gate));
 }
 
@@ -144,7 +145,19 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
           : result.kept === "cancelled"
             ? { stop_reason: "cancelled" as const }
             : { stop_reason: "end_turn" as const };
-        return { text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured), execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
+        const { validateResult } = result;
+        const recipient = team?.authority;
+        return {
+          text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured),
+          execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel,
+            reportedModels: result.reportedModels, usage: result.usage }),
+          validateResult: () => { recipient?.assertCurrent(); validateResult(); },
+          ...(recipient ? { recheckRecipient: async (signal: AbortSignal) => {
+            recipient.assertCurrent();
+            await readTeamAiAccess(recipient, signal);
+          } } : {}),
+          ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}),
+        };
       }));
     },
   };

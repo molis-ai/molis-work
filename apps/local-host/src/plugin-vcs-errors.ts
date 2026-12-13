@@ -52,5 +52,3 @@ export const vcsErrors = defineErrorCodes("vcs", {
   /** A `source_run` that has not settled: the run, a later run of the session or a child still runs or awaits reconciling. */
   source_unsettled: "conflict",
 });
-
-export type VcsErrorCode = `vcs.${keyof typeof vcsErrors & string}`;

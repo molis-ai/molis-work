@@ -1,3 +1,4 @@
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { agentErrors } from "../errors.js";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -267,8 +268,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         const expected = request.resume_answer, current = await this.readSession(request.session);
         if (!expected.run_id || !expected.pending_id || !expected.queued_input_id || current.latest_run?.ref.run_id !== expected.run_id
           || !isTerminalAgentPhase(current.latest_run.phase)
-          || !current.queued_inputs?.some(input => input.input_id === expected.queued_input_id && input.key === `answer.${expected.pending_id}`
-            && input.left_by?.run_id === expected.run_id && !input.left_by.applied)) throw agentErrors.input_not_queued("原问题的已接受答案已不在这次执行的队列中");
+          || queuedAnswerFor(current.queued_inputs, expected.run_id, expected.pending_id)?.input_id !== expected.queued_input_id) throw agentErrors.input_not_queued("原问题的已接受答案已不在这次执行的队列中");
         request = { ...request, queued: [expected.queued_input_id] };
       }
       try { return await startPrologueRun({ runtime: this.#runtime, ports: this.#ports, descriptor: this.descriptor, store: this.#store, read: run => this.read(run) }, request, session, execution); }

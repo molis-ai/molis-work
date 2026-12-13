@@ -2,7 +2,7 @@ import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF } from "../coordination-prompts.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { ROLE_POINTER, TASK_POINTER } from "../run-prompts.js";
+import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -273,7 +273,6 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional],
     input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)), ...tail], deferPrompts, deps.options.budgets);
   if (delivery.materials.length) input.selectPrompt?.(ROLE_POINTER);
-  if (input.provenance.paged_task) input.selectPrompt?.(TASK_POINTER);
   const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business
     ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
@@ -983,10 +982,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     const readObservationText = surface.readObservationText;
-    const pastTasks = new Map<string, string>();
-    const readOpening = input.history === "digest" ? undefined : sessionOpeningReader(index, deps.index, (id, title, task) => {
-      if (originals.has(id)) return false;
-      pastTasks.set(id, title + "\n\n" + task);
+    const pastTasks = new Map<string, { text: string; header: number; spans: PrologueStartInput["provenance"]["task_spans"] }>();
+    const readOpening = input.history === "digest" ? undefined : sessionOpeningReader(index, deps.index, attempt => {
+      const page = attempt.paged_task;
+      if (!page) { input.materialDispatch?.replay(attempt.task_spans); return true; }
+      const material = attempt.frozen.text_materials.find(item => item.material_id === page.id);
+      if (!material?.title || material.delivery !== "on-demand" || !page.opening || originals.has(page.id)) return false;
+      input.materialDispatch?.replay(page.use);
+      pastTasks.set(page.id, { text: material.title + "\n\n" + attempt.task, header: material.title.length + 2, spans: attempt.task_spans });
       return true;
     });
     const hasPagedHistory = readOpening && index.attempts.some(item => item.run_id && !item.refused && item.paged_task);
@@ -994,8 +997,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
-      const original = originals.get(id);
-      let text = original?.text ?? pastTasks.get(id);
+      const original = originals.get(id), past = pastTasks.get(id);
+      let text = original?.text ?? past?.text;
       if (text === undefined && !mode.none && runId) {
         // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
         const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
@@ -1005,7 +1008,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       fence();
       if (text !== undefined) {
         const page = readTextRange(text, offset, length);
-        if (original) input.selectMaterial?.(id === input.provenance.paged_task?.id ? null : id, offset - original.header, offset - original.header + page.text.length);
+        const start = offset - (original?.header ?? past?.header ?? 0), end = start + page.text.length;
+        if (original) input.materialDispatch?.select(id === input.provenance.paged_task?.id ? null : id, start, end);
+        if (past) input.materialDispatch?.replay(past.spans, start, end);
         return page;
       }
       const page = await gateway.results.read(id, offset, length);

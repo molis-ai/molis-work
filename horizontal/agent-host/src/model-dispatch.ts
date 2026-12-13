@@ -12,7 +12,11 @@ export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRo
 
 /** Offsets address the frozen text itself (not its display title or the reader's header). */
 export type SelectMaterial = (id: string | null, start?: number, end?: number) => void;
-interface MaterialDispatch {
+export type MaterialSpan = { readonly start: number; readonly end: number; readonly use: PromptUse };
+export interface MaterialDispatch {
+  /** Only the Host can attach frozen uses. No words or references to the caller's live authority are retained. */
+  readonly taskSpans?: readonly MaterialSpan[];
+  replay(source: readonly MaterialSpan[] | PromptUse | undefined, start?: number, end?: number): void;
   /** Adapters that submit their inputs as given use the Host's inline selection. */
   inline(): void;
   /** An adapter that plans its own delivery selects only the blocks and ranges it actually delivers. */
@@ -22,7 +26,7 @@ interface MaterialDispatch {
 type Fence = () => void;
 type Sent = (sidePrompt?: string) => void;
 type Check = () => void | Fence | Promise<void | Fence>;
-export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string) => void;
+export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string) => PromptUse | undefined;
 
 /** Resolve fixed clauses at composition and account only for the calls that cross the dispatch fence.
  * Each logical send owns a set, including clauses selected after a tool result. A retry reuses the set. */
@@ -49,6 +53,7 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
       throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");
     }
     add(use, side);
+    return use;
   }
   function sent(side?: string) {
     const call = calls.get(side);
@@ -60,17 +65,19 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
       call.used.set(key, null);
     }
   }
-  const materials = new Map<string | null, Array<{ start: number; end: number; use: PromptUse }>>();
+  const materials = new Map<string | null, MaterialSpan[]>();
   function tagMaterial(id: string | null, start: number, end: number, use: PromptUse) {
     const spans = materials.get(id) ?? [];
     spans.push({ start, end, use });
     materials.set(id, spans);
   }
-  const selectMaterial: SelectMaterial = (id, start = 0, end = Infinity) => {
-    if (end <= start) return;
-    for (const span of materials.get(id) ?? []) if (start < span.end && end > span.start) add(span.use);
-  };
-  return { add, select, sent, tagMaterial, selectMaterial };
+  function replay(source: readonly MaterialSpan[] | PromptUse | undefined, start = 0, end = Infinity) {
+    if (!source || end <= start) return;
+    if ("key" in source) { add(source); return; }
+    for (const span of source) if (start < span.end && end > span.start) add(span.use);
+  }
+  const selectMaterial: SelectMaterial = (id, start, end) => replay(materials.get(id), start, end);
+  return { add, select, sent, tagMaterial, selectMaterial, replay, get taskSpans() { return materials.get(null); } };
 }
 
 const parts = Symbol("model dispatch");
@@ -87,9 +94,9 @@ export function modelDispatch(check: Check, sent: Sent, select?: SelectPrompt, m
     const fence = await check();
     if (typeof fence === "function") return () => { requireSynchronous(fence()); submitted(); };
     submitted();
-  }, { [parts]: { check, sent, select, selectMaterial: materials?.select } });
+  }, { [parts]: { check, sent, select, materials } });
 }
 
-export function dispatchParts<T extends Check>(beforeDispatch: (T & { [parts]?: { check: T; sent: Sent; select?: SelectPrompt; selectMaterial?: SelectMaterial } }) | undefined) {
-  return beforeDispatch?.[parts] ?? { check: beforeDispatch, sent: undefined, select: undefined, selectMaterial: undefined };
+export function dispatchParts<T extends Check>(beforeDispatch: (T & { [parts]?: { check: T; sent: Sent; select?: SelectPrompt; materials?: MaterialDispatch } }) | undefined) {
+  return beforeDispatch?.[parts] ?? { check: beforeDispatch, sent: undefined, select: undefined, materials: undefined };
 }

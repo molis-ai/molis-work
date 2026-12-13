@@ -1,3 +1,4 @@
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
@@ -116,9 +117,8 @@ export class AssistantWorkSubtasks {
       if (prepared) return;
       const latest = await this.latest(work); current(); assertSubtaskRun(binding, latest, queue ? "continue" : undefined);
       if (queue) {
-        const queued = (await this.link.read(work.work_id)).queued_inputs?.some(input => input.input_id === queue.queued_input_id
-          && input.key === `answer.${queue.pending_id}` && input.left_by?.run_id === binding.run.run_id && !input.left_by.applied);
-        current(); if (!queued) throw assistantErrors.stale("原问题的已接受答案已不在此执行的队列中");
+        const queued = queuedAnswerFor((await this.link.read(work.work_id)).queued_inputs, binding.run.run_id, queue.pending_id);
+        current(); if (!queued || queued.input_id !== queue.queued_input_id) throw assistantErrors.stale("原问题的已接受答案已不在此执行的队列中");
       }
     };
     try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { dispose(); input.release(); }, accepted: () => { accepted = true; } }; } catch (error) { dispose(); throw error; }

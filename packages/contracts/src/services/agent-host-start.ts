@@ -151,7 +151,7 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
   ? { title: material.title, version_uuid: material.source_version_uuid }
   : { title: material.title, material_id: material.material_id });
 
-/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+/** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
   if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS

@@ -1,5 +1,5 @@
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
@@ -174,4 +174,65 @@ test(`a paged instruction is used only when its own text reaches a model request
   assert.equal(uses(guide)[0]?.call_id, uses(role)[0]?.call_id);
   assert.deepEqual(sent.map(row => row.notice), [0, 0, 1, 1, 1], "a quotation in the task does not stand in for the notice read from the material");
   assert.equal(notice()[0]?.call_id, uses(guide)[0]?.call_id);
+});
+
+test("a paged task keeps exact attribution when the next run first reads its notice after a restart", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-history-dispatch-"));
+  const register = homePrompts(home), plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const prompts = [agentPrompt("reader", "Read the previous request when asked.")];
+  register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Notes", state: "enabled" }, prompts });
+  const uses = (asset: typeof MATERIALS_NOTICE) => register.uses(`${asset.owner_id}/${asset.prompt_id}`);
+  const quote = "語".repeat(21_000);
+  const request = joinMaterialText(quote, MATERIALS_NOTICE.body, "\n", fencedMaterialText({ source: "file", content: "証拠の最後_537" }));
+  const sent: { wire: string; notice: number; pointer: number }[] = [], pages: { id: string; offset: number; length: number }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    sent.push({ wire, notice: uses(MATERIALS_NOTICE).length, pointer: uses(TASK_POINTER).length });
+    const page = pages.shift();
+    return cogniaScriptedResponse(page && { name: "read-round-text", input: page });
+  });
+  const open = async () => {
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const host = new AgentHost({ prompts: register, reviews: queue });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+      app: { appId: "66ec5223-8d24-4508-894d-f1f265bfd2ea", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+      reviewQueue: queue, resolveCredential: () => "fixture-only", modelConfiguration: async () => ({
+        protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 180_000,
+      }) });
+    host.register(adapter);
+    return { host, adapter };
+  };
+  let runtime = await open();
+  t.after(async () => { await runtime.adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const session = await runtime.adapter.createSession({ ...owner, directory, title: "Read from an earlier task" });
+  const start = async ({ text, ...marks }: typeof request) => {
+    const run = await runtime.host.start("prologue", { ...owner, directory, session, role_id: "reader", task: text, ...marks },
+      { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+    const view = await new Promise<AgentRunView>(resolve => {
+      const off = runtime.adapter.observe(run.ref, value => {
+        if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
+      });
+    });
+    assert.equal(view.phase, "completed", view.stop_reason);
+    return view;
+  };
+  const first = await start(request);
+  const material = first.frozen.text_materials.find(item => item.delivery === "on-demand");
+  assert.ok(material?.title);
+  const id = material.material_id, header = material.title.length + 2;
+  await runtime.adapter.close();
+  runtime = await open();
+  const read = { id, offset: header + request.material_notice_offsets![0]!, length: 1500 };
+  pages.push({ id, offset: header + quote.length, length: MATERIALS_NOTICE.body.length }, read, read);
+  const second = await start({ text: "Read the file from my first request." });
+  assert.equal(sent.length, 5);
+  assert.ok(sent[1]!.wire.includes(id) && !sent[1]!.wire.includes("証拠の最後_537"));
+  assert.ok(sent[2]!.wire.includes(MATERIALS_NOTICE.body) && !sent[2]!.wire.includes("証拠の最後_537"));
+  assert.ok(sent[3]!.wire.includes("証拠の最後_537"));
+  assert.deepEqual(sent.map(row => row.notice), [0, 0, 0, 1, 1], "the quote is not a registered notice, and rereading it is not a new call");
+  assert.deepEqual(sent.map(row => row.pointer), [1, 2, 2, 2, 2]);
+  assert.ok(second.frozen.call_id && second.frozen.call_id !== first.frozen.call_id);
+  assert.equal(uses(MATERIALS_NOTICE)[0]?.call_id, second.frozen.call_id);
 });

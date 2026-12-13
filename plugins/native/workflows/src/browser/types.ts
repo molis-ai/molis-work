@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
+import type { WorkflowStationInfo, WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
 
 export type { WorkflowPayload, WorkflowStartItem };
 
@@ -35,15 +35,7 @@ export type Run = Omit<WorkflowInstance, "chain"> & { readonly chain: { readonly
 /** A run in a workflow's list of runs: progress only, without what each action step received and returned. */
 export type RunSummary = Omit<Run, "steps"> & { readonly steps: readonly WorkflowStepSummary[] };
 
-/** A plugin the chain can use, as the Host lists it. */
-export interface StationInfo {
-  readonly plugin: string;
-  readonly label: string;
-  readonly icon: string;
-  readonly supported: boolean;
-  readonly can_start_blank?: boolean;
-  readonly receives?: boolean;
-}
+export type StationInfo = WorkflowStationInfo;
 
 export interface JudgmentChoice {
   readonly ref: ActionRef;

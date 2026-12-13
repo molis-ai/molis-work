@@ -2,7 +2,7 @@ import { BRIEF_PRESET, DEFAULT_BODY_TOKEN, usesBriefPreset, WORKFLOW_PAYLOAD_FIE
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionProvider, ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
 import { compareCodeUnits, localDate } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,6 +29,22 @@ export interface WorkflowLink {
   /** Judgment: the exact published Choice rule that checks this step, and the results that let the content through. */
   readonly judgment?: { readonly capability_id: string; readonly provider_id: string; readonly title?: string };
   readonly pass?: readonly string[];
+}
+
+/** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
+export interface WorkflowStationInfo {
+  readonly plugin: string;
+  /** Only a currently discovered provider can point the shell at its plugin surface. */
+  readonly provider?: Pick<ActionProvider, "kind" | "provider_id" | "plugin_id" | "title_text">;
+  readonly label: string;
+  readonly icon: string;
+  readonly supported: boolean;
+  /** Why an unsupported plugin cannot join yet. */
+  readonly reason?: string;
+  /** Starting a run here can begin from an empty item instead of an existing one. */
+  readonly can_start_blank: boolean;
+  /** False for a station that only starts a run: it stands first and is never handed content. */
+  readonly receives?: boolean;
 }
 
 export interface WorkflowStation {

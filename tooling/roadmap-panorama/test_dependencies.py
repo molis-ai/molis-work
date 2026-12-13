@@ -76,6 +76,20 @@ class RoadmapSync(unittest.TestCase):
         (self.source/'dependencies.md').write_text('新增未经结构化的跨批排期')
         self.assertIn('跨批',self.build()['201.1']['dependencyReview'])
 
+    def test_future_batch_stays_visible_without_blocking_current_final(self):
+        self.batch('90',[('1','汇总本期交付')])
+        self.review['groups']['90']=['1']
+        self.review['exceptions']['90']=fingerprint('batch-90-item-1\n汇总本期交付')
+        (self.gen/'reviewed-inputs.json').write_text(json.dumps(self.review))
+        self.batch('201',[('1','无')])
+        self.batch('202',[('1','201-1'),('2','202-1')])
+        with (self.gen/'data.py').open('a') as config:
+            config.write("\nLATER_BATCHES = {'202'}\n")
+        graph = self.build()
+        self.assertEqual(graph['90']['deps'], [['201.1','h',0]])
+        self.assertEqual(graph['202.1']['deps'], [['201.1','h',0]])
+        self.assertEqual(graph['202.2']['deps'], [['202.1','h',0]])
+
     def test_changed_legacy_exception_and_phase_gates_do_not_restore_stale_edges(self):
         self.batch('201',[('1','无'),('2','无')])
         for gate in ('57','90'):

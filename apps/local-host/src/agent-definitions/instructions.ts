@@ -1,4 +1,4 @@
-import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
@@ -25,14 +25,13 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  * Reading the text for comparison or a cache lookup never records a use.
  */
 export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
-  const { owner_id, prompt_id, data, before, params, internal, accompanying, declared, locale = modelRoundLocale(homeDirectory), caller = prompt_id } = request;
-  return homePrompts(homeDirectory).prepare({ owner_id, prompt_id, data, caller, language: replyLanguage(locale).name,
-    ...(internal ? { internal } : {}), ...(accompanying ? { accompanying } : {}), ...(before ? { before } : {}), ...(params ? { params } : {}), ...(declared ? { declared } : {}) });
+  const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, ...call } = request;
+  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name });
 }
 
 /** The Host hands the notice and original data to the model in the user channel. The record identifies the notice, never the data. */
 export function materialPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale): PreparedPrompt {
-  return preparePrompt(homeDirectory, { ...prompt, data, caller, accompanying: [MATERIALS_NOTICE], ...(locale ? { locale } : {}) });
+  return preparePrompt(homeDirectory, { ...prompt, data, caller, material_notice_offsets: [0], ...(locale ? { locale } : {}) });
 }
 
 /** Resolve platform text without a materials envelope, for example when choosing the rules of a judgment. */

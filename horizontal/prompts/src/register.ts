@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
@@ -46,7 +46,7 @@ export interface PromptInForce {
   readonly use: PromptUse;
 }
 
-export interface PromptRequest {
+export interface PromptRequest extends MaterialNotices {
   readonly owner_id: string;
   readonly prompt_id: string;
   readonly data: string;
@@ -56,8 +56,6 @@ export interface PromptRequest {
   readonly language: string;
   /** Internal clauses selected by Host code, never by a plugin's input. */
   readonly internal?: readonly OwnedPrompt[];
-  /** Fixed clauses already present in a material, schema or tool. Do not copy them into the system message. */
-  readonly accompanying?: readonly OwnedPrompt[];
   /** More of the same owner's instruction prompts, sent first, in order. */
   readonly before?: readonly string[];
   /** Values the program computes for the bodies' `{{name}}` places. */
@@ -69,10 +67,18 @@ export interface PromptRequest {
   readonly declared?: readonly PromptDefinition[];
 }
 
+/** A reader reports only the final, nonempty range returned to the model. Delivery still waits for dispatch. */
+export interface PromptPageSelection {
+  instruction(key: string): void;
+  material(id: string, start: number, end: number): void;
+}
+
 /** A resolved call, and the record of it: written once, when the caller says the call was dispatched. */
 export interface PreparedPrompt extends ResolvedPrompt {
   /** Separate editable instruction pages from short immutable directives and the language tail. */
   instructionParts(): readonly { body: string; on_demand_id?: string }[];
+  /** Hold the originals behind references until the next send actually includes one of their pages. */
+  deferPages(instructions: Iterable<string>, taskId?: string): PromptPageSelection;
   /** Record a fixed clause used by an adapter without appending a second copy to system. */
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
@@ -247,7 +253,28 @@ export class PromptRegister {
       }
       return { key: use.key, body: text };
     };
-    for (const prompt of request.accompanying ?? []) selectInternal(prompt);
+    const offsets = request.material_notice_offsets ?? [];
+    if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.");
+    const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
+    const deferred = new Map<string, PromptUse>();
+    const defer = (key: string) => {
+      const use = uses.get(key);
+      if (use) { deferred.set(key, use); uses.delete(key); }
+    };
+    const include = (key: string) => {
+      const use = deferred.get(key);
+      if (use) { uses.set(key, use); deferred.delete(key); }
+    };
+    const deferPages = (instructions: Iterable<string>, taskId?: string): PromptPageSelection => {
+      for (const key of instructions) defer(key);
+      if (taskId && notice) defer(notice.key);
+      return {
+        instruction: include,
+        material(id, start, end) {
+          if (id === taskId && notice && end > start && offsets.some(at => start < at + notice.body.length && end > at)) include(notice.key);
+        },
+      };
+    };
     const instructions = parts.map(({ prompt, text }) => ({
       body: request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
@@ -268,7 +295,7 @@ export class PromptRegister {
     };
     // Overflow can introduce a reader after the first send. Bill only the new clause under this same logical call.
     let firstDispatch: string | undefined;
-    return { system: systemText(), withInternal, selectInternal, instructionParts, user: request.data, use: own.text.use, recordUse: (call_id?: string) => {
+    return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, recordUse: (call_id?: string) => {
       firstDispatch ??= call_id ?? randomUUID();
       for (const use of uses.values()) this.recordUse(use, request.caller, firstDispatch);
       uses.clear();

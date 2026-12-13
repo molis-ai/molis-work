@@ -116,7 +116,7 @@ export function createPrologueInference(runtime: Runtime,
           wait.signal.throwIfAborted();
         };
         if (input.instruction_pages) {
-          readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets));
+          readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets, input.pageSelection?.instruction));
         }
         const readPage = input.readText;
         if (readPage) {
@@ -128,7 +128,7 @@ export function createPrologueInference(runtime: Runtime,
             return page;
           }));
         }
-        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, input.window_tokens));
+        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material));
         const toolNames = readers.map(tool => tool.registration.name);
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });

@@ -1,3 +1,4 @@
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ROUND_TEXT_READER, TEXT_READ_UNITS, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -8,13 +9,17 @@ import { windowOutputCeiling } from "./prologue-frozen.js";
 export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS) {
   const counter = createConservativeCounter();
   const inputTokens = Math.max(1, windowTokens - windowOutputCeiling(windowTokens));
-  return (requested: number, encode: (characters: number) => string) => {
+  return (body: string, offset: number, requested: number, encode: (text: string, next: number | null) => string) => {
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > body.length) throw new Error("Invalid page offset.");
+    if (offset > 0 && body.codePointAt(offset - 1)! > 0xFFFF) throw new Error("The offset splits a character.");
     if (!Number.isSafeInteger(requested) || requested < 1 || requested > budgets.untrustedChars) throw new Error("Invalid page size.");
     let characters = Math.min(requested, budgets.observationBytes);
     for (;;) {
-      const page = encode(characters);
+      const text = cutCharacters(body.slice(offset, offset + 2 * characters), characters);
+      const end = offset + text.length;
+      const page = encode(text, end < body.length ? end : null);
       const fit = Math.min(budgets.untrustedChars / page.length, budgets.observationBytes / Buffer.byteLength(page), inputTokens / counter.count(page).tokens);
-      if (fit >= 1) return page;
+      if (fit >= 1) return { page, end };
       if (characters === 1) throw new Error("The configured model or observation budget cannot hold a single character with its cursor.");
       characters = Math.max(1, Math.min(characters - 1, Math.floor(characters * fit)));
     }

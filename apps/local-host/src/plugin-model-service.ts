@@ -150,9 +150,9 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
 }
 
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
-function resolved(home: string, owner: string, prompt: PromptCall, { system, accompanying }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
+function resolved(home: string, owner: string, prompt: PromptCall, { system, material_notice_offsets }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
   try {
-    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, accompanying, ...(system ? { before: system } : {}) });
+    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, material_notice_offsets, ...(system ? { before: system } : {}) });
   } catch (error) {
     if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
     throw error;

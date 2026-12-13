@@ -36,7 +36,8 @@ const recordings = serviceAction("zoom.recording.list", {
   return { items: data.recording_files.map(({ id, file_type, status }) => ({ id, file_type, status })) };
 });
 
-const send = { method: "POST", path } as const;
+const send = { method: "POST", path,
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
 const receipt = objectSchema({ id, join_url: str });
 const create = serviceAction("zoom.meeting.create", {
   title: "Schedule a Zoom meeting", description: "Schedule a Zoom meeting with a UTC start time and duration in minutes.",

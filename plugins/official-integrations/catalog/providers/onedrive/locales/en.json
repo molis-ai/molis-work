@@ -6,6 +6,10 @@
     "onedrive.file.search": "Search OneDrive files",
     "onedrive.file.search.description": "Search files in the selected account's OneDrive.",
     "onedrive.cli.powershell": "Install PowerShell and Microsoft.Graph.Authentication first. The connection uses your current local CLI sign-in.",
+    "onedrive.file.rename": "Rename a OneDrive file",
+    "onedrive.file.rename.description": "Change the file name in its current OneDrive folder.",
+    "onedrive.file.upload": "Upload a file to OneDrive",
+    "onedrive.file.upload.description": "Save the selected file as Upload.bin in the drive root. Graph assigns a new name on conflict.",
     "onedrive.connection.auth-help": "Use a Microsoft Graph token with Files.Read.",
     "onedrive.connection.inbound": "Project sources can read OneDrive files",
     "onedrive.connection.summary": "Personal and shared files.",
@@ -19,7 +23,7 @@
     "onedrive.oauth.tenant": "Tenant ID (leave blank for personal accounts or multitenant apps)",
     "onedrive.setup.get-a-token-in-graph-explorer": "Get a token in Graph Explorer",
     "onedrive.setup.register-azure-app": "Register Azure app",
-    "onedrive.permission.network.reason": "Read your OneDrive account info and latest updates",
+    "onedrive.permission.network.reason": "Read OneDrive files and, with permission, upload and rename files",
     "onedrive.permission.secret.reason": "Use your securely stored OneDrive connection credentials"
   }
 }

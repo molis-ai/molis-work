@@ -1,8 +1,11 @@
+import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { messageText } from "./message-text.js";
 
-const account = { service_id: "gmail", methods: ["oauth"], scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } as const;
+const account = { service_id: "gmail", methods: ["oauth"] } as const;
+const read = { ...account, scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } as const;
 const str = { type: "string", minLength: 1 } as const;
 const text = { type: "string" } as const;
 const cursor = { type: ["string", "null"] } as const;
@@ -10,7 +13,7 @@ const ref = objectSchema({ id: str, threadId: str });
 const search = serviceAction("gmail.message.search", {
   title: "Search Gmail", description: "Find message and thread IDs using a Gmail search query.",
   title_text: { key: "gmail.message.search" }, description_text: { key: "gmail.message.search.description" },
-  account, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
+  account: read, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(ref), next_cursor: cursor }),
 }, async ({ query }, { request, cursor }) => {
   const params = new URLSearchParams({ q: query });
@@ -27,7 +30,7 @@ const payload = objectSchema({ headers: arraySchema(objectSchema({ name: str, va
 const thread = serviceAction("gmail.thread.read", {
   title: "Read a Gmail thread", description: "Read the messages in a Gmail thread without attachments.",
   title_text: { key: "gmail.thread.read" }, description_text: { key: "gmail.thread.read.description" },
-  account, effect: "read", input: objectSchema({ threadId: str }),
+  account: read, effect: "read", input: objectSchema({ threadId: str }),
   output: objectSchema({ messages: arraySchema(objectSchema({ id: str, from: text, subject: text, date: text, body: text })) }),
 }, async ({ threadId }, { request, refuse }) => {
   if (!/^[a-zA-Z0-9_-]+$/u.test(threadId)) return refuse("invalid");
@@ -39,4 +42,19 @@ const thread = serviceAction("gmail.thread.read", {
   }) };
 });
 
-export default { actions: [search, thread] } satisfies ServiceActions;
+const scopes = ["https://www.googleapis.com/auth/gmail.compose"];
+const send = { method: "POST", path: "/upload/gmail/v1/users/me/drafts", query: { uploadType: "media" },
+  upload: { field: "file", content_type: "message/rfc822" },
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 429: "rate_limited" } } as const;
+const receipt = objectSchema({ id: str });
+const draft = serviceAction("gmail.draft.create", {
+  title: "Save a Gmail draft", description: "Save the selected .eml message to Gmail Drafts without sending it.",
+  title_text: { key: "gmail.draft.create" }, description_text: { key: "gmail.draft.create.description" },
+  account: { ...account, scopes, send }, effect: "external_send",
+  input: objectSchema({ file: { oneOf: [MATERIAL_REF_SCHEMA, { ...ARTIFACT_REFERENCE_SCHEMA, additionalProperties: false }] } }), output: receipt,
+}, async (_, { request }) => {
+  const { data } = await request(send.path, { method: send.method, response: receipt });
+  return { id: data.id };
+});
+
+export default { actions: [search, thread, draft], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

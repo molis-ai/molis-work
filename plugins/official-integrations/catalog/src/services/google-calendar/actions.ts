@@ -41,17 +41,32 @@ const get = serviceAction("google-calendar.event.read", {
   return details(data);
 });
 
-const send = { method: "POST", path } as const;
+const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
+const send = { method: "POST", path, definite_failures } as const;
 const time = { ...objectSchema({ dateTime: timestamp }), additionalProperties: false };
+const fieldsToWrite = { summary: str, start: time, end: time, location: str, description: str };
 const receipt = objectSchema({ id: str, htmlLink: str });
 const create = serviceAction("google-calendar.event.create", {
   title: "Create a Google Calendar event", description: "Add an event to the primary Google calendar. Include a UTC offset in each time.",
   title_text: { key: "google-calendar.event.create" }, description_text: { key: "google-calendar.event.create.description" },
   account: { ...account, scopes, send }, effect: "external_send",
-  input: objectSchema({ summary: str, start: time, end: time, location: str, description: str }, ["summary", "start", "end"]), output: receipt,
+  input: objectSchema(fieldsToWrite, ["summary", "start", "end"]), output: receipt,
 }, async (input, { request }) => {
   const { data } = await request(path, { method: send.method, headers: { "content-type": "application/json" }, body: JSON.stringify(input), response: receipt });
   return { id: data.id, htmlLink: data.htmlLink };
 });
 
-export default { actions: [list, get, create], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;
+const patch = { method: "PATCH", path: path + "/{eventId}", definite_failures } as const;
+const update = serviceAction("google-calendar.event.update", {
+  title: "Update a Google Calendar event", description: "Change the specified fields of an event in the primary Google calendar.",
+  title_text: { key: "google-calendar.event.update" }, description_text: { key: "google-calendar.event.update.description" },
+  account: { ...account, scopes, send: patch }, effect: "external_send",
+  input: objectSchema({ eventId: { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" }, ...fieldsToWrite }, ["eventId"]), output: receipt,
+}, async ({ eventId: _, ...changes }, { request, refuse }) => {
+  if (!Object.keys(changes).length) return refuse("invalid");
+  const { data } = await request(patch.path, { method: patch.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(changes), response: receipt });
+  return { id: data.id, htmlLink: data.htmlLink };
+});
+
+export default { actions: [list, get, create, update], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

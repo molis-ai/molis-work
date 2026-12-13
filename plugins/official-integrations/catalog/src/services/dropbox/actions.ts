@@ -3,7 +3,8 @@ import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
 const scopes = ["files.content.write"];
-const send = { method: "POST", path: "/2/files/move_v2" } as const;
+const send = { method: "POST", path: "/2/files/move_v2",
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 409: "invalid", 429: "rate_limited" } } as const;
 const file = objectSchema({ id: str, name: str, path_display: str });
 const rename = serviceAction("dropbox.file.rename", {
   title: "Rename a Dropbox file", description: "Rename an item in the same Dropbox folder using its full old and new paths.",

@@ -7,6 +7,8 @@
     "box.file.search.description": "Search files visible to the selected Box account.",
     "box.cli.app-client-id": "App Client ID",
     "box.cli.app-client-secret": "App Client Secret",
+    "box.file.rename": "Rename a Box file",
+    "box.file.rename.description": "Change the file name in its current Box folder.",
     "box.connection.auth-help": "Use a Box developer token or OAuth access token.",
     "box.connection.inbound": "Project sources can read Box files",
     "box.connection.summary": "Cloud files.",
@@ -19,7 +21,7 @@
     "box.guide.token-note": "Create an app and a temporary developer token in the Box Developer Console. Developer tokens expire.",
     "box.oauth.note": "Set read permissions in the Box app dashboard.",
     "box.setup.open-box-developer-console": "Open Box Developer Console",
-    "box.permission.network.reason": "Read your Box account info and latest updates",
+    "box.permission.network.reason": "Search Box files and, with permission, rename them",
     "box.permission.secret.reason": "Use your securely stored Box connection credentials"
   }
 }

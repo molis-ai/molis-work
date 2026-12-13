@@ -1,7 +1,12 @@
+import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 
 const str = { type: "string", minLength: 1 } as const;
 const cursor = { type: ["string", "null"] } as const;
+
+export const graphFailures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
+export const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 
 // Graph returns an absolute nextLink. Carry only its paging parameter into the same request.
 export function graphQuery(call: ServiceCall, fields: Record<string, string>) {
@@ -22,9 +27,13 @@ export function graphNext(call: ServiceCall, link?: string) {
   return call.refuse("upstream");
 }
 
-const file = objectSchema({ id: str, name: str, webUrl: str });
+export const file = objectSchema({ id: str, name: str, webUrl: str });
 const item = objectSchema({ ...file.properties, file: objectSchema({}) }, file.required);
 const response = objectSchema({ value: arraySchema(item), "@odata.nextLink": str }, ["value"]);
+export const uploadFile = { oneOf: [MATERIAL_REF_SCHEMA, { ...ARTIFACT_REFERENCE_SCHEMA, additionalProperties: false }] };
+// Graph replaces the existing file by default. Request a new name on every conflict.
+export const upload = { method: "PUT", query: { "@microsoft.graph.conflictBehavior": "rename" },
+  upload: { field: "file", content_type: "application/octet-stream" }, definite_failures: graphFailures } as const;
 export const filePage = objectSchema({ items: arraySchema(file), next_cursor: cursor });
 
 export async function searchDrive(call: ServiceCall, drive: string, query: string) {

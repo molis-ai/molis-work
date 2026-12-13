@@ -9,6 +9,8 @@
     "google-calendar.event.read.description": "Read an event by ID in the primary Google calendar.",
     "google-calendar.event.create": "Create a Google Calendar event",
     "google-calendar.event.create.description": "Add an event to the primary Google calendar. Include a UTC offset in each time.",
+    "google-calendar.event.update": "Update a Google Calendar event",
+    "google-calendar.event.update.description": "Change the specified fields of an event in the primary Google calendar.",
     "google-calendar.connection.auth-help": "Use a Google access token with calendar.readonly. You can use the same OAuth client as Gmail if its scopes include Calendar.",
     "google-calendar.connection.inbound": "Feed retrieves schedules and meetings",
     "google-calendar.connection.summary": "Schedules and meetings.",
@@ -21,7 +23,7 @@
     "google-calendar.setup.create-oauth-client": "Create OAuth client",
     "google-calendar.setup.enable-calendar-api": "Enable Calendar API",
     "google-calendar.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
-    "google-calendar.permission.network.reason": "Read Google Calendar events and, with permission, create events",
+    "google-calendar.permission.network.reason": "Read Google Calendar events and, with permission, create and update events",
     "google-calendar.permission.secret.reason": "Use your securely stored Google Calendar connection credentials"
   }
 }

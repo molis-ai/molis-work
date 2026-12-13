@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { graphNext, graphQuery } from "../microsoft-graph.js";
+import { graphFailures, graphNext, graphQuery, segment } from "../microsoft-graph.js";
 
 const account = { service_id: "outlook", methods: ["oauth", "token"] } as const;
 const mail = { ...account, scopes: ["Mail.Read"] };
@@ -54,7 +54,7 @@ const list = serviceAction("outlook.event.list", {
 });
 
 const receipt = objectSchema({ id: str, webLink: str });
-const draftSend = { method: "POST", path: "/v1.0/me/messages" } as const;
+const draftSend = { method: "POST", path: "/v1.0/me/messages", definite_failures: graphFailures } as const;
 const recipient = { ...objectSchema({ emailAddress: { ...address, additionalProperties: false } }), additionalProperties: false };
 const body = { ...objectSchema({ contentType: { type: "string", const: "Text" }, content: text }), additionalProperties: false };
 const draft = serviceAction("outlook.draft.create", {
@@ -67,7 +67,34 @@ const draft = serviceAction("outlook.draft.create", {
   return { id: data.id, webLink: data.webLink };
 });
 
-const eventSend = { method: "POST", path: "/v1.0/me/events" } as const;
+const sending = { ...account, scopes: ["Mail.Send"], response: "empty" } as const;
+const accepted = objectSchema({ accepted: { type: "boolean", const: true } });
+const sendMail = { method: "POST", path: "/v1.0/me/sendMail", definite_failures: graphFailures } as const;
+const send = serviceAction("outlook.message.send", {
+  title: "Send an Outlook email", description: "Send plain text to the listed recipients. Acceptance does not guarantee delivery.",
+  title_text: { key: "outlook.message.send" }, description_text: { key: "outlook.message.send.description" },
+  account: { ...sending, send: sendMail }, effect: "external_send",
+  input: objectSchema({ message: { ...objectSchema({ subject: text, body, toRecipients: { ...arraySchema(recipient), minItems: 1 } }),
+    additionalProperties: false } }), output: accepted,
+}, async (input, { request }) => {
+  await request(sendMail.path, { method: sendMail.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(input), response: { type: "null" } });
+  return { accepted: true };
+});
+
+const replyMail = { method: "POST", path: "/v1.0/me/messages/{messageId}/reply", definite_failures: graphFailures } as const;
+const reply = serviceAction("outlook.message.reply", {
+  title: "Reply to an Outlook email", description: "Reply to the specified Outlook message using its reply address.",
+  title_text: { key: "outlook.message.reply" }, description_text: { key: "outlook.message.reply.description" },
+  account: { ...sending, send: replyMail }, effect: "external_send",
+  input: objectSchema({ messageId: segment, comment: str }), output: accepted,
+}, async ({ comment }, { request }) => {
+  await request(replyMail.path, { method: replyMail.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ comment }), response: { type: "null" } });
+  return { accepted: true };
+});
+
+const eventSend = { method: "POST", path: "/v1.0/me/events", definite_failures: graphFailures } as const;
 const eventTime = { ...time, additionalProperties: false };
 const create = serviceAction("outlook.event.create", {
   title: "Create an Outlook event", description: "Add an event to the default Outlook calendar with a start and end time and time zone.",
@@ -79,5 +106,6 @@ const create = serviceAction("outlook.event.create", {
   return { id: data.id, webLink: data.webLink };
 });
 
-export default { actions: [search, thread, list, draft, create], additional_scopes: ["Calendars.ReadBasic", "Mail.ReadWrite", "Calendars.ReadWrite"],
+export default { actions: [search, thread, list, draft, send, reply, create],
+  additional_scopes: ["Calendars.ReadBasic", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"],
   scope_upgrade: "incremental" } satisfies ServiceActions;

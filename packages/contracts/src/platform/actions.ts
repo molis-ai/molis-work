@@ -619,6 +619,20 @@ export interface ActionSceneDefinition {
   readonly default_rule?: ActionSceneDefaultRule;
 }
 
+export const ACTION_ERROR_TEXT_KEYS = {
+  invalid: "common.error.invalid",
+  forbidden: "common.error.forbidden",
+  not_found: "common.error.not-found",
+  conflict: "common.error.conflict",
+  too_large: "common.error.too-large",
+  rate_limited: "common.error.rate-limited",
+  cancelled: "common.error.cancelled",
+  internal: "common.error.internal",
+  upstream: "common.error.upstream",
+  unavailable: "common.error.unavailable",
+  timeout: "common.error.timeout",
+} as const satisfies Record<ActionErrorKind, string>;
+
 /**
  * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
  * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
@@ -632,7 +646,23 @@ export interface ActionSceneMismatch {
   readonly code: ActionSceneMismatchCode;
   readonly choice?: string;
 }
-export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+export const SCENE_MISMATCH_KEYS = {
+  judgment_missing: "common.scene-mismatch.judgment_missing",
+  judgment_deleted: "common.scene-mismatch.judgment_deleted",
+  judgment_provider_changed: "common.scene-mismatch.judgment_provider_changed",
+  not_judgment: "common.scene-mismatch.not_judgment",
+  other_scene: "common.scene-mismatch.other_scene",
+  subject_kinds: "common.scene-mismatch.subject_kinds",
+  input_type: "common.scene-mismatch.input_type",
+  result_type: "common.scene-mismatch.result_type",
+  input_schema: "common.scene-mismatch.input_schema",
+  result_schema: "common.scene-mismatch.result_schema",
+  choices_undeclared: "common.scene-mismatch.choices_undeclared",
+  choice_missing: "common.scene-mismatch.choice_missing",
+  choice_unavailable: "common.scene-mismatch.choice_unavailable",
+  choice_subjects: "common.scene-mismatch.choice_subjects",
+} as const satisfies Record<ActionSceneMismatchCode, string>;
+export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => SCENE_MISMATCH_KEYS[mismatch.code];
 
 /**
  * Which rule of its contract an action's input broke, as the person reads it (batch 113 B-14): the action service names the first field

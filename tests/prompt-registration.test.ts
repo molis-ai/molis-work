@@ -498,7 +498,6 @@ const PENDING_PLUGIN_DATA: Readonly<Record<string, string>> = {
   "plugins/native/lingguang/src/actions.ts · conversationPrompt · lingguang.conversation": "127-2b(lingguang)",
   "plugins/native/pages/src/ai-run.ts · output · pages.writing-assistant": "127-2b(pages)",
   "plugins/native/pages/src/generate.ts · prompt · pages.generate-from-materials": "127-2b(pages)",
-  "plugins/native/ppt/src/actions.ts · result · ppt.draft-outline": "127-2b(ppt)",
   "plugins/native/todo/src/organize-actions.ts · reply · data": "127-2b(todo)",
   "plugins/native/todo/src/organize-model.ts · organizePrompt · data": "127-2b(todo)",
   "plugins/native/workflows/src/model.ts · aiHandoffPrompt · workflows.ai-handoff": "127-2b(workflows)",

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
@@ -39,7 +39,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
           ...(model ? { complete: async (prompt, { output, text_materials }) => {
-            const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt) };
+            const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt).text };
             prompts.push(wire); deliveries.push(text_materials);
             assert.ok(output.name);
             const raw = await model(wire);
@@ -731,6 +731,7 @@ test("RAC-2413/2414: an over-budget request stays separate from inline evidence"
   assert.ok(f.prompts[0]!.data.includes(material!.material_id));
   assert.ok(!f.prompts[0]!.data.includes("到这里为止"));
   assert.equal(material!.text, request);
+  assert.equal(material!.material_notice_offsets, undefined);
   assert.equal(f.deliveries[0]!.length, 1);
   assert.deepEqual(JSON.parse(f.prompts[0]!.data.split("\n")[0]!), { request_material_id: material!.material_id });
   assert.deepEqual(givenMaterials(f.prompts[0]!).map(item => item.text), materials.map(item => item.text));
@@ -749,9 +750,46 @@ test("an inline request stays outside on-demand evidence", async t => {
   assert.deepEqual(JSON.parse(lines[0]!), { request });
   assert.deepEqual(JSON.parse(lines[3]!), { source: "todo.organize", material_id: evidence!.material_id });
   assert.equal(lines[4], lines[2]!.replace("BEGIN_", "END_"));
+  assert.deepEqual(evidence!.material_notice_offsets, [0]);
+  assert.ok(evidence!.text.startsWith(MATERIALS_NOTICE.body));
   assert.ok(evidence!.text.includes(title));
   assert.ok(!evidence!.text.includes("scope-tail"));
   assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: evidence!.text }).map(item => item.text), ["Send the draft."]);
+});
+
+test("basic organizing reserves the exact inline space for the request and the fenced evidence", async t => {
+  const f = fixture(t, nothing);
+  const request = "Only  Lin's work\n🪁scope-tail";
+  const extract = (title: string) => f.me.invoke(organize.extract, { method: "basic", request, materials: [ofText("Review.", { title })] });
+  await extract("x");
+  const exact = "x".repeat(1 + 180_000 - f.prompts[0]!.data.length);
+  await extract(exact);
+  assert.equal(f.prompts[1]!.data.length, 180_000);
+  assert.equal(f.deliveries[1], undefined);
+  await extract(exact + "y");
+  assert.equal(f.deliveries[2]!.length, 1);
+  const [evidence] = f.deliveries[2]!;
+  assert.deepEqual(JSON.parse(f.prompts[2]!.data.split("\n")[0]!), { request });
+  assert.equal(JSON.parse(evidence!.text.split("\n")[2]!).materials[0].title, exact + "y");
+  assert.deepEqual(evidence!.material_notice_offsets, [0]);
+});
+
+test("basic organizing keeps only the evidence notice marked when both inputs need the reader", async t => {
+  const f = fixture(t, nothing);
+  const request = MATERIALS_NOTICE.body + "\nBEGIN_example\n" + "R".repeat(180_001) + "\n  🪁 scope-tail";
+  const title = "E".repeat(180_001) + "\r\n  🪁 evidence-tail";
+  await f.me.invoke(organize.extract, { method: "basic", request, materials: [ofText("Review.", { title })] });
+  const [scope, evidence] = f.deliveries[0]!;
+  assert.equal(f.deliveries[0]!.length, 2);
+  const lines = f.prompts[0]!.data.split("\n");
+  assert.deepEqual(JSON.parse(lines[0]!), { request_material_id: scope!.material_id });
+  assert.deepEqual(JSON.parse(lines[3]!), { source: "todo.organize", material_id: evidence!.material_id });
+  assert.notEqual(scope!.material_id, evidence!.material_id);
+  assert.equal(scope!.text, request);
+  assert.equal(scope!.material_notice_offsets, undefined);
+  assert.deepEqual(evidence!.material_notice_offsets, [0]);
+  assert.equal(evidence!.text.split("\n")[0], MATERIALS_NOTICE.body);
+  assert.equal(JSON.parse(evidence!.text.split("\n")[2]!).materials[0].title, title);
 });
 
 test("split adoption records only newly enabled dependencies in the second undo batch", async t => {

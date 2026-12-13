@@ -1,8 +1,8 @@
-import { bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardRunInFlight, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workBriefActions } from "./actions.js";
-import type { BriefPorts } from "./briefs.js";
+import { isDirectBriefHuman, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
 import { briefSubjectKey, type NextMark, type NextMarkState } from "./model.js";
 import { readBriefSubjects } from "./reading.js";
@@ -41,6 +41,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
     : workBriefErrors.option_stale("这条下一步已经处理过", { option_id: optionId, state });
   return [
     bindActionHandler(workBriefActions.runNext, async ({ brief_id, option_id }, caller) => {
+      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以执行简报的下一步");
       const { found, mark } = option(brief_id, option_id);
       if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("这条下一步的动作在保存时就不可用，没有可直接执行的", { option_id });
       if (found.act.kind !== "card") throw workBriefErrors.invalid("这条下一步是交给助理的，没有可直接执行的动作", { option_id });
@@ -55,16 +56,19 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         store.mark(brief_id, { option_id, state: "running", card: start, actor_id: caller.actor_id, at: ports.now() });
       });
       let card: ActionCard;
+      let invoked = false;
       try {
         const views = await directory.discover();
         card = await runActionCard(start, { revision: start.revision, values: {} }, { store: memoryCards(), now: () => new Date(ports.now()),
-          authority: async () => ({ discover: async () => views, invoke: (reference, input) => directory.invoke(reference, input),
+          authority: async () => ({ discover: async () => views, invoke: (reference, input) => { invoked = true; return directory.invoke(reference, input); },
             check: (view, input) => directory.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input) }),
           readSubject: async subject => { const now = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return now?.state === "ok" ? now.context : now?.state === "gone" ? "missing" : null; },
           refuse: (reason, message) => reason === "conflict" ? workBriefErrors.conflict(message) : workBriefErrors.option_stale(message, { option_id, reason }) });
       } catch (error) {
-        // Refused before anything ran: the option is free again. A cancelled or revoked call writes nothing more: its claim stays, and reads as `unknown` once this run has ended.
-        if (!caller.signal?.aborted) await write(caller, store => store.mark(brief_id, { option_id, state: null })).catch(() => undefined);
+        // Refused before anything ran: the option is free again (only while still active). Once the target action was invoked — or if
+        // this call was cancelled or revoked — write nothing more (C-09): the claim stays and reads as `unknown` once this run ends.
+        const aborted = Boolean(caller.signal?.aborted || caller.execution_signal?.aborted);
+        if (!invoked && !aborted) await write(caller, store => store.mark(brief_id, { option_id, state: null })).catch(() => undefined);
         throw error;
       }
       const result: NextMark = { option_id, state: stateOf(card), card, actor_id: caller.actor_id, at: ports.now() };
@@ -76,16 +80,19 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       return { brief_id, mark: result };
       });
     }),
-    bindActionHandler(workBriefActions.setNext, ({ brief_id, option_id, state }, caller) => write(caller, store => {
-      const brief = store.get(brief_id);
-      const mark = settledMarks(brief_id, store.marks(brief_id)).find(entry => entry.option_id === option_id);
-      const clearingUnknown = state === null && mark?.state === "unknown";
-      if (!clearingUnknown && !store.version(brief)?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("这条下一步已不在现行版里", { brief_id, option_id });
-      // An unconfirmed run can only be cleared, by the person, after they checked at the owner's: the option is then free again.
-      if (mark && mark.state !== "later" && mark.state !== "handed" && !clearingUnknown)
-        throw workBriefErrors.conflict("这条下一步已经执行过，不能再改", { option_id, state: mark.state });
-      store.mark(brief_id, state === null ? { option_id, state } : { option_id, state, actor_id: caller.actor_id, at: ports.now() });
-      return { brief_id, marks: settledMarks(brief_id, store.marks(brief_id)) };
-    })),
+    bindActionHandler(workBriefActions.setNext, ({ brief_id, option_id, state }, caller) => {
+      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以处置简报的下一步");
+      return write(caller, store => {
+        const brief = store.get(brief_id);
+        const mark = settledMarks(brief_id, store.marks(brief_id)).find(entry => entry.option_id === option_id);
+        const clearingUnknown = state === null && mark?.state === "unknown";
+        if (!clearingUnknown && !store.version(brief)?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("这条下一步已不在现行版里", { brief_id, option_id });
+        // An unconfirmed run can only be cleared, by the person, after they checked at the owner's: the option is then free again.
+        if (mark && mark.state !== "later" && mark.state !== "handed" && !clearingUnknown)
+          throw workBriefErrors.conflict("这条下一步已经执行过，不能再改", { option_id, state: mark.state });
+        store.mark(brief_id, state === null ? { option_id, state } : { option_id, state, actor_id: caller.actor_id, at: ports.now() });
+        return { brief_id, marks: settledMarks(brief_id, store.marks(brief_id)) };
+      });
+    }),
   ];
 }

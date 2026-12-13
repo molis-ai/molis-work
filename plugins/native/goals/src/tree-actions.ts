@@ -1,7 +1,7 @@
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalTreeProposalDecisionAuthority } from "./contract/governance-collaboration.js";
 import type { GoalTreeApplicationApi } from "./goal-tree-contract.js";
-import { ATTENTION_WRITE_PERMISSION, goalActor, usingServices } from "./action-contract.js";
+import { ATTENTION_WRITE_PERMISSION, goalActor, isDirectGoalHuman, usingServices } from "./action-contract.js";
 import { goalEntryActions } from "./contract/goal-actions.js";
 
 export const goalsTreeActions = {
@@ -13,7 +13,7 @@ export const goalsTreeActions = {
 
 function authority(caller: ActionCallContext): GoalTreeProposalDecisionAuthority {
   const p = caller.user_action;
-  if (caller.audience !== "user" || caller.principal.kind !== "human" || !caller.actor_id.trim()
+  if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || !p?.conversation_ref.trim() || !p.message_ref.trim() || (p.source !== "web" && p.source !== "management")) {
     throw new ActionError("goals.goal_tree_proposal.untrusted_actor", "结构审批需要受保护入口提供真实用户及操作出处；模型自报确认无效");
   }

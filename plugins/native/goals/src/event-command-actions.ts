@@ -8,7 +8,7 @@ import type { GoalAcceptanceReading, ConfigureGoalEventsResult, ReportGoalEvents
   GoalEventDecisionResult, GoalEventAgreementResult, GoalEventClosureResult, GoalEventResumeResult } from "./contract/goals.js";
 import { configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput } from "./action-schema.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
-import { bindPreparedGoalAction, goalAction as action, goalActor } from "./action-contract.js";
+import { bindPreparedGoalAction, goalAction as action, goalActor, isDirectGoalHuman } from "./action-contract.js";
 import { text, count, boolean, object, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision,
   reason, closure, agreement } from "./contract/goal-actions.js";
 
@@ -65,11 +65,11 @@ export function createGoalsEventActionHandlers(events: GoalEventApplication, pro
       events.citeDecision({ ...input, project_id: projectId, ...goalActor(caller), acceptance })),
     bindPreparedGoalAction(goalsEventActions.agree, (input, caller, acceptance?: GoalAcceptanceReading) =>
       events.setAgreement({ ...input, project_id: projectId, ...goalActor(caller), acceptance })),
-    // `person_entry` is never the caller's either: only the person's own call from a trusted entry is one.
+    // `person_entry` is never the caller's either: only the person's own direct call from a trusted entry is one.
     bindPreparedGoalAction(goalsEventActions.close, (input, caller, acceptance?: GoalAcceptanceReading) => {
       const actor = goalActor(caller);
       return events.submitClosure({ ...input, project_id: projectId, ...actor, acceptance,
-        person_entry: caller.audience === "user" && actor.actor_kind === "user" });
+        person_entry: isDirectGoalHuman(caller) });
     }),
     bindActionHandler(goalsEventActions.resume, (input, caller) => events.resumeWork({ ...input, project_id: projectId, ...goalActor(caller) })),
   ];

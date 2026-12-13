@@ -32,6 +32,7 @@ const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSa
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 const DETAILS = "git-operation-details", META = "git-operation-meta";
+export const operationMetaKey = (kind: string, operationId: string): string => JSON.stringify([kind, operationId]);
 interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: WriterIntegrationSource }
 
 /**
@@ -69,7 +70,12 @@ export function gitPlatform(context: PluginStartContext) {
     return typeof saved === "string" ? JSON.parse(saved) as Record<string, T> : {};
   };
   const remember = (key: string, id: string, value: unknown) => storage().set(key, JSON.stringify({ ...readJson(key), [id]: value }));
-  return { services, directories, folderOf, vcs, readContext, reviews, writableFolder, readJson, remember };
+  const rememberOnce = (key: string, id: string, value: unknown) => {
+    const current = readJson(key);
+    if (Object.hasOwn(current, id)) return;
+    storage().set(key, JSON.stringify({ ...current, [id]: value }));
+  };
+  return { services, directories, folderOf, vcs, readContext, reviews, writableFolder, readJson, remember, rememberOnce };
 }
 export type GitPlatform = ReturnType<typeof gitPlatform>;
 
@@ -121,10 +127,11 @@ export async function prepareOperationReview(platform: GitPlatform, input: GitOp
   const { client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
   await beforeWrite();
-  platform.remember(META, input.operation_id, { tool: prepared.tool, action_text: prepared.action_text } satisfies OperationMeta);
+  const kind = prepared.document ? "git-index" : "git-operation";
+  const metaKey = operationMetaKey(kind, input.operation_id);
   const document = prepared.document ?? { shape: "operation" as const, action_text: prepared.action_text,
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields };
-  return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+  const ticket = await platform.reviews().prepare({ kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
@@ -134,9 +141,12 @@ export async function prepareOperationReview(platform: GitPlatform, input: GitOp
       if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
       await platform.writableFolder(input.workspace_id);
       const detail = await prepared.execute(vcs);
-      try { platform.remember(DETAILS, input.operation_id, detail); } catch { /* the operation happened; only its description is missing */ }
+      try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
+  // Write metadata only after `reviews().prepare` accepts the operation (S-50): a conflicting operation_id never overwrites another record.
+  platform.rememberOnce(META, metaKey, { tool: prepared.tool, action_text: prepared.action_text } satisfies OperationMeta);
+  return ticket;
 }
 
 const RESOLVE_KEY = "git.review.resolve.action";
@@ -151,7 +161,8 @@ export async function readOperations(platform: GitPlatform, workspaceId: string,
   const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index" && isResolve(record))
     && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
   return { ...page, items: page.items.map(record => {
-    const own = meta[record.operation_id], detail = details[record.operation_id];
+    const key = operationMetaKey(record.kind, record.operation_id);
+    const own = meta[key], detail = details[key];
     return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"),
       summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
       ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}),

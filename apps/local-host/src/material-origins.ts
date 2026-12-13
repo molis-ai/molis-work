@@ -1,11 +1,12 @@
 import { ActionError, findSubjectReader, platformErrorKind, retainActionAuthority, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject,
   type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIAL_ORIGIN_NOTES, MATERIAL_ORIGINS_COMPARE, type MaterialOrigin, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialPin } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
 import type { WorkspaceFileCheck } from "./workspace-files.js";
 
 /** How long one read of origins waits, all its comparisons and object reads together (spec §2): past it, what is not done says `unchecked`. */
@@ -28,7 +29,7 @@ export interface MaterialOriginPorts {
   /** The project's folders now, from their owner, and the id its own default location has whether or not it is the default now. */
   folders(): Promise<ProjectFolders>;
   /** A file's presence, size and (with `hash`) fingerprint, under the folder checks; only after the caller may read the folder. */
-  check(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectDirectory[], hash: boolean): Promise<WorkspaceFileCheck>;
+  check(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectDirectory[], hash: boolean, signal?: AbortSignal): Promise<WorkspaceFileCheck>;
   /** Whether a pinned version is still kept: a fixed version in the 成果库, a snapshot among the process items. */
   versionKept(pin: Exclude<MaterialPin, { mode: "current" }>): boolean;
   /** Whether a 成果库 version came in as an imported file (`origin.kind === "imported"`), not one a plugin pinned. */
@@ -62,7 +63,12 @@ export async function readMaterialOrigins(caller: ActionCallContext, queries: re
   const worker = async () => {
     for (let index = next++; index < queries.length; index = next++) answers[index] = { origin: await originOf(reading, queries[index]!, compared.has(index)) };
   };
-  await Promise.all(Array.from({ length: Math.min(MATERIAL_ORIGINS_PARALLEL, queries.length) }, worker));
+  try {
+    await Promise.all(Array.from({ length: Math.min(MATERIAL_ORIGINS_PARALLEL, queries.length) }, worker));
+  } catch (error) {
+    if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "读取出处已取消");
+    throw error;
+  }
   if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "读取出处已取消");
   return answers;
 }
@@ -113,11 +119,30 @@ async function fileOrigin(reading: OriginReading, subject: ActionSubject, pin: M
   if (pin && pin.mode !== "current") return { ...base, directory, state: reading.ports.versionKept(pin) ? "ok" : "missing" };
   const usable = directories.directories.filter(item => item.state === "ok" && item.realpath_verified);
   const revision = pin?.read_revision ?? "";
-  const checked = await withinDeadline(reading, () => inFlight(reading.ports.projectId, resolved, hash, isDirectHuman(reading.caller), () => reading.ports.check(resolved, usable, hash))
-    .then(result => ({ kind: "checked" as const, result }), (error: unknown) =>
-      error instanceof ActionError && error.details?.floor === "C-03"
+  const checked = await withinDeadline(reading, async deadlineSignal => {
+    const callerSignal = reading.caller.signal ? AbortSignal.any([reading.caller.signal, deadlineSignal]) : deadlineSignal;
+    try {
+      const result = await fileChecks.run(
+        fileCheckKey(reading.ports.projectId, resolved, hash, reading.caller),
+        sharedSignal => reading.ports.check(resolved, usable, hash, sharedSignal),
+        {
+          signal: callerSignal,
+          assertCurrent: () => {
+            reading.caller.signal?.throwIfAborted();
+            reading.caller.assert_authority_current?.();
+          },
+        },
+      );
+      return { kind: "checked" as const, result };
+    } catch (error: unknown) {
+      if (reading.caller.signal?.aborted || deadlineSignal.aborted) throw error;
+      // Propagate caller revocation/expiration instead of masking it as file denial.
+      reading.caller.assert_authority_current?.();
+      return error instanceof ActionError && error.details?.floor === "C-03"
         ? { kind: "forbidden" as const }
-        : { kind: "checked" as const, result: { outcome: "denied" as const } }));
+        : { kind: "checked" as const, result: { outcome: "denied" as const } };
+    }
+  });
   // Not looked at in time: neither there nor gone can be said.
   if (checked === "late") return { ...base, directory, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };
   if (checked.kind === "forbidden") return { ...base, state: "forbidden" };
@@ -163,28 +188,36 @@ function ownerOf(view: ActionView): MaterialOrigin["owner"] | null {
 }
 
 /**
- * The answer, or "late" once the read's deadline has passed. Past it nothing more is started; a read already sent cannot be stopped,
- * it is only no longer waited for.
+ * The answer, or "late" once the read's deadline has passed. Past it nothing more is started; a caller that leaves on its deadline
+ * releases its waiter slot in the coalescer without cancelling peer waiters that still have time left.
  */
-async function withinDeadline<T>(reading: OriginReading, start: () => Promise<T>): Promise<T | "late"> {
+async function withinDeadline<T>(reading: OriginReading, start: (deadlineSignal: AbortSignal) => Promise<T>): Promise<T | "late"> {
   const left = reading.deadline - reading.now();
   if (left <= 0) return "late";
+  const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">(resolve => { timer = setTimeout(() => resolve("late"), left); });
-  try { return await Promise.race([start(), late]); } finally { clearTimeout(timer); }
+  const late = new Promise<"late">(resolve => {
+    timer = setTimeout(() => {
+      deadline.abort();
+      resolve("late");
+    }, left);
+  });
+  try {
+    return await Promise.race([
+      start(deadline.signal).catch(error => (deadline.signal.aborted && !reading.caller.signal?.aborted ? "late" as const : Promise.reject(error))),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
- * A file's check that is still running is not sent again: a slow disk or a file not yet downloaded keeps one read waiting, and opening the
- * panel again would only pile more onto the thread pool (spec §2).
+ * A file's check that is still running is not sent again for the same caller principal: a slow disk or a file not yet downloaded keeps
+ * one read waiting, while distinct principals stay isolated and one caller's abort or revocation never kills or bypasses another (spec §2, C-09/C-11).
  */
-const running = new Map<string, Promise<WorkspaceFileCheck>>();
-function inFlight(projectId: string, file: { workspace_id: string; path: readonly string[] }, hash: boolean, directHuman: boolean, start: () => Promise<WorkspaceFileCheck>): Promise<WorkspaceFileCheck> {
-  const key = JSON.stringify([projectId, file.workspace_id, file.path, hash, directHuman]);
-  const current = running.get(key);
-  if (current) return current;
-  const started = start().finally(() => running.delete(key));
-  running.set(key, started);
-  return started;
+const fileChecks = createInFlightCoalescer<WorkspaceFileCheck>();
+function fileCheckKey(projectId: string, file: { workspace_id: string; path: readonly string[] }, hash: boolean, caller: ActionCallContext): string {
+  return JSON.stringify([projectId, file.workspace_id, file.path, hash, isDirectHuman(caller), subjectKeyOf(permissionSubjectOf(caller.principal)), caller.delegated_by ?? null]);
 }
 

@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, requireSynchronous, type ActionExecutionContext, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetRef } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman, type AssetPublishingGrants } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
@@ -56,7 +56,7 @@ export interface PublishingPorts {
   /** A published version's bytes for a project whose owner plugin does not answer there; the read is checked for this caller. */
   content(caller: ActionExecutionContext, versionUuid: string): Promise<Uint8Array>;
   /** Keeps where a saved copy came from, once per copy. */
-  derived(object: PlacedObject, from: PushDerivedFrom): void;
+  derived(object: PlacedObject, from: PushDerivedFrom, caller?: ActionExecutionContext): void;
   /** Tells the pages of the partitions whose publishing changed. */
   changed(partitionIds: readonly string[]): void;
   /** Keeps a record of a publishing the Assistant did and tells the person, also where it is recorded but not finished yet. */
@@ -206,8 +206,12 @@ export class PublishingService {
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.continue_action);
     if (!owner) throw publishingErrors.publish_plugin_off("这个项目没有启用能另存这类内容的插件");
     const { open } = await owner.client.invoke(owner.caller, owner.action, { artifact, request_id: requestId }) as ArtifactContinueResult;
+    // Re-check after crossing IPC (C-09): a cancelled, revoked, or expired call writes nothing to the ledger.
+    await caller.beforeEffect();
+    caller.signal?.throwIfAborted();
+    requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
     const object = { kind: reference.kind, id: open.id, project_id: partitionId };
-    this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid });
+    this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid }, caller);
     this.ports.changed([partitionId]);
     return { object, title: open.title, open: { project_id: partitionId, surface: open.surface, id: open.id } };
   }

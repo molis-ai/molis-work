@@ -1187,3 +1187,284 @@ test("a published home brief saves as a separate topic without source actions, n
   assert.equal((await project.invoke(workBriefActions.get, {})).brief!.brief_id, own.brief.brief_id);
   assert.equal((await personal.invoke(workBriefActions.get, {})).version!.claims[0]!.text, "Agreed scope");
 });
+
+test("P0-09: work-brief.subject.read and briefs.get redact hidden risk cites, attention, next.act.card, and marks.card", { timeout: 60_000 }, async t => {
+  const { host, here, call, caller, risk } = await fixture(t);
+  const secret = await risk("Private supplier breach");
+  const cite = { kind: "risk", id: secret.risk_id };
+  const addNoteView = (await host.actionClient(here.reference).discover(caller)).find(view => view.capability_id === riskActions.addNote.capability_id)!;
+  const saved = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(),
+    title: "Security Review",
+    draft: {
+      claims: [{ text: "Keep delivery on track", cites: [cite] }],
+      attention: [{ subject: cite, why: "Confidential escalation" }],
+      next: [
+        { text: "Log first note", why: "Track supplier", act: { kind: "action", reference: { capability_id: riskActions.addNote.capability_id, provider_id: addNoteView.provider.provider_id }, input: { risk_id: secret.risk_id, text: "Secret note payload" } } },
+        { text: "Log second note", why: "Follow up", act: { kind: "action", reference: { capability_id: riskActions.addNote.capability_id, provider_id: addNoteView.provider.provider_id }, input: { risk_id: secret.risk_id, text: "Second secret note" } } },
+      ],
+    },
+  });
+  const briefId = saved.brief.brief_id;
+  const [firstOption, secondOption] = saved.version!.next;
+  assert.equal(firstOption!.act.kind, "card");
+  assert.equal(secondOption!.act.kind, "card");
+  await call(workBriefActions.runNext, { brief_id: briefId, option_id: firstOption!.option_id });
+
+  const subjectRead = workBriefPresentationActions.find(action => action.capability_id === "work-brief.subject.read")!;
+  const fullContext = await call<{ content: string }>(subjectRead, { subject_id: briefId });
+  assert.ok(fullContext.content.includes("Private supplier breach"));
+  assert.ok(fullContext.content.includes("Confidential escalation"));
+  const fullView = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
+  assert.equal(fullView.version!.next[1]!.act.kind, "card");
+  assert.ok(fullView.marks[0]!.card, "authorized caller sees mark card");
+
+  // Narrow caller lacking risk:read cannot see hidden risk details via subject.read or briefs.get.
+  const narrow = person([...WORK_BRIEF_WRITE], here.project_id);
+  const narrowContext = await call<{ content: string }>(subjectRead, { subject_id: briefId }, narrow);
+  assert.ok(narrowContext.content.includes("Keep delivery on track"));
+  for (const leaked of ["Private supplier breach", "Confidential escalation", secret.risk_id, "Secret note payload", "Second secret note"]) {
+    assert.equal(narrowContext.content.includes(leaked), false, `narrow subject.read leaked ${leaked}`);
+  }
+  const narrowView = await call<BriefView>(workBriefActions.get, { brief_id: briefId }, narrow);
+  assert.equal(narrowView.version!.claims[0]!.cites[0]!.gap, "unreadable");
+  assert.equal(narrowView.version!.claims[0]!.cites[0]!.title, "");
+  assert.equal(narrowView.version!.claims[0]!.cites[0]!.owner_plugin_id, "");
+  assert.equal(narrowView.version!.claims[0]!.cites[0]!.revision, "");
+  assert.deepEqual(narrowView.version!.attention, []);
+  assert.deepEqual(narrowView.version!.next.map(option => option.act), [{ kind: "unavailable" }, { kind: "unavailable" }]);
+  assert.equal(narrowView.marks[0]!.state, "done");
+  assert.equal(narrowView.marks[0]!.card, undefined);
+  for (const leaked of ["Private supplier breach", "Confidential escalation", "Secret note payload", "Second secret note"]) {
+    assert.equal(JSON.stringify(narrowView).includes(leaked), false, `narrow briefs.get leaked ${leaked}`);
+  }
+  const redactedSections = JSON.stringify({
+    sources: narrowView.version!.sources,
+    attention: narrowView.version!.attention,
+    next: narrowView.version!.next,
+    marks: narrowView.marks,
+  });
+  assert.equal(redactedSections.includes(secret.risk_id), false, "narrow briefs.get leaked hidden risk id in sources/attention/next/marks");
+
+  // Caller holding risk:read WITHOUT risk:write still sees readable cites/attention,
+  // but must NOT receive risk write next.act.card or marks[].card payloads (C-11).
+  const readOnlyRisk = person([...WORK_BRIEF_WRITE, "risk:read"], here.project_id);
+  const readOnlyView = await call<BriefView>(workBriefActions.get, { brief_id: briefId }, readOnlyRisk);
+  assert.equal(readOnlyView.version!.claims[0]!.cites[0]!.title, "Private supplier breach");
+  assert.equal(readOnlyView.version!.attention.length, 1);
+  assert.deepEqual(readOnlyView.version!.next.map(option => option.act), [{ kind: "unavailable" }, { kind: "unavailable" }]);
+  assert.equal(readOnlyView.marks[0]!.state, "done");
+  assert.equal(readOnlyView.marks[0]!.card, undefined);
+  for (const leaked of ["Secret note payload", "Second secret note"]) {
+    assert.equal(JSON.stringify(readOnlyView).includes(leaked), false, `risk:read-only briefs.get leaked write card payload ${leaked}`);
+  }
+
+  // Revoking risk:read at the service switch enforces the same redaction even for the full caller.
+  await setServiceSwitch(host.permissions!.service, RISK_ID, here.project_id, "risk:read", false);
+  const revokedContext = await call<{ content: string }>(subjectRead, { subject_id: briefId });
+  assert.ok(revokedContext.content.includes("Keep delivery on track"));
+  assert.equal(revokedContext.content.includes("Private supplier breach"), false);
+  assert.equal(revokedContext.content.includes(secret.risk_id), false);
+  const revokedView = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
+  assert.deepEqual(revokedView.version!.next.map(option => option.act), [{ kind: "unavailable" }, { kind: "unavailable" }]);
+  assert.equal(revokedView.marks[0]!.card, undefined);
+});
+
+test("P0-03: Work Brief refuses delegated and scene-bound human callers on person-only writes and treats their saves as non-person", { timeout: 60_000 }, async t => {
+  const { call, caller, risk } = await fixture(t);
+  await risk("Source risk");
+  const saved = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(),
+    draft: {
+      claims: [{ text: "Initial claim", supplied_by: "owner" }],
+      next: [{ text: "Discuss later", why: "Pending", act: { kind: "assistant" } }],
+    },
+  });
+  const briefId = saved.brief.brief_id;
+  const claimId = saved.version!.claims[0]!.claim_id;
+  const optionId = saved.version!.next[0]!.option_id;
+  await call(workBriefActions.edit, { brief_id: briefId, claim_id: claimId, text: "Person edited claim" });
+  const waiting = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(),
+    brief_id: briefId,
+    draft: { claims: [{ claim_id: claimId, text: "Competing draft", supplied_by: "owner" }] },
+  }, { ...caller, audience: "agent" });
+  assert.ok(waiting.proposal);
+
+  const nonDirectCallers: ActionCallContext[] = [
+    { ...caller, audience: "user", delegated_by: RISK_ID, delegated_audience: "user" },
+    { ...caller, audience: "user", scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } },
+  ];
+  for (const imposter of nonDirectCallers) {
+    assert.equal(await code(call(workBriefActions.edit, { brief_id: briefId, claim_id: claimId, text: "Spoofed" }, imposter)), "actions.forbidden");
+    assert.equal(await code(call(workBriefActions.resolve, { brief_id: briefId, proposal_id: waiting.proposal!.proposal_id, discard: true }, imposter)), "actions.forbidden");
+    assert.equal(await code(call(workBriefActions.fix, { brief_id: briefId }, imposter)), "actions.forbidden");
+    assert.equal(await code(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, imposter)), "actions.forbidden");
+    assert.equal(await code(call(workBriefActions.setNext, { brief_id: briefId, option_id: optionId, state: "later" }, imposter)), "actions.forbidden");
+    // Save by a delegated/scene-bound human caller must not overwrite the person's claim directly; it proposes as an agent.
+    const proposed = await call<BriefSaved>(workBriefActions.save, {
+      request_id: once(),
+      brief_id: briefId,
+      draft: { claims: [{ claim_id: claimId, text: "Delegated overwrite attempt", supplied_by: "owner" }] },
+    }, imposter);
+    assert.ok(proposed.proposal, "non-direct caller must produce a proposal instead of overwriting person edit");
+    assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).version!.claims[0]!.text, "Person edited claim");
+  }
+  await call(workBriefActions.resolve, { brief_id: briefId, proposal_id: (await call<BriefView>(workBriefActions.get, { brief_id: briefId })).proposal!.proposal_id, discard: true });
+  await risk("Second risk for refresh");
+  const refreshed = await call<BriefRefreshed>(workBriefActions.refresh, { brief_id: briefId }, nonDirectCallers[1]!);
+  assert.deepEqual(refreshed.version.produced_by, { kind: "assistant" });
+});
+
+test("C-09: work-brief.next.run keeps the running claim as unknown without clearing when revoked after invoke without signal abort", { timeout: 60_000 }, async t => {
+  const { f, host, here, call, caller } = await fixture(t);
+  let invocations = 0;
+  const probe = { ...riskActions.addNote, capability_id: "probe.revoked.after.invoke",
+    action: { ...riskActions.addNote.action, subject_kinds: [], scheduling: "concurrent" as const } };
+  t.after(host.actionRegistry(here.reference).registerProvider({
+    provider: { provider_id: "probe-c09", title: "Probe C09", kind: "system", project_id: here.project_id },
+    definitions: [probe],
+    handlers: [{ ...probe, handle: async () => {
+      invocations += 1;
+      throw new ActionError("actions.forbidden", "revoked after external effect dispatched");
+    } }],
+  }));
+  const saved = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(),
+    draft: {
+      claims: [{ text: "Check side effect", supplied_by: "owner" }],
+      next: [{ text: "Run probe", why: "Verify C-09", act: { kind: "action", reference: { capability_id: probe.capability_id, provider_id: "probe-c09" }, input: { risk_id: "r1", text: "go" } } }],
+    },
+  });
+  const briefId = saved.brief.brief_id, optionId = saved.version!.next[0]!.option_id;
+  // Signal is never aborted; target throws actions.forbidden after being invoked.
+  assert.equal(await code(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, caller)), "actions.forbidden");
+  assert.equal(invocations, 1);
+
+  const db = openSqliteConnection(pluginLibraryFile(partitionRoot(f.home, here.project_id), WORK_BRIEF_PLUGIN_ID));
+  try {
+    const row = db.prepare("SELECT state FROM brief_next_marks WHERE brief_id = ? AND option_id = ?").get(briefId, optionId) as { state: string } | undefined;
+    assert.equal(row?.state, "running", "post-invoke revocation must not clear the running mark");
+  } finally { db.close(); }
+
+  const view = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
+  assert.deepEqual(view.marks.map(mark => [mark.option_id, mark.state]), [[optionId, "unknown"]]);
+  assert.equal(await code(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, caller)), "work_brief.option_stale");
+  await call(workBriefActions.setNext, { brief_id: briefId, option_id: optionId, state: null });
+  assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).marks, []);
+});
+
+test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onOpenRecord and molis-work:select-item", { timeout: 60_000 }, async t => {
+  const { call } = await fixture(t);
+  const home = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "Home brief body", supplied_by: "owner" }] } });
+  const topic = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "Topic Alpha", draft: { claims: [{ text: "Topic Alpha body", supplied_by: "owner" }] } });
+  const copy = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "Saved Copy Beta", draft: { claims: [{ text: "Saved Copy Beta body", supplied_by: "owner" }] } });
+
+  assert.deepEqual(createWorkBriefPlugin().manifest.ui?.views?.[0]?.record_kinds, ["brief"]);
+
+  let bodyHtml = "";
+  const unreadableEvents: Array<Record<string, unknown>> = [];
+  const bodyNode = Object.assign(new EventTarget(), {
+    scrollTop: 0,
+    contains: () => true,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  });
+  Object.defineProperty(bodyNode, "innerHTML", {
+    get() { return bodyHtml; },
+    set(next: string) { bodyHtml = next; },
+    enumerable: true,
+    configurable: true,
+  });
+  const rootNode = Object.assign(new EventTarget(), {
+    querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
+    appendChild() {},
+  });
+  rootNode.addEventListener("molis-work:item-unreadable", (event: Event) => {
+    unreadableEvents.push((event as CustomEvent<Record<string, unknown>>).detail);
+  });
+
+  const actionMap = new Map<string, { capability_id: string }>([
+    ["work-brief.briefs.get", workBriefActions.get],
+    ["work-brief.versions.list", workBriefActions.versions],
+  ]);
+  const stop = new AbortController();
+  const cleanups: Array<() => void> = [];
+  t.after(() => { stop.abort(); for (const c of cleanups) c(); });
+  type OpenRecordFn = (request: { kind: string; id: string; reason: "search" | "link" | "restore" }, signal: AbortSignal) => boolean | Promise<boolean>;
+  const openRecordSlot: { fn: OpenRecordFn | null } = { fn: null };
+  const wbCtx = vm.createContext({
+    window: new EventTarget(),
+    document: Object.assign(new EventTarget(), {
+      documentElement: { lang: "zh" },
+      activeElement: null,
+      querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
+      createElement: () => ({ textContent: "", innerHTML: "", className: "", setAttribute() {}, remove() {} }),
+    }),
+    HTMLElement: class FakeHtmlElement {},
+    CustomEvent,
+    Event,
+    CSS: { escape: (v: string) => v },
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "work-brief"), wbCtx);
+  const wbHost = {
+    root: rootNode,
+    projectTitle: () => "简报项目",
+    mountPluginClient: () => ({
+      signal: stop.signal,
+      listen: (target: EventTarget, type: string, fn: EventListener) => {
+        target.addEventListener(type, fn);
+        return () => target.removeEventListener(type, fn);
+      },
+      own: (fn: () => void) => { cleanups.push(fn); },
+    }),
+    onRefresh: () => () => {},
+    onOpenRecord: (fn: OpenRecordFn) => {
+      openRecordSlot.fn = fn;
+      return () => { openRecordSlot.fn = null; };
+    },
+    invokeAction: async (actionRef: { capability_id: string }, input: unknown) => {
+      const def = actionMap.get(actionRef.capability_id);
+      assert.ok(def, `unexpected action ${actionRef.capability_id}`);
+      return call(def, input);
+    },
+    readRefusal: () => null,
+    view: { surfaceSlot: () => ({ dispose() {} }) },
+  };
+  (vm.runInContext(`(${workBriefWorkbench.clientFactory!})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  const waitUntil = async (ready: () => boolean, label: string) => {
+    for (let i = 0; i < 200; i++) {
+      if (ready()) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail(`timed out waiting for ${label}; html=${bodyHtml.slice(0, 400)}`);
+  };
+
+  await waitUntil(() => bodyHtml.includes("Home brief body"), "initial home brief render");
+  assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
+
+  // Open topic brief via host.onOpenRecord (matching UiPluginClientHost OpenRecordRequest).
+  const openedTopic = await openRecordSlot.fn!({ kind: "brief", id: topic.brief.brief_id, reason: "link" }, new AbortController().signal);
+  assert.equal(openedTopic, true);
+  await waitUntil(() => bodyHtml.includes("Topic Alpha body") && bodyHtml.includes("Topic Alpha"), "topic brief via onOpenRecord");
+
+  // Open 111-2 saved copy via molis-work:select-item event.
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
+    detail: { itemId: copy.brief.brief_id },
+  }));
+  await waitUntil(() => bodyHtml.includes("Saved Copy Beta body") && bodyHtml.includes("Saved Copy Beta"), "saved copy via select-item");
+
+  // Selecting a missing brief returns false / dispatches molis-work:item-unreadable.
+  const openedMissing = await openRecordSlot.fn!({ kind: "brief", id: "missing-brief-id", reason: "link" }, new AbortController().signal);
+  assert.equal(openedMissing, false);
+  await waitUntil(() => unreadableEvents.some(detail => detail.itemId === "missing-brief-id"), "item-unreadable event for missing brief");
+
+  // Passing itemId: null via molis-work:select-item returns to the partition's home brief.
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
+    detail: { itemId: null },
+  }));
+  await waitUntil(() => bodyHtml.includes("Home brief body") && home.brief.brief_id.length > 0, "return to home brief");
+});

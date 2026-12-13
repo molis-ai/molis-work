@@ -122,7 +122,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       .record({ fact: "home.placement_carry_settle", outcome: pass.failed ? "failed" : pass.left < pass.pending ? "succeeded" : "no_action",
         stage: "settle", occurred_at: pass.started_at, detail: { pending: pass.pending, left: pass.left } });
   } });
-  const publishingIn = (scope: PlacementPorts["scope"]) => createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope, ledger,
+  const publishingIn = (call: Pick<PlacementPorts, "scope" | "ledger">) => createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope: call.scope, ledger: call.ledger,
     published: (caller, publication, projects) => {
       liveObservation(ports.homeDirectory)?.sink("home").bind({ kind: "background", entry: "background", actor_id: caller.audit_actor_id ?? caller.actor_id, project_id: null })
         .record({ fact: "home.placement_published", outcome: "succeeded", stage: "publish", occurred_at: publication.published_at,
@@ -130,7 +130,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       void servicePorts.spaces().then(spaces => raisePublishedNotices(ports.homeDirectory, { version_uuid: publication.version.asset_uuid, title: publication.version.snapshot.title },
         projects.map(({ partition_id, finished }) => ({ project_id: partition_id, finished, title: spaces.find(space => space.project_id === partition_id)?.title ?? partition_id })))).catch((error: unknown) => hostLog.warn("placement", "published_notice_failed", error));
     } });
-  const publishing = publishingIn(servicePorts.scope);
+  const publishing = publishingIn(servicePorts);
   // The same for a publishing cut short here, or one another of the person's devices recorded: one pass at a time, again after a while.
   const canPublish = () => !closed && hasPersonalLibrary(ports.homeDirectory);
   const settling = new CarrySettling({ pendingCarryRecords: () => (canPublish() ? publishing.unsettled() : []), settleCarries: async () => (canPublish() ? publishing.settle() : 0) },
@@ -159,7 +159,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     bindActionHandler(placementAttachActions.attach, (input, caller) => forCall(caller).attach(input.object, input.project_id, input.target, input.read_revision,
       { ...(input.mode ? { mode: input.mode } : {}), ...(input.material_ref ? { material_ref: input.material_ref } : {}) })),
     bindActionHandler(placementAttachActions.create, (input, caller) => forCall(caller).create(input)),
-    ...publishingHandlers(caller => { assertOpen(); return publishingIn(placementCallPorts(servicePorts, caller, () => !closed).scope); }, settlePublishing),
+    ...publishingHandlers(caller => { assertOpen(); return publishingIn(placementCallPorts(servicePorts, caller, () => !closed)); }, settlePublishing),
   ];
   const dispose = ports.registry.registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "放置", title_text: { owner: "workbench", key: "workbench.provider.placement" }, kind: "system" },
     definitions: [...Object.values(placementActions), ...Object.values(placementAttachActions), ...Object.values(publishingActions)], handlers });

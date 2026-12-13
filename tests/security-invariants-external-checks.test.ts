@@ -70,9 +70,11 @@ test("S-27 JOB-01 a round's wait may not name the query of a job a work follows"
   const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query@1", statusParams(tool)) : { text: "没有可以等的。" });
   await f.start("等作业 j-1", { action_tools: [f.refs.status] });
   assert.equal(f.requests.length, 3);
-  assert.match(f.requests[2]!, /这个动作不在这一轮可调用的动作里/, "the Host's name for a job query is not a tool of the round");
+  assert.match(f.requests[2]!, /EFFECT_NOT_AUTHORIZED.*not an action tool offered to this run/s, "the Host's name for a job query is not a tool of the round");
   assert.equal(await f.wait(), undefined, "no wait was registered");
   assert.equal(f.calls.status, 0, "registering called nothing");
+  assert.equal(f.prompts.uses("system:agent-host/tool.wait.unknown-tool").length, 1);
+  assert.deepEqual(f.prompts.uses("system:agent-host/tool.wait.model-query"), []);
 });
 
 test("S-27 JOB-02 a Host wait on a job a work follows is checked against the work's authority at every look: taken back, nothing is asked and the job is no longer followed", { timeout: 60_000 }, async t => {
@@ -97,8 +99,10 @@ test("S-27 PA-16 a wait may not rest on a read-only query that asks a model (mod
   const f = await externalChecks(t, (turn, _messages, tools) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Summarize job"))) : { text: "没有可以等的。" });
   await f.start("等作业 j-1 的总结", { action_tools: [f.refs.summary] });
   assert.equal(f.requests.length, 3);
-  assert.match(f.requests[2]!, /要调用模型的查询不能这样等/, "a query that declares model:invoke is refused");
+  assert.match(f.requests[2]!, /EFFECT_NOT_AUTHORIZED.*queries that invoke a model/s, "a query that declares model:invoke is refused");
   assert.match(f.requests[2]!, /Nothing was run\./);
+  assert.equal(f.prompts.uses("system:agent-host/tool.wait.model-query").length, 1);
+  assert.deepEqual(f.prompts.uses("system:agent-host/tool.wait.unknown-tool"), []);
   assert.equal(await f.wait(), undefined, "no wait was registered");
   assert.equal(f.calls.summary, 0, "registering called nothing");
 });

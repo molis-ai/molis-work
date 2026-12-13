@@ -48,6 +48,20 @@ function fixture(t: { after(fn: () => void): void }, now = () => new Date("2026-
 
 const titles = (result: TodoListResult) => result.items.map(item => item.title).sort();
 
+test("Todo compares the last update with local midnight fourteen days before TODAY", async t => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  let now = new Date("2026-09-14T06:59:59.999Z");
+  const f = fixture(t, () => now);
+  const earlier = await f.me.invoke(actions.create, { title: "Before local midnight" });
+  now = new Date("2026-09-14T07:00:00.000Z");
+  const boundary = await f.me.invoke(actions.create, { title: "At local midnight" });
+  const list = await f.me.invoke(actions.list, { view: "all" });
+  assert.deepEqual(list.items.filter(row => row.flags.includes("stale")).map(row => row.id), [earlier.item.id]);
+  assert.deepEqual((await f.me.invoke(actions.get, { id: boundary.item.id })).flags, []);
+});
+
 test("manifest parses, every action runs in its partition and delete is the only irreversible one", () => {
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(todoManifest)));
   assert.equal(manifest.plugin_uuid, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");

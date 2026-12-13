@@ -19,7 +19,7 @@ export type GitOperationsInput = InferActionInput<typeof operationsInput>;
 export const selectDiffInput = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] } });
 export const indexInput = object({ workspace_id: id, path, action: { enum: ["stage", "unstage"] }, revision: id, operation_id: id });
 export type GitIndexInput = InferActionInput<typeof indexInput>;
-export const conflictInput = object({ path: limited(1000), workspace_id: id }, ["path"]);
+export const conflictInput = object({ path: { ...limited(1000), minLength: 1 }, workspace_id: id }, ["path"]);
 export const saveResultInput = object({ workspace_id: id, review_id: id });
 
 /** One Git operation a person asks for; each goes through a person's review and runs only as reviewed. */
@@ -61,7 +61,7 @@ const sourceProperties = { session_id: id, run_id: id, subagent_id: id } as cons
 export const integrationReadInput = { ...strict, properties: sourceProperties, required: ["session_id", "run_id"] } as const;
 /** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge. */
 const integrationChoiceInput = { ...strict, properties: { path, revision: id, resolution: { type: "string" } }, required: ["path", "revision"] } as const;
-export const integrationPrepareInput = { ...strict, properties: { ...sourceProperties, operation_id: operationId, files: { type: "array", items: integrationChoiceInput } },
+export const integrationPrepareInput = { ...strict, properties: { ...sourceProperties, operation_id: operationId, files: { type: "array", minItems: 1, items: integrationChoiceInput } },
   required: ["session_id", "run_id", "operation_id", "files"] } as const;
 export const integrationResultsInput = { ...strict, properties: { workspace_id: id }, required: [] } as const;
 

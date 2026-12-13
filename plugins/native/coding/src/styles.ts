@@ -577,7 +577,9 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-facts-round { font-size:11px; color:var(--faint); }
 .coding-facts dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:0; font-size:13px; }
 .coding-result.coding-facts dt { margin:0; color:var(--muted); }
-.coding-result.coding-facts dd { margin:0; color:var(--ink); white-space:normal; overflow-wrap:anywhere; }
+.coding-usage-why, [data-coding-subagents] .coding-sub-usage { white-space:pre-line; }
+.coding-recovery-input { white-space:pre-wrap; }
+.coding-result.coding-facts dd { margin:0; color:var(--ink); overflow-wrap:anywhere; }
 .coding-facts dd.is-path { font:12px var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); }
 .coding-facts-unused { margin:12px 0 0; font-size:12px; color:var(--faint); }
 .coding-outcomes [data-coding-outcome-list] { display:grid; gap:4px; }

@@ -129,7 +129,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
       const before = store.require("item", input.id);
       const { completed, time_zone = before.time_zone } = input.patch, fields = pickOccurrence(input.patch);
-      const item: JellyItem = { ...before, ...fields, ...schedule(before, fields), time_zone,
+      const item: JellyItem = { ...before, ...fields, ...schedule(before, fields), title: fields.title ?? before.title.trim(), time_zone,
         completed_at: completed === undefined ? before.completed_at : completed ? before.completed_at ?? now : null, revision: before.revision + 1, updated_at: now };
       return { item: store.replace("item", item, before.revision) };
     })),

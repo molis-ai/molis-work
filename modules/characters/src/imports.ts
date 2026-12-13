@@ -1,5 +1,5 @@
 import type { CharacterContent, CharacterImportCandidate, CharacterImportRuntimeId, CharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { CharacterLaunchInput } from "./action-schema.js";
+import type { CharacterImportFileInput, CharacterLaunchInput } from "./action-schema.js";
 import type { CharacterNativeRun } from "./runs.js";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
@@ -7,7 +7,7 @@ import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/plat
 export interface CharacterTerminalAttach { panelId: string; attachOnly: true }
 export interface CharacterLaunchControl { beforeStart(): Promise<void>; assert_current(): void }
 export interface CharactersImportPorts {
-  previewFile(candidateId: string, input: Record<string, unknown>): unknown;
+  previewFile(input: CharacterImportFileInput): unknown;
   discover(input: { runtime_id?: CharacterImportRuntimeId; config_root?: string; project_root?: string }): CharacterImportCandidate[];
   source(candidateId: string): CharacterImportSnapshot;
   execution(content: CharacterContent): Promise<{ executable: string | null; workspaces: Array<{ workspace_id: string; canonical_path: string }>; notice: string }>;

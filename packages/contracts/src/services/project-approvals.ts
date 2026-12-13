@@ -1,4 +1,5 @@
 import type { ActionSubject } from "../platform/action-subjects.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
 import type { ActionReference, InferActionInput } from "../platform/actions.js";
 import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
 
@@ -52,16 +53,19 @@ export const TRUSTED_REVIEW_COMMAND_SCHEMA = { type: "object", properties: {
   reference,
   choice_id: id, request_key: id, note: { type: "string" },
 }, required: ["reference", "choice_id", "request_key"] } as const;
+inputSchemaFor<TrustedReviewCommand>()(TRUSTED_REVIEW_COMMAND_SCHEMA);
 export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
   action: { type: "object", properties: { capability_id: id, provider_id: id },
     required: ["capability_id", "provider_id"] }, request_id: id, draft: { type: "object" },
 }, required: ["action", "request_id"] } as const;
+inputSchemaFor<TrustedReviewLookup>()(TRUSTED_REVIEW_LOOKUP_SCHEMA);
 export const TRUSTED_REVIEW_READ_SCHEMA = { type: "object", properties: { ...TRUSTED_REVIEW_LOOKUP_SCHEMA.properties, reference },
   oneOf: [
     { required: ["action", "request_id"], not: { required: ["reference"] } },
     { required: ["reference"], not: { anyOf: [{ required: ["action"] }, { required: ["request_id"] }, { required: ["draft"] }] } },
   ],
 } as const;
+inputSchemaFor<FlatUnion<TrustedReviewRead>>()(TRUSTED_REVIEW_READ_SCHEMA);
 export const TRUSTED_REVIEW_OWNER_INPUT_SCHEMA = { type: "object", properties: { request_id: { type: "string", minLength: 1, maxLength: 240 } },
   required: ["request_id"] } as const;
 export const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA = { ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, properties: {

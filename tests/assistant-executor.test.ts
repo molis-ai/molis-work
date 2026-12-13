@@ -7,7 +7,7 @@ import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/as
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionView, type BoundActionClient,
-  type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+  ActionError, type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -28,12 +28,12 @@ type Call = { role: WorkExecutorRole; input: Input };
 const PROJECT_REF = { project_id: "project", storage_key: "memory:project" };
 
 /** A plugin that is not Coding, as its page sees it: the six protocol actions over sessions kept in memory. */
-function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
+function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<void>) {
   const sessions = new Map<string, Session>();
   const calls: Call[] = [];
   const started: Array<{ session_id: string; task: string; mode: string }> = [];
   // What the executor's control says became of a supplement: the round took it, unless a test says it had just ended.
-  const receipt = { delivered: "run" as "run" | "queued", accepted: true };
+  const receipt = { delivered: "run" as "run" | "queued", accepted: true, onControl: undefined as (() => Promise<void>) | undefined };
   const views = roleViews(pluginId, "样例 Agent", kind);
   const run = (id: string, task: string): AgentRunView => ({ ref: { run_id: id }, phase: "completed", turns: [{ turn_id: "u", kind: "user", text: task }],
     activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as unknown as AgentRunView;
@@ -50,11 +50,14 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
       case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, runtime_session_id: null, recovery: null };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
+        await onStart?.();
         const run_id = `run-${session!.runs.length + 1}`, task = String(input.task);
         session!.runs.push(run(run_id, task)); started.push({ session_id: sessionId, task, mode: session!.mode ?? "execute" });
         return { run_id };
       }
-      case "run.control": return input.kind === "steer" ? { accepted: true, receipt: { input_id: "steer-1", replayed: false, delivered: receipt.delivered } } : { accepted: receipt.accepted };
+      case "run.control":
+        await receipt.onControl?.();
+        return input.kind === "steer" && receipt.accepted ? { accepted: true, receipt: { input_id: "steer-1", replayed: false, delivered: receipt.delivered } } : { accepted: receipt.accepted };
     }
   };
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => views,
@@ -172,7 +175,14 @@ test("words sent to a round under way reach it through the executor's run.contro
   const control = exec.controls().at(-1)!;
   assert.equal(control.input.kind, "steer");
   assert.equal(control.input.text, "顺便补上测试");
+  assert.equal(control.input.material_notice_offsets, undefined);
   assert.equal(control.input.key, `send.${requestId}`, "RC-06: the press of Send is the supplement's key, so a repeat after a lost answer is the same supplement");
+  const text = "再看看 🟢";
+  await service.send({ work_id: first.work.work_id, text, request_id: randomUUID(),
+    materials: [{ material_id: "note", kind: "text", title: "所选", text: "資料 🟡", explicit: true }] }, caller);
+  const attached = exec.controls().at(-1)!.input;
+  assert.deepEqual(attached.material_notice_offsets, [text.length + 2]);
+  assert.equal(executorData(String(attached.text), "supplement").materials[0].text, "資料 🟡");
 });
 
 // RCPT-368, BL-144: the control takes a supplement's source, so the Assistant no longer drops it on the way.
@@ -338,6 +348,26 @@ test("Home and the personal-space page discover the same executor and cannot bot
   assert.deepEqual((await service.reads.related(personalPartition.project_id, { kind: KIND, id: started.session_id })).map(w => w.work_id), [first.work.work_id]);
 });
 
+test("handing a report to a plugin passes the task outcome without the original display language", async () => {
+  const { exec, store, service, plugin } = fixture();
+  const project_ref = PROJECT_REF;
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: "project", origin: null, project_ref });
+  store.addRound(work.work_id, { run_id: "report", text: "CAPTION_ONLY", written_by: "host", report_only: true,
+    opening: { kind: "report", tasks: [{ title: "整理周报", outcome: "done", origin: "DISPLAY_ONLY" }] },
+    materials: [], context: null, started_at: work.created_at });
+  store.addRound(work.work_id, { run_id: "handback", text: "RESULT_CAPTION", written_by: "host",
+    opening: { kind: "handback", results: ["材料复核"], pending: 1, title: "整理周报" },
+    materials: [], context: null, started_at: work.created_at });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  await service.send({ work_id: work.work_id, text: "复核", request_id: randomUUID() }, { project_ref });
+  const start = exec.calls.find(call => call.role === "run.start")!.input as { material: { text: string } };
+  assert.deepEqual(executorData(start.material.text, "work-handover").history, [
+    { author: "host", kind: "report", tasks: [{ title: "整理周报", outcome: "done" }] },
+    { author: "host", kind: "handback", results: ["材料复核"], pending: 1 },
+  ]);
+  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY|RESULT_CAPTION/u);
+});
+
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {
   const { exec, store, service, plugin } = fixture();
   const project_ref = PROJECT_REF;
@@ -349,16 +379,19 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   const sessionId = (handed.work.executor as { session_id: string }).session_id;
   assert.equal(handed.work.executor.kind, "plugin");
   assert.equal(handed.work.character_selection_required, undefined);
-  assert.ok(!("handover_brief" in handed.work), "the note is not part of the work as shown");
+  assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  assert.ok(!("pending_handover" in handed.work), "the handover marker is private to the Host");
   assert.deepEqual(handed.objects.map(object => [object.relation, object.subject.kind, object.subject.id]), [["session", KIND, sessionId]]);
   assert.equal(exec.sessions.get(sessionId)!.mode, "execute");
 
   await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref });
   const first = exec.started.at(-1)!.task;
   assert.equal(first, "开始吧");
-  const handedInput = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string } };
+  const handedInput = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string; material_notice_offsets: number[] } };
+  assert.deepEqual(handedInput.material.material_notice_offsets, [0]);
   const data = JSON.parse(handedInput.material.text.split("\n")[2]!);
   assert.equal(data.source, "work-handover");
+  assert.equal(data.current_author, "person");
   assert.ok(data.history.some((message: {author:string;text:string}) => message.author === "person" && message.text.includes("写一个加法函数，放在 calc.js")));
   assert.equal(store.rounds(work.work_id).at(-1)?.handover, true);
   const firstRun = exec.sessions.get(sessionId)!.runs[0]!;
@@ -417,6 +450,7 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   assert.deepEqual(asked, [request], "the text model is asked with the whole request");
   const task = exec.started.at(-1)!.task;
   assert.ok(task.startsWith(request + "\n\n"));
+  assert.deepEqual(exec.calls.filter(call => call.role === "run.start").at(-1)!.input.material_notice_offsets, [request.length + 2]);
   const data = executorData(task, "supplement");
   assert.deepEqual([data.selection.text, data.materials[0].title, data.materials[0].text], [selection, name, material]);
   const round = store.rounds(sent.work.work_id).at(-1)!;
@@ -465,9 +499,14 @@ test("handing a work to a plugin carries what its documents say now, read from t
   const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
   const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };
+  let documentText = "Superseded instructions", cancelOnRead = false, cancelled = false;
+  let checkPartition = false, reads = 0;
   const pages = { discover: async () => [view], invoke: async (_reference: unknown, input: unknown) => {
     assert.deepEqual(input, { subject_id: "doc-1" });
-    return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: "## 错误处理\n空数组抛 RangeError" };
+    if (cancelOnRead) cancelled = true;
+    if (checkPartition && ++reads > 1) return { subject: { kind: "pages_document", id: "doc-1" }, project_id: "other",
+      title: "Other project", revision: "3", content: "B-only" };
+    return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: documentText };
   } };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => exec.actions, scopeActions: async () => pages }, "web-user");
@@ -477,16 +516,153 @@ test("handing a work to a plugin carries what its documents say now, read from t
   store.relations.link({ work_id: work.work_id, project_id: "project" }, "result", { kind: "pages_document", id: "doc-1", revision: "2" }, "助理产出");
 
   await service.dispatcher.handover(work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN }, mode: "execute" });
-  await service.send({ work_id: work.work_id, text: "按文档实现", request_id: randomUUID() }, { project_ref });
+  const input = { work_id: work.work_id, text: "按文档实现", request_id: randomUUID() };
+  cancelOnRead = true;
+  await assert.rejects(service.send(input, { project_ref }, undefined, () => !cancelled), { code: "assistant.cancelled" });
+  assert.equal(exec.started.length, 0);
+  assert.equal(store.rounds(work.work_id).length, 1);
+  assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  cancelOnRead = cancelled = false;
+  checkPartition = true;
+  documentText = "## 错误处理\n空数组抛 RangeError";
+  await service.send(input, { project_ref });
+  assert.equal(store.get("web-user", work.work_id).pending_handover, undefined);
   const task = exec.started.at(-1)!.task;
   assert.equal(task, "按文档实现");
-  const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string } };
+  const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string; material_notice_offsets: number[] } };
+  assert.deepEqual(start.material.material_notice_offsets, [0]);
+  assert.ok(!start.material.text.includes("B-only"), "a second read of the same id must not cross into the other project");
+  assert.equal(reads, 1, "metadata, authority and contents share a single read");
   const { contents } = JSON.parse(start.material.text.split("\n")[2]!);
   assert.deepEqual(contents.map(({ title, relation, revision, content }: Record<string, string>) => [title, relation, revision, content]),
     [["calc average 需求", "result", "2", "## 错误处理\n空数组抛 RangeError"]]);
   // The person reads their own message for that round, not the note that travelled with it.
   const shown = (await service.read(work.work_id)).rounds.at(-1)!.turns.find(turn => turn.kind === "user")!.text;
   assert.equal(shown, "按文档实现");
+});
+
+test("a handover cannot reuse a title from the same object id in another partition", async () => {
+  const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
+  const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation,
+    provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
+    action: reader.action, availability: { available: true } };
+  const subject = { kind: "pages_document", id: "same-document-42" };
+  const seen = "B-only title " + "図".repeat(240) + " end";
+  let readable = true;
+  const { store, service, plugin, caller, exec } = fixture(undefined, {
+    scopeActions: async work => ({
+      discover: async () => readable && work.project_ref.project_id === "other" ? [view] : [],
+      invoke: async () => ({ subject, revision: "1", title: seen, content: "B-only body" }),
+    }),
+  });
+  const create = (project_ref: typeof PROJECT_REF) => {
+    const work = store.create({ actor_id: "web-user", title: "Working", scope: project_ref.project_id, origin: null, project_ref });
+    store.relations.link({ work_id: work.work_id, project_id: project_ref.project_id }, "result", { ...subject, revision: "1" }, "Created");
+    return work;
+  };
+  const a = create(PROJECT_REF), b = create({ project_id: "other", storage_key: "memory:other" });
+  assert.equal((await service.reads.workObjects(b))[0]?.title, seen);
+  readable = false;
+  await service.dispatcher.handover(a.work_id, { to: plugin });
+  await service.send({ work_id: a.work_id, text: "check", request_id: randomUUID() }, caller);
+  const start = exec.calls.find(call => call.role === "run.start")!.input;
+  const handover = executorData((start.material as { text: string }).text, "work-handover");
+  assert.ok(!JSON.stringify(start).includes("B-only"));
+  assert.equal(handover.objects.find((item: { relation: string }) => item.relation === "result")?.title, subject.id);
+  assert.equal((await service.reads.workObjects(b))[0]?.title, seen, "the title last seen in this partition remains whole");
+});
+
+test("revocation while reading the handover is a known refusal and leaves the request id free", async () => {
+  const { store, service, exec, plugin, caller } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "Before receipt", scope: "project", origin: null, ...caller });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  let active = true;
+  const read = service.reads.workObjects.bind(service.reads);
+  service.reads.workObjects = async (...args) => { const result = await read(...args); active = false; return result; };
+  const request = { work_id: work.work_id, text: "implement", request_id: randomUUID() };
+  try {
+    await assert.rejects(service.send(request, { ...caller, assertBeforeStart: () => {
+      if (!active) throw new ActionError("actions.forbidden", "Revoked");
+    } }), { code: "actions.forbidden" });
+    assert.equal(exec.started.length, 0);
+    assert.equal(store.requests.workOf("web-user", request.request_id), undefined, "not handed off");
+    assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  } finally { service.reads.workObjects = read; }
+  await service.send(request, caller);
+  assert.equal(exec.started.length, 1);
+});
+
+test("a first plugin dispatch cannot record its answer in a work archived and restored while awaiting the executor", { timeout: 10_000 }, async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { store, service, exec, plugin, caller, project } = fixture([fakeExecutor(PLUGIN, KIND, async () => {
+    entered.resolve(); await release.promise;
+  })]);
+  const request = { executor: plugin, scope: project, text: "start from this version", request_id: randomUUID() };
+  const sent = service.send(request, caller);
+  await entered.promise;
+  const workId = store.requests.workOf("web-user", request.request_id)!;
+  try {
+    await service.archive(workId, true);
+    await service.archive(workId, false);
+  } finally { release.resolve(); }
+  await assert.rejects(sent, { code: "assistant.pending_request" });
+  assert.equal(store.rounds(workId).length, 0);
+  await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
+  assert.equal(exec.started.length, 1);
+});
+
+for (const kind of ["answer", "steer"] as const) for (const late of [false, true]) {
+  test(`a plugin ${kind} ${late ? "accepted after cancellation keeps the request claimed" : "explicitly refused keeps the draft retryable"}`, { timeout: 10_000 }, async () => {
+    const { store, service, exec, plugin, caller, project } = fixture();
+    const first = await service.send({ executor: plugin, scope: project, text: "ask me", request_id: randomUUID() }, caller);
+    const work_id = first.work.work_id, round = exec.sessions.get(exec.started[0]!.session_id)!.runs.at(-1)!;
+    round.phase = "awaiting-input";
+    round.awaiting_input = [{ pending_id: "q1", pending_revision: 4, kind: "text", prompt: "Which name?", options: [], allows_free_text: true }];
+    const request = { work_id, text: "保留  这句话 🟢", request_id: randomUUID(), ...(kind === "answer" ? {
+      target: "answer" as const, answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 },
+    } : {}) };
+    exec.receipt.accepted = late;
+    if (late) {
+      const entered = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>();
+      exec.receipt.onControl = () => { entered.resolve(); return pending.promise; };
+      let current = true;
+      const sent = service.send(request, caller, undefined, () => current);
+      await entered.promise;
+      current = false;
+      pending.resolve();
+      await assert.rejects(sent, { code: "assistant.cancelled" });
+      await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
+      assert.equal(exec.controls().length, 1);
+    } else {
+      await assert.rejects(service.send(request, caller), { code: "assistant.state" });
+      assert.equal(store.get("web-user", work_id).draft, request.text);
+      assert.deepEqual(store.requests.read("web-user", request.request_id), { state: "not-sent" });
+      exec.receipt.accepted = true;
+      const sent = await service.send(request, caller);
+      assert.equal(sent.outcome, kind === "answer" ? "answered" : "steered");
+      assert.equal(exec.controls().length, 2);
+    }
+  });
+}
+
+test("a cancelled send with an outstanding executor receipt does not persist a round or replay the command", async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { store, service, exec, plugin, caller } = fixture([fakeExecutor(PLUGIN, KIND, async () => {
+    entered.resolve(); await release.promise;
+  })]);
+  const work = store.create({ actor_id: "web-user", title: "While sending", scope: "project", origin: null, ...caller });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  let current = true;
+  const request = { work_id: work.work_id, text: "implement", request_id: randomUUID() };
+  const delivery = service.send(request, caller, undefined, () => current);
+  await entered.promise;
+  current = false;
+  release.resolve();
+  await assert.rejects(delivery, { code: "assistant.cancelled" });
+  assert.equal(store.rounds(work.work_id).length, 0, "no late work record");
+  assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
+  assert.equal(exec.started.length, 1, "the command left this Host, so the original key cannot be reissued");
 });
 
 test("an installed external executor receives whole handovers and provenance; revoking its grant prevents further supplements", { timeout: 60_000 }, async t => {

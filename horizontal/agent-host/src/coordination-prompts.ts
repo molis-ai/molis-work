@@ -24,7 +24,7 @@ export const PRIORITY = internalPrompt("system:agent-host", "session-priority",
   "The person gave another session priority over the listed files. Pause edits to them and report where you stopped. Resume only after that work finishes or the person gives new directions. Continue unrelated work.");
 
 export const REJECTED_EDIT = internalPrompt("system:agent-host", "review.revise",
-  "The person declined this proposed action and supplied feedback. Review it against the current task and revise the proposal. This grants no write access and does not undo any previous effects. New actions remain subject to Host review.");
+  "The person declined this action. Do not retry it or bypass the decision. Consider any reason in light of the current task. Revise the proposal only if a change is wanted. Ask only if a new decision is needed. This grants no write access and does not undo any previous effects. New actions remain subject to Host review.");
 
 export const CHECKPOINT = internalPrompt("system:agent-host", "checkpoint-rewind",
   "These Host records concern manual file rewinds outside the model round. The original edit still happened if the original tool receipt says wrote or edited. A restored file has its pre-edit contents. A failed rewind may have changed files. Never repeat an unknown operation automatically. A rejected or cancelled rewind does not reject the original edit. Re-read current files before continuing and recheck previous conclusions. Rewinds only cover listed files. Command, MCP and network effects remain.");

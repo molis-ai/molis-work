@@ -3,6 +3,7 @@ import { openTeamSpaceSwitcher } from './team-space-switcher.js';
 import { createSyncConsent } from './sync-consent.js';
 import { accountFrameCohort } from './account-frame-cohort.js';
 import { accountTransition } from './account-transition.js';
+import { resumeLoginOpening } from './login-arrival.js';
 import { accountCohort, type AccountPreparation } from './account-cohort.js';
 import { accountRegistration } from './account-registration.js';
 import { createAccountMenuController, requiredElement } from './account-menu.js';
@@ -42,6 +43,7 @@ function guardAccountRequests(transition: ReturnType<typeof accountTransition>):
 
 // Install account storage isolation before the following business scripts read browser caches.
 const transition = accountTransition();
+resumeLoginOpening();
 
 function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>, 'close'>, channel: BroadcastChannel | null, stopTimer: () => void, destination: string, onError: (error: unknown) => void): void {
   addEventListener('pagehide', event => { stopTimer(); channel?.close(); cohort.close(); if (event.persisted) void transition.invalidate(false).catch(onError); }); // Ordinary navigation retains the scope owner's closing actions.

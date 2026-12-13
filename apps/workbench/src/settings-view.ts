@@ -46,6 +46,7 @@ export interface WebPeriodicTask {
 
 /** Settings section discovered dynamically from a running plugin's runtime Manifest (`ui.views[slot="settings"]` or `settings_entries`). */
 export interface DynamicPluginSettingsNavItem {
+  readonly kind?: "entries" | "view";
   readonly section_id: string;
   readonly plugin_id: string;
   readonly label: string;

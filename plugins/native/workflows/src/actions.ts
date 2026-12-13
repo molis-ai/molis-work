@@ -114,9 +114,9 @@ export const workflowsActions = {
     object({ ...pageOutput(instance), total: { type: "integer" } }), read),
   create: define<{ workflow: Workflow }>()("create", "新建工作流程", "Create a workflow from the selected steps and handoff modes. Save the chosen provider and action references. Each run checks availability and permissions again.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
-  update: define<{ workflow: Workflow }>()("update", "修改工作流程",
-    "Update the workflow title or steps. The last save wins.", "local_write", updateInput,
-    object({ workflow }), write, workflowWrite),
+  update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流程",
+    "Update the workflow title or steps. The last save wins. Include the revision you read to receive the previous workflow if another save intervened.", "local_write", updateInput,
+    object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
   delete: define<{ ok: true }>()("delete", "删除工作流程", "Remove a workflow from the list and retain its run history.", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
   stationItems: define<Page<WorkflowStartItem> & { can_start_blank: boolean }>()("stations.items", "起点可选内容",
@@ -279,7 +279,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.update, async (input, content, caller, reach) => {
       const chainValue = input.chain === undefined ? undefined : await validChain(content, input.chain, reach);
-      return { workflow: await commit(caller, store => store.update(input.id, { title: input.title, chain: chainValue })) };
+      return commit(caller, store => {
+        const previous = input.revision === undefined ? undefined : store.get(input.id);
+        const workflow = store.update(input.id, { title: input.title, chain: chainValue });
+        return { workflow, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
+      });
     }),
     bind(workflowsActions.delete, async (input, _content, caller) => {
       await commit(caller, store => store.delete(input.id));

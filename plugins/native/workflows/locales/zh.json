@@ -250,6 +250,7 @@
     "workflows.toast.back-to-manual": "{count} 段交接已重置为直接交过去",
     "workflows.toast.handed-to": "已交给 {next}",
     "workflows.toast.removed": "已拿掉 {plugin}",
+    "workflows.toast.other-edit": "已保存。可撤回这次编辑，恢复另一窗口保存的内容。",
     "workflows.toast.undo": "撤销",
     "workflows.toast.undone": "已撤回这次改动",
     "workflows.ui.cancel": "取消",

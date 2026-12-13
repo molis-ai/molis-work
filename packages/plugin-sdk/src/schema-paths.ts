@@ -21,7 +21,7 @@ export function schemaPathExists(schema: unknown, path: string): boolean {
 
 /** The names a schema declares at its top level, and the ones it requires of every value (`anyOf`/`oneOf` require nothing). */
 export function schemaFields(schema: unknown): { properties: string[]; required: string[] } {
-  const levels = isSchema(schema) ? [...levelsOf(schema, schema, new Set(), true)] : [];
+  const levels = isSchema(schema) ? [...levelsOf(schema, schema, new Map(), true)] : [];
   return {
     properties: [...new Set(levels.flatMap(level => isSchema(level.schema.properties) ? Object.keys(level.schema.properties) : []))],
     required: [...new Set(levels.filter(level => level.always).flatMap(level => strings(level.schema.required)))],
@@ -30,7 +30,7 @@ export function schemaFields(schema: unknown): { properties: string[]; required:
 
 function reaches(root: Schema, schema: Schema, segments: readonly string[]): boolean {
   const [name, ...rest] = segments;
-  return [...levelsOf(root, schema, new Set(), true)].some(({ schema: level }) => {
+  return [...levelsOf(root, schema, new Map(), true)].some(({ schema: level }) => {
     if (!isSchema(level.properties) || !Object.hasOwn(level.properties, name!)) return false;
     const next = level.properties[name!];
     return rest.length === 0 || (isSchema(next) && reaches(root, next, rest));
@@ -38,9 +38,10 @@ function reaches(root: Schema, schema: Schema, segments: readonly string[]): boo
 }
 
 /** The schema and every schema it stands for at the same level: what its `$ref` leads to and its branches. */
-function* levelsOf(root: Schema, schema: Schema, seen: Set<Schema>, always: boolean): Generator<Level> {
-  if (seen.has(schema)) return;
-  seen.add(schema);
+function* levelsOf(root: Schema, schema: Schema, seen: Map<Schema, boolean>, always: boolean): Generator<Level> {
+  // A reference first met through an optional branch can later be mandatory in an allOf.
+  if (seen.has(schema) && (!always || seen.get(schema))) return;
+  seen.set(schema, always);
   yield { schema, always };
   const target = typeof schema.$ref === "string" ? internalRef(root, schema.$ref) : undefined;
   if (target) yield* levelsOf(root, target, seen, always);

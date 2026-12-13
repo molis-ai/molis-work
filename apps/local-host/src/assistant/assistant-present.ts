@@ -1,3 +1,5 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
@@ -46,7 +48,6 @@ export function spokenTurns<T extends { kind: string; text: string }>(turns: rea
 /** One round for the developer diagnostics page: its run's frozen start, what it was given, and where it stopped. */
 export function roundDiagnostics(work: StoredWork, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
   const frozen = view?.frozen;
-  const tokens = view?.usage?.tokens;
   return {
     work_id: work.work_id, work_title: work.title, project_id: workPartition(work), session_id: work.session_id,
     run_id: round.run_id, started_at: round.started_at, ended_at: view?.ended_at ?? null, phase: view?.phase ?? "unknown", stop_reason: view?.stop_reason ?? null, ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
@@ -54,11 +55,12 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,
       prompts: frozen.prompts.map(({ prompt_id, hash, layer, user_revision }) => ({ prompt_id, hash, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
       ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
-    materials: round.materials.map(material => ({ kind: material.kind, title: material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
+    materials: round.materials.map(material => ({ kind: material.kind,
+      title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
       ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
-    usage: tokens ? { input: tokens.input, output: tokens.output, cached_input: tokens.cached_input ?? 0 } : null,
+    usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
       .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: cutHead(item.summary, 400), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
   };

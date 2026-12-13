@@ -76,7 +76,14 @@ export class ShelfJobs {
       await beforeEffect();
       assertStagedCopy(this.files, plan, staged, copyHashes);
       const output = plan.spec.requires_agent ? await this.generate(run) : await extractLocally(this.access, this.materials, plan, staged, lifetime, beforeEffect);
-      return await this.commitSuccess(run, output);
+      try {
+        return await this.commitSuccess(run, output);
+      } catch (error) {
+        // A completed output may have outlived a failed catalog write. Retry registration only.
+        await beforeEffect();
+        if (!this.files.stat(staged.outputFile) || !readShelfCopy(this.files, staged.outputFile).equals(Buffer.from(output))) throw error;
+        return await this.commitSuccess(run, output, true);
+      }
     } catch (error) {
       // A withdrawal writes nothing; anything else is a failure the shelf keeps a row for.
       await beforeEffect();
@@ -104,14 +111,18 @@ export class ShelfJobs {
   }
 
   /** Output, result and the finished row are one write, checked again inside it: a write waits its turn, so a cancel may land first. */
-  private commitSuccess(run: RunContext, output: string): Promise<ShelfJobOutcome> {
+  private commitSuccess(run: RunContext, output: string, reuse = false): Promise<ShelfJobOutcome> {
     const { plan, staged, lifetime, state } = run;
     return this.files.write((writer) => {
       lifetime.assertActive();
       const catalog = this.access.from(writer);
       assertRunning(catalog, staged.jobId);
-      writer.replaceFileAtomic(staged.outputFile, Buffer.from(output));
-      appendEvent(writer, staged.jobRoot, "写入 output/");
+      if (!reuse) {
+        writer.replaceFileAtomic(staged.outputFile, Buffer.from(output));
+        appendEvent(writer, staged.jobRoot, "写入 output/");
+      } else if (!readShelfCopy(writer, staged.outputFile).equals(Buffer.from(output))) {
+        throw shelfErrors.hash_changed("成品已改变，请重新核对");
+      }
       const result = this.fileResult(writer, catalog, { outputFile: staged.outputFile, outputName: staged.outputName, jobId: staged.jobId,
         sourceItemIds: plan.items.map((item) => item.item_id), status: "done", coverage: state.coverage });
       const finished: ShelfJobRecord = {

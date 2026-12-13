@@ -15,7 +15,6 @@ import { createAtomicFileDocument, readVersionedFile, type VersionedFile } from 
  */
 const version = 1;
 export const AUTOMATION_OFFERS_PATH = "config/automation-offers.json";
-const MAX_TOLD = 500, MAX_ADOPTIONS = 20, MAX_ROWS = 10_000;
 
 interface Subject { readonly actor: string; readonly project: string; readonly incarnation: string }
 export type OfferedItem =
@@ -60,13 +59,13 @@ function adoption(value: unknown): Adoption {
 }
 
 function parse(value: unknown): State {
-  if (!isRecord(value) || value.schema_version !== version || !Array.isArray(value.rows) || value.rows.length > MAX_ROWS
+  if (!isRecord(value) || value.schema_version !== version || !Array.isArray(value.rows)
     || !Array.isArray(value.quiet) || value.quiet.length > 100 || value.quiet.some(actor => !text(actor, 200))) throw unavailable();
   const rows: Row[] = [];
   for (const row of value.rows) {
-    if (!isRecord(row) || !text(row.actor, 200) || !text(row.project, 200) || !text(row.incarnation, 1000) || !Array.isArray(row.told) || row.told.length > MAX_TOLD
+    if (!isRecord(row) || !text(row.actor, 200) || !text(row.project, 200) || !text(row.incarnation, 1000) || !Array.isArray(row.told)
       || row.told.some(id => typeof id !== "string" || !ID.test(id)) || !Array.isArray(row.offered) || row.offered.length > AUTOMATION_OFFER_LIMIT
-      || !(row.looked_at === null || text(row.looked_at, 40)) || !Array.isArray(row.adoptions) || row.adoptions.length > MAX_ADOPTIONS) throw unavailable();
+      || !(row.looked_at === null || text(row.looked_at, 40)) || !Array.isArray(row.adoptions)) throw unavailable();
     const current: Row = { actor: row.actor, project: row.project, incarnation: row.incarnation, told: [...new Set(row.told as string[])],
       offered: row.offered.map(item), looked_at: row.looked_at as string | null, adoptions: row.adoptions.map(adoption) };
     if (rows.some(previous => same(previous, current))) throw unavailable();
@@ -108,7 +107,7 @@ export function changeOfferRecord<T>(home: string, subject: Subject, change: (re
     const record = current ? { told: current.told, offered: current.offered, looked_at: current.looked_at, adoptions: current.adoptions } : EMPTY_OFFER_RECORD;
     const { next, result } = change(record);
     if (next === record) return result;
-    const row: Row = { ...subject, told: next.told.slice(-MAX_TOLD), offered: next.offered, looked_at: next.looked_at, adoptions: next.adoptions.slice(-MAX_ADOPTIONS) };
+    const row: Row = { ...subject, told: next.told, offered: next.offered, looked_at: next.looked_at, adoptions: next.adoptions };
     const written = parse({ ...state, rows: [...state.rows.filter(candidate => !same(candidate, subject)), row] });
     if (document.compareAndSetChecked(raw, JSON.stringify(written) + "\n", () => { requireSynchronous(assertCurrent()); })) return result;
   }

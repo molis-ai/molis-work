@@ -265,6 +265,7 @@
     },
     "workflows.toast.handed-to": "{next} に引き継ぎました",
     "workflows.toast.removed": "{plugin} を削除しました",
+    "workflows.toast.other-edit": "保存しました。元に戻すと、別のウインドウで保存した内容に戻ります。",
     "workflows.toast.undo": "取り消す",
     "workflows.toast.undone": "この変更を取り消しました",
     "workflows.ui.cancel": "キャンセル",

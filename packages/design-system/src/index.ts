@@ -93,7 +93,7 @@ export {
   type MwHueId,
 } from "./palette.js";
 export { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile, baselineToken } from "./baseline.js";
-export { renderSkinScope, renderFontScope, renderMonoScope } from "./appearance-tokens.js";
+export { renderSkinScope, renderFontScope, renderMonoScope, jaFontOverrides } from "./appearance-tokens.js";
 export { BASELINE_FONT_NAME, renderLookCanvas, renderLookCard, renderLookGroup, renderLookProof, type AppearanceLook, type LookCardState, type LookProofOptions, type LookSay, type LookTheme } from "./primitives/look-parts.js";
 export { APPEARANCE_PARTS_STYLES } from "./styles/look-parts.js";
 export { LOOK_FADE_CLIENT_SCRIPT } from "./page-clients.js";

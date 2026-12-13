@@ -14,7 +14,7 @@ import { measureGiantUnits } from "./giant-units.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainScript } from "../script-paths.mjs";
 import ts from "typescript";
 import { projectRuntimePackages } from "./home-runtime-entries.mjs";
@@ -198,7 +198,7 @@ export function workingTreeSnapshot(root) {
 async function main() {
   const args = process.argv.slice(2);
   const rootIndex = args.indexOf("--root");
-  const root = path.resolve(rootIndex >= 0 ? args[rootIndex + 1] : path.join(path.dirname(new URL(import.meta.url).pathname), "../.."));
+  const root = path.resolve(rootIndex >= 0 ? args[rootIndex + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."));
   const mode = args.find((arg) => arg === "--table" || arg === "--check");
   if (!mode) { console.error("usage: package-inventory.mjs --table|--check [--root <dir>]"); process.exit(2); }
   const registry = await loadRegistry(root);

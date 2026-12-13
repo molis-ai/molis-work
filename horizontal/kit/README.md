@@ -29,7 +29,7 @@ pnpm --filter @molis-ai/molis-work-service-kit build
 
 ## 开发要求
 
-- 负责：发现上报者、并行调用与限时、按登记与安装记录盖章、拼包、算工具所在的包、读出包状态、把失败与丢掉的条目写进 `issues`。
+- 负责：发现上报者、并行调用并响应调用方取消、按登记与安装记录盖章、拼包、算工具所在的包、读出包状态、把失败与丢掉的条目写进 `issues`。
 - 不负责：任何条目的事实（技能、提示词、角色、工具、MCP 与包头各归其主人）、存储、权限的授予、导出与导回（各部分走主人自己的动作）、界面。
 - 公开入口：`@molis-ai/molis-work-service-kit`（`src/index.ts`，经 `dist` 导出）；合同 `@molis-ai/molis-work-contracts/platform/kit-report`、`@molis-ai/molis-work-contracts/services/kit`。
 - 依赖：`@molis-ai/molis-work-contracts`。方向：只依赖合同；不读任何主人的库与文件（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。

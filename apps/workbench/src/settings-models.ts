@@ -9,7 +9,7 @@ import type {
   ModelRecord,
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { renderConnectionProgress } from "./service-connection-parts.js";
@@ -197,7 +197,14 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     renderThinkingField(provider, p),
     draft ? "" : renderDiagnostics(provider, health, model, p),
   ].join("");
-  return `<div class="model-provider-detail" data-model-detail="${id}"${!draft && hasCredential ? " data-model-saved" : ""}>
+  // Removal undo can restore only what was saved, never a draft key or changes in the live form.
+  const restore = draft ? "" : p.escape(JSON.stringify({
+    check_connection: false, display_name: provider.display_name, base_url: provider.base_url,
+    api_format: provider.api_format, enabled: provider.enabled, prompt_cache: provider.prompt_cache,
+    thinking: provider.thinking, auth_mode: provider.auth_mode, models: provider.models,
+    connection_id: model.selected_connection_ids?.[provider.provider_id],
+  }));
+  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-restore="${restore}"${!draft && hasCredential ? " data-model-saved" : ""}>
     <header class="model-provider-detail-head">
       ${p.icon("package")}
       <h2>${p.escape(provider.display_name)}</h2>
@@ -360,7 +367,7 @@ const SUGGESTED_THINKING_BUDGET = 8_192;
 
 function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {
   const current: ModelThinkingMode = provider.thinking ?? "off";
-  if (provider.api_format !== "anthropic-messages") return `<div class="model-field">
+  if (!TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return `<div class="model-field">
       <label for="model-thinking">${uiText("workbench.settings-models.thinking")}</label>
       <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}" disabled><option value="off" selected>${p.escape(uiText.text("common.control.close"))}</option></select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.format-has-no-thinking-level-turn"))}</p>

@@ -103,6 +103,6 @@ new MutationObserver((records) => {
   for (const record of records) { touched(record.target, record.type === "attributes"); record.addedNodes.forEach((node) => touched(node, true)); }
   if (dirty.size && !queued) { queued = true; requestAnimationFrame(settleAll); }
 })
-  .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "hidden", "aria-selected", "aria-checked", "role"] });
+  .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "hidden", "inert", "aria-selected", "aria-checked", "role"] });
 document.addEventListener("DOMContentLoaded", settleAll);
 settleAll();

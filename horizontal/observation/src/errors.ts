@@ -8,8 +8,6 @@ export const observationErrors = defineErrorCodes("observation", {
   fact_not_owned: "forbidden",
   /** The caller cannot report at all: only the shell and plugins report. */
   reporter_unknown: "forbidden",
-  /** The reporter has had its day's bytes (`OBSERVATION_LIMITS.content_bytes_per_reporter_day`); reports are turned down until the UTC day ends. */
-  report_quota_exceeded: "rate_limited",
   /** The caller asked to read outside its project reach, or asked for a person-only read or management surface (S-observation-records, §16.3). */
   forbidden: "forbidden",
   /** The requested observation use (`assistant`, `evaluation`, `export`, `upload`) is turned off or not offered in this version (OCL-11). */

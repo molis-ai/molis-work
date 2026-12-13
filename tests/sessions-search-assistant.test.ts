@@ -167,24 +167,27 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   let holdRound3: Promise<void> | null = null;
   let releaseRound3 = () => {};
   const agentTurnBodies: string[] = [];
-  const auxiliaryBodies: string[] = [];
+  const received: { phase: number; raw: string; purpose: "unclassified" | "turn" | "organize" | "review" | "other" }[] = [];
   const withCatalog = home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog;
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
+    const requestRecord: (typeof received)[number] = { phase: agentTurnBodies.length, raw, purpose: "unclassified" };
+    received.push(requestRecord);
     const body = JSON.parse(raw) as Record<string, unknown>;
     const card = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : undefined;
     const reviewed = card ?? endingReviewAnswer(body, () => []);
+    requestRecord.purpose = card !== undefined ? "organize" : reviewed !== undefined ? "review" : "other";
     let reply = reviewed;
     if (reply === undefined) {
       const serialized = JSON.stringify(body.messages);
       const isAgentTurn = Array.isArray(body.tools) && body.tools.some((tool: { name?: string }) => tool?.name === "remember");
       if (isAgentTurn) {
         agentTurnBodies.push(serialized);
+        requestRecord.phase = agentTurnBodies.length;
+        requestRecord.purpose = "turn";
         if (holdRound3) await holdRound3;
-      } else {
-        auxiliaryBodies.push(serialized);
       }
       reply = "好的，已记录要点。";
     }
@@ -285,7 +288,15 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   assert.ok(userContent.includes('"source":"external-session","kind":"selection"'));
   assert.equal(agentTurnBodies[0]!.includes(explicitSnippet), true, "explicit selection reaches Round 1");
   assert.equal(agentTurnBodies[0]!.includes("SHOULD_BE_DROPPED_LANDING"), false, "landing from sessions is dropped");
-  assert.equal(auxiliaryBodies.some(b => b.includes(explicitSnippet) || b.includes("NEVER_SEND_TURN_BODY_BY_AT_7788")), false, "background calls never receive external session text");
+  const checkExternalContent = () => {
+    for (const { raw, phase, purpose } of received) {
+      assert.notEqual(purpose, "unclassified");
+      assert.equal(raw.includes("NEVER_SEND_TURN_BODY_BY_AT_7788"), false, `${purpose} near round ${phase}: private turn`);
+      assert.equal(raw.includes("RUNNING_ROUND_EXTERNAL_SNIPPET"), false, `${purpose} near round ${phase}: refused supplement`);
+      assert.equal(raw.includes(explicitSnippet), purpose === "turn" && phase === 1, `${purpose} near round ${phase}: explicit selection belongs only to round 1`);
+    }
+  };
+  checkExternalContent();
 
   // 2. Zero relations (`origin` / `material`), `work.origin === null`, zero persisted body in `assistant.db`, zero external session text in memory sources!
   assert.equal(view1.objects.length, 0, "linkSent records neither origin nor material for external_session");
@@ -355,6 +366,8 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   const view4 = await finished(sent1.work.work_id, 4);
   assert.equal(view4.work.state, "completed");
   assert.equal(agentTurnBodies.length, 4);
+  assert.ok(received.some(call => call.purpose !== "turn"), "the fixture received background calls too");
+  checkExternalContent();
   assert.equal(agentTurnBodies[3]!.includes("RUNNING_ROUND_EXTERNAL_SNIPPET"), false, "Refused running-round supplement never enters subsequent model history");
 
   // 5. Persistent action card from `sessions` surface is refused (`assistant.unsupported`)!

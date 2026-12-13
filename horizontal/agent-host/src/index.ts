@@ -6,8 +6,15 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { REPLY_LANGUAGE, promptKey } from "@molis-ai/molis-work-service-prompts";
+import { REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch, promptDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
+export type PromptMaterial = import("./model-dispatch.js").MaterialSpan & { readonly material_id: string };
+/** A Host-supplied task may pass through an executor. No source field in its public request can create this proof. */
+export interface TaskPromptDelivery {
+  readonly text: string;
+  readonly offset: number;
+  readonly spans: readonly import("./model-dispatch.js").MaterialSpan[];
+}
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
@@ -64,6 +71,7 @@ export { takeImagesIn } from "./adapters/prologue-run-start.js";
 export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
 export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
+export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial } from "./supplement-context.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
@@ -258,6 +266,8 @@ export interface AgentStartAuthority {
    * prompts from these; an adapter never invents one.
    */
   prompts?: readonly PromptDefinition[];
+  /** A Host-owned settings snapshot for one declared internal base. Never taken from the package or the start request. */
+  base_settings?: { readonly declaration: PromptDefinition; readonly body: string };
   /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
   skills?: readonly AgentSkillDefinition[];
   /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
@@ -274,6 +284,9 @@ export interface AgentStartAuthority {
   project_prompts?: readonly AgentPromptText[];
   /** Fixed directives for this start alone. Placed in the dynamic tail, before the language and never inherited by a child. */
   round_instructions?: readonly OwnedPrompt[];
+  /** Body locations from the Host's scoped reads. These never come from an AgentStartRequest. */
+  prompt_materials?: readonly PromptMaterial[];
+  executor_task?: TaskPromptDelivery;
   /**
    * The language this round replies in, with the language's own name. Only the Host gives it, like `call_id`: no start request carries a
    * language, so a Plugin cannot set it. The Agent Host says it in its one fixed sentence (`replyLanguageLine`), and the language is
@@ -459,12 +472,21 @@ export class AgentHost implements AgentHostApi {
     const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, callId);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch);
+    const settings = authority.base_settings;
+    if (settings && (!authority.prompts?.includes(settings.declaration) || settings.declaration.kind !== "agent"
+      || settings.declaration.class !== "internal" || settings.declaration.layer !== "base" || !settings.body.trim())) {
+      throw promptErrors.invalid("Settings must belong to a declared internal Agent base");
+    }
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
       const layer = prompt.layer ? { layer: prompt.layer } : {};
       const origin = owner_id ? { owner_id } : {};
       if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
       const { body, use } = resolve.inForce(owner_id ?? request.plugin_id, prompt.prompt_id, prompt);
       uses.set(use.key, use);
+      // As with confirmed project guidance, charge the registered default and freeze the actual settings text for this round.
+      if (owner_id === undefined && settings?.declaration === prompt) {
+        return { prompt_id: prompt.prompt_id, body: settings.body, hash: promptHash(settings.body), ...layer };
+      }
       return { ...origin, prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
     };
     const declared = authority.prompts?.filter(prompt => prompt.kind === "agent") ?? [];

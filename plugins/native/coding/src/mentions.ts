@@ -48,8 +48,14 @@ export async function workspaceFileIndex(read: ReadFile, workspaceId: string): P
  */
 export function mentionedPaths(task: string): string[] {
   // R8: the composer’s @path#symbol syntax (F4), including encoded names and duplicate positions.
-  const found = [...task.matchAll(/(^|\s)@([\p{L}\p{M}\p{N}_.\-/]*[\p{L}\p{M}\p{N}_-])(#(?:[\p{L}\p{M}\p{N}_$-]|%[\da-fA-F]{2})+(?::\d+:\d+)?)?/gu)]
-    .map(match => match[2]!.replace(/^\.\//, "") + (match[3] ?? "")).filter(path => !path.split("#")[0]!.split("/").includes(".."));
+  const found = [...task.matchAll(/(^|\s)@("(?:[^"\\]|\\.)+"|[\p{L}\p{M}\p{N}_.\-/]*[\p{L}\p{M}\p{N}_-])(#(?:[\p{L}\p{M}\p{N}_$-]|%[\da-fA-F]{2})+(?::\d+:\d+)?)?/gu)]
+    .flatMap(match => {
+      let path = match[2]!;
+      if (path.startsWith('"')) {
+        try { path = JSON.parse(path); } catch { return []; }
+      }
+      return [path.replace(/^\.\//, "") + (match[3] ?? "")];
+    }).filter(path => !path.split("#")[0]!.split("/").includes(".."));
   // Every file named is tried: past the round's budget a file is named as not attached, never silently left out.
   return [...new Set(found)];
 }

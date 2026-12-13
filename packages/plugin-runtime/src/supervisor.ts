@@ -15,7 +15,7 @@ import { buildEventContract, type PluginEventContract } from "./event-contract.j
 import { pluginManifestDigest } from "./identity.js";
 import { defaultGrants } from "./install-rules.js";
 import { ownerBuildConsents } from "./consent-rules.js";
-import { safeVersionDetails } from "./runtime-rules.js";
+import { definitionKey, safeVersionDetails } from "./runtime-rules.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
 import {
   resolvePluginActivation,
@@ -422,11 +422,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const candidates: PluginUpgradeCandidate[] = [];
     for (const [pluginId, entry] of this.#entries) {
       if (this.#runtime.owns(entry.definition)) continue; // it follows the Host's build at start: the market has nothing to confirm for it
-      const target = entry.definition.manifest;
       const current = records.find(record => record.plugin_id === pluginId
         && record.state !== "uninstalled");
       // Decision 70: other content is a replacement to confirm, in either direction.
-      if (!current || current.manifest_digest === pluginManifestDigest(target)) continue;
+      if (!current || definitionKey(current) === definitionKey(entry.definition)) continue;
       candidates.push({ plugin_id: pluginId, install_id: current.install_id });
     }
     return candidates.sort((left, right) => left.plugin_id.localeCompare(right.plugin_id));
@@ -662,7 +661,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
     };
     this.#states.set(pluginId, state);
     if (notify) this.#directoryChanged?.();
-    if (notify) for (const listener of this.#activationListeners) listener(pluginId);
+    if (notify) for (const listener of [...this.#activationListeners]) {
+      try { listener(pluginId); } catch { /* Observers cannot undo an activation or block other observers. */ }
+    }
     return { ...state };
   }
 

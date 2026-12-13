@@ -192,24 +192,24 @@ Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、
 
 ### J. 首页的后台任务列表走首页聚合（2026-10-21，PG-043，C4）
 
-首页标题栏的后台任务列表原来由宿主打开每个项目库、读 Coding 的 `coding_sessions`（`apps/local-host/src/coding-background-tasks.ts`，Coding 导出的 `listCodingBackgroundSessions`、`holdsCodingSessions`），页面脚本里还写着 `coding` 的名字、会话地址和状态词。现在 Coding 把它声明成自己的查询，宿主与页面都不认识 Coding：
+首页标题栏的后台任务列表原来由宿主打开每个项目库、读 Coding 的 `coding_sessions`（`apps/local-host/src/coding-background-tasks.ts`，Coding 导出的 `listCodingBackgroundSessions`、`holdsCodingSessions`），页面脚本里还写着 `coding` 的名字、会话地址和状态词。项目面板与首页现在分别走通用查询与分区总览。
 
-- **Coding 的查询**：`coding.home.background-tasks@1`（`plugins/native/coding/src/home-background.ts`，定义函数 `defineHomeBackgroundTasksAction` 在合同包 `platform/home-background-tasks`）。项目范围、只读、`audiences: ["user"]`、权限只有 `artifact:read`、`home_aggregate: true`，输入输出类型 `molis.home-background-tasks.query.v1` 与 `.collection.v1`。答案是 `{ source: { surface: "coding" }, tasks: [...] }`；每个任务带 id（会话 id，页面据此在 `surface` 上打开它）、标题、状态、更新时间、是否在等人、几句话（`standing`，句子加可选的数字，`{n}` 由数字替换）和它留着的后台命令（命令 id、说明、相对 Coding 的停止路径）。读的是 Coding 自己的库（`CodingSessionStore.backgroundSessions`）：进行中或等人的会话，以及一轮已结束、但人还有一步没做完或还有后台命令在跑的会话；归档的不列；解析不了的列当作没有，不猜。
+- **项目面板查询** 使用 `coding.background.tasks`，由 `plugins/native/coding/src/home-background.ts` 按 `defineBackgroundTasksAction` 声明。它只读本项目的会话、待处理步骤和后台命令，排除归档会话。
 - **Home 进程之前就记着在跑的**：一轮只在 Home 进程重启时被切断——停/起 Coding（改授权、升级、关掉项目再打开）只停激活的后台作业（跟随者与唤醒循环，见 L 节），轮本身在 Home 级 Agent 宿主里继续；只有进程重启才打断它（产品实操「服务强杀重启 → 核对并继续」）。所以更新时间早于 Home 进程启动时间、状态是进行中的会话，答案里写成「需要核对」，说「服务重启前没有结束，打开后核对」，不算等人；停/起 Coding 不是重启，在跑的会话照旧显示「进行中」。排队中的会话还没开始，不受影响。
-- **宿主**：`apps/local-host/src/home-background-tasks.ts` 用首页聚合（`home-aggregate.ts`，S-49）对每个已打开的项目问这一类型的查询，把各项目的答案摊平、保留项目；校验答案（`surface` 是普通名字，停止路径只是插件下的普通段，不含 `..`、反斜杠、控制字符），拼出停止地址 `/projects/<项目>/api/plugins/<提供方插件>/<路径>`；没打开的项目不读也不打开，停用或没授权的项目安静跳过，读不了或答案读不懂的按项目记一条（`home` 区域 `background_tasks_unreadable`，开始失败时一条）。停止仍走会话原来的路由 `coding.background-stop`，没改。
+- **首页读取** 通过 `apps/local-host/src/home-overview.ts` 的 `homeBackgroundTasks` 读取各分区可见的 `background_task` 行。`collectBackgroundTasks` 另行合并已打开项目里平台自己的任务来源，读取失败保留对应问题。
 - **第 108 批（V17，用户 2026-11-26 定）改为读总览**：首页跨项目列表不再调这个查询，宿主的 `home-background-tasks.ts`、`home-aggregate.ts` 与 `home_aggregate` 标记一并删除。Coding 每次写会话都在同一事务里经 `services.overview` 写一行 `background_task` 摘要（`codingOverviewRow`），首页经 `apps/local-host/src/home-overview.ts` 只读分区主库的 `plugin_overview_rows`，休眠分区不唤醒（S-49）。查询本身留给项目里的后台任务面板（项目范围只读，`isProjectReadQuery`）。下面 32–39 按这一形状验收；49（读不了按项目记日志）随首页聚合删除，首页读总览不调插件、没有「读不了的提供方」。
 - **页面**：`apps/workbench/src/scripts/client/attention.ts` 只按行里的 `surface`、`id`、`state`、`waiting`、`standing`、`commands` 画，不含 `coding`。
 - 后台跟随者与唤醒循环原来写在这里「不迁」，2026-10-22 已迁到 `services.background.keep`，见 L 节。
 
-1. **W5-01-CODING-32** Manifest 声明 `coding.home.background-tasks@1`：项目范围的只读查询，`home_aggregate`、输出类型是首页后台任务的集合，权限只有 `artifact:read`（没有 `model:invoke`），过首页每次调用前重查的规则（`isHomeAggregateQuery`）。Coding 包不再导出 `listCodingBackgroundSessions`、`holdsCodingSessions`、`CodingSqliteDatabase`，`web-catalog.ts` 不再读 Coding 的表。测试：`tests/coding-background-tasks.test.ts`。
-2. **W5-01-CODING-33** 经真实宿主，首页列出每个已打开项目里进行中、等人处理、等核对或留着后台命令的 Coding 会话，按更新时间新的在前，带项目名；一轮已结束又没有东西留给人的不列；人还有一步要做的会话列为「等你回答」；Home 进程重启前就记着在跑的会话列为「需要核对」、不计入等人；没有装 Coding 的项目、没有打开的项目不出现。测试：同上。
+1. **W5-01-CODING-32** `coding.background.tasks` 是满足 `isProjectReadQuery` 的项目只读查询，无 `home_aggregate`、无模型调用权限。Manifest 另声明 `overview_projection.kinds` 包含 `background_task`。宿主不直读 Coding 私表。以下断言见 `tests/coding-background-tasks.test.ts`。
+2. **W5-01-CODING-33** 首页从各可见分区的总览列出进行中、待处理或需核对的任务，按更新时间倒序，带项目名。休眠分区已有的摘要仍可见，读取不唤醒分区。结束且无待办事项的会话不列。
 3. **W5-01-CODING-34** Coding 的读取器列出进行中或有人要做的步骤或有后台命令的会话；归档的、只有子任务的步骤的、空闲的不列；解析不了的列当作没有，只读，读完一行没变，只回答被问的项目。测试：同上。
-4. **W5-01-CODING-35** 会话留着的后台命令，停止地址是 `/projects/<项目>/api/plugins/io.molis.work.coding/sessions/<会话>/background/<命令>/stop`，即 Manifest 里 `coding.background-stop` 路由的路径；提供方和项目是宿主自己的，不是插件说的。测试：同上。
-5. **W5-01-CODING-36** 首页不认识 Coding：换一个不是 Coding 的插件声明同一类型的查询，它的任务显示在它自己的 `surface` 上，只在它开着、已打开的项目里被问，每次调用都标了只读；停用的项目和没打开的项目不被问。测试：同上。
-6. **W5-01-CODING-37** 答案先检查再画：不是普通名字的 `surface`、不是列表的 `tasks`、形状不对的任务整个不要，只留好的；离开插件的、不是普通段的、太深的停止路径不提供。测试：同上。
-7. **W5-01-CODING-38** 收集、摊平和画列表的源码（`home-background-tasks.ts`、`home-aggregate.ts`、`attention.ts`）里没有 Coding 的名字。测试：同上。
-8. **W5-01-CODING-39** 问这个列表不写项目库里的任何东西；问之前就已取消的调用，一个项目也不问。测试：同上。
-9. **W5-01-CODING-49** 一个项目的答案读不了，按项目记一条，下一次轮询不再记，读通之后再坏才再记；插件在某个项目停用时安静跳过（W5-13-06）。测试：`tests/host-log-catches.test.ts`。
+4. **W5-01-CODING-35** 本项目后台任务面板用原提供方的 `coding.background.stop` 动作，传 `session_id` 与 `task_id` 停止命令。首页摘要不携带命令或审批正文。
+5. **W5-01-CODING-36** 使用另一插件的 `background_task` 总览行验证来源、打开位置与分区归属，首页无需唤醒插件，也不据展示文字推断动作。
+6. **W5-01-CODING-37** 写入时拒绝不合规总览行。首页只列进行中或等人处理的任务，核对结束后消失与待核对状态。
+7. **W5-01-CODING-38** 首页总览读取、合并和列表绘制沿通用合同处理所有插件，按来源登记取名和打开位置。
+8. **W5-01-CODING-39** 用读前和读后的库内容及已打开分区对照，验证首页读取不改写项目数据，也不打开休眠分区。
+9. **W5-01-CODING-49** 原跨项目逐插件轮询日志验收随旧聚合删除。平台自己的任务来源若读取失败，另核对 `collectBackgroundTasks` 返回的 `issues`，避免将读取失败显示为没有任务。
 10. **W5-01-CODING-50** Coding 说的每一句话（状态词、「你负责 {n} 步」之类）在页面的英文词典里都有英文。测试：`tests/coding-background-tasks.test.ts`。
 11. **W5-01-CODING-51** 停/起 Coding 不是 Home 重启：项目关掉再打开（Coding 换了一次激活）之后，之前在跑的会话照旧是「进行中」，不写成「服务重启前没有结束」；这一界限取 Home 进程启动时间。测试：`tests/coding-background-tasks.test.ts`。
 

@@ -36,8 +36,30 @@ export function drawList(page: WorkflowsPage) {
   // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
   const focus = document.activeElement;
   const id = focus instanceof HTMLElement && listEl.contains(focus) ? focus.dataset.wfOpen : undefined;
-  setHtmlIfChanged(listEl, html);
-  if (id && !focus?.isConnected) listEl.querySelector<HTMLElement>('[data-wf-open="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+  const rows = listEl.querySelector<HTMLElement>(".wf-rows");
+  if (rows && ui.workflows.length) {
+    const next = listEl.ownerDocument.createElement("template");
+    next.innerHTML = html;
+    const nav = next.content.querySelector<HTMLElement>(".wf-rows")!;
+    const existing = new Map([...rows.querySelectorAll<HTMLElement>("[data-wf-open]")].map(row => [row.dataset.wfOpen, row]));
+    const incoming = [...nav.querySelectorAll<HTMLElement>("[data-wf-open]")];
+    const wanted = new Set(incoming.map(row => row.dataset.wfOpen));
+    for (const [key, row] of existing) if (!wanted.has(key)) row.remove();
+    for (const [index, row] of incoming.entries()) {
+      const prior = existing.get(row.dataset.wfOpen);
+      if (prior && !prior.isEqualNode(row)) prior.replaceWith(row);
+      const keep = prior?.parentNode === rows ? prior : row;
+      const at = rows.children.item(index);
+      if (keep !== at) rows.insertBefore(keep, at);
+    }
+    const more = nav.nextElementSibling;
+    if (!more) rows.nextElementSibling?.remove();
+    else if (!rows.nextElementSibling?.isEqualNode(more)) {
+      rows.nextElementSibling?.remove();
+      rows.after(more);
+    }
+  } else setHtmlIfChanged(listEl, html);
+  if (id && focus !== document.activeElement) listEl.querySelector<HTMLElement>('[data-wf-open="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 }
 
 /** The button that reads the next page of a list. */

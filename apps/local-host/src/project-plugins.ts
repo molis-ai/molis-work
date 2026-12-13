@@ -45,7 +45,7 @@ export interface ProjectPluginPorts {
   /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
   servicePermits?: import("./plugin-platform.js").PluginPlatformOptions["servicePermits"];
   /** Q3: record the current build's declared permissions for an admitted member of this partition before its start uses them. */
-  recordBuildMemberPermissions?: (pluginId: string) => Promise<void>;
+  recordBuildMemberPermissions?: (pluginIds: readonly string[]) => Promise<void>;
   routePrefix?: string;
   homeDirectory?: string;
   /**
@@ -405,7 +405,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
     // C-10: only the definition the build registered can exercise its confirmation.
     if (!uninstalled && ports.recordBuildMemberPermissions && platform.runtime.owns(entry.definition)) {
-      await ports.recordBuildMemberPermissions(scope.plugin_id);
+      await ports.recordBuildMemberPermissions([scope.plugin_id]);
     }
     const report = await platform.start([{ ...entry, enabled: !uninstalled }], { openingPartition: options.openingPartition });
     // An uninstalled one is held back (`plugin.revoked`), which is not a failed start.
@@ -495,7 +495,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
 }
 
 /**
- * The built-in plugins every partition may run, before fixtures and refusals: each registration's factory (`create`, `package_name`, `factory_export`; PG-067),
+ * The built-in plugins every partition may run, before fixtures and refusals: each declaration's bundled entrypoint,
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */

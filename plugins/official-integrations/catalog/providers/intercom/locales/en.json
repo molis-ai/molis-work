@@ -3,7 +3,17 @@
   "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
   "locale": "en",
   "messages": {
-    "intercom.connection.auth-help": "Use an Intercom access token. The integration only reads me and conversations.",
+    "intercom.conversation.reply": "Reply to a conversation",
+    "intercom.conversation.reply.description": "Send an admin reply to an Intercom conversation.",
+    "intercom.conversation.close": "Close a conversation",
+    "intercom.conversation.close.description": "Close the specified Intercom conversation as an admin.",
+    "intercom.conversation.reopen": "Reopen a conversation",
+    "intercom.conversation.reopen.description": "Reopen the specified Intercom conversation as an admin.",
+    "intercom.conversation.read": "Read a conversation",
+    "intercom.conversation.read.description": "Read an Intercom conversation and its most recent messages.",
+    "intercom.contact.list": "List contacts",
+    "intercom.contact.list.description": "List Intercom contacts with their names and email addresses.",
+    "intercom.connection.auth-help": "Use an Intercom access token. Enable read access to conversations or people in Developer Hub. To reply, close or reopen a conversation, enable Write conversations.",
     "intercom.connection.inbound": "Feed retrieves customer conversations",
     "intercom.connection.summary": "Customer conversations.",
     "intercom.connection.token-label": "Intercom Access Token",
@@ -14,7 +24,10 @@
     "intercom.guide.token-note": "Connect only your own private app. For a public app, follow the official OAuth requirements.",
     "intercom.oauth.note": "The Intercom app requires a registered HTTPS callback. Enter it below and paste the authorization return address.",
     "intercom.setup.open-intercom-developer-hub": "Open Intercom Developer Hub",
-    "intercom.permission.network.reason": "Read your Intercom account info and latest updates",
-    "intercom.permission.secret.reason": "Use your securely stored Intercom connection credentials"
+    "intercom.permission.network.reason": "Find Intercom conversations and contacts and, with permission, reply or change conversation status",
+    "intercom.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "intercom.permission.secret.reason": "Use your securely stored Intercom connection credentials",
+    "intercom.conversation.search": "Search conversations",
+    "intercom.conversation.search.description": "Find Intercom conversations by subject, message word or state."
   }
 }

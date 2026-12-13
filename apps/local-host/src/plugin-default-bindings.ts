@@ -17,6 +17,10 @@ import type { PluginPlatform } from "./plugin-platform.js";
  * The person's own port choice and an already selected input group keep their existing behavior.
  */
 export function bindDeclaredDefaults(platform: PluginPlatform, projectId: string, actorId: string): void {
+  if (!platform.supervisor.enabledPluginIds().some(id => {
+    const ports = platform.supervisor.manifest(id)?.ports;
+    return ports?.inputs.length || ports?.input_groups?.length;
+  })) return;
   const rows = new Map<string, readonly PluginConsentRecord[]>();
   const agreed = (manifest: PluginManifest, kind: PluginConsentKind, subject: string): boolean => {
     if (!rows.has(manifest.plugin_uuid)) rows.set(manifest.plugin_uuid, platform.consents?.consents(manifest.plugin_uuid) ?? []);

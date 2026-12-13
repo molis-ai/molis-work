@@ -3,6 +3,7 @@
   "owner": "a8bdf260-16a6-4356-abdb-39646f4a5e3a",
   "locale": "en",
   "messages": {
+    "teams.cli.powershell": "Install PowerShell and Microsoft.Graph.Authentication first. The connection uses your current local CLI sign-in.",
     "teams.connection.auth-help": "Use a Microsoft Graph token with Chat.Read.",
     "teams.connection.inbound": "Feed reads the chat list",
     "teams.connection.summary": "Messages, channels and chats.",
@@ -16,7 +17,22 @@
     "teams.oauth.tenant": "Tenant ID (leave blank for personal accounts or multitenant apps)",
     "teams.setup.get-a-token-in-graph-explorer": "Get a token in Graph Explorer",
     "teams.setup.register-azure-app": "Register Azure app",
-    "teams.permission.network.reason": "Read your Microsoft Teams account info and latest updates",
-    "teams.permission.secret.reason": "Use your securely stored Microsoft Teams connection credentials"
+    "teams.permission.network.reason": "Read Microsoft Teams channels and chats and, with your confirmation, send messages and replies",
+    "teams.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "teams.permission.secret.reason": "Use your securely stored Microsoft Teams connection credentials",
+    "teams.channel.list": "List Teams channels",
+    "teams.channel.list.description": "List the channels visible in a Microsoft Teams team.",
+    "teams.chat.list": "List Teams chats",
+    "teams.chat.list.description": "List the Teams chats of the selected account.",
+    "teams.channel.messages": "Read Teams channel messages",
+    "teams.channel.messages.description": "Read top-level messages in a Teams channel.",
+    "teams.chat.messages": "Read Teams chat messages",
+    "teams.chat.messages.description": "Read messages in a Teams chat.",
+    "teams.chat.send": "Send a Teams chat message",
+    "teams.chat.send.help": "Send a text message to an existing Teams chat.",
+    "teams.channel.send": "Post to a Teams channel",
+    "teams.channel.send.help": "Start a conversation in a Teams channel with a text message.",
+    "teams.channel.reply": "Reply in a Teams channel",
+    "teams.channel.reply.help": "Send a text reply to a specific Teams channel post."
   }
 }

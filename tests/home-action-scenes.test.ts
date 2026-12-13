@@ -52,7 +52,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   try {
     let runtime = await host.withProject(reference, runtime => runtime);
     let feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "home-scene" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "home-scene" } })).source;
     const item = feed.ingestItem({ source, externalId: "home-item", title: "核对材料", summary: "真实首页事件", body: "原始内容", occurredAt: new Date().toISOString(), attention: false }).item;
     const entry = feed.ensureInboxEntryForFeedItem(reference.project_id, item.item_id, "manual").entry;
     let scenes = host.sceneClient(reference);
@@ -265,7 +265,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     assert.equal(authoring.options.find(option => option.option_id === selectedKey)!.title, "完成笔记");
     const authored = await withFunctionsServiceAsync(home, async service => {
       const draft = service.create({ primitive: "noul", function_key: "unknown_note_decision", name: "笔记完成判断" });
-      service.update(draft.id, { instructions: "依据原文判断是否完成", criteria: { true_description: "已完成", false_description: "待确认完成" },
+      await service.update(draft.id, { instructions: "依据原文判断是否完成", criteria: { true_description: "已完成", false_description: "待确认完成" },
         scene_id: HOME_DOCK_SCENE_ID, subject_kinds: [subject.kind], scene_map: { true: selectedKey, false: selectedKey } });
       await service.preview(draft.id, "插件原始正文");
       return service.get(draft.id);

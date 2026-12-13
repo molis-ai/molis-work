@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { ASSISTANT_STORE_NAME, AssistantStore, listConnectorConnectionViews, connectorAuthorizationStatus, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
@@ -24,9 +25,15 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 
-test("one service keeps two independent credentials and bindings never cross services", () => {
-  const db = new DatabaseSync(":memory:");
-  db.exec(CONNECTOR_CONNECTIONS_SCHEMA);
+async function gmailDatabase(t: test.TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "connector-credentials-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "gmail");
+  return new DatabaseSync(homeSqlitePath(home, "home"));
+}
+
+test("one service keeps two independent credentials and bindings never cross services", async t => {
+  const db = await gmailDatabase(t);
   const values = new Map<string, string>();
   const store = new ConnectorConnectionStore(db, {
     get: (ref) => values.get(ref) ?? null,
@@ -321,9 +328,8 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
 
 // RAC-2421: the port admits a usage id by characters (81–128 wide characters, up to 256 UTF-16 units), so the connection binding has
 // to count the same way; 100 😀 is 100 characters but 200 UTF-16 units, and the old check refused it before anything was written.
-test("RAC-2421 a binding counts its usage and plugin ids in characters, not UTF-16 units", () => {
-  const db = new DatabaseSync(":memory:");
-  db.exec(CONNECTOR_CONNECTIONS_SCHEMA);
+test("RAC-2421 a binding counts its usage and plugin ids in characters, not UTF-16 units", async t => {
+  const db = await gmailDatabase(t);
   const values = new Map<string, string>();
   const store = new ConnectorConnectionStore(db, {
     get: (ref) => values.get(ref) ?? null,

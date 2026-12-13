@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createEvidenceContentStore, LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, type SecretStore,
+  createEvidenceContentStore, type SecretStore,
 } from "@molis-ai/molis-work-storage";
 import { createAnySearchTransport, createSourcePullPort } from "@molis-ai/molis-work-app-local-host";
 import type { SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -22,8 +22,6 @@ import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-addr
 
 function fixture(t: test.TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "anysearch-owner-"));
-  const storage = new LocalSqliteStorage(join(directory, "feed.sqlite"));
-  storage.db.exec(LOCAL_OPAQUE_BLOB_SCHEMA_SQL);
   const keys = new Map<string, string>();
   const secrets: SecretStore = {
     get: ref => keys.get(ref) ?? null,
@@ -34,8 +32,8 @@ function fixture(t: test.TestContext) {
     backend: () => ({ kind: "aes-gcm-file", label: "explicit test memory", masterKeyExternal: false, formatVersion: 1 }),
   };
   const content = createEvidenceContentStore({ secretStore: secrets, rootDirectory: join(directory, "content") });
-  t.after(() => { storage.close(); rmSync(directory, { recursive: true, force: true }); });
-  return { directory, storage, secrets, content };
+  t.after(() => { rmSync(directory, { recursive: true, force: true }); });
+  return { directory, secrets, content };
 }
 
 /** Feed's web query as the platform receives it: through the default web search source (the built-in AnySearch here) and the public reader. */
@@ -43,7 +41,7 @@ function webQuery(): Extract<SourcePullRequest, { kind: "web_query" }> {
   return { kind: "web_query", operation_id: crypto.randomUUID(), source_name: "Research", query: "interview evidence", read_pages: 1 };
 }
 const run = () => ({ signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} });
-const port = (f: ReturnType<typeof fixture>) => createSourcePullPort({ db: f.storage.db, secretStore: f.secrets, content: f.content, home: f.directory });
+const port = (f: ReturnType<typeof fixture>) => createSourcePullPort({ secretStore: f.secrets, content: f.content, home: f.directory });
 
 
 test("Feed web search reaches AnySearch on an ordinary network and never asks public DNS", { timeout: 15_000 }, async t => {

@@ -190,7 +190,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       localTools: pluginLocalToolsFor(definition, context, assertActive),
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
-        { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
+        { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
       evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
       background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
       // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
@@ -357,7 +357,7 @@ interface SessionParts {
   readonly materials: ReturnType<typeof pluginMaterialsFor>;
   /** Requests through the accounts the person bound to the Manifest's slots, only when it declares `connections:use` (`pluginConnectionsFor`). */
   readonly connections: ReturnType<typeof pluginConnectionsFor>;
-  /** Pulling public sources and reading evidence bodies and research libraries, only when the Manifest declares `sources:pull_public_feed`, `sources:pull_query`, `evidence:read` or `sources:read_repository` (`pluginSourcePullFor`). */
+  /** Pulling sources and reading evidence bodies under the permissions the Manifest declares (`pluginSourcePullFor`). */
   readonly sourcePull: ReturnType<typeof pluginSourcePullFor>;
   /** This instance's holds in the platform's evidence ledger (`pluginEvidenceFor`, S-98); every call asks the permission service for `evidence:collect`. */
   readonly evidence: import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginEvidenceClient | undefined;

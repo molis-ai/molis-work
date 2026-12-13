@@ -5,7 +5,7 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
  * Manifest, its methods' and roles' bodies). A partition opening can defer its worker until a call. An explicit start runs the code.
  * Stopping an instance in one partition drops everything the Host handed it there (C-09).
  *
- * A worker that ended without being stopped (it kept the Host waiting too long, or crashed) is started again on the next use of the
+ * A failed first load is a failed start. After a successful start, a worker that crashed or timed out is started again on the next use of the
  * instance: the call that finds it gone loads the code again, starts it with the context it was started with, and runs on the new
  * worker. A call that was running when the worker ended is not repeated: it failed, and said why. An instance being stopped, or stopped,
  * is never started again that way: a load that finishes after the stop began ends its worker and fails.
@@ -13,10 +13,11 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
  * Ordinary stopping runs the plugin's stop hook (BL-367). A local-access withdrawal ends the worker as soon as UPS reports the commit
  * and can interrupt an ongoing stop hook. Any later load uses the remaining grants (C-09).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { WebSearchDriver } from '@molis-ai/molis-work-contracts/platform/integration-drivers';
+import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from '@molis-ai/molis-work-contracts/platform/plugin-readers';
 import {
   declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
@@ -33,6 +34,7 @@ import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { InstalledLocalAccess } from './installed-local-access.js';
+import { hostLog } from './host-log.js';
 import { awaitPluginStopHook } from './plugin-stop-hook.js';
 
 export interface CodeDefinitionPorts {
@@ -63,13 +65,13 @@ interface ExtensionCodeSpec {
   readonly agent_skills?: readonly AgentSkillDefinition[];
   readonly methods?: readonly PluginMethodDefinition[];
   readonly hasHealth?: boolean;
-  readonly passive?: boolean;
 }
 
 interface Instance {
   readonly key: string;
   readonly context: PluginStartContext;
   readonly deferred: boolean;
+  firstLoadFailed?: (error: unknown) => Promise<void>;
   host?: ExtensionHost;
   loaded?: PluginDefinition;
   contribution?: PluginContribution;
@@ -77,7 +79,19 @@ interface Instance {
   releaseAccess?: () => void;
   revokeNetwork?: () => Promise<void>;
   ending?: Promise<void>;
+  /** The stop hook of a worker that went idle. Its next call waits for the hook, then loads the code again. */
+  retiring?: Promise<void>;
+  /** Its `start` and idle `stop` under way, told apart so that a call made inside one of them can be recognised. */
+  readonly transitions: Set<symbol>;
   stopped: boolean;
+}
+
+/** The transitions the current call is inside, through whichever plugins it passed. */
+const transitionsInside = new AsyncLocalStorage<readonly symbol[]>();
+function inTransition(instance: Instance, run: () => Promise<void>): Promise<void> {
+  const id = Symbol();
+  instance.transitions.add(id);
+  return transitionsInside.run([...transitionsInside.getStore() ?? [], id], () => outsidePluginAction(run)).finally(() => instance.transitions.delete(id));
 }
 
 const available = () => ({ available: true as const });
@@ -96,7 +110,7 @@ function loadsOnFirstUse(manifest: PluginManifest): boolean {
 
 export interface HostPluginDefinition extends PluginDefinition {
   /** Only the Host opening a partition can register the Manifest in place of running the code. */
-  startOnFirstUse?: PluginDefinition['start'];
+  startOnFirstUse?(context: PluginStartContext, failed?: Instance['firstLoadFailed']): Promise<PluginContribution>;
 }
 
 type PartitionCodeDefinition = HostPluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
@@ -118,7 +132,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
   // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
-  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!instance.host?.running(instance.key);
+  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !instance.retiring && !!instance.loaded && !!instance.host?.running(instance.key);
 
   function verifyEventTypes(loaded: PluginDefinition): void {
     if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) {
@@ -133,6 +147,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   async function loadWorker(instance: Instance): Promise<PluginDefinition> {
+    await instance.retiring;
     if (instance.host || instance.ending) await endWorker(instance);
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     instance.ending = undefined;
@@ -147,13 +162,12 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     const activeHost = await ports.host(access?.policy);
     assertGranted();
     instance.host = activeHost;
-    const options = spec.passive ? { passive: true } : undefined;
     const forwarder = access?.policy.network && activeHost.forwarder;
     if (!forwarder) {
       if (access?.policy.network) {
         throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable' });
       }
-      return activeHost.load(instance.key, entry, about, options);
+      return activeHost.load(instance.key, entry, about);
     }
 
     // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
@@ -166,7 +180,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     token = await issued;
     assertGranted();
     return activeHost.load(instance.key, entry, about, {
-      ...options, proxy: forwarderProxyUrl(token, forwarder.port),
+      proxy: forwarderProxyUrl(token, forwarder.port),
       // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
       onEnd: () => { void revoke().catch(() => {}); },
     });
@@ -183,6 +197,17 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       instance.releaseAccess = undefined;
       instance.revokeNetwork = undefined;
     });
+  }
+
+  /** An idle worker gets the same stop hook as a stopped one. Withdrawn access still ends it at once. */
+  function retireWorker(instance: Instance): Promise<void> {
+    return instance.retiring ??= inTransition(instance, () =>
+      awaitPluginStopHook({ ...instance.loaded!, manifest }, instance.context, instance.context.project_id ? 'project' : 'home', 'host'))
+      .catch((error: unknown) => {
+        hostLog.warn('plugins', 'plugin_idle_stop_failed', error, { plugin_id: manifest.plugin_uuid, install_id: instance.context.install_id });
+      })
+      .then(() => endWorker(instance))
+      .finally(() => { instance.retiring = undefined; });
   }
 
   function assertWorkerLive(instance: Instance): ExtensionHost {
@@ -203,17 +228,23 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const host = assertWorkerLive(instance);
       // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
       if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
-      if (canDefer) host.unloadWhenIdle(instance.key, () => endWorker(instance));
+      if (canDefer) host.unloadWhenIdle(instance.key, () => retireWorker(instance));
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
+      instance.firstLoadFailed = undefined;
     } catch (error) {
       await endWorker(instance);
+      if (!instance.stopped) await instance.firstLoadFailed?.(error);
       throw error;
     }
   }
 
   function restarted(instance: Instance): Promise<void> {
-    return instance.restarting ??= outsidePluginAction(() => load(instance)).finally(() => { instance.restarting = undefined; });
+    // `start` or `stop` cannot wait for an answer that waits for it to finish.
+    if (transitionsInside.getStore()?.some(id => instance.transitions.has(id))) {
+      return Promise.reject(new ActionError('actions.plugin_unavailable', '插件正在启动或停止，这时不能等它自己的功能'));
+    }
+    return instance.restarting ??= inTransition(instance, () => load(instance)).finally(() => { instance.restarting = undefined; });
   }
 
   /** Both first use and recovery resolve the handler on the worker that actually started. */
@@ -235,7 +266,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       caller?.signal?.throwIfAborted();
       return restarted(instance).then(() => {
         assertWorkerLive(instance);
-        // Repeat admission with the loaded handler's availability and owner restriction, for each waiting caller.
+        // Repeat admission with the loaded handler's availability, for each waiting caller.
         assertCapturedPluginActionCurrent(caller, instance.context);
         return current();
       });
@@ -245,9 +276,19 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   function declared(instance: Instance): PluginContribution {
     const sources: Record<string, PluginSource> = {};
-    const searches: Record<string, WebSearchDriver> = {};
+    const accounts: NonNullable<PluginContribution['accounts']> = Object.fromEntries((manifest.connection_services ?? []).flatMap(service => {
+      const id = service.service_id;
+      return service.account_reader ? [[id, { identity: handler(instance, c => c?.accounts?.[id]?.identity) }]] : [];
+    }));
+    const searches: Record<string, WebSearchReader> = {};
+    const documents: Record<string, DocumentReader> = {};
+    const recent_mail: Record<string, RecentMailReader> = {};
+    const site_readers: Record<string, SiteReader> = {};
     for (const { kind, integration_id: id } of manifest.integrations ?? []) {
       if (kind === 'source') sources[id] = handler(instance, c => c?.sources?.[id]);
+      if (kind === 'document_import') documents[id] = { read: handler(instance, c => c?.documents?.[id]?.read) };
+      if (kind === 'recent_mail') recent_mail[id] = { read: handler(instance, c => c?.recent_mail?.[id]?.read) };
+      if (kind === 'site_reader') site_readers[id] = { read: handler(instance, c => c?.site_readers?.[id]?.read) };
       if (kind === 'web_search') searches[id] = { search: handler(instance, c => c?.web_search?.[id]?.search) };
     }
     return {
@@ -255,7 +296,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
         return {
           capability_id,
-          get owner_only() { return live(instance) ? action(instance.contribution)?.owner_only : undefined; },
           availability: handler(instance, c => action(c)?.availability ?? available),
           handle: handler(instance, c => action(c)?.handle),
         };
@@ -268,6 +308,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         }),
       })),
       ...(Object.keys(sources).length ? { sources } : {}),
+      ...(Object.keys(accounts).length ? { accounts } : {}),
+      ...(Object.keys(documents).length ? { documents } : {}),
+      ...(Object.keys(recent_mail).length ? { recent_mail } : {}),
+      ...(Object.keys(site_readers).length ? { site_readers } : {}),
       ...(Object.keys(searches).length ? { web_search: searches } : {}),
       ...(manifest.source_presentations?.length ? { presentSource: handler(instance, c => c?.presentSource) } : {}),
       state_machines: manifest.state_machines,
@@ -313,10 +357,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }))
     : undefined;
 
-  async function start(context: PluginStartContext, deferred: boolean): Promise<PluginContribution> {
+  async function start(context: PluginStartContext, deferred: boolean, firstLoadFailed?: Instance['firstLoadFailed']): Promise<PluginContribution> {
     const key = keyOf(context.project_id);
     if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
-    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, stopped: false };
+    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
     instances.set(key, instance);
     try {
       if (deferred) {
@@ -377,7 +421,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     } : {}),
 
     start: context => start(context, false),
-    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext) => start(context, true) } : {}),
+    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance['firstLoadFailed']) => start(context, true, failed) } : {}),
 
     async stop(context) {
       const key = keyOf(context.project_id);
@@ -391,6 +435,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         if (!instance.ending || !(error instanceof ActionError) || error.code !== 'extension_host.plugin_stopped') throw error;
       }
       finally {
+        await instance.retiring;
         await endWorker(instance);
         if (instances.size === 0 && passiveHost?.running(passiveKey)) {
           const unloaded = passiveHost.unload(passiveKey);
@@ -407,12 +452,14 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
 export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PartitionCodeDefinition {
   const bodies = packageAgentBodies(release);
-  return extensionCodeDefinition({
+  const definition = extensionCodeDefinition({
     manifest: release.packaged.manifest,
     entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
     packageDigest: release.digest,
     ...bodies,
   }, ports);
+  installedAssets.set(definition, { localePacks: release.packaged.localePacks, iconDataUris: release.packaged.iconDataUris });
+  return definition;
 }
 
 /**
@@ -435,14 +482,6 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
   }, ports);
 }
 
-/**
- * A shipped integration definition executed inside the exact same confined `ExtensionHost` process as installed integration
- * packages (Wave B2, SLIM-07 / C-02 / C-04 / C-10).
- */
-export function integrationCodeDefinition(manifest: PluginManifest, entry: string, ports: CodeDefinitionPorts): PluginDefinition {
-  return extensionCodeDefinition({ manifest, entry, passive: true }, ports);
-}
-
 /** What a project's installed plugins build their definitions from (code packages and content packs). */
 export interface InstalledDefinitionPorts {
   /** Hold verified Agent declarations while an instance runs. */
@@ -454,11 +493,13 @@ export interface InstalledDefinitionPorts {
 }
 
 /** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */
-const installedWords = new WeakMap<PluginDefinition, PluginLocaleReader | null>();
+const installedAssets = new WeakMap<PluginDefinition, Pick<InstalledRelease['packaged'], 'localePacks' | 'iconDataUris'>>();
 
 /** The words a stored package ships, for its pages and its Manifest's texts; none for any other definition. */
 export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null =>
-  installedWords.get(definitionOrigin(definition)) ?? null;
+  installedAssets.get(definitionOrigin(definition))?.localePacks ?? null;
+
+export const installedIcons = (definition: PluginDefinition) => installedAssets.get(definitionOrigin(definition))?.iconDataUris;
 
 const releaseDefinitionKey = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.digest]);
 
@@ -479,7 +520,7 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
         if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
         value = codePackageDefinition(release, { host: ports.extensionHost, ...(ports.localAccess ? { localAccess: ports.localAccess } : {}), hold: ports.holdAgentDefinitions });
       }
-      installedWords.set(value, release.packaged.localePacks ?? null);
+      if (!release.packaged.code) installedAssets.set(value, { localePacks: release.packaged.localePacks });
       definitions.set(releaseDefinitionKey(release), { pluginId: release.pluginId, value });
       return value;
     },

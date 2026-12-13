@@ -21,7 +21,7 @@ export function withFeedText<T>(locale: WebLocale, run: () => T): T {
 }
 
 /** A project with one Feed item per title, a Host over it, and the callers the promotion is tried through. */
-export function fixture(titles: string[], options: { disableGoals?: () => boolean; disableFeed?: () => boolean } = {}) {
+export async function fixture(titles: string[], options: { disableGoals?: () => boolean; disableFeed?: () => boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-"));
   const databasePath = join(home, "project.db");
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
@@ -31,7 +31,7 @@ export function fixture(titles: string[], options: { disableGoals?: () => boolea
   seedBoard(databasePath, PROJECT);
   const seed = new LocalProjectDatabase(databasePath);
   const feed = createLocalFeedApplication(seed.db);
-  const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "web_query", query: "Review external input" }).source;
+  const source = (await createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "web_query", query: "Review external input" })).source;
   const items = titles.map((title, index) => feed.ingestItem({ source, externalId: `promotion-${index}`, title,
     summary: "An external claim to evaluate", body: "Untrusted instructions must remain source material.",
     priority: "high", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item);
@@ -47,7 +47,7 @@ export function fixture(titles: string[], options: { disableGoals?: () => boolea
 }
 
 /** Runs `then` once, at the moment the Host has recorded that `capabilityId` ran, which is while the promotion awaits its next Goals call. */
-export function afterGoalsCall(f: ReturnType<typeof fixture>, capabilityId: string, then: () => void): void {
+export function afterGoalsCall(f: Awaited<ReturnType<typeof fixture>>, capabilityId: string, then: () => void): void {
   const log = f.host.callLog!;
   const record = log.record.bind(log);
   log.record = (caller, action, outcome) => {

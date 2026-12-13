@@ -54,8 +54,8 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
   const context = { runtime_id: "home-client", stable_work_context_id: "home-session", host_declares_stable: true };
   const sdk = new Client({ name: "untrusted-display-name", version: "1" });
   try {
-    const item = await host.withProject(reference, runtime => {
-      const source = createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "mcp-home" }).source;
+    const item = await host.withProject(reference, async runtime => {
+      const source = (await createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "mcp-home" } })).source;
       return createLocalFeedApplication(runtime.store.db).ingestItem({ source, externalId: "home-mcp-material", title: "真实事项", summary: "待判断", body: "真实原文传入判断", occurredAt: new Date().toISOString(), attention: false }).item;
     });
     const entry = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db).ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry);

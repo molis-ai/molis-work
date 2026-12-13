@@ -3,6 +3,10 @@
   "owner": "721b0957-0220-4f6a-84ad-dcf67e5d34df",
   "locale": "en",
   "messages": {
+    "cloudflare.zone.list": "Cloudflare · List zones",
+    "cloudflare.zone.list.help": "List zones for a Cloudflare account ID.",
+    "cloudflare.worker.list": "Cloudflare · List Workers",
+    "cloudflare.worker.list.help": "List Workers for a Cloudflare account ID.",
     "cloudflare.connection.auth-help": "Use a Cloudflare API Token. The identity check calls /user/tokens/verify. Do not use the Global API Key email header. Listing domains also requires Zone.Read.",
     "cloudflare.connection.inbound": "Feed reads the domain list",
     "cloudflare.connection.summary": "Workers, Pages and DNS.",
@@ -14,7 +18,10 @@
     "cloudflare.oauth.client-auth": "Client authentication (basic / post / none)",
     "cloudflare.oauth.note": "Choose the required read-only permissions from the official OAuth Scopes API. Do not use the colon syntax for Wrangler scopes.",
     "cloudflare.setup.create-cloudflare-api-token": "Create Cloudflare API token",
-    "cloudflare.permission.network.reason": "Read your Cloudflare account info and latest updates",
-    "cloudflare.permission.secret.reason": "Use your securely stored Cloudflare connection credentials"
+    "cloudflare.permission.network.reason": "Read Cloudflare account data and perform the external actions you approve",
+    "cloudflare.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "cloudflare.permission.secret.reason": "Use your securely stored Cloudflare connection credentials",
+    "cloudflare.cache.purge": "Cloudflare · Purge zone cache",
+    "cloudflare.cache.purge.help": "Purge all cached files for one Cloudflare zone."
   }
 }

@@ -1,7 +1,8 @@
 import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";
-import type { IntegrationProviderPort, PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   MemoryPluginEventsRepository,
@@ -12,7 +13,7 @@ import {
   PluginSupervisor,
   pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { servicePlugin } from "./fixtures/integration-plugins.js";
 
 /**
  * Lifecycle states are facts of Plugin Runtime: a switched-off install can be replaced by other content and stays switched off (also
@@ -492,17 +493,13 @@ test("after an uninstall, other content under the same UUID installs as that UUI
 });
 
 test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
-  const provider: IntegrationProviderPort = {
-    type: "x", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
-  };
-  const original = createGithubIntegrationPlugin({ providerFor: () => provider });
+  const original = servicePlugin("github");
   const v1: PluginDefinition = { ...original, manifest: { ...original.manifest} };
   const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } };
   assert.notEqual(pluginManifestDigest(v1.manifest), pluginManifestDigest(v2.manifest));
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
-    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, actions: { registry: new ActionService() } });
     const report = await new PluginSupervisor(runtime).start([{ definition: registerHostCode(definition) }]);
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };

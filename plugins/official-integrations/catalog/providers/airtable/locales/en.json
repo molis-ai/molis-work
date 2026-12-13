@@ -3,6 +3,12 @@
   "owner": "9a07a30c-cc00-432b-aba5-d6939e1392c3",
   "locale": "en",
   "messages": {
+    "airtable.table.list": "Airtable · List tables",
+    "airtable.table.list.help": "List the tables and field types in an Airtable base.",
+    "airtable.record.list": "Airtable · Find records",
+    "airtable.record.list.help": "List records in an Airtable table, optionally filtered by formula.",
+    "airtable.record.read": "Airtable · Read a record",
+    "airtable.record.read.help": "Read one Airtable record by ID.",
     "airtable.connection.auth-help": "Use an Airtable PAT with schema.bases:read.",
     "airtable.connection.inbound": "Feed retrieves tables and records",
     "airtable.connection.summary": "Tables and records.",
@@ -10,7 +16,12 @@
     "airtable.guide.mcp-link": "View the official Airtable MCP",
     "airtable.guide.oauth-link": "View Airtable OAuth",
     "airtable.setup.create-airtable-personal-access-token": "Create Airtable personal access token",
-    "airtable.permission.network.reason": "Read your Airtable account info and latest updates",
-    "airtable.permission.secret.reason": "Use your securely stored Airtable connection credentials"
+    "airtable.permission.network.reason": "Read Airtable account data and perform the external actions you approve",
+    "airtable.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "airtable.permission.secret.reason": "Use your securely stored Airtable connection credentials",
+    "airtable.record.create": "Airtable · Create a record",
+    "airtable.record.create.help": "Create a record with the supplied fields in an Airtable table.",
+    "airtable.record.update": "Airtable · Edit a record",
+    "airtable.record.update.help": "Update only the supplied fields of one Airtable record."
   }
 }

@@ -98,7 +98,7 @@ export function readContextJourney(home: string, id: string, expectedProject?: s
   if (journey.oauth_status === "pending" && Date.now() > (journey.oauth_expires_at ?? Date.parse(journey.updated_at) + 10 * 60_000)) {
     journey.oauth_status = "failed";
     journey.auto_start = false;
-    journey.error = expiredMailOAuthMessage(journey);
+    journey.error = expiredMailOAuthMessage(home, journey);
     withContextJourneys(home, store => store.save(journey));
   }
   if (["reading", "adopting"].includes(journey.phase) && !running.has(key(home, id))) {
@@ -151,7 +151,7 @@ export function selectContextSources(home: string, id: string, input: Record<str
     const previous = journey.sources.find(s => s.kind === next.kind);
     return mergeSourceIncrementally(previous, next);
   });
-  journey.scope_delta = computeScopeDelta(journey);
+  journey.scope_delta = computeScopeDelta(home, journey);
   if (journey.summary && journey.scope_delta && (journey.scope_delta.added_count > 0 || journey.scope_delta.removed_count > 0)) {
     keepPreviousSummary(journey);
   }
@@ -322,7 +322,7 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
   try {
     const sessionGuard = await readContextMaterials(home, journey, sessionSource, signal, ports, save, assertCurrent);
     const selectedSources = journey.sources.filter(s => s.selected);
-    journey.last_read_paths = readScopePathTags(selectedSources);
+    journey.last_read_paths = readScopePathTags(home, selectedSources);
     if (sessionSource && !sessionGuard) {
       for (const ref of sessionSource.references ?? []) ref.used_in_summary = false;
       if (sessionSource.error) journey.drafts = undefined;

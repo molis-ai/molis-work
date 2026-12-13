@@ -3,7 +3,7 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionReads } from "./prologue-gateway-declared.js";
+import { accountPostQuery, actionReads } from "./prologue-gateway-declared.js";
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
 export interface ActionToolExecution {
@@ -14,7 +14,7 @@ export interface ActionToolExecution {
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
-  run: (execution: ActionToolExecution) => Promise<string>): Promise<string> {
+  run: (execution: ActionToolExecution) => Promise<string>, reviews?: PrologueActionReviews): Promise<string> {
   const controller = new AbortController();
   const stop = () => controller.abort(new ActionError("actions.cancelled", "Agent action cancelled"));
   const unsubscribe = call.abort?.subscribe(stop);
@@ -44,6 +44,12 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       return await lifetime.wait(result);
+    } catch (error) {
+      if (error instanceof ActionError && error.code === "service.review_required" && !review && accountPostQuery(view)) {
+        await reviews?.noteRefusedQuery(call.callId, reference, input, error);
+        throw createPrologueError("HOST_RESPONSE_INVALID", `${error.code}: Nothing was sent. Call change-capability with the same input and identity ${JSON.stringify(reference)} for the person's approval.`);
+      }
+      throw error;
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);

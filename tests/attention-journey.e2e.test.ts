@@ -60,7 +60,7 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   const projectId = maybeProjectId!;
   const app = new GoalProjectApplication(b.store);
   const goal = app.goalEvents.createIntent({project_id:projectId,title:"整理设计反馈",outcome:"明确下一轮体验改动",actor_id:"attention-test",actor_kind:"user",idempotency_key:"attention-intent"}).goal;
-  const source = createLocalFeedSourceService(b.store.db, projectId).register({kind:"web_query",query:"设计反馈"}).source;
+  const source = (await createLocalFeedSourceService(b.store.db, projectId).register({kind:"web_query",query:"设计反馈"})).source;
   const feed = createLocalFeedApplication(b.store.db);
   const item = feed.ingestItem({source,externalId:"attention-reference",title:"核对键盘焦点",summary:"需要保留当前输入位置",body:"需要保留当前输入位置",occurredAt:new Date().toISOString(),attention:false}).item;
   const before = boardSnapshot(b.store, projectId);

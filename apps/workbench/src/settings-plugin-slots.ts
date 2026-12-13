@@ -23,19 +23,19 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
       && (connection.state !== "disconnected" || connection.connection_id === slot.connection_id));
     // A tenant's account saved before its site was pinned (BL-595) sends nothing until it is connected again: it says so, and only the
     // one already bound can stay chosen.
-    const stale = (connection: ConnectorSettingsConnection) => slot.tenant && !connection.target_origin;
+    const stale = (connection: ConnectorSettingsConnection) => Boolean(connection.confirmation) || slot.tenant && !connection.target_origin;
     const options = accounts.map(connection => {
-      const chosen = connection.connection_id === slot.connection_id, note = connection.state === "disconnected" ? uiText.text("workbench.settings-plugin-slots.disconnected") : stale(connection) ? uiText.text("workbench.settings-plugin-slots.needs-reconnecting") : "";
+      const chosen = connection.connection_id === slot.connection_id, note = connection.state === "disconnected" ? uiText.text("workbench.settings-plugin-slots.disconnected") : connection.confirmation ? uiText.text("workbench.settings-connector-account.confirm-required") : stale(connection) ? uiText.text("workbench.settings-plugin-slots.needs-reconnecting") : "";
       return `<option value="${e(connection.connection_id)}"${chosen ? " selected" : stale(connection) ? " disabled" : ""}${stale(connection) ? " data-needs-reconnect" : ""}>${e(connection.display_name)}${connection.account_label ? ` · ${e(connection.account_label)}` : ""}${note ? ` · ${note}` : ""}</option>`;
     }).join("");
-    const reconnect = accounts.some(connection => connection.connection_id === slot.connection_id && stale(connection));
+    const reconnect = accounts.find(connection => connection.connection_id === slot.connection_id && stale(connection));
     return `<div class="settings-connection-row settings-plugin-slot" data-plugin-slot="${e(JSON.stringify({ install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id }))}">
       ${p.mark(slot.service_id)}
       <div class="settings-connection-row__identity"><strong>${e(slot.plugin_name)}</strong><small>${e(service)} · ${e(slot.reason)}</small></div>
       <div class="settings-connection-row__actions">
         <label class="settings-connector-field"><span>${uiText("workbench.settings-plugin-slots.account-used")}</span><select class="mw-input" data-plugin-slot-account data-saved="${e(slot.connection_id ?? "")}"${slot.tenant ? " data-tenant" : ""}>
           <option value=""${slot.connection_id ? "" : " selected"}>${slot.tenant ? uiText("workbench.settings-plugin-slots.no-account-plugin-cannot-send-requests-service") : uiText("workbench.settings-plugin-slots.no-account-requests-carry-no-credentials")}</option>${options}</select></label>
-        ${!accounts.length || reconnect ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-open="${e(slot.service_id)}">${uiText(reconnect ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>` : ""}
+        ${!accounts.length || reconnect ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-open="${e(slot.service_id)}">${reconnect?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : uiText(reconnect ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>` : ""}
       </div>
       <div class="settings-connection-result" data-plugin-slot-result hidden></div>
     </div>`;

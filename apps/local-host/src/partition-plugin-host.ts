@@ -4,7 +4,8 @@ import { existsSync, realpathSync } from "node:fs";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { registeredByHost } from "./host-code-registration.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { sweepHomeExtensionHosts } from "./extension-host/home-extension-host.js";
 import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
@@ -28,7 +29,7 @@ import {
 import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PartitionPluginEntry, PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
-import { partitionPluginMembers, withPartitionMembershipCatalog, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { installationSwitchedOff, partitionPluginMembers, withPartitionMembershipCatalog, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
@@ -100,7 +101,10 @@ export class PartitionPeers {
     });
     const stopOutputs = peer.wiring.observeOutputs(() => { for (const other of others()) other.inputsChanged(); });
     // Told once the plugin is a source there (enabled, its installation resolved), not when the instance joins before it starts.
-    const stopActivation = peer.supervisor.observeActivation(() => { for (const other of others()) other.defaultsChanged(); });
+    const stopActivation = peer.supervisor.observeActivation(pluginId => {
+      if (!peer.supervisor.manifest(pluginId)?.ports?.outputs.length) return;
+      for (const other of others()) other.defaultsChanged();
+    });
     return () => {
       stopObserving(); stopOutputs(); stopActivation(); leaveWiring();
       this.#peers.delete(peer);
@@ -282,10 +286,7 @@ export class PartitionPluginHost {
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
-      partitioned: pluginId => {
-        this.syncInstalledEntries();
-        return this.entries.has(pluginId);
-      },
+      partitioned: pluginId => this.entryOf(pluginId) !== undefined,
       members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
         const manifest = this.manifestOf(pluginId);
@@ -333,7 +334,8 @@ export class PartitionPluginHost {
 
   /** Resolves any per-partition plugin entry (built-in, fixture, or installed external code package) from the unified `this.entries` table. */
   private entryOf(pluginId: string): PartitionPluginEntry | undefined {
-    this.syncInstalledEntries();
+    // A package refresh can never replace an entry declared by this Host.
+    if (!this.declaredIds.has(pluginId)) this.syncInstalledEntries();
     return this.entries.get(pluginId);
   }
 
@@ -743,7 +745,24 @@ export class PartitionPluginHost {
     if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
     const unfinished: { plugin_id: string; desired_enabled: boolean; reason: string }[] = [];
     let waited = false;
-    for (const pluginId of [...this.entries.keys()].sort()) {
+    const order = [...this.entries.keys()].sort();
+    // On a cold start the oldest installation gets first claim. Live membership changes keep their switch order.
+    if (!opened.leases.size && members.size > 1) {
+      const installRecords = pluginInstallRecords(opened.ports.store.db);
+      const installs = installRecords.list().filter(isAvailableInstallState);
+      const installed = new Map(installs.map(row => [row.plugin_id, Date.parse(row.installed_at)]));
+      order.sort((a, b) => (installed.get(a) ?? Infinity) - (installed.get(b) ?? Infinity));
+      // Record the opening members together. Each instance still checks its current installation and consent when it starts.
+      if (reason === "open" && opened.ports.recordBuildMemberPermissions) {
+        const starting = order.filter(id => members.has(id) && !this.assembly.hasActiveOrStarting(id, partitionId)
+          && registeredByHost(definitionOrigin(this.entries.get(id)!.definition)) && !installationSwitchedOff({ installRecords }, id));
+        if (starting.length) {
+          await opened.ports.recordBuildMemberPermissions(starting);
+          waited = true;
+        }
+      }
+    }
+    for (const pluginId of order) {
       if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
       if (waited) {
         read = await this.members(partitionId);

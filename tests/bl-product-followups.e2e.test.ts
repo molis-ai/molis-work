@@ -143,7 +143,10 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   };
   t.after(async () => { await screenshot(b, "coding-final").catch(() => {}); });
   const owner = await c.start("检查独立工作树移除");
+  // The footer moves when the first read fills the blank list, even when there are no worktrees.
+  const empty = () => c.waitFor("!!document.querySelector('[data-coding-writer-directories-list] > p:only-child')", 20000);
   await openDirectories();
+  await empty();
   // Where the card sits in the results panel on every frame it shows: nothing may come in above it once it can be pressed.
   await c.evaluate(`(() => { const card = document.querySelector('[data-coding-writer-directory-reviews]'), at = window.__cardAt = [];
     const frame = () => { if (card.checkVisibility() && card.offsetHeight && at.at(-1) !== card.offsetTop) at.push(card.offsetTop); requestAnimationFrame(frame); }; frame(); })()`);
@@ -185,7 +188,7 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await screenshot(b, "coding-dirty-removal-review");
   await approve();
   await openDirectories();
-  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===0", 20000);
+  await empty();
   await assert.rejects(access(tree), { code: "ENOENT" });
   await screenshot(b, "coding-worktree-removed");
   // A's historical receipt cannot announce success for a different B that is still pending or failed.

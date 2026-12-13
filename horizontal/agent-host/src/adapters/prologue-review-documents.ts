@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
+import { actionToolReview, gatewayReview, GATEWAY_TOOLS, isGatewayChange } from "./prologue-action-gateway.js";
 import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
 import { mcpConnectionId } from "./prologue-mcp.js";
@@ -52,16 +52,19 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
   if (isGatewayChange(subject.name)) {
     if (typeof subject.input !== "string") throw new Error("所请求修改的参数不可读，不能批准");
     const { attempt } = await attemptOf(deps, pending);
-    const gateway = effect.state === "awaiting-approval" && deps.state.activeRuns.get(pending.origin!.run!)?.live()
-      ? deps.state.gatewayRuns.get(pending.origin!.session!) : undefined;
-    if (!attempt?.frozen.action_gateway) throw new Error("这项修改不属于本轮的能力网关，不能批准");
+    const live = effect.state === "awaiting-approval" && deps.state.activeRuns.get(pending.origin!.run!)?.live();
+    const fixed = !attempt?.frozen.action_gateway && subject.name === GATEWAY_TOOLS.change && attempt?.frozen.action_tools;
+    if (fixed) {
+      const args = jsonObject(subject.input, "Invalid action arguments");
+      if (!fixed.some(ref => ref.capability_id === args.capability_id && ref.provider_id === args.provider_id)) throw new Error("Action is outside this run's frozen tools");
+    } else if (!attempt?.frozen.action_gateway) throw new Error("这项修改不属于本轮的能力网关，不能批准");
     // History is drawn from the original proposal, never today's directory or
     // a recreated live gateway. This card cannot authorize execution.
-    if (!gateway) return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary },
+    if (!live || !fixed && !deps.state.gatewayRuns.has(pending.origin!.session!)) return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary },
       [reviewField("本次完整参数", subject.input, "exact-arguments", { format: "exact" })]);
     const selected = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if (!selected) throw new Error("原能力审查授权不可读取");
-    return gatewayReview(subject.input, selected.view, subject.name);
+    return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
   }
   if (subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw new Error("Action arguments are unavailable");
@@ -70,8 +73,8 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw new Error("Action is outside this run's frozen tools");
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
-    if (held?.view.action.agent_scenario?.review && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
-      return actionToolReview(held.view, subject.name, args);
+    if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
+      return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
     return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary }, [
       reviewField("Capability", selected.capability_id, "capability"),
       reviewField("Provider", selected.provider_id, "provider"), reviewField("Arguments", JSON.stringify(args, null, 2), "arguments"),

@@ -20,12 +20,16 @@ import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
 import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pagePack } from "./fixtures/page-text.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** Feed's own words, so a refused plan carries its sentence. */
-const feedText = (t: { after(fn: () => void): void }) => t.after(installTextForTest({ locale: "zh", packs: [pagePack("feed", "zh")] }));
+import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+
+function feedText<T>(run: () => T) {
+  installHostUiText();
+  return runWithLocale("zh", () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, run));
+}
 
 /** Generation as the Runtime gives it: Pages' own stores, an original caller that is never refused, and the model's whole result. */
 const generate = (store: PagesStore, record: PagesGenerationRecord, completeText?: (input: Parameters<NonNullable<Parameters<typeof generatePagesFromMaterials>[3]>>[0]) => Promise<string>) =>
@@ -50,7 +54,7 @@ test("research adapter verifies publication hashes and retains reading boundarie
   assert.match(entries[0]!.body, /没有独立复现/);
   assert.match(entries[0]!.url, /\/blob\/a{40}\//);
   files.set("packages/twitter-ai-observation/daily-v1/research.json", "{}");
-  await assert.rejects(readResearchLibrary(input), /哈希/);
+  await assert.rejects(readResearchLibrary(input), { code: "research.hash_mismatch" });
 });
 
 function request(): PagesGenerationRecord {
@@ -105,8 +109,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-test("explicit auto admission separates positive, negative and review outcomes and dedupes Inbox", async t => {
-  feedText(t);
+test("explicit auto admission separates positive, negative and review outcomes and dedupes Inbox", () => feedText(async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-loop-rules-"));
   const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const fixture = feedCaptureFixture(content => ({ status: content.includes("review-item") ? "needs_review" : "ok",
@@ -114,7 +117,7 @@ test("explicit auto admission separates positive, negative and review outcomes a
   try {
     const feed = createLocalFeedApplication(store.db, fixture.options);
     fixture.attach(feed, DEMO_PROJECT_ID);
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
     feed.outRules.create(DEMO_PROJECT_ID, { name: "语义筛选", match: { source_id: source.source_id }, judgment: fixture.reference, admission: "inbox" });
     const ids = ["admit-item", "leave-item", "review-item"].map(id => feed.ingestItem({ source, externalId: id, title: id, summary: "", occurredAt: new Date().toISOString(), attention: false }).item.item_id);
     await feed.flushPendingJudgments();
@@ -128,7 +131,7 @@ test("explicit auto admission separates positive, negative and review outcomes a
     const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "other-project" })], title: "t", instructions: "i" } }, context);
     assert.equal(held.action, null); assert.match(held.message, /^ok\n\n/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-});
+}));
 
 test("Host uses configured model transport and never fabricates text on failure", async () => {
   const complete = hostCompleteText({ env: { MINIMAX_API_KEY: "test-key" }, resolveInference: async () => ({ completeTextResult: async (input: {model:string}) => { assert.equal(input.model, "MiniMax-M3"); return { value: "真实接口形状", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }; } }) as never });
@@ -186,7 +189,7 @@ test("an Inbox operation drains only its own queued event with its original call
   const received: { id: string; actor: string | undefined }[] = [];
   const feed = createLocalFeedApplication(store.db, { inboxJudgment: async (entry, caller) => { received.push({ id: entry.entry_id, actor: caller?.actor_id }); } });
   try {
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/events", research_source: "queue" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/events", research_source: "queue" } })).source;
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
     const background = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("background").item_id, "manual").entry;
     const own = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("own").item_id, "manual").entry;
@@ -211,7 +214,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     inboxJudgment: async (entry, caller) => note("inbox", attentionEntryKey(entry), caller),
   });
   try {
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/receive", research_source: "queue" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/receive", research_source: "queue" } })).source;
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
     // Another producer (a source sync) has queued a feed item and an Inbox entry; it flushes them itself, under its own authority.
     const background = create("background");
@@ -243,13 +246,13 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("decision 91: what another plugin hands Feed is stored whole, its Inbox entry names the rule by its whole name, and a Goal reads all of it", () => {
+test("decision 91: what another plugin hands Feed is stored whole, its Inbox entry names the rule by its whole name, and a Goal reads all of it", async () => {
   const directory = mkdtempSync(join(tmpdir(), "feed-whole-text-"));
   const databasePath = join(directory, "project.db"); seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   const feed = createLocalFeedApplication(store.db);
   try {
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/whole", research_source: "whole" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/whole", research_source: "whole" } })).source;
     // Far beyond the old 300 / 2,000 caps, with emoji and more than one line; only the two ends are trimmed.
     const title = "交来的 " + "😀".repeat(2000) + "\n第二行", summary = "摘要 " + "尾".repeat(20_000) + "\n  第二行 😀", body = "正文 " + "文".repeat(50_000);
     const ruleName = "规则 " + "名".repeat(3000) + " 😀";
@@ -303,8 +306,7 @@ test("The plan can select a source and item beyond the initial page", () => {
   assert.deepEqual(context.sources.map(source => source.source_id), sources.map(source => source.source_id));
 });
 
-test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's title, and a plan is held to this project", t => {
-  feedText(t);
+test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's title, and a plan is held to this project", () => feedText(() => {
   const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: "来源", enabled: true }], items: [{ item_id: "new", source_id: "s1", title: "新消息" }, { item_id: "old", source_id: "s1", title: "旧消息" }],
     attention_entries: [{ entry_id: "e-old", subject_type: "feed_item", subject_id: "old", status: "in_progress" }, { entry_id: "e-done", subject_type: "feed_item", subject_id: "new", status: "done" }] }, "project-a", { prompt: "整理" });
   const feedKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id });
@@ -320,10 +322,9 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's t
   }
   // No length of the model's fields is capped: a rule name past the old 80 characters is offered as written.
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
-});
+}));
 
-test("a writing proposal is offered to run only if Inbox's generation takes its input; one it would refuse keeps what the model said and offers nothing to run", async t => {
-  feedText(t);
+test("a writing proposal is offered to run only if Inbox's generation takes its input; one it would refuse keeps what the model said and offers nothing to run", () => feedText(async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-plan-target-"));
   const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   try {
@@ -360,7 +361,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
     assert.equal(checked.length, 3);
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/planner", research_source: "queue" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/planner", research_source: "queue" } })).source;
     const oldestFirst = Array.from({ length: 225 }, (_, index) => feed.ingestItem({
       source, externalId: `plan-${index}`, title: `Article ${index}`, summary: "", attention: false,
       occurredAt: new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString(),
@@ -374,4 +375,4 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     assert.ok(incomplete.message.includes(rawReply));
     assert.equal(incomplete.action, null);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-});
+}));

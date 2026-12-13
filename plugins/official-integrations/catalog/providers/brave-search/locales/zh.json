@@ -9,6 +9,7 @@
     "brave-search.connection.token-label": "Brave Search API Key",
     "brave-search.setup.open-brave-search-api-keys": "打开 Brave Search API 密钥",
     "brave-search.permission.network.reason": "使用 Brave Search 进行网页搜索与账号状态检查",
+    "brave-search.permission.connections.reason": "使用你选择的账号搜索网页",
     "brave-search.permission.secret.reason": "使用已安全保存的 Brave Search 连接凭据"
   }
 }

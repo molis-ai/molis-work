@@ -356,6 +356,7 @@ export type GithubWhoamiResult =
       failure: "needs_auth" | "network" | "provider" | "rate_limited";
       message: string;
       http_status?: number;
+      retryAfterAt?: string;
     };
 
 /** Fulfilled outbound read: GET /user. Judgment must not call this. */
@@ -380,6 +381,7 @@ export async function githubWhoami(input: {
         ? failure.failure
         : "provider",
       message: failure.message,
+      ...(failure.retryAfterAt ? { retryAfterAt: failure.retryAfterAt } : {}),
       ...(failure.httpStatus != null ? { http_status: failure.httpStatus } : {}),
     };
   }

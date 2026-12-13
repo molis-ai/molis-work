@@ -1,5 +1,7 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export const CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID = "connectors.accounts.list";
+
 export const authorizationInput = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] } as const;
 
 const localActionText = { type: "string", minLength: 1, maxLength: 4096 } as const;

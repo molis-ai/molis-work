@@ -133,8 +133,8 @@ try {
     } finally {
       try { await resident.stopHost(); } finally { await auth.close(); }
     }
-    assert.deepEqual(await readFile(path.join(installed.release_directory, "vendor/intelligence-client/sbom.cdx.json")),
-      await readFile(path.join(moved, "vendor/intelligence-client/sbom.cdx.json")));
+    assert.deepEqual(await readFile(path.join(installed.release_directory, "vendor/search-evidence-layer/sbom.cdx.json")),
+      await readFile(path.join(moved, "vendor/search-evidence-layer/sbom.cdx.json")));
   } finally { await rename(moved, product); }
   const preview = JSON.parse((await run(cli, ["uninstall", "--home", home, "--json"])).stdout);
   assert.equal(preview.status, 'ready');

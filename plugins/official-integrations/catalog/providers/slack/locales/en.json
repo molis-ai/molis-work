@@ -3,10 +3,12 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "en",
   "messages": {
-    "slack.connection.auth-help": "Use a Slack Bot User OAuth Token with channels:read or groups:read.",
+    "slack.message.send": "Send a message",
+    "slack.message.description": "Post or reply using the selected Slack account.",
+    "slack.connection.auth-help": "Use a bot or user token. Message search requires a user token with search:read.",
     "slack.connection.inbound": "Feed reads the channel list",
     "slack.connection.summary": "Channels, messages and canvases.",
-    "slack.connection.token-label": "Slack Bot Token",
+    "slack.connection.token-label": "Slack token",
     "slack.guide.mcp-connected-note": "The Slack app and workspace must meet the requirements.",
     "slack.guide.mcp-link": "View the official Slack MCP",
     "slack.guide.mcp-note": "The Slack app and workspace must meet the requirements. Molis Work hasn’t integrated this service yet.",
@@ -14,7 +16,14 @@
     "slack.guide.token-note": "Install the app in the workspace to get the corresponding bot or user token.",
     "slack.oauth.note": "Use the bot authorization of an installed app. Reading chats still depends on workspace and channel membership.",
     "slack.setup.open-slack-app-dashboard": "Open Slack app dashboard",
-    "slack.permission.network.reason": "Read your Slack account info and latest updates",
-    "slack.permission.secret.reason": "Use your securely stored Slack connection credentials"
+    "slack.permission.network.reason": "Read Slack channels and messages and, with your confirmation, send messages and replies",
+    "slack.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "slack.permission.secret.reason": "Use your securely stored Slack connection credentials",
+    "slack.message.search": "Search Slack messages",
+    "slack.message.search.description": "Search Slack messages using a user token with search access.",
+    "slack.channel.list": "List Slack channels",
+    "slack.channel.list.description": "List visible public and private Slack channels.",
+    "slack.channel.messages": "Read Slack channel messages",
+    "slack.channel.messages.description": "Read the message history of a Slack channel."
   }
 }

@@ -38,7 +38,7 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
   try {
     seedBoard(databasePath, PROJECT);
     const seed = new LocalProjectDatabase(databasePath);
-    const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "web_query", query: "Who asked" }).source;
+    const source = (await createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "web_query", query: "Who asked" })).source;
     const item = createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "person", title: "Who asked", summary: "A claim",
       body: "Source material.", priority: "high", occurredAt: "2026-10-27T00:00:00.000Z", attention: false }).item;
     seed.close();
@@ -113,7 +113,7 @@ async function workflowsHome(t: TestContext) {
   const project = await served.createProject("Goals person", ["goals", "feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(project.database_path);
   try {
-    const source = createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+    const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
     createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "goal", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。",
       url: "https://example.com/goal", occurredAt: new Date().toISOString(), attention: false });
   } finally { seed.close(); }

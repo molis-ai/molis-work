@@ -25,6 +25,14 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     const personal = { ...row, install_id: "home-copy", name: "Home", pending_defaults: [
       { port: "files", source_plugin_id: "system.materials", source_port: "items" }
     ] };
+    const shared = { ...row, has_views: false, plugin_id: "shared", install_id: "shared", name: "Shared" };
+    const homeOnly = { ...shared, plugin_id: "extra", install_id: "extra", name: "Personal" };
+    const services = () => {
+      const group = home.querySelector(".plugin-trust-count").closest("details");
+      group.open = true;
+      const visible = [...group.querySelectorAll("summary .plugin-trust-service strong")].filter(name => name.checkVisibility());
+      return [group.checkVisibility(), group.querySelector(".plugin-trust-count").textContent, visible.map(name => name.textContent)];
+    };
     const projects = [], homes = [], preview = Promise.withResolvers();
     let confirms = 0, grants = 0, uninstalls = 0;
     const defer = queue => { const call = Promise.withResolvers(); queue.push(call); return call.promise; };
@@ -44,7 +52,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     const error = list => list.querySelector("[role=alert]")?.textContent;
     const both = (list = project) => list.textContent.includes(globalThis.t.text("workbench.settings-plugins.also-personal-space-project-s-content-here"));
     const state = { initial: counts() };
-    projects[0].resolve({ plugins: [row] }); await Promise.resolve();
+    projects[0].resolve({ plugins: [row, shared] }); await Promise.resolve();
     const details = project.querySelector("details"), action = details.querySelector(".plugin-trust-actions button");
     details.open = true; action.focus();
     state.pending = [details.querySelector("strong").textContent, !action.disabled, !find("unknown").hidden, both()];
@@ -52,17 +60,20 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     state.homeFailure = [error(home), home.hasAttribute("aria-busy"), !find("unknown").hidden, find("error").hidden];
     home.querySelector("[data-plugin-trust-retry]").click(); action.focus();
     state.homeRetry = counts();
-    homes[1].resolve({ plugins: [personal] }); await Promise.resolve();
+    homes[1].resolve({ plugins: [personal, shared] }); await Promise.resolve();
+    state.duplicates = services();
     state.homeRecovered = [details.open, document.activeElement === action, find("unknown").hidden, both()];
 
     home.querySelector("[data-pending-default]").click(); await Promise.resolve();
     projects[1].reject(new Error("Project unavailable")); await Promise.resolve();
-    homes[2].resolve({ plugins: [{ ...personal, pending_defaults: [] }] }); await Promise.resolve();
+    homes[2].resolve({ plugins: [{ ...personal, pending_defaults: [] }, shared, homeOnly] }); await Promise.resolve();
+    state.homeServices = services();
     const summary = home.querySelector("summary"); summary.click();
     state.projectFailure = [grants, error(project), project.hasAttribute("aria-busy"), summary.querySelector("strong").textContent, find("error").hidden];
     project.querySelector("[data-plugin-trust-retry]").click(); summary.focus();
     state.projectRetry = counts();
-    projects[2].resolve({ plugins: [row] }); await Promise.resolve();
+    projects[2].resolve({ plugins: [row, shared] }); await Promise.resolve();
+    state.personalOnly = services();
     state.projectRecovered = [summary.parentElement.open, document.activeElement === summary, both()];
     // Simulate another embedded page receiving a package while neither list is known. Its preview
     // already establishes that this copy is installed. The refresh overtakes both original reads.
@@ -105,6 +116,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
   })()`);
   assert.deepEqual(observed, {
     initial: [1, 1], pending: ["Project", true, true, false], homeFailure: ["Home unavailable", false, true, true],
+    duplicates: [false, "0", []], homeServices: [true, "2", ["Personal", "Shared"]], personalOnly: [true, "1", ["Personal"]],
     homeRetry: [1, 2], homeRecovered: [true, true, true, true],
     projectFailure: [1, "Project unavailable", false, "Home", true], projectRetry: [3, 3],
     projectRecovered: [true, true, true], latest: [0, "Latest", false, false, true],

@@ -144,6 +144,7 @@
       "capability_id": "com.example.notes.results.read",
       "operation": "query",
       "action": {
+        "owner_only": true,
         "title": "Read my sample results",
         "description": "Read the startup owner's private count and latest personal Artifact.",
         "kind": "query",
@@ -221,6 +222,7 @@
       "capability_id": "com.example.notes.results.publish",
       "operation": "command",
       "action": {
+        "owner_only": true,
         "title": "Save my sample result",
         "description": "Publish the next personal Artifact version and update the original private counter.",
         "kind": "operation",

@@ -11,6 +11,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { supportsAccountSource } from "./connectors/access.js";
 import { supportsConnectorRecords } from "./connectors/actions.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { documentImports } from "./artifact-document-import.js";
 
 /** Settings asks the same management action as the Assistant, under the local person's own authority. */
@@ -23,13 +24,13 @@ export async function connectorSettingsView(host: MolisWorkLocalHost, home: stri
     project_id: row.project_id, revision: row.revision, status: row.status,
   } as const : row);
   const registry = home ? await homeIntegrationRegistry(home) : undefined;
-  const documents = home ? Object.values(await documentImports(home)) : [];
+  const documents = home ? Object.values(await documentImports(home, project?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) : [];
   const connectors = (registry ? connectorDirectory(registry) : []).map(card => {
     const live = accounts.filter(row => row.service_id === card.connector_id && row.enabled && row.state === "connected");
     const ready = {
       source_pull: live.some(supportsAccountSource),
       document_import: documents.some(entry => entry.service === card.connector_id && live.some(row => entry.methods.includes(row.auth_method))),
-      assistant_read: live.some(supportsConnectorRecords),
+      assistant_read: live.some(row => supportsConnectorRecords(row, registry!)),
       web_search: live.some(row => row.auth_method === "token" || row.auth_method === "oauth"),
       category: live.length > 0,
     };

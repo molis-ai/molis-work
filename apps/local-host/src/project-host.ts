@@ -1,3 +1,4 @@
+import { resolveActionAccount } from "./connectors/action-account.js";
 import { artifactDocumentAuthority } from "./artifact-document-authority.js";
 import { mainlinePresentations } from "./mainline-presentations.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
@@ -276,6 +277,7 @@ export class MolisWorkLocalHost {
       this.callLog = new ActionCallLog(options.homeDirectory);
       this.recommendations = new AutomationRecommender(options.homeDirectory);
     }
+    const documentAuthority = artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId));
     this.host = new LocalHost({
       instanceId: options.instanceId,
       reservedSystemActions: platformActions(), reservedSystemScenes: platformScenes(),
@@ -283,7 +285,13 @@ export class MolisWorkLocalHost {
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
       pluginPermits: actionPermission(() => this.permissions?.service),
-      inputAuthority: artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId)),
+      inputAuthority: (caller, definition, provider, input) => {
+        const document = documentAuthority(caller, definition, provider, input);
+        if (!definition.action.account) return document;
+        if (!options.homeDirectory || document) throw new ActionError("actions.forbidden", "Invalid service action context", { text_key: "common.error.forbidden" });
+        return resolveActionAccount(options.homeDirectory, caller, definition, provider, input, this.permissions?.service,
+          () => this.host.openRuntimes().find(runtime => runtime.project_id === caller.project_id));
+      },
       actionProvidersChanged: (provider, scenes, offersChanged) => {
         this.search?.providerChanged(provider);
         if (!options.homeDirectory || (!scenes?.length && !offersChanged)) return;

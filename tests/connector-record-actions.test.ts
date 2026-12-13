@@ -1,7 +1,8 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorRecordActions, CONNECTOR_RECORDS_READ, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "assistant:records", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ, "connections:use"] };
@@ -9,13 +10,14 @@ const reply = (value: unknown) => new Response(JSON.stringify(value), { headers:
 
 test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real provider records, with a separate content grant", async t => {
   const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
   const [selected, other, identityOnly] = withConnectorConnections(home.home, store => [
     store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-work-records" }),
     store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-personal-records" }),
     store.createToken({ serviceId: "adobe", displayName: "Identity only", token: "fixture-adobe-records" }),
   ]);
   const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  oauthNetwork(t, async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input); urls.push(url);
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture-work-records");
     if (url === "https://api.github.com/user") return reply({ id: 23, login: "work-account" });
@@ -49,10 +51,11 @@ test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real prov
 
 test("ASC-16 ASC-25: stopping a connection aborts its pending record read even if it is enabled again immediately", async t => {
   const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
   const selected = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-abort-records" }));
   const entered = Promise.withResolvers<void>();
   let aborted = false;
-  t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => {
+  oauthNetwork(t, (input: string | URL | Request, init?: RequestInit) => {
     if (String(input) === "https://api.github.com/user") return Promise.resolve(reply({ id: 23, login: "work-account" }));
     assert.equal(new URL(String(input)).pathname, "/notifications");
     return new Promise<Response>((_resolve, reject) => {

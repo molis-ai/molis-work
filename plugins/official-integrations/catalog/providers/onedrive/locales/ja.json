@@ -3,6 +3,13 @@
   "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
   "locale": "ja",
   "messages": {
+    "onedrive.file.search": "OneDrive のファイルを検索",
+    "onedrive.file.search.description": "選択したアカウントの OneDrive でファイルを検索します。",
+    "onedrive.cli.powershell": "PowerShellとMicrosoft.Graph.Authenticationを導入してください。ローカルCLIのログインを再利用します。",
+    "onedrive.file.rename": "OneDrive のファイル名を変更",
+    "onedrive.file.rename.description": "OneDrive のファイルを移動せずに名前だけを変更します。",
+    "onedrive.file.upload": "OneDrive にファイルをアップロード",
+    "onedrive.file.upload.description": "選択したファイルをルートに Upload.bin として保存します。同名のファイルがある場合は新しい名前が付きます。",
     "onedrive.connection.auth-help": "Files.Read 権限を持つ Microsoft Graph トークンを入力してください。",
     "onedrive.connection.inbound": "プロジェクト資料から OneDrive ファイルを読み取り",
     "onedrive.connection.summary": "個人ファイルと共有ファイル。",
@@ -16,7 +23,8 @@
     "onedrive.oauth.tenant": "テナント ID（個人アカウントやマルチテナントアプリでは空欄可）",
     "onedrive.setup.get-a-token-in-graph-explorer": "Graph Explorer でトークンを取得",
     "onedrive.setup.register-azure-app": "Azure アプリを登録",
-    "onedrive.permission.network.reason": "OneDrive のアカウント情報と最新の更新を読み取ります",
+    "onedrive.permission.network.reason": "OneDrive のファイルを読み取り、許可を得てアップロードと名前の変更を行います",
+    "onedrive.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "onedrive.permission.secret.reason": "安全に保存された OneDrive の接続資格情報を使用します"
   }
 }

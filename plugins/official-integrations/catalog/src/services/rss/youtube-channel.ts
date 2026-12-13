@@ -6,8 +6,6 @@
  */
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
-export const YOUTUBE_CHANNEL_DEFINITION_ID = "youtube-channel";
-
 /** What a YouTube channel is refused for: not a UC… channel id or a public channel address. */
 export const youtubeErrors = defineErrorCodes("youtube", {
   channel_invalid: "invalid",
@@ -59,14 +57,6 @@ export function normalizeYouTubeChannelId(value: string | undefined): string {
 
 export function youtubeChannelFeedUrl(channelId: string): string {
   return `https://${YOUTUBE_PUBLIC_FEED_HOST}${YOUTUBE_PUBLIC_FEED_PATH}?channel_id=${channelId}`;
-}
-
-export function isYouTubePublicFeedUrl(value: string): boolean {
-  try {
-    return channelIdFromPublicFeedUrl(new URL(value)) !== null;
-  } catch {
-    return false;
-  }
 }
 
 function channelIdFromPublicFeedUrl(url: URL): string | null {

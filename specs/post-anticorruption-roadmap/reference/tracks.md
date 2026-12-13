@@ -280,7 +280,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [128-1](batches/128.md#batch-128-item-1) | 空间传递动效平台能力：合同、`molisCraft.transfer` 内核与 `/__ui/catalog` 交互定样 | C1 | 是 | D |
 | [128-2](batches/128.md#batch-128-item-2) | 空间传递动效平台能力：外壳锚点引擎、`srcdoc` 安全快照桥接与既有枢纽自动接管 | D | 是 | C1、E |
 | [128-3](batches/128.md#batch-128-item-3) | 空间传递动效平台能力：AI 跨插件协作与端口 SSE `transfer_hint`、文档与 Skill 同步及验收 | D | 是 | A、C2、E |
-| [129-1](batches/129.md#batch-129-item-1) | 三件大迁移：内置插件的外部服务驱动迁进扩展进程，删除 `host-drivers.cjs` | C1 | 是 | C3、E |
+| [129-1](batches/129.md#batch-129-item-1) | 三件大迁移：内置插件的外部服务读取迁进扩展进程 | C1 | 是 | C3、E |
 | [129-2](batches/129.md#batch-129-item-2) | 三件大迁移：内置插件页面改在浏览器隔离框里渲染 | D | 是 | C1、E |
 | [129-3](batches/129.md#batch-129-item-3) | 三件大迁移：MCP 客户端凭据移入密钥库，安装器回滚与快照恢复一起改 | C1 | 是 | F |
 | [129-4](batches/129.md#batch-129-item-4) | 插件联网底线：授了联网权限的插件改走宿主转发口，守住 `C-04` | C1 | 是 | — |

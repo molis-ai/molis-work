@@ -14,7 +14,12 @@
     "wechat.guide.token-note": "Enter the CorpID and Secret of a custom WeCom app. Personal WeChat accounts don’t have this official API.",
     "wechat.setup.open-the-wecom-admin-console": "Open the WeCom admin console",
     "wechat.setup.view-wecom-developer-documentation": "View WeCom developer documentation",
-    "wechat.permission.network.reason": "Read your WeChat account info and latest updates",
-    "wechat.permission.secret.reason": "Use your securely stored WeChat connection credentials"
+    "wechat.permission.network.reason": "Look up WeCom members and, with your confirmation, send app messages",
+    "wechat.permission.connections.reason": "Use the account you choose to run actions you request",
+    "wechat.permission.secret.reason": "Use your securely stored WeChat connection credentials",
+    "wechat.member.read": "Look up a WeCom member",
+    "wechat.member.read.help": "Look up a member by user ID within the WeCom application's visibility range.",
+    "wechat.message.send": "Send a WeCom app message",
+    "wechat.message.send.help": "Send text to WeCom users by ID. Check invaliduser and unlicenseduser for recipients who were skipped."
   }
 }

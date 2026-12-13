@@ -81,9 +81,11 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 ## 5. 插件按声明提供能力
 
-插件可以组合公开 API 和 UI，不依赖 Module 的内部实现。所有内置插件都由应用清单登记；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
+插件可以组合公开 API 和 UI，不依赖 Module 的内部实现。所有内置插件都由应用清单登记；Shelf 是平台部件，Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
 
-同一份 Manifest 可以用 `connection_services` 声明服务、用 `integrations` 关联来源、用 `actions` 登记动作，同时提供视图和设置。宿主逐项检查同一个 `PluginContribution`，来源按 `sources[integration_id]` 绑定。没有代码入口的插件只交付声明和内容。见[开发示例](PLUGIN-DEVELOPMENT.md#在同一插件中提供服务来源和动作)。
+向自带服务发起动作时，Manifest 的 `actions[].action.account` 指定服务、可用登录方式和所需权限。Host 按调用人选择账号，把限本次使用的请求口交给插件。查询账号和用账号读取遵循 `connectors.records.read` 的可见范围。别的插件须有动作权限，账号须绑定给该安装或由个人空间授权给所在项目。Agent 每次发送前展示账号、目标和内容，请本人确认。详见[给服务写动作](PLUGIN-DEVELOPMENT.md#给服务写动作)。
+
+同一份 Manifest 可以用 `connection_services` 声明服务、用 `integrations` 关联来源、用 `actions` 登记动作，同时提供视图和设置。宿主逐项检查同一个 `PluginContribution`，来源按 `sources[integration_id]` 绑定。声明 `runtime: { scope: "home" }` 的插件在所有分区生效，各分区可以独立停用。外部包须先由本人确认安装到个人空间。来源绑定只收到 `has_account`，不接收连接标识或凭据引用。使用账号要通过本次调用的 `control.account`。没有代码入口的插件只交付声明和内容。见[开发示例](PLUGIN-DEVELOPMENT.md#在同一插件中提供服务来源和动作)。
 
 ### 状态机声明
 
@@ -95,7 +97,7 @@ Plugin 只能在 Manifest 上限和用户实际 grant 的交集内调用；Secre
 
 ## 7. 当前实现边界
 
-v2 已在全部 20 个内置插件的正式宿主装配中运行（名单见 `apps/workbench/src/builtin-plugins.ts` 与 `tests/builtin-plugin-assembly-gate.test.ts`），复用 `createPluginPlatform` 的生命周期、Artifact、连线、事件及能力合同；真实 SQLite 重启路径有工程验证。构建期组合自第 44B 批起已清零（`APPROVED_BUILD_TIME_EXCEPTIONS` 为空），新的内置插件只走 Plugin Runtime。
+v2 覆盖构建清单 `dist/builtin-plugins/catalog.json` 中的所有插件，复用 `createPluginPlatform` 的生命周期、Artifact、连线、事件及能力合同；真实 SQLite 重启路径有工程验证。构建期组合自第 44B 批起已清零（`APPROVED_BUILD_TIME_EXCEPTIONS` 为空），新的内置插件只走 Plugin Runtime。
 每个插件的具体产品完成度以自身需求书和正式运行证据为准。
 
 Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换进行，启动和重复安装都不会静默换上别的内容。插件没有版本号（Manifest 没有 `version`），也没有版本号顺序：替换不分升级、降级，没有升级兼容声明，也没有升级预检或回滚引擎。替换时执行边界不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；同 UUID 换包平台不校验 `databases.partition` 表结构变化（决定 88 / 口径二十八 D11），由插件在打开时自行补字段；确需另起新库时作为新插件（新 UUID）装，并在 Manifest 声明 `supersedes` 经本人同意通过只读 `services.predecessor` 迁移（见第 9 节台账）。卸载时保留的数据属于插件 UUID，**卸载与重装绝不清理统一权限服务中的长期授权**；重装同一 UUID（不论内容）平滑续用既有长期授权与保留数据；想从头开始，卸载时选删除数据。内置插件随 Host 构建同步更新清单，保留 `install_id` 与私有数据，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
@@ -104,7 +106,7 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 
 ## 8. 历史实现边界（FD3 与扩展进程演进）
 
-当前参考链路是：Host 安装官方或外部 Manifest → 用户经统一权限服务一次性授予长期权限（行为即授权）→ Runtime 启动 Plugin → Plugin 返回 Connector Driver 和 Signal Adapter → Listener Host 可靠投递 → Signals Module 保存正式 Signal。
+以拉取来源为例，插件在 Manifest 中声明服务和来源，Host 按调用方分区选择提供来源的实例。需要账号时，Host 核对授权，只向本人确认的地址发送凭据。插件在隔离进程中把响应转换为事件草稿，由 Listener Host 投递给 Signals 校验、去重并保存。
 
 - 安装以插件 UUID 寻址，安装记录（存于 `<Home>/home/home.db` 的 `plugin_runtime_installs`）的整包摘要选择当前运行的内容。
 - 按 UUID 加内容摘要认安装：同一 UUID 内容不同由本人确认替换，不会静默变化。

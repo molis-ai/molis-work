@@ -15,6 +15,11 @@ import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
+import { recordBuildMemberPermissions } from "../apps/local-host/dist/permission-host.js";
+import { projectMembership } from "../apps/local-host/dist/project-action-availability.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -133,6 +138,41 @@ function beforeStart(t: TestContext, entry: Pick<BuiltinPluginEntry, "manifest">
   }
   hooks.set(entry.manifest.plugin_uuid, before);
 }
+
+test("opening consent rolls back together, checks membership at each write and preserves an explicit off decision", t => {
+  const { database, close } = memoryPermissionDatabase();
+  t.after(close);
+  const service = createPermissionService({ database, host: {
+    enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false,
+  } });
+  const first = testPluginUuid("first"), second = testPluginUuid("second"), plugins = [first, second];
+  const directory = new Map(plugins.map(plugin_id => [plugin_id, { plugin_id, source: "builtin" as const, confirmedGrants: ["terminal:run"] }]));
+  const open = (reachable: (id: string) => boolean) => recordBuildMemberPermissions(service, "p", plugins, directory, reachable);
+  const decisions = (id: string) => service.listGrantsSync({ subjectKey: pluginSubjectKey(id) }).map(row => row.effect);
+  const failure = new Error("catalog unavailable");
+  assert.throws(() => open(id => {
+    if (id === second) throw failure;
+    return true;
+  }), failure);
+  assert.deepEqual(decisions(first), []);
+
+  // The second member is switched off as soon as the first decision is visible inside the transaction.
+  const disabled = () => decisions(first).includes("allow") ? [second] : [];
+  const catalog = { projectPluginMembership: () => ({ plugins }), disabledPartitionPlugins: disabled,
+    catalogDataStamp: () => JSON.stringify(disabled()) };
+  open(id => {
+    const membership = projectMembership(catalog, "p")!;
+    return membership.members.has(id) && !membership.disabled.has(id);
+  });
+  assert.deepEqual(decisions(first), ["allow"]);
+  assert.deepEqual(decisions(second), []);
+  service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: "p" }, {
+    scope: { kind: "partition", partitionId: "p" }, subjectKey: pluginSubjectKey(first), capability: capability.service("terminal:run"), enabled: false,
+  });
+  open(() => true);
+  assert.deepEqual(decisions(first), ["deny"]);
+  assert.deepEqual(decisions(second), ["allow"]);
+});
 
 test("a partition announces one change after its starts, with declarations readable during the round", async t => {
   const f = await projectRefreshFixture(t, "Plugin changes");

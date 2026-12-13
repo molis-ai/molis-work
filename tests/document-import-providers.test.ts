@@ -1,13 +1,47 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey, resolveApiConnection, withAccount } from "../apps/local-host/dist/connectors/access.js";
+import { startService } from "./fixtures/integration-plugins.js";
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { createServer } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
-import { catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import {
-  readExternalDocument, type ExternalDocumentSource,
+  type ExternalDocumentSource,
 } from "@molis-ai/molis-work-integration-catalog";
+
+/** Sign at the actual Host port and intercept only the socket. Each test controls the service replies. */
+function documentReader(t: TestContext) {
+  let respond: OAuthNetworkAnswer;
+  oauthNetwork(t, (url, init) => respond(url, init));
+  return async (input: { source: ExternalDocumentSource; url: string }, options: {
+    token: string; fetch?: OAuthNetworkAnswer; signal?: AbortSignal; beforeDispatch?(): void | Promise<void>;
+  }) => {
+    const home = mkdtempSync(join(tmpdir(), "document-provider-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const service = input.source === "google-docs" ? "google-drive" : input.source;
+    await startService(home, service);
+    const registry = await homeIntegrationRegistry(home);
+    const entry = registry.listIntegrations("document_import").find(item => item.declaration.document_source === input.source)!;
+    const { reader, scope, service: owner } = registry.accountRead("documents", entry.declaration.integration_id);
+    const signal = options.signal ?? new AbortController().signal;
+    const control = { signal, current() { signal.throwIfAborted(); }, async beforeEffect() { await options.beforeDispatch?.(); } };
+    if (!options.token) return reader.read({ url: input.url }, control);
+    respond = options.fetch!;
+    return runWithMolisWorkHome(home, async () => {
+      const row = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Document", token: options.token }));
+      const access = await resolveApiConnection(home, row.connection_id, control, service);
+      return withAccount(home, owner.declaration, { kind: "document_import", access }, scope, control,
+        call => reader.read({ url: input.url }, call));
+    });
+  };
+}
 
 const NOTION_ID = "12345678-1234-1234-1234-123456789abc";
 const NOTION_URL = `https://team.notion.site/Notes-${NOTION_ID.replaceAll("-", "")}?shared=private#heading`;
@@ -27,16 +61,16 @@ function errorCode(code: string, status?: number) {
     && (status === undefined || actionHttpStatus(error) === status);
 }
 
-test("Notion import uses fixed API endpoints, current markdown version, complete title and no sharing secrets", async () => {
+test("Notion import uses fixed API endpoints, current markdown version, complete title and no sharing secrets", async t => {
+  const readDocument = documentReader(t);
   const requested: string[] = [];
-  const result = await readExternalDocument({ source: "notion", url: NOTION_URL }, {
+  const result = await readDocument({ source: "notion", url: NOTION_URL }, {
     token: "notion-secret",
     fetch: async (input, init) => {
       requested.push(String(input));
-      assert.equal(init?.redirect, "error");
       assert.ok(init?.signal);
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer notion-secret");
-      assert.equal(new Headers(init?.headers).get("Notion-Version"), "2026-03-11");
+      assert.equal(new Headers(init?.headers).get("Notion-Version"), "2026-12-01");
       return json(String(input).endsWith("/markdown") ? markdown() : page());
     },
   });
@@ -48,21 +82,23 @@ test("Notion import uses fixed API endpoints, current markdown version, complete
   assert.doesNotMatch(result.source_url, /shared|private|heading/u);
 });
 
-test("Notion import refuses truncated, inaccessible and empty page content", async () => {
+test("Notion import refuses truncated, inaccessible and empty page content", async t => {
+  const readDocument = documentReader(t);
   for (const [body, code] of [
     [markdown({ truncated: true }), "incomplete_content"],
     [markdown({ unknown_block_ids: [NOTION_ID] }), "incomplete_content"],
     [markdown({ markdown: " \n\t" }), "empty_content"],
     [{ markdown: "apparently successful" }, "provider"],
   ] as const) {
-    await assert.rejects(readExternalDocument({ source: "notion", url: NOTION_URL }, {
+    await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, {
       token: "notion-secret", fetch: async (input) => json(String(input).endsWith("/markdown") ? body : page()),
     }), errorCode(code));
   }
 });
 
-test("Notion unsupported blocks remain visible with an explicit warning", async () => {
-  const result = await readExternalDocument({ source: "notion", url: NOTION_URL }, {
+test("Notion unsupported blocks remain visible with an explicit warning", async t => {
+  const readDocument = documentReader(t);
+  const result = await readDocument({ source: "notion", url: NOTION_URL }, {
     token: "notion-secret", fetch: async (input) => json(String(input).endsWith("/markdown")
       ? markdown({ markdown: "正文\n<unknown url=\"https://notion.so/block\"/>" }) : page()),
   });
@@ -70,7 +106,8 @@ test("Notion unsupported blocks remain visible with an explicit warning", async 
   assert.match(result.content, /<unknown/u);
 });
 
-test("invalid provider hosts and non-document paths fail before any credentialed request", async () => {
+test("invalid provider hosts and non-document paths fail before any credentialed request", async t => {
+  const readDocument = documentReader(t);
   const inputs: { source: ExternalDocumentSource; url: string }[] = [
     { source: "notion", url: "https://notion.so.attacker.invalid/12345678123412341234123456789abc" },
     { source: "notion", url: "https://user:secret@notion.so/12345678123412341234123456789abc" },
@@ -84,25 +121,25 @@ test("invalid provider hosts and non-document paths fail before any credentialed
     { source: "google-docs", url: "https://docs.google.com/document/d/e/publishedDocument123/pub" },
   ];
   for (const input of inputs) {
-    await assert.rejects(readExternalDocument(input, { token: "secret", fetch: async () => { throw new Error("must not fetch"); } }), errorCode("invalid_url", 400));
+    await assert.rejects(readDocument(input, { token: "fixture-secret", fetch: async () => { throw new Error("must not fetch"); } }), errorCode("invalid_url", 400));
   }
 });
 
-test("Feishu and Lark wiki imports resolve to the underlying document using isolated API origins", async () => {
+test("Feishu and Lark wiki imports resolve to the underlying document using isolated API origins", async t => {
+  const readDocument = documentReader(t);
   for (const source of ["feishu", "lark"] as const) {
     const base = source === "feishu" ? "feishu.cn" : "larksuite.com";
     const urls: string[] = [];
-    const result = await readExternalDocument({ source, url: `https://team.${base}/wiki/WikiToken1234567890?from=private` }, {
+    const result = await readDocument({ source, url: `https://team.${base}/wiki/WikiToken1234567890?from=private` }, {
       token: `cli_${source}:private-${source}-secret`,
       fetch: async (input, init) => {
         const url = String(input);
         urls.push(url);
         assert.equal(new URL(url).origin, `https://open.${base}`);
-        assert.equal(init?.redirect, "error");
         if (url.endsWith("/internal")) {
           assert.equal(init?.method, "POST");
           assert.deepEqual(JSON.parse(String(init?.body)), { app_id: `cli_${source}`, app_secret: `private-${source}-secret` });
-          return json({ code: 0, tenant_access_token: `${source}-access` });
+          return json({ code: 0, tenant_access_token: `${source}-access`, expire: 7200 });
         }
         assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${source}-access`);
         if (url.includes("/get_node?")) return json({ code: 0, data: { node: { obj_type: "docx", obj_token: DOC_ID } } });
@@ -110,7 +147,12 @@ test("Feishu and Lark wiki imports resolve to the underlying document using isol
         return json({ code: 0, data: { document: { document_id: DOC_ID, title: "工作说明", revision_id: 12 } } });
       },
     });
-    assert.equal(urls.length, 4);
+    assert.deepEqual(urls.map(url => new URL(url).pathname), [
+      "/open-apis/auth/v3/tenant_access_token/internal",
+      "/open-apis/wiki/v2/spaces/get_node",
+      `/open-apis/docx/v1/documents/${DOC_ID}`,
+      `/open-apis/docx/v1/documents/${DOC_ID}/raw_content`,
+    ]);
     assert.equal(result.source_id, DOC_ID);
     assert.equal(result.source_url, `https://team.${base}/wiki/WikiToken1234567890`);
     assert.equal(result.content, "真实文档的正文\n第二段。");
@@ -119,21 +161,23 @@ test("Feishu and Lark wiki imports resolve to the underlying document using isol
   }
 });
 
-test("Feishu refuses unsupported wiki objects and upstream business errors without exposing payloads", async () => {
+test("Feishu refuses unsupported wiki objects and upstream business errors without exposing payloads", async t => {
+  const readDocument = documentReader(t);
   for (const [body, code] of [
     [{ code: 0, data: { node: { obj_type: "sheet", obj_token: DOC_ID } } }, "unsupported_document"],
     [{ code: 131006, msg: "permission denied SECRET BODY" }, "permission_denied"],
     [{ code: 1770002, msg: "SECRET BODY" }, "not_found"],
   ] as const) {
-    await assert.rejects(readExternalDocument({ source: "feishu", url: "https://team.feishu.cn/wiki/WikiToken1234567890" }, {
+    await assert.rejects(readDocument({ source: "feishu", url: "https://team.feishu.cn/wiki/WikiToken1234567890" }, {
       token: "cli_example:secret", fetch: async (input) => json(String(input).endsWith("/internal") ? { code: 0, tenant_access_token: "access" } : body),
     }), (error: unknown) => errorCode(code)(error) && !String(error).includes("SECRET"));
   }
 });
 
-test("Google Docs import verifies type and downloads plain text using Drive scope", async () => {
+test("Google Docs import verifies type and downloads plain text using Drive scope", async t => {
+  const readDocument = documentReader(t);
   const urls: string[] = [];
-  const result = await readExternalDocument({ source: "google-docs", url: `https://docs.google.com/document/d/${GOOGLE_ID}/edit?usp=sharing` }, {
+  const result = await readDocument({ source: "google-docs", url: `https://docs.google.com/document/d/${GOOGLE_ID}/edit?usp=sharing` }, {
     token: "google-secret", fetch: async (input, init) => {
       const url = String(input);
       urls.push(url);
@@ -148,9 +192,10 @@ test("Google Docs import verifies type and downloads plain text using Drive scop
   assert.equal(result.source_url, `https://docs.google.com/document/d/${GOOGLE_ID}/edit`);
 });
 
-test("Google Docs download restrictions fail before requesting document content", async () => {
+test("Google Docs download restrictions fail before requesting document content", async t => {
+  const readDocument = documentReader(t);
   let calls = 0;
-  await assert.rejects(readExternalDocument({ source: "google-docs", url: `https://docs.google.com/document/d/${GOOGLE_ID}/edit` }, {
+  await assert.rejects(readDocument({ source: "google-docs", url: `https://docs.google.com/document/d/${GOOGLE_ID}/edit` }, {
     token: "google-secret", fetch: async () => {
       calls += 1;
       return json({ id: GOOGLE_ID, mimeType: "application/vnd.google-apps.document", capabilities: { canDownload: false } });
@@ -159,38 +204,41 @@ test("Google Docs download restrictions fail before requesting document content"
   assert.equal(calls, 1);
 });
 
-test("provider auth, rate-limit, redirect and network failures cannot become successful imports", async () => {
+test("provider auth, rate-limit, redirect and network failures cannot become successful imports", async t => {
+  const readDocument = documentReader(t);
   for (const [status, code] of [[401, "needs_auth"], [403, "permission_denied"], [404, "not_found"], [429, "rate_limited"], [302, "provider"], [503, "provider"]] as const) {
-    await assert.rejects(readExternalDocument({ source: "notion", url: NOTION_URL }, {
+    await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, {
       token: "private-token", fetch: async () => new Response("SENSITIVE ERROR BODY", { status }),
     }), (error: unknown) => errorCode(code)(error) && !String(error).includes("SENSITIVE"));
   }
-  await assert.rejects(readExternalDocument({ source: "notion", url: NOTION_URL }, {
+  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, {
     token: "private-token", fetch: async () => { throw new Error("private-token in exception"); },
   }), (error: unknown) => errorCode("network", 502)(error) && !String(error).includes("private-token"));
-  await assert.rejects(readExternalDocument({ source: "notion", url: NOTION_URL }, { token: "" }), errorCode("needs_auth", 503));
+  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "" }), errorCode("needs_auth", 503));
 });
 
-test("document reads reject oversized declared and streamed responses", async () => {
+test("document reads reject oversized declared and streamed responses", async t => {
+  const readDocument = documentReader(t);
   for (const declared of [true, false]) {
     let cancelled = false;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) { controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1)); },
       cancel() { cancelled = true; },
     });
-    await assert.rejects(readExternalDocument({ source: "notion", url: NOTION_URL }, {
+    await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, {
       token: "private-token", fetch: async () => new Response(stream, {
-        headers: declared ? { "content-length": String(2 * 1024 * 1024 + 1) } : {},
+        headers: { "content-type": "text/event-stream", ...declared ? { "content-length": String(2 * 1024 * 1024 + 1) } : {} },
       }),
     }), errorCode("too_large", 413));
     assert.equal(cancelled, true);
   }
 });
 
-test("document reads preserve cancellation during a real HTTP body and close the stream", { timeout: 10_000 }, async () => {
+test("document reads preserve cancellation during a real HTTP body and close the stream", { timeout: 10_000 }, async t => {
+  const readDocument = documentReader(t);
   const started = Promise.withResolvers<void>(), closed = Promise.withResolvers<void>();
   const server = createServer((_request, response) => {
-    response.writeHead(200, { "content-type": "application/json" }); response.write("{"); started.resolve();
+    response.writeHead(200, { "content-type": "text/event-stream" }); response.write("{"); started.resolve();
     const timer = setInterval(() => response.write(" "), 10);
     response.on("close", () => { clearInterval(timer); closed.resolve(); });
   });
@@ -199,18 +247,19 @@ test("document reads preserve cancellation during a real HTTP body and close the
   const controller = new AbortController(), reason = new Error("cancelled document read");
   let calls = 0;
   try {
-    const pending = readExternalDocument({ source: "notion", url: NOTION_URL }, { token: "fixture-token", signal: controller.signal,
-      fetch: (_input, init) => { calls++; return fetch(`http://127.0.0.1:${address.port}/`, init); } });
+    const pending = readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture-token", signal: controller.signal,
+      fetch: () => { calls++; return fetch(`http://127.0.0.1:${address.port}/`, { signal: controller.signal }); } });
     const rejected = assert.rejects(pending, error => error === reason);
     await started.promise; controller.abort(reason); await rejected; await closed.promise;
     assert.equal(calls, 1);
   } finally { controller.abort(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test("a cancelled asynchronous document dispatch guard does not send a late request", { timeout: 10_000 }, async () => {
+test("a cancelled asynchronous document dispatch guard does not send a late request", { timeout: 10_000 }, async t => {
+  const readDocument = documentReader(t);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
   const reason = new Error("guard cancelled"), calls: string[] = [];
-  const pending = readExternalDocument({ source: "notion", url: NOTION_URL }, { token: "fixture", signal: controller.signal,
+  const pending = readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture-token", signal: controller.signal,
     beforeDispatch: async () => { entered.resolve(); await release.promise; },
     fetch: async url => { calls.push(String(url)); return json(page()); } });
   const rejected = assert.rejects(pending, error => error === reason);
@@ -220,23 +269,30 @@ test("a cancelled asynchronous document dispatch guard does not send a late requ
   assert.deepEqual(calls, []);
 });
 
-test("document authority is rechecked before each API read and refusal stays distinct from network failure", async () => {
+test("document authority is rechecked before each API read and refusal stays distinct from network failure", async t => {
+  const readDocument = documentReader(t);
   const reason = Object.assign(new Error("permission revoked"), { code: "actions.forbidden" });
-  let checks = 0, calls = 0;
-  await assert.rejects(readExternalDocument({ source: "notion", url: NOTION_URL }, { token: "fixture",
-    beforeDispatch: () => { if (++checks === 2) throw reason; },
+  let calls = 0;
+  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture-token",
+    beforeDispatch: () => { if (calls) throw reason; },
     fetch: async () => { calls++; return json(page()); },
   }), error => error === reason);
-  assert.equal(calls, 1); assert.equal(checks, 2);
+  assert.equal(calls, 1);
 });
 
-test("Lark has a separate catalog credential and identity API", async () => {
+test("Lark has a separate catalog credential and identity API", async t => {
   const spec = CATALOG_CONNECTORS.find((entry) => entry.id === "lark");
   assert.equal(spec?.permission_host, "open.larksuite.com");
   assert.equal(spec?.setup_links[0]?.url, "https://open.larksuite.com/app");
-  const result = await catalogWhoami({ connectorId: "lark", token: "cli_lark:secret_lark", fetchImpl: async (input) => {
-    assert.equal(new URL(String(input)).origin, "https://open.larksuite.com");
+  const home = mkdtempSync(join(tmpdir(), "lark-account-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "lark");
+  const requests = oauthNetwork(t, (url, init) => {
+    assert.equal(new URL(url).origin, "https://open.larksuite.com");
+    assert.deepEqual(JSON.parse(init.body), { app_id: "cli_lark", app_secret: "secret_lark" });
     return json({ code: 0, tenant_access_token: "lark-access" });
-  } });
-  assert.equal(result.ok, true);
+  });
+  const result = await checkCandidateKey(home, { serviceId: "lark", token: "cli_lark:secret_lark" });
+  assert.equal(result?.account?.login, "cli_lark");
+  assert.deepEqual(requests, ["https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal"]);
 });

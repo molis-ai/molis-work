@@ -1,9 +1,10 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -56,10 +57,12 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
 
     // ASC-39: two accounts of the kind: the candidates, and the model asks once and keeps one for this work.
     const jira = withConnectorConnections(h.home, store => store.createToken({ serviceId: "jira", displayName: "Jira", token: "fixture-jira-token" }).connection_id);
+    const trackers = (await homeConnectorDirectory(h.home)).filter(row => row.connector_id === "linear" || row.connector_id === "jira");
+    assert.deepEqual(trackers.map(row => row.title).sort(), ["Jira", "Linear"]);
     const two = await read();
     assert.equal(await read("en"), two);
     assert.equal(await read("ja"), two);
-    assert.ok(two.includes("Linear") && two.includes("Jira"));
+    for (const tracker of trackers) assert.ok(two.includes(tracker.title));
     assert.notEqual(two, one);
 
     // ASC-40: the same skill works with another service of the kind; a disabled account no longer counts.
@@ -106,13 +109,9 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     if (turn === 5 || turn === 8) return read(beta.record.connection_id);
     return "已整理 Team B 的事项。";
   }, undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
-  const fetchOriginal = globalThis.fetch, actualReads: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.hostname !== "api.linear.app") {
-      assert.match(url.hostname, /^(127\.0\.0\.1|localhost)$/u, "only the loopback model and fake Linear are used");
-      return fetchOriginal(input, init);
-    }
+  const actualReads: string[] = [];
+  oauthNetwork(t, (input, init) => {
+    assert.equal(new URL(input).hostname, "api.linear.app");
     actualReads.push(new Headers(init?.headers).get("authorization") ?? "");
     return Response.json({ data: { viewer: { id: "team-b", name: "Beta" }, issues: { nodes: [{ id: "b1", identifier: "B-1", title: "Fixture schedule" }] } } });
   });

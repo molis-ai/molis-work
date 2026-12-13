@@ -3,6 +3,7 @@
   "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "ja",
   "messages": {
+    "lark.cli.note": "先にlark-cli config initを実行して国際版Larkアプリを設定してください。CLIは現在のリージョン環境のみを使用します。",
     "lark.connection.auth-help": "国際版 Lark のカスタムアプリ認証情報を app_id:app_secret 形式で入力してください（Feishu の認証情報とは別々に保存されます）。本文の取り込みにはドキュメントの読み取り権限とアプリへの共有が必要です。Wiki リンクには Wiki 読み取り権限、Feed のチャット取得には im 権限も必要です。",
     "lark.connection.inbound": "Feed でチャット取得・成果物へドキュメント取込",
     "lark.connection.summary": "国際版 Lark のメッセージとドキュメント。",
@@ -15,7 +16,20 @@
     "lark.guide.oauth-link": "Lark ユーザー認証を見る",
     "lark.guide.token-note": "国際版 Lark のカスタムアプリは app_id:app_secret 形式で入力してください。",
     "lark.setup.open-lark-open-platform": "Lark オープンプラットフォームを開く",
-    "lark.permission.network.reason": "Lark のアカウント情報と最新の更新を読み取ります",
-    "lark.permission.secret.reason": "安全に保存された Lark の接続資格情報を使用します"
+    "lark.permission.network.reason": "Lark のグループメッセージとドキュメントを読み取り、確認を得てメッセージの送信・返信やドキュメントの作成を行います",
+    "lark.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
+    "lark.permission.secret.reason": "安全に保存された Lark の接続資格情報を使用します",
+    "lark.chat.list": "Lark のグループを一覧表示",
+    "lark.chat.list.help": "im:chat:readonly 権限で Lark ボットが参加中のグループを取得します。",
+    "lark.chat.messages": "Lark のグループメッセージを読む",
+    "lark.chat.messages.help": "im:message.history:readonly 権限で Lark ボットが閲覧できるメッセージを取得します。",
+    "lark.document.read": "Lark のドキュメントを読む",
+    "lark.document.read.help": "docx:document:readonly 権限で共有された Lark ドキュメントの本文を取得します。",
+    "lark.message.send": "Lark にメッセージを送信",
+    "lark.message.send.help": "Lark のグループにテキストを送信します。content に text フィールドを含む JSON 文字列を指定します。",
+    "lark.message.reply": "Lark のメッセージに返信",
+    "lark.message.reply.help": "Lark のメッセージに返信します。content に text フィールドを含む JSON 文字列を指定します。",
+    "lark.document.create": "Lark のドキュメントを作成",
+    "lark.document.create.help": "タイトルを指定して空の Lark ドキュメントを作成します。保存先のフォルダも指定できます。"
   }
 }

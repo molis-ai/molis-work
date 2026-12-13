@@ -70,7 +70,7 @@ test("RAC-308 a definition that declares owner_files and is not on the Host's st
   const space = await f.project("Owner files");
   const { platform } = await grantPartitionFixture(f.host, space, listed.id);
   const { install } = platform.runtime.install({ definition: beside.definition, deployment: "local", grants: beside.permissions });
-  await assert.rejects(platform.runtime.start(install.install_id), /启动失败/u);
+  await assert.rejects(platform.runtime.start(install.install_id), { code: "plugin.declaration_invalid" });
   assert.equal(beside.contexts.length, 0, "its code never ran");
   assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", "not the Runtime's generic executor failure");
   assert.equal(existsSync(join(partitionRoot(f.home, space.project_id), "plugin-files", beside.definition.manifest.plugin_uuid)), false, "no files of its own in the partition");

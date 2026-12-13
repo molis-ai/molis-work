@@ -211,7 +211,7 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   // Preserve the established HTTP wire errors; the shared action contract
   // still validates the complete input before any business operation.
   const localFile = input.source === "file" && !Object.hasOwn(input, "url");
-  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory), input.source))) {
+  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory, context.projectId), input.source))) {
     throw documentErrors.source_invalid("请选择支持的文档来源");
   }
   if (localFile && typeof input.content !== "string" && input.original_file === undefined) {

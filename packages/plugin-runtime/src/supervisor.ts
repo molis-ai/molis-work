@@ -4,6 +4,7 @@ import type {
   PluginContribution,
   PluginDefinition,
   PluginStartControl,
+  PluginStartContext,
   PluginDeployment,
   PluginManifest,
   PluginInstanceRecord,
@@ -15,7 +16,8 @@ import { buildEventContract, type PluginEventContract } from "./event-contract.j
 import { pluginManifestDigest } from "./identity.js";
 import { defaultGrants } from "./install-rules.js";
 import { ownerBuildConsents } from "./consent-rules.js";
-import { definitionKey, safeVersionDetails } from "./runtime-rules.js";
+import { pluginActivationOpen } from "./action-scope.js";
+import { definitionKey, safeErrorCode, safeVersionDetails, startRefusal } from "./runtime-rules.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
 import {
   resolvePluginActivation,
@@ -25,13 +27,13 @@ import {
 
 function startInstallInput(
   entry: PluginSupervisorEntry,
-  installs: readonly PluginInstanceRecord[],
+  runtime: PluginRuntimeApi,
   sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined,
   owns: (definition: PluginDefinition) => boolean,
 ) {
   const manifest = entry.definition.manifest;
-  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
-  if (!owns(entry.definition)) return input;
+  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const };
+  if (!owns(entry.definition)) return { ...input, grants: entry.grants ?? defaultGrants(manifest, runtime.list()) };
   const ownedSource = (pluginId: string): boolean => {
     if (systemOutputSource(pluginId)) return true;
     const source = sources(pluginId);
@@ -255,6 +257,17 @@ export class PluginSupervisor implements PluginHostLifecycle {
     } finally {
       if (this.#inFlight.get(pluginId) === entry) this.#inFlight.delete(pluginId);
     }
+  }
+
+  /** A deferred entrypoint failed after its declarations went live. Retire this activation before offering a retry. */
+  async reportStartFailure(activation: PluginStartContext, error: unknown): Promise<void> {
+    const { plugin_id, install_id } = activation;
+    const state = this.#states.get(plugin_id);
+    if (state?.status !== "running" || state.install_id !== install_id || !pluginActivationOpen(activation)) return;
+    await this.#runtime.reportCrash(install_id, safeErrorCode(error));
+    if (this.#states.get(plugin_id) !== state) return;
+    const refusal = startRefusal(error);
+    this.#fail(plugin_id, install_id, refusal.code, refusal.message, safeVersionDetails(refusal));
   }
 
   state(pluginId: string): PluginSupervisorState | null {
@@ -561,7 +574,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (installId === null) {
         if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
         assertCurrent?.();
-        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
+        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime, pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
         installId = installed.install.install_id;
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
           return this.#revokedState(pluginId, installId);

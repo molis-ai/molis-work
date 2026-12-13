@@ -9,6 +9,7 @@
     "tavily.connection.token-label": "Tavily API key",
     "tavily.setup.open-tavily-api-keys": "Open the Tavily dashboard",
     "tavily.permission.network.reason": "Use Tavily for web search and account checks",
+    "tavily.permission.connections.reason": "Use the account you choose to search the web",
     "tavily.permission.secret.reason": "Use your securely stored Tavily connection credentials"
   }
 }

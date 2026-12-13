@@ -27,6 +27,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -178,7 +179,9 @@ test("unkeyed plugin refusals use the code's specific words on settings writes, 
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
   const definition = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
-  const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
+  const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
+  const sample = { definition, localePacks: () => words };
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
   const project = await home.createProject("Sample standing");
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private"] };
   const views = await home.host.inspectActions(person, project.reference);
@@ -499,8 +502,8 @@ test("Home dock judges with the joins enabled in each project, across install an
   const binding = { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY };
   await client.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.judgment.write" }, binding);
   await clientB.invoke(personB, { capability_id: "home.judgment.write" }, binding);
-  const inboxId = await home.host.withProject(other.reference, ({ store, project_id }) => {
-    const source = createLocalFeedSourceService(store.db, project_id).register({ kind: "research_library", repository: "fixture/dock", research_source: "project-joins" }).source;
+  const inboxId = await home.host.withProject(other.reference, async ({ store, project_id }) => {
+    const source = (await createLocalFeedSourceService(store.db, project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/dock", research_source: "project-joins" } })).source;
     const feed = createLocalFeedApplication(store.db);
     const item = feed.ingestItem({ source, externalId: "inbox-b", title: "Inbox in B", summary: "Review", body: "Check this item", occurredAt: new Date().toISOString(), attention: false }).item;
     return attentionEntryKey(feed.ensureInboxEntryForFeedItem(project_id, item.item_id, "manual").entry);
@@ -650,8 +653,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
     await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
-    const feedItem = await home.host.withProject(project.reference, ({ store }: { store: LocalProjectDatabase }) => {
-      const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Notebook" }).source;
+    const feedItem = await home.host.withProject(project.reference, async ({ store }: { store: LocalProjectDatabase }) => {
+      const source = (await createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Notebook" })).source;
       return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "notebook-delivery", title: sendTitle,
         summary: sendBody, body: sendBody, occurredAt: new Date().toISOString(), attention: false }).item;
     });

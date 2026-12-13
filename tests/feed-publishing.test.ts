@@ -6,9 +6,9 @@ import { publishingProject } from "./fixtures/published-object.js";
 
 test("publishing Feed sources and rules never starts a pull or matches an unrelated project source", async t => {
   const { personal, project, publish, me } = await publishingProject(t, feedManifest);
-  const input = { kind: "custom_rss" as const, name: "Launches", feed_url: "https://example.com/updates.xml" };
+  const input = { kind: "configured" as const, integration_id: "custom-rss", values: { feed_url: "https://example.com/updates.xml" }, name: "Launches" };
   const { source } = await personal.invoke(feedSourceActions.register, input);
-  const repeated = await personal.invoke(feedSourceActions.register, { ...input, feed_url: "https://Example.com/updates.xml#news" });
+  const repeated = await personal.invoke(feedSourceActions.register, { ...input, values: { feed_url: "https://Example.com/updates.xml#news" } });
   assert.equal(repeated.source.source_id, source.source_id);
   const secondHome = await publishingProject(t, feedManifest);
   const separate = await secondHome.personal.invoke(feedSourceActions.register, input);
@@ -30,7 +30,7 @@ test("publishing Feed sources and rules never starts a pull or matches an unrela
   const copy = snapshot.sources.find(s => s.source_id === source_id)!;
   assert.equal(copy.status, "paused");
   assert.equal(copy.enabled, false);
-  assert.equal(copy.config.feed_url, "https://example.com/updates.xml");
+  assert.equal((copy.config.values as Record<string, string>).feed_url, "https://example.com/updates.xml");
   assert.equal(copy.credential_ref, null);
   assert.equal(copy.last_sync_at, null);
   assert.equal((await project.invoke(feedSourceActions.register, input)).source.source_id, source_id);

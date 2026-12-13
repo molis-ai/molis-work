@@ -1,4 +1,7 @@
+import { openTestHome } from "./fixtures/test-home.js";
+import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -36,8 +39,8 @@ function manifest(service_id: string): PluginManifest {
   } as PluginManifest;
 }
 
-test("S-69 RAC-346 every Manifest-declared request service names exact https origins (or a tenant's domain), how each kind of connection writes its credential, and a refresh rule", async () => {
-  const registry = await homeIntegrationRegistry("s69-manifest-declarations");
+test("S-69 RAC-346 every Manifest-declared request service names exact https origins (or a tenant's domain), how each kind of connection writes its credential, and a refresh rule", async t => {
+  const registry = await homeIntegrationRegistry((await openTestHome(t)).home);
   const requestServices = registry.connectionServices()
     .map(entry => [entry.declaration.service_id, connectorRequestServiceFrom(entry.declaration)] as const)
     .filter((pair): pair is readonly [string, NonNullable<ReturnType<typeof connectorRequestServiceFrom>>] => pair[1] !== undefined);
@@ -59,8 +62,8 @@ test("S-69 RAC-346 every Manifest-declared request service names exact https ori
   }
 });
 
-test("S-69 RAC-346 a slot naming a service without Manifest request origins (app-secret exchange, CLI, or unknown) is refused at runtime, and malformed service_id is refused in Manifest", async t => {
-  for (const registered of ["github", "gmail", "cloudflare", "notion", "jira", "confluence", "salesforce", "discord", "gitlab", "figma", "linear", "clickup", "monday"]) {
+test("S-69 RAC-346 a slot naming a service without Manifest request origins is refused at runtime, and malformed service_id is refused in Manifest", async t => {
+  for (const registered of ["github", "gmail", "bitbucket", "cloudflare", "notion", "jira", "confluence", "salesforce", "discord", "gitlab", "figma", "linear", "clickup", "monday"]) {
     assert.equal(parsePluginManifest(manifest(registered)).connections?.slots[0]?.service_id, registered);
   }
   // Malformed service_id syntax is still refused when reading the Manifest.
@@ -68,13 +71,49 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins (app
     assert.throws(() => parsePluginManifest(manifest(invalid)),
       (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(error.message), invalid);
   }
-  // Feishu, Lark and WeChat exchange an app secret for their token first; Bitbucket and Adobe carry no direct request origins;
-  // unknown services have no Manifest declaration. None may send through `services.connections` (refused as `service_unknown`).
-  const home = await mkdtemp(join(tmpdir(), "connection-services-refused-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const { home } = await openTestHome(t);
+  await homeIntegrationRegistry(home);
   const port = createPluginConnectionsPort(home);
-  for (const refused of ["feishu", "lark", "wechat", "bitbucket", "adobe", "example-mail"]) {
+  for (const [refused, reason] of [
+    ["bitbucket", "connector.plugin_requests.origin_refused"],
+    ["adobe", "connector.plugin_requests.service_unknown"],
+    ["example-mail", "connector.plugin_requests.service_unknown"],
+  ] as const) {
     const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-refused-${refused}`, slot_id: "account", service_id: refused };
-    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code("connector.plugin_requests.service_unknown"), refused);
+    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code(reason), refused);
+  }
+});
+
+test("S-69 the Host exchanges application credentials only at the declared origin and keeps both secrets out of the slot", async t => {
+  const temporary = "temporary-application-token";
+  const sent = oauthNetwork(t, (url, init) => {
+    const { pathname, searchParams, hostname } = new URL(url);
+    if (pathname === "/cgi-bin/gettoken") {
+      assert.equal(init.method, "GET");
+      assert.equal(init.headers.authorization, undefined);
+      assert.deepEqual(Object.fromEntries(searchParams), { corpid: "app", corpsecret: BEARER_VALUE });
+      return Response.json({ access_token: temporary });
+    }
+    if (pathname === "/open-apis/auth/v3/tenant_access_token/internal") {
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers.authorization, undefined);
+      assert.deepEqual(JSON.parse(init.body), { app_id: "app", app_secret: BEARER_VALUE });
+      return Response.json({ tenant_access_token: temporary });
+    }
+    assert.equal(init.headers.authorization, hostname === "qyapi.weixin.qq.com" ? undefined : "Bearer " + temporary);
+    return Response.json({ name: "Team" });
+  });
+  for (const [serviceId, origin] of [["feishu", "https://open.feishu.cn"], ["lark", "https://open.larksuite.com"], ["wechat", "https://qyapi.weixin.qq.com"]] as const) {
+    const { home, target } = await made(t, serviceId, { kind: "token", input: { serviceId, displayName: serviceId, token: "app:" + BEARER_VALUE } });
+    const port = createPluginConnectionsPort(home);
+    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code("connector.plugin_requests.origin_refused"));
+    assert.deepEqual(sent, []);
+    const answer = await port.request(target, dispatch(origin + "/me"));
+    assert.deepEqual(JSON.parse(answer.body), { name: "Team" });
+    for (const secret of [BEARER_VALUE, temporary]) assert.ok(!JSON.stringify(answer).includes(secret));
+    assert.deepEqual(sent.splice(0), serviceId === "wechat"
+      ? [origin + "/cgi-bin/gettoken?corpid=app&corpsecret=" + BEARER_VALUE, origin + "/me?access_token=" + temporary]
+      : [origin + "/open-apis/auth/v3/tenant_access_token/internal", origin + "/me"]);
   }
 });
 
@@ -124,7 +163,7 @@ test("S-69 Wave B2: a custom Manifest-declared connection service works through 
       origins: [CUSTOM_ORIGIN],
     }],
   };
-  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  await registry.attach(serviceInstance(customManifest, `install:${pluginId}`));
   t.after(() => registry.detach(pluginId));
   const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-consumer", slot_id: "crm", service_id: "custom-crm" };
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "custom-crm", displayName: "CRM", token: BEARER_VALUE }));
@@ -161,7 +200,7 @@ test("C-02 S-57 S-69: a custom Manifest request_credential { header } cannot be 
       refresh: "none",
     }],
   };
-  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  await registry.attach(serviceInstance(customManifest, `install:${pluginId}`));
   t.after(() => registry.detach(pluginId));
   const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-hdr", slot_id: "key", service_id: "custom-header-api" };
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
@@ -213,6 +252,7 @@ const dispatch = (url: string): PluginConnectionDispatch =>
 
 async function bound(t: TestContext, service_id: string) {
   const home = await mkdtemp(join(tmpdir(), "connection-services-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, service_id);
   const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-s71-${service_id}`, slot_id: "account", service_id };
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: service_id, displayName: service_id, token: BEARER_VALUE }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "account", serviceId: service_id, connectionId: connection.connection_id }));
@@ -279,7 +319,10 @@ const BOUND = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", slot_id: "acc
 
 /** A connection made the way the Host makes one (`activateConnectorConnection`), bound to the test slot. */
 async function made(t: TestContext, service_id: string, completion: Parameters<typeof activateConnectorConnection>[1], home?: string) {
-  home ??= await mkdtemp(join(tmpdir(), "connection-tenants-home-"));
+  if (!home) {
+    home = await mkdtemp(join(tmpdir(), "connection-tenants-home-"));
+    await startService(home, service_id);
+  }
   const dir = home;
   t.after(() => rm(dir, { recursive: true, force: true }));
   if (completion.kind === "oauth") {

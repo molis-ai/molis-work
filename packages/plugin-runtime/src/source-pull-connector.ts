@@ -2,7 +2,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
-  PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, type ConnectorPullReceipt, type ConnectorPullRequest, type ConnectorSignalDraft, type PluginConnectorAccountState, type PluginConnectorSourceClient, type RawEventAdapter,
+  PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, type ConnectorPullReceipt, type AccountPull, type ConfiguredPull, type SourceConfiguration, type ConnectorSignalDraft, type PluginConnectorAccountState, type PluginConnectorSourceClient, type RawEventAdapter,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, enterPluginRead, holdPluginResult, inPluginInstance, pluginInvocationReadOnly } from "./action-scope.js";
@@ -23,6 +23,11 @@ const RAW_EVENT_TEXT = ["raw_event_id", "provider_dedupe_id", "occurred_at", "ob
 
 /** The Host's side of a connector pull: the registry's integrations and the person's binding. No plugin code chooses either. */
 export interface PluginConnectorPort {
+  configure(request: SourceConfiguration, retain: (validate: () => void) => void): Promise<SourceConfiguration>;
+  pullConfigured(request: ConfiguredPull, run: PluginSourcePullRun & {
+    authorize(permission: string): void;
+    retainProvider(validate: () => void): void;
+  }): Promise<ConnectorPullReceipt>;
   catalog: PluginConnectorSourceClient["catalog"];
   /** Whether the integration is registered as a source of this service, and its adapter's identity. Refuses what is not. */
   open(service_id: string, integration_id: string): Promise<RawEventAdapter["adapter"]>;
@@ -46,7 +51,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
   const enter = (permissions: readonly string[], pulls: boolean) => {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.source_pull_connector_call_required("账号来源只能在本插件自己的动作或后台作业里使用");
-    const missing = permissions.find(item => !scope.caller.permissions.includes(item) || ("definition" in scope && !scope.definition.action.permissions.includes(item)));
+    const missing = permissions.find(item => !manifest.permissions.some(p => p.permission === item) || !scope.caller.permissions.includes(item) || ("definition" in scope && !scope.definition.action.permissions.includes(item)));
     if (missing) throw errors.source_pull_connector_permission_undeclared(`这次调用没有声明并持有 ${missing}`);
     if (pulls && "definition" in scope && scope.definition.action.scheduling !== "concurrent") throw errors.source_pull_connector_action_not_concurrent("取账号来源的动作必须声明 scheduling: concurrent");
     if (pulls && pluginInvocationReadOnly(scope)) throw errors.source_pull_connector_read_only("只读调用里不能取账号来源");
@@ -74,7 +79,41 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const adapter = await port.open(slot.service_id, id);
       return { adapter: { plugin_id: String(adapter.plugin_id) } };
     },
+    async configure(request) {
+      const scope = enter([PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], false);
+      const current = currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal);
+      current();
+      const config = await port.configure(configuration(closed(request, ["integration_id", "values", "preset_id"], "来源")), validate => holdPluginResult(scope, validate));
+      current();
+      return structuredClone(config);
+    },
     async pull(request, options) {
+      if (request && typeof request === "object" && "values" in request) {
+        const value = closed(request, ["integration_id", "values", "preset_id", "record_key", "operation_id", "cursor", "limits"], "来源请求");
+        const permissions = [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION];
+        const scope = enter(permissions, true);
+        if (scope.caller.project_id !== gate.project_id || typeof value.record_key !== "string" || !value.record_key.trim() || value.record_key.length > 200
+          || typeof value.operation_id !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/u.test(value.operation_id)) throw errors.source_pull_connector_request_invalid("来源记录或操作号无效");
+        const limits = value.limits === undefined ? {} : closed(value.limits, ["max_items", "max_bytes", "deadline_ms"], "取数上限");
+        if (Object.values(limits).some(n => typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0)) throw errors.source_pull_connector_request_invalid("取数上限必须为正整数");
+        const checked = { ...configuration(value), record_key: value.record_key, operation_id: value.operation_id,
+          cursor: plainCursor(value.cursor), limits: { ...manifest.limits?.source_pull, ...limits } };
+        const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+        const current = currentFor(scope, permissions, signal);
+        const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+        await beforeEffect();
+        const receipt = await port.pullConfigured(checked, { signal, current, beforeEffect,
+          authorize(permission) { enter([permission], true); permissions.push(permission); current();
+            if (permission === PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION && typeof options?.hold !== "function") throw errors.source_pull_connector_request_invalid("正文写下之前必须登记");
+          },
+          retainProvider: validate => holdPluginResult(scope, validate),
+          async hold(refs) {
+            current(); await options!.hold!(Object.freeze([...refs])); current();
+          },
+        });
+        await beforeEffect();
+        return structuredClone(receipt);
+      }
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);
       const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
@@ -111,7 +150,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const selected = requested && new Set(requested);
       const declared = new Set(slots.flatMap(slot => slot.service_id === undefined ? [] : [slot.service_id]));
       if (slots.some(slot => slot.service_kind === "source")) {
-        for (const { service_id } of await port.catalog()) declared.add(service_id);
+        for (const { service_id, setup } of await port.catalog()) if (!setup) declared.add(service_id);
         current();
       }
       if (selected && [...selected].some(id => !declared.has(id))) throw errors.source_pull_connector_request_invalid("只能问 Manifest 声明了连接槽的服务");
@@ -123,7 +162,14 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     },
   });
 
-  function checkedPull(request: unknown): ConnectorPullRequest {
+  function configuration(value: Record<string, unknown>): SourceConfiguration {
+    const { values, preset_id } = value;
+    if (!values || typeof values !== "object" || Array.isArray(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim() || v.length > 2048)
+      || preset_id !== undefined && typeof preset_id !== "string") throw errors.source_pull_connector_request_invalid("来源字段或预设无效");
+    return { integration_id: integration(value.integration_id), values: structuredClone(values) as SourceConfiguration["values"], ...(preset_id === undefined ? {} : { preset_id }) };
+  }
+
+  function checkedPull(request: unknown): AccountPull {
     const value = closed(request, ["slot_id", "integration_id", "record_key", "cursor", "intent", "settings"], "取数请求");
     const intent = value.intent === undefined ? undefined : closed(value.intent, ["sync_mode"], "intent");
     if (intent?.sync_mode !== undefined && (typeof intent.sync_mode !== "string" || intent.sync_mode.length === 0 || intent.sync_mode.length > 40)) throw errors.source_pull_connector_request_invalid("sync_mode 不合法");

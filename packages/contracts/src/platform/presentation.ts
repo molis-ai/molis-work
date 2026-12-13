@@ -73,7 +73,7 @@ function answered(input: PresentationValuesInput, output: PresentationValues): P
 /** Bind the owner's reader: it answers for the subjects asked, and the helper drops whatever it gives beyond the fields asked or for an object the caller cannot see. */
 export function bindPresentationValuesHandler(definition: ActionDefinition<PresentationValuesInput, PresentationValues>,
   read: (input: PresentationValuesInput, caller: ActionExecutionContext) => PresentationValues | Promise<PresentationValues>,
-  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability" | "owner_only">): ActionHandlerBinding {
+  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability">): ActionHandlerBinding {
   return bindActionHandler(definition, async (input, caller) => answered(input, await read(input, caller)),
     typeof availability === "function" ? { availability } : availability);
 }

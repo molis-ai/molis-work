@@ -1,5 +1,5 @@
 import { ActionError, actionErrorFromAvailability, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext,
-  type ActionAvailability, type ActionHandlerBinding, type ActionProvider, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionAvailability, type ActionHandlerBinding, type ActionInputAuthority, type ActionProvider, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { CapabilityRegistry } from "./capability-registry.js";
@@ -12,7 +12,7 @@ import { outsideDirectoryPass } from "./directory-pass.js";
 
 export interface ActionExecutionEffects {
   /** Host-owned authorization over a schema-checked input, before execution and again before delivering its result. */
-  inputAuthority?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): (() => void) | undefined;
+  inputAuthority?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): ActionInputAuthority | undefined;
   beforeEffect?(context: ActionCallContext, reference: ActionReference): void | Promise<void>;
   /** The Host's live runtime check, without yielding after the final authority check. */
   assertCurrent?(context: ActionCallContext, reference: ActionReference): void;
@@ -36,16 +36,17 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
   const definition = registeredDefinition;
   const provider = registeredDefinition.action_provider;
   const reference = { capability_id: definition.capability_id, provider_id: provider.provider_id };
-  const callWindows = new Map<string, number[]>();
+  let callWindows: Map<string, number[]> | undefined;
   return (context: ActionCallContext, input: unknown) => {
     assertAllowedEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
     validateActionValue(validateInput, input, "input");
     const checkInputAuthority = requireSynchronous(effects.inputAuthority?.(context, definition, provider, input));
-    requireSynchronous(checkInputAuthority?.());
+    requireSynchronous(checkInputAuthority?.assertCurrent());
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;
     if (policy?.max_calls_per_minute) {
+      callWindows ??= new Map();
       const now = Date.now();
       for (const [key, calls] of callWindows) {
         const recent = calls.filter(at => now - at < 60_000);
@@ -74,7 +75,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const available = availability(context);
       if (!available.available) throw actionErrorFromAvailability(available);
       requireSynchronous(effects.assertCurrent?.(context, reference), "最终运行环境检查必须同步完成");
-      requireSynchronous(checkInputAuthority?.());
+      requireSynchronous(checkInputAuthority?.assertCurrent());
     });
     // Copy the context so a concurrent/nested invocation cannot replace this call's check.
     try {
@@ -82,6 +83,9 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
         } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
+      if (checkInputAuthority?.open) {
+        Object.assign(execution, { account: checkInputAuthority.open(execution) });
+      }
       checkDecision?.attach(execution);
       const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
@@ -91,11 +95,11 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
         try { return checked(requireSynchronous(result)); }
-        finally { executing = false; run?.dispose(); clock?.dispose(); }
+        finally { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); }
       }
       const pending = Promise.resolve(result);
       const deliver = async (value: unknown) => {
-        if (definition.operation === "query") {
+        if (definition.operation === "query" || definition.action.account) {
           assertCurrent();
           if (definition.action.scheduling === "concurrent" && !context.assert_authority_current) {
             await context.validate_authority?.(reference);
@@ -105,11 +109,11 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         return checked(value);
       };
       // The call stays current until its work settles, whether or not the caller is still waiting for it.
-      const settled = pending.then(deliver).finally(() => { executing = false; run?.dispose(); });
-      if (!clock) return settled;
-      void settled.catch(() => {});
-      return clock.wait(settled).finally(() => clock.dispose());
-    } catch (error) { executing = false; run?.dispose(); clock?.dispose(); throw error; }
+      const settled = pending.then(deliver).finally(() => { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); });
+      if (clock) void settled.catch(() => {});
+      const answer = clock ? clock.wait(settled).finally(() => clock.dispose()) : settled;
+      return checkInputAuthority?.rethrow ? answer.catch(checkInputAuthority.rethrow) : answer;
+    } catch (error) { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); throw error; }
   };
 }
 

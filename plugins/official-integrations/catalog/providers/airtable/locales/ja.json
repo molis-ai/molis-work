@@ -3,6 +3,12 @@
   "owner": "9a07a30c-cc00-432b-aba5-d6939e1392c3",
   "locale": "ja",
   "messages": {
+    "airtable.table.list": "Airtable · テーブル一覧",
+    "airtable.table.list.help": "Airtable ベースのテーブルとフィールド型を一覧表示します。",
+    "airtable.record.list": "Airtable · レコードを検索",
+    "airtable.record.list.help": "Airtable テーブルのレコードを数式で絞り込んで表示できます。",
+    "airtable.record.read": "Airtable · レコードを読む",
+    "airtable.record.read.help": "ID を指定して Airtable レコードを読みます。",
     "airtable.connection.auth-help": "schema.bases:read 権限を持つ Airtable PAT を入力してください。",
     "airtable.connection.inbound": "Feed でテーブルとレコードを取得",
     "airtable.connection.summary": "テーブルとレコード。",
@@ -10,7 +16,12 @@
     "airtable.guide.mcp-link": "Airtable 公式 MCP を見る",
     "airtable.guide.oauth-link": "Airtable OAuth を見る",
     "airtable.setup.create-airtable-personal-access-token": "Airtable Personal Access Token を作成",
-    "airtable.permission.network.reason": "Airtable のアカウント情報と最新の更新を読み取ります",
-    "airtable.permission.secret.reason": "安全に保存された Airtable の接続資格情報を使用します"
+    "airtable.permission.network.reason": "Airtable のアカウントデータを読み、承認された外部操作を実行します",
+    "airtable.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "airtable.permission.secret.reason": "安全に保存された Airtable の接続資格情報を使用します",
+    "airtable.record.create": "Airtable · レコードを作成",
+    "airtable.record.create.help": "指定したフィールドの値で Airtable のテーブルにレコードを作成します。",
+    "airtable.record.update": "Airtable · レコードを編集",
+    "airtable.record.update.help": "Airtable のレコードで指定したフィールドだけを更新します。"
   }
 }

@@ -8,8 +8,8 @@ import { journalReason } from "./journal-reason.js";
 
 /**
  * Deleting a source whose history may leave the Home. Holds the source's sync lease so no pull races the deletion, collects the
- * body references and search operation ids before the rows go, commits the project deletion first (so a failed or revoked commit
- * never removes live evidence bodies from disk), and only then releases the Home ledger holds, unreferenced bodies and search records.
+ * body references before the rows go, commits the project deletion first (so a failed or revoked commit
+ * never removes live evidence bodies from disk), and only then releases the Home ledger holds and unreferenced bodies.
  * A release failure after commit leaves extra holds (never dangling references) and is recorded as `complete: false`.
  */
 export async function removeFeedSource(service: FeedSourceService, sourceId: string, historyDecision: SourceHistoryDecision,
@@ -29,7 +29,7 @@ export async function removeFeedSource(service: FeedSourceService, sourceId: str
     try {
       outcome = await releaseHistory({ project_id: service.projectId, source_id: sourceId, holding });
     } catch {
-      outcome = { bodies_deleted: 0, bodies_kept: holding.content_refs.length, records_deleted: 0, complete: false };
+      outcome = { bodies_deleted: 0, bodies_kept: holding.content_refs.length, complete: false };
     }
     await commit(() => {
       service.ports.appendEvent(

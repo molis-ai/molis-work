@@ -7,11 +7,9 @@ import { installedDefinitions } from './installed-code-definition.js';
 import { installedLocalAccess } from './installed-local-access.js';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginManifest, type PluginStartControl } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest, type PluginStartControl } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { hasIntegrationDeclarations } from './integration-declarations.js';
-import { homeIntegrationRegistry } from './integration-registry.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
@@ -199,11 +197,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     try { return packagedFor(record); } catch (error) { recoveryErrors.set(pluginId, error); return undefined; }
   };
   const recoveryErrors = new RecoveryErrors();
-  const integrations = integrationAttachments(homeDirectory, projectId, pluginId => platformNow(pluginId).supervisor.contribution(pluginId), recordFor, () => closed,
-    options.servicePermits);
-  const withdraw = (pluginId: string) => integrations.detach(pluginId);
-  // The Runtime registers actions at start. The Home registry holds the same instance's services and integrations.
-  const expose = async (release: InstalledRelease): Promise<void> => { if (hasIntegrationDeclarations(release.packaged.manifest)) await integrations.attach(release); };
   const { definition, forget: forgetDefinitions } = installedDefinitions({
     extensionHost: localAccess => homeExtensionHost(homeDirectory, localAccess),
     localAccess: (manifest, _partitionId, revoke) => {
@@ -229,7 +222,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       partitionHost()?.syncInstalledEntries(true);
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
-    home: homeDirectory, library: store.path, project_id: projectId, privateStorage, recoveryErrors, closed: () => closed, recordFor, releaseFor, definition, expose, withdraw, registerPrompts,
+    home: homeDirectory, library: store.path, project_id: projectId, privateStorage, recoveryErrors, closed: () => closed, recordFor, releaseFor, definition, registerPrompts,
     async forget(pluginId, installId) {
       declared.release(pluginId);
       forgetPluginAgentDefinitions(pluginHomeFor(homeDirectory), installId);
@@ -241,7 +234,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const close = async () => {
     if (closed) return;
     closed = true; declared.releaseAll();
-    for (const id of owned) withdraw(id);
     const failures: unknown[] = [];
     try {
       records();
@@ -269,7 +261,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
    */
   const suspended = new Map<string, string>();
   const stopHere = async (pluginId: string) => {
-    withdraw(pluginId);
     declared.release(pluginId);
     platformNow(pluginId).supervisor.revoke(pluginId);
     await partitionHost()?.stopPlugin(pluginId, projectId);
@@ -309,7 +300,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     }
   };
   live.add(reloading);
-  const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: canonicalHomePath(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
+  const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: canonicalHomePath(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition,
     heldOffHere: record => switchedOff.has(record.plugin_id) });
   try {
     await recovery.open();
@@ -318,7 +309,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       // Taken out of this partition since: it stops here, and its installation stays the Home's for the partitions that still run it.
       for (const pluginId of [...owned]) {
         if (isHere(pluginId)) continue;
-        withdraw(pluginId);
         declared.release(pluginId);
         const here = platformNow(pluginId);
         here.supervisor.revoke(pluginId);
@@ -415,6 +405,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       /** Restarts a running installed plugin in this partition (e.g. right after `supersedes` install consent is recorded so `services.predecessor` attaches). */
       reload: (pluginId: string) => reloading.reload(pluginId),
       /** The person's 「停用」 (`off`) or enable here was just recorded in the catalog: a restore here from now on reads it so. */
+      switchedOffHere: (pluginId: string) => switchedOff.has(pluginId),
       noteSwitchedOff(pluginId: string, off: boolean) {
         if (off) switchedOff.add(pluginId);
         else switchedOff.delete(pluginId);
@@ -422,48 +413,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id,
         state: recoveryErrors.has(item.plugin_id) ? 'failed' : item.state, ...(recoveryErrors.has(item.plugin_id) ? { error: recoveryErrors.get(item.plugin_id) } : {}) })) };
   } catch (error) { await close(); throw error; }
-}
-
-/**
- * An installed package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
- * are the installation's, at the Home level (user decision 2026-11-28): the registry declares them once for the installation
- * and binds each partition's pulls to that partition's instance, which answers only while it runs here as the installation the Home recorded.
- */
-function integrationAttachments(home: string, partitionId: string, contribution: (pluginId: string) => PluginContribution | null,
-  recordFor: (pluginId: string) => PluginInstanceRecord | undefined, closed: () => boolean, permits?: PluginPlatformOptions['servicePermits']) {
-  const attached = new Map<string, symbol>();
-  return {
-    async attach(release: InstalledRelease): Promise<void> {
-      const pluginId = release.pluginId, record = recordFor(pluginId), manifest = release.packaged.manifest;
-      const active = () => {
-        const now = recordFor(pluginId);
-        return !closed() && now?.state === 'running' && now.install_id === record?.install_id
-          && now.installation_generation === record?.installation_generation;
-      };
-      if (!record || !active()) throw new Error('原插件安装或启用状态已变化，不能登记它的集成');
-      const prior = attached.get(pluginId), token = Symbol();
-      attached.set(pluginId, token);
-      const live = () => attached.get(pluginId) === token && active();
-      const forget = () => { if (attached.get(pluginId) === token) { if (prior) attached.set(pluginId, prior); else attached.delete(pluginId); } };
-      try {
-        const registry = await homeIntegrationRegistry(home);
-        // What the installation holds is asked of the permission service on every use (perm-11b), so a permission the person switches off
-        // stops the next request (C-09); a platform given no permission service answers from what it was installed with.
-        const granted = (permission: string) => {
-          const now = recordFor(pluginId);
-          return live() && now !== undefined && (permits ? permits(now, permission) : now.grants.includes(permission));
-        };
-        if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged.localePacks, partitionId, granted, release.packaged.iconDataUris)) forget();
-      } catch (error) {
-        forget();
-        throw error;
-      }
-    },
-    detach(pluginId: string): void {
-      if (!attached.delete(pluginId)) return;
-      void homeIntegrationRegistry(home).then(registry => registry.detach(pluginId, partitionId)).catch(() => undefined);
-    },
-  };
 }
 
 /**
@@ -532,7 +481,6 @@ function installedPackageRecovery(ctx: {
   platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
   platformNow?(pluginId: string): InstalledPluginPlatform;
   definition(release: InstalledRelease): PluginDefinition;
-  expose(release: InstalledRelease): Promise<void>;
   heldOffHere?(record: PluginInstanceRecord): boolean;
 }) {
   async function restore(record: PluginInstanceRecord, control: PluginStartControl): Promise<void> {
@@ -562,7 +510,6 @@ function installedPackageRecovery(ctx: {
       const liveRow = platform.installRecords.get(record.install_id);
       if (liveState?.status === 'running' && liveRow?.package_digest === record.package_digest) {
         assertCurrent?.();
-        await ctx.expose(release);
         return;
       }
       // The partition owns startup retries. Restoring the same release here must not spend another attempt.
@@ -577,10 +524,10 @@ function installedPackageRecovery(ctx: {
       if (revoked) platform.runtime.register(definition);
       const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');
       assertCurrent?.();
-      if (running) await ctx.expose(release);
-      else {
+      if (!running) {
         ctx.registerPrompts(release, 'disabled');
-        throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
+        const failure = platform.supervisor.state(record.plugin_id);
+        throw new ActionError(failure?.code ?? 'actions.plugin_unavailable', failure?.message ?? '安装插件未能恢复');
       }
     };
     if (!assertCurrent) {

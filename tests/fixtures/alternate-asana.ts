@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { servicePlugin } from "./integration-plugins.js";
 
 export function alternateAsanaIntegration(): PluginDefinition {
-  const { connectionText: _connectionText, ...definition } = createCatalogIntegrationPlugin({
-    connectorId: "asana",
-    providerFor: () => { throw new Error("the test reads no integration records"); },
-  });
+  const definition = servicePlugin("asana");
   const { ui: { locales: _locales, ...ui }, connection_services, ...manifest } = definition.manifest;
   const service = connection_services?.[0];
   assert.ok(service);
@@ -14,6 +11,7 @@ export function alternateAsanaIntegration(): PluginDefinition {
   return { ...definition, manifest: {
     ...manifest, plugin_uuid: "296d2525-b2bf-43fb-bdc6-a908599c22b8", ui,
     permissions: manifest.permissions.map(({ reason_text: _reasonText, ...permission }) => permission),
+    actions: manifest.actions?.map(({ action: { title_text: _title, description_text: _description, ...action }, ...entry }) => ({ ...entry, action })),
     connection_services: [{
       ...service,
       summary: "Asana fixture account",

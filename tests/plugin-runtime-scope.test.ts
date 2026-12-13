@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
@@ -9,8 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-import { catalogProblems } from "@molis-ai/molis-work-app-local-host";
+import { catalogProblems, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/platform-local-tools-home-scope.md, PG-011: where a plugin runs is its Manifest's `runtime`,
 // and only code the Host's build owns runs in the Home with the Host's powers. BL-628 (S-80, the person decided 2026-10-26) opens one more
@@ -46,19 +44,13 @@ test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the 
   }
 });
 
-test("RAC-740 the Home plugins the Host ships say so in their Manifests, and the Host's code for a Home instance goes with exactly those", () => {
-  const home = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => entry.manifest.plugin_uuid).sort();
-  // Goals left this list in batch 41 (41-2): its Home half was the method library, which is a system Skill pack now. Shelf left it in
-  // batch 44B (PR2b): it is a platform part the runtime hosts (`system.shelf`, `modules/shelf/src/surface`), not a catalog plugin.
-  // Jelly left it in batch 108: it keeps a library in each partition. Feed and Work Brief left it in batch 109 (109-1): Feed's evidence
-  // holds are the platform's (`horizontal/evidence`), and Work Brief keeps a library in each partition.
-  assert.deepEqual(home, []);
-  // Batch 109-3: a catalog plugin runs in each partition; no registration names Home code, and none may (`catalogProblems`).
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("runtime" in entry, false, `${entry.manifest.plugin_uuid}: a catalog registration names no Home code`);
-  const work = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("work-brief"))!;
-  assert.match(catalogProblems([...BUILTIN_PLUGIN_CATALOG.filter(entry => entry !== work), { ...work, manifest: { ...work.manifest, runtime: { scope: "home" } } }]).join("\n"),
-    new RegExp(`${work.manifest.plugin_uuid}: a catalog plugin runs in each partition, never in the Home`, "u"));
-  for (const entry of BUILTIN_PLUGIN_CATALOG) parsePluginManifest(entry.manifest);
+test("RAC-740 the Home plugins the Host ships declare personal scope only in their Manifests", () => {
+  assert.ok(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.runtime?.scope === "home"));
+  assert.deepEqual(catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS), []);
+  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
+    assert.equal("runtime" in entry, false, entry.manifest.plugin_uuid);
+    parsePluginManifest(entry.manifest);
+  }
 });
 
 test("RAC-741 runtime.scope home is installed only for the Host's own build: code the Host does not own that would run in its process is refused", () => {

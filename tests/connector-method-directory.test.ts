@@ -1,27 +1,27 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { CATALOG_CONNECTORS, createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import test, { after } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
+import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
+import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
-// A Home's registry is keyed by its path and nothing here reads the disk; the directory is what a Home with no installed package lists,
-// without the three flags a listing adds from this machine's own settings.
-const HOME = "connector-method-directory-test-home";
-const listConnectorSettingsCards = async (home: string) => connectorDirectory(await homeIntegrationRegistry(home));
-const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards(HOME));
-const notNeeded = () => assert.fail("No provider binding is needed to inspect its declared guides");
-const official = [createGithubIntegrationPlugin({ providerFor: notNeeded }), createGmailIntegrationPlugin({ providerFor: notNeeded }),
-  ...CATALOG_CONNECTORS.map(({ id }) => createCatalogIntegrationPlugin({ connectorId: id, providerFor: notNeeded }))];
-const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(official.flatMap(({ manifest, connectionText }) => {
-  const fallback = pluginLocaleReader(manifest, connectionText.readLocale)?.pack("zh");
+const HOME = mkdtempSync(join(tmpdir(), "connector-method-directory-"));
+after(() => rmSync(HOME, { recursive: true, force: true }));
+const directory = fixtureIntegrations(() => assert.fail("listing never binds"), undefined, await homeIntegrationRegistry(HOME));
+const listConnectorSettingsCards = async () => connectorDirectory(await directory);
+const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards());
+const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ manifest, readLocale }) => {
+  const fallback = pluginLocaleReader(manifest, readLocale)?.pack("zh");
   const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
-  return (manifest.connection_services ?? []).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
+  return (manifest.connection_services ?? []).filter(service => service.guides?.length).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
     ...method, note: project(method.note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
   }))] as const);
 }));
@@ -90,7 +90,7 @@ test("all current Connector cards expose a method directory with safe official l
       assert.ok(method.links.every((link) => link.url.startsWith("https://")), `${row.connector_id}:${method.kind}`);
     }
   }
-  const settingsCards = await runWithLocale("zh", () => listConnectorSettingsCards(HOME));
+  const settingsCards = await runWithLocale("zh", () => listConnectorSettingsCards());
   assert.deepEqual(new Set(settingsCards.map((row) => row.connector_id)), new Set(HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id)));
   assert.ok(settingsCards.every((row) => row.method_options?.length), "settings endpoint cards must forward method options");
   const html = renderDirectory({ connectors: HOST_CONNECTOR_DIRECTORY });
@@ -118,7 +118,7 @@ test("every displayed official method has an executable host adapter and configu
 });
 
 test("ASC-28: MCP method facts distinguish authentication from OAuth client registration", async () => {
-  const cards = await runWithLocale("zh", () => listConnectorSettingsCards(HOME));
+  const cards = await runWithLocale("zh", () => listConnectorSettingsCards());
   const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
   const github = mcp("github");
   assert.equal(github.mcp?.client_registration, "manual");
@@ -204,15 +204,16 @@ test("composite credentials keep separate labeled inputs when adding and replaci
   assert.match(html, /<h4>工作 Jira<\/h4>/);
 });
 
-// T-134: a connection made for a signed package's service says which package it was made for, the only one that may use it.
-test("RAC-2528 a connection pinned to a package shows 建于 and its name through the translator; one that is not pinned shows nothing", () => {
-  const pinned = { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "example-feed", display_name: "Feed 账号", account_label: null, auth_method: "token" as const,
-    source: "managed" as const, enabled: true, state: "connected" as const, declared_by: { plugin_id: "827b09d4-862d-412c-a4c8-b6a7c10fc9c0", title: "Example <Feed>" } };
-  const plain = { ...pinned, connection_id: "33333333-3333-4333-8333-333333333333", service_id: "github", display_name: "GitHub 账号", declared_by: undefined };
-  const render = (locale: string) => renderDirectory({ connectors: [], connector_connections: [pinned, plain] }, locale);
-  const row = (html: string, id: string) => html.match(new RegExp(`data-connection-row="${id}"[\\s\\S]*?</div>`))![0];
-  const zh = render("zh");
-  assert.match(row(zh, pinned.connection_id), /<span data-connection-declared-by>[^<]* · 建于 · Example &lt;Feed&gt;<\/span>/);
-  assert.doesNotMatch(row(zh, plain.connection_id), /data-connection-declared-by/);
-  assert.match(row(render("en"), pinned.connection_id), /Made for · Example &lt;Feed&gt;/);
+test("RAC-2528 settings show the previous and proposed addresses and let the person confirm the displayed revision", () => {
+  const facts = { origins: ["https://api.example.com"], account_origins: [], tenant: [], credential: ["token · bearer"], oauth: [], mcp: [] };
+  const account = { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "example-feed", display_name: "Feed 账号", account_label: null,
+    auth_method: "token" as const, source: "managed" as const, enabled: true, state: "reauth_required" as const };
+  for (const locale of ["zh", "ja", "en"]) {
+    const html = renderDirectory({ connectors: [], connector_connections: [{ ...account, confirmation: {
+      revision: "current-account", generation: "new-service", previous: facts, current: { ...facts, origins: ["https://new.example.com"] },
+    } }] }, locale);
+    assert.ok(html.includes("https://api.example.com") && html.includes("https://new.example.com"));
+    assert.ok(html.includes('data-confirm-addresses="new-service"') && html.includes('data-revision="current-account"'));
+    assert.ok(!html.includes("data-connection-replace="));
+  }
 });

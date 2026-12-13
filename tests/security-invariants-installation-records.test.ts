@@ -16,17 +16,19 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { startService } from "./fixtures/integration-plugins.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
 // Decision 70 / SLIM-03 (S-45, S-71, RAC-472): original-file registrations and account bindings are lasting authorizations
 // keyed by plugin UUID (`install_id === plugin_uuid`). Uninstall (whether keeping or discarding private data) and reinstall
 // of the same UUID preserve them; only explicit user revocation/unbind or project deletion clears them. Files and accounts stay.
-function rows(t: test.TestContext) {
+async function rows(t: test.TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-records-")));
   let close: () => void | Promise<void> = () => {};
   t.after(async () => { try { await close(); } finally { rmSync(home, { recursive: true, force: true }); } });
   const file = join(home, "chosen.txt"), content = "the person's file";
   writeFileSync(file, content);
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   type Original = { plugin_id: string; install_id: string; project_id: string | null; record_key: string };
   const original = (key: Original) => registerOriginalFile(home, key, file, async () => {});
@@ -64,7 +66,7 @@ const admit = (definition: PluginDefinition): PluginDefinition => { installedByH
 
 for (const execution of ["native", "sandbox"] as const) {
   test(`S-45 S-71 SLIM-03 RAC-472 uninstall and reinstall of the same UUID preserve original file registrations and account bindings while explicit revoke or project deletion clears them (${execution})`, { timeout: 60_000 }, async t => {
-    const r = rows(t), probe = ownerFilesProbe("recordsproject" + execution, "project"), other = ownerFilesProbe("recordsother" + execution, "project");
+    const r = await rows(t), probe = ownerFilesProbe("recordsproject" + execution, "project"), other = ownerFilesProbe("recordsother" + execution, "project");
     if (execution === "sandbox") { probe.sandboxed(); other.sandboxed(); }
     const valuesOnStart: unknown[] = [], marker = "kept private record";
     probe.behavior.start = context => {
@@ -156,7 +158,7 @@ for (const execution of ["native", "sandbox"] as const) {
   // Each title is written out in full, so the security table can name it (the S-20 gate reads a title's literal text).
   const title = `S-45 S-71 SLIM-03 RAC-472 uninstall and reinstall never delete original file registrations or account bindings in the same and a new Runtime (${scope}, ${execution})`;
   for (const point of points) test(`${title} ${point}`, { timeout: 60_000 }, async t => {
-    const r = rows(t), probe = ownerFilesProbe(`persist${scope}${execution}${point}`, scope);
+    const r = await rows(t), probe = ownerFilesProbe(`persist${scope}${execution}${point}`, scope);
     if (execution === "sandbox") probe.sandboxed();
     const valuesOnStart: unknown[] = [], marker = "private data and authorizations survive uninstall and reinstall";
     probe.behavior.start = context => {

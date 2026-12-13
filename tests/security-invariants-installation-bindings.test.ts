@@ -21,6 +21,7 @@ import {
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { startService } from "./fixtures/integration-plugins.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 
@@ -47,6 +48,7 @@ async function world(t: TestContext, projectCount: number) {
     for (const projectId of opened.keys()) await closeProject(projectId);
     rmSync(home, { recursive: true, force: true });
   });
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const open = (index: number) => {
     const project = projects[index]!;
@@ -216,6 +218,7 @@ test("S-71 UPP-15 only the person, the personal assistant, the person's workflow
 test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-image-slots-")));
   t.after(() => { rmSync(home, { recursive: true, force: true }); });
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const projectId = randomUUID(), scope = { home: { directory: home }, project_id: projectId };
   /** An installation with an image slot bound: what the uninstall of a package that keeps no data takes with the last place . */

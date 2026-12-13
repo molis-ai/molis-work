@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedRuleActions, feedSceneBindingId, createFeedCaptureTrigger, type FeedJudgmentCatalog, type FeedOutRuleRecord, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -48,7 +49,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     // A rule saved before the project runtime opens, with a judgment already on record.
     const store = new LocalProjectDatabase(f.project.database_path);
     const saved = createLocalFeedApplication(store.db);
-    const source = createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" }).source;
+    const source = (await createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" })).source;
     const judgment = { capability_id: "functions.rule.system_admit_inbox", provider_id: "system.functions" };
     const original = saved.outRules.create(f.project.project_id, { name: "原捕捉规则", match: { source_id: source.source_id }, admission: "inbox", judgment });
     withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox",
@@ -91,7 +92,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
   try {
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
     const feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "capture" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "capture" })).source;
     const definition: ActionDefinition = { capability_id: `fixture.capture.${f.project.project_id}`, operation: "command", action: {
       title: "陌生判断", description: "Plugin-owned decision", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
       input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
@@ -173,10 +174,10 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
 test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run after its provider changes", { timeout: 30_000 }, async t => {
   const home = await openTestHome(t);
   const host: MolisWorkLocalHost = home.host;
-  const project = await home.createProject("Stale scene candidate", [builtinPluginUuid("feed")]);
+  const project = await home.createProject("Stale scene candidate", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const rules = api + "/out-rules", preview = rules + "/preview-judgment";
-  const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+  const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
   const item = await host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).ingestItem({
     source, externalId: "n49-preview", title: "Launch note", summary: "Original text", occurredAt: new Date().toISOString(), attention: false,
   }).item);
@@ -222,7 +223,7 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
   const f = await fixture();
   try {
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
-    const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "rechoose" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "rechoose" })).source;
     const feed = createLocalFeedApplication(runtime.store.db);
     const item = feed.ingestItem({ source, externalId: "rechoose-item", title: "重新挂上规则后的消息", summary: "原文", occurredAt: new Date().toISOString(), attention: false }).item;
     const manageCaller: ActionCallContext = { ...f.caller, permissions: [...f.caller.permissions, "functions:manage"] };
@@ -290,9 +291,9 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
   const store = new LocalProjectDatabase(space.database_path);
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db);
-  const source = createLocalFeedSourceService(store.db, projectId).register({
+  const source = (await createLocalFeedSourceService(store.db, projectId).register({
     kind: "web_query", query: "optional-function-switch", name: "Functions switch source",
-  }).source;
+  })).source;
   feed.ingestItem({
     source, externalId: "switch-sample", title: "开关试跑样本", summary: "需要关注的原材料",
     body: "只有这段样本会交给无模型判断夹具。", occurredAt: new Date().toISOString(), attention: false,
@@ -421,9 +422,9 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
     },
   };
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider } } });
-  const project = await home.createProject("Deleted noul rule HTTP", [builtinPluginUuid("feed")]);
+  const project = await home.createProject("Deleted noul rule HTTP", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
-  const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+  const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
   const item = await home.host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).ingestItem({
     source, externalId: "deleted-noul-item", title: "重新挂上规则后要处理的消息", summary: "原材料",
     body: "用于验证重新选规则后的判断。", occurredAt: new Date().toISOString(), attention: false,

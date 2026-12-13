@@ -526,7 +526,7 @@ async function startAuthority(
         invoke: async (action, input, signal, memorySelection, review) => {
           memorySelection?.assert_current();
           const authorized = await current(signal, action, memorySelection);
-          return authorized.service.invoke({ ...authorized.context, assert_authority_current: (ref, required) => {
+          return authorized.service.invoke({ ...authorized.context, reviewed_account: review?.reviewedAccount, assert_authority_current: (ref, required) => {
             review?.assertCurrent(); authorized.context.assert_authority_current?.(ref, required);
           } }, action, input);
         },

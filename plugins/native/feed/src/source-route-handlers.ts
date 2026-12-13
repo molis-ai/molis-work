@@ -20,7 +20,7 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
     },
     "feed.sources.update": async ({ params, request }) => {
       const result = await options.actions.invoke(feedSourceActions.update, { source_id: requireParam(params.source_id, "Feed 来源不存在"),
-        ...Object.fromEntries(["name", "description", "scope", "feed_url"].flatMap(key => typeof request.body[key] === "string" ? [[key, request.body[key]]] : [])) });
+        ...Object.fromEntries(["name", "description", "scope", "values"].flatMap(key => request.body[key] !== undefined ? [[key, request.body[key]]] : [])) });
       return { status: 200, body: result };
     },
     "feed.sources.delete": async ({ params, request }) => {

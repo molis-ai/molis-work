@@ -95,7 +95,6 @@
     "typecheck:tests": "node scripts/machine-slot.mjs run health --label test-types -- tsc -p tooling/types/tsconfig.tests.json"
   },
   "dependencies": {
-    "@adeptify/intelligence-client": "file:vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
     "@adeptify/search-evidence-layer": "file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@molis-ai/molis-work-app-cli": "workspace:*",
     "@molis-ai/molis-work-app-desktop": "workspace:*",

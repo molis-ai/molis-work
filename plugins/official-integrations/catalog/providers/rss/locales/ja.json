@@ -5,6 +5,8 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "購読している公開 RSS・Atom フィードの更新を読み込みます。",
+    "rss.permission.pages.reason": "公開動画の字幕と公開投稿の画像を読み取ります",
+    "rss.permission.images.reason": "公開投稿の画像からテキストを抽出します",
     "rss.permission.network.reason": "登録した公開 RSS・Atom フィードを読み取ります",
     "rss.limitation.solidot": "中国語のテックニュースの公開 RSS",
     "rss.limitation.ithome": "中国語のテックニュースの公開 RSS",
@@ -68,6 +70,10 @@
     "rss.category.ai-research": "AI / 研究",
     "rss.category.dev": "エンジニアリング / 開発",
     "rss.category.policy": "中央銀行 / 政策",
-    "rss.category.general-news": "総合ニュース"
+    "rss.category.general-news": "総合ニュース",
+    "rss.source.title": "RSS / Atom",
+    "rss.source.address": "HTTPS フィード URL",
+    "rss.channel.title": "YouTube 公開チャンネル",
+    "rss.channel.address": "チャンネル ID または公開 URL"
   }
 }

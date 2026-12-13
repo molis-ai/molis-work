@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, partitionPluginScope, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { inboxActions, inboxContentActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
 import { feedContentActions, feedInboxActions, feedItemActions, type FeedJudgmentCatalog } from "@molis-ai/molis-work-plugin-feed";
 import { createFunctionsService, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
@@ -36,9 +37,9 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   let pending: ReturnType<typeof setImmediate> | undefined;
   try {
-    const entries = await host.withProject(reference, runtime => {
+    const entries = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "fixture/cancel", research_source: "batch" }).source;
+      const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/cancel", research_source: "batch" } })).source;
       return Array.from({ length: 3 }, (_, index) => {
         const item = feed.ingestItem({ source, externalId: `cancel-${index}`, title: `待核对 ${index}`, summary: "摘要", body: "原文", occurredAt: new Date().toISOString(), attention: false }).item;
         return feed.ensureInboxEntryForFeedItem(runtime.project_id, item.item_id, "manual").entry;
@@ -117,9 +118,9 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   try {
-    const entries = await host.withProject(reference, runtime => {
+    const entries = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "fixture/fence", research_source: "batch" }).source;
+      const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/fence", research_source: "batch" } })).source;
       return Array.from({ length: 4 }, (_, index) => {
         const item = feed.ingestItem({ source, externalId: `fence-${index}`, title: `待核验 ${index}`, summary: "摘要", body: `正文 ${index}`, occurredAt: new Date().toISOString(), attention: false }).item;
         return feed.ensureInboxEntryForFeedItem(runtime.project_id, item.item_id, "manual").entry;
@@ -203,13 +204,13 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, completeText: null });
   const service = createFunctionsService({ home, ...options });
   try {
-    const save = (function_key: string) => {
+    const save = async (function_key: string) => {
       const created = service.createChoice({ name: function_key, function_key });
-      return service.update(created.id, { instructions: "Choose the next Inbox step", subject_kinds: ["inbox_entry"], scene_id: "inbox.next",
+      return await service.update(created.id, { instructions: "Choose the next Inbox step", subject_kinds: ["inbox_entry"], scene_id: "inbox.next",
         scene_version: 1, scene_provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
         criteria: [{ key: "inbox.done", description: "Done" }, { key: "inbox.compose", description: "Compose" }] });
     };
-    const target = save("fi1_target"); save("fi1_unrelated");
+    const target = await save("fi1_target"); await save("fi1_unrelated");
     const sceneless = service.createChoice({ name: "Made for no scene", function_key: "fi1_sceneless" });
     const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
@@ -280,9 +281,9 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
   let host = makeHost();
   const history = () => withFunctionsService(home, service => service.listJudgments(), options);
   try {
-    const entry = await host.withProject(reference, runtime => {
+    const entry = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "inbox-scene-test" }).source;
+      const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "inbox-scene-test" } })).source;
       const item = feed.ingestItem({ source, externalId: "article-1", title: "核对发布说明", summary: "尚未确认的数据", body: "原文内容", occurredAt: new Date().toISOString(), attention: false }).item;
       return feed.ensureInboxEntryForFeedItem(runtime.project_id, item.item_id, "manual").entry;
     });
@@ -445,9 +446,9 @@ test("admission actions wait for the Inbox next-step judgment beside the project
     await actions.discover(caller); // the project's plugins register their scenes, and a scene's rule is written when it does
     const rule = withFunctionsService(home, service => service.list().find(rule => rule.function_key === "system_pick_inbox_next")!, options);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
-    const { first, second, other } = await host.withProject(reference, runtime => {
+    const { first, second, other } = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "inbox-queue-test" }).source;
+      const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "inbox-queue-test" } })).source;
       const add = (id: string) => feed.ingestItem({ source, externalId: id, title: `消息 ${id}`, summary: id, body: `正文 ${id}`, occurredAt: new Date().toISOString(), attention: false }).item;
       return { first: add("a"), second: add("b"), other: add("c") };
     });
@@ -507,7 +508,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   }, sceneAvailability: (_caller, scene) => feedUnavailable && scene.definition.scene_id === "feed.capture"
     ? { available: false, code: "actions.connection_required", reason: feedReason } : { available: true } } });
   const host: MolisWorkLocalHost = home.host;
-  const project = await home.createProject("Scene candidate budget", [builtinPluginUuid("feed")]);
+  const project = await home.createProject("Scene candidate budget", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/`;
   const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const inbox = prefix + inboxId + "/judgment", feed = prefix + feedId, catalog = feed + "/out-rules/judgments";
@@ -516,7 +517,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   await home.web.post(inbox, { function_key: inboxKey });
   const inboxBinding = (await home.web.get<InboxJudgmentState>(inbox)).binding;
   assert.ok(inboxBinding?.revision);
-  const { source } = await home.web.post<{ source: { source_id: string } }>(feed + "/sources", { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+  const { source } = await home.web.post<{ source: { source_id: string } }>(feed + "/sources", { kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
   const { rule } = await home.web.post<{ rule: { rule_id: string; revision: string } }>(feed + "/out-rules",
     { name: "Capture", source_id: source.source_id, contains: "launch", judgment: feedRef, admission: "suggest" });
 
@@ -616,9 +617,9 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   try {
-    const entry = await host.withProject(reference, runtime => {
+    const entry = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "fixture/disabled", research_source: "test" }).source;
+      const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/disabled", research_source: "test" } })).source;
       const item = feed.ingestItem({ source, externalId: "disabled-1", title: "停用前入箱", summary: "摘要", body: "正文", occurredAt: new Date().toISOString(), attention: false }).item;
       return feed.ensureInboxEntryForFeedItem(runtime.project_id, item.item_id, "manual").entry;
     });

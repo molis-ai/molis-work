@@ -3,6 +3,10 @@
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
   "locale": "ja",
   "messages": {
+    "clickup.task.search": "ClickUp · タスクを検索",
+    "clickup.task.search.help": "ClickUp ワークスペースのタスクをステータス、担当者、タグで絞り込みます。",
+    "clickup.task.read": "ClickUp · タスクを読む",
+    "clickup.task.read.help": "ClickUp のタスクとコメントを読みます。",
     "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で作成した API token を入力してください。Authorization ヘッダーに Bearer なしで送信されます。",
     "clickup.connection.inbound": "Feed でタスクとドキュメントを取得",
     "clickup.connection.summary": "タスクとドキュメント。",
@@ -12,7 +16,14 @@
     "clickup.guide.mcp-note": "ClickUp 公式 MCP はパブリックベータ版です。Molis Work ではまだ接続していません。",
     "clickup.guide.oauth-link": "ClickUp OAuth を見る",
     "clickup.setup.open-clickup-apps-settings": "ClickUp Apps 設定を開く",
-    "clickup.permission.network.reason": "ClickUp のアカウント情報と最新の更新を読み取ります",
-    "clickup.permission.secret.reason": "安全に保存された ClickUp の接続資格情報を使用します"
+    "clickup.permission.network.reason": "許可した ClickUp ワークスペースでタスクを閲覧、作成、更新し、コメントします",
+    "clickup.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "clickup.permission.secret.reason": "安全に保存された ClickUp の接続資格情報を使用します",
+    "clickup.task.create": "ClickUp · タスクを作成",
+    "clickup.task.create.help": "指定したリストにタスクを作成します。期限は Unix 時間のミリ秒で指定します。",
+    "clickup.task.update": "ClickUp · タスクを更新",
+    "clickup.task.update.help": "名前、状態、担当者または期限を変更します。期限は Unix 時間のミリ秒で指定します。",
+    "clickup.task.comment": "ClickUp · タスクにコメント",
+    "clickup.task.comment.help": "テキストでコメントし、タスクの作成者に通知するかを選びます。"
   }
 }

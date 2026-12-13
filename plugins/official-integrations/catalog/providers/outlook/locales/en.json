@@ -3,6 +3,21 @@
   "owner": "a688945d-0ae3-4b58-8461-6c3c31b7ffae",
   "locale": "en",
   "messages": {
+    "outlook.message.search": "Search Outlook mail",
+    "outlook.message.search.description": "Search Outlook mail and return message and conversation IDs. Microsoft returns up to 1,000 matches.",
+    "outlook.thread.read": "Read an Outlook conversation",
+    "outlook.thread.read.description": "Read Outlook messages by conversation ID without attachments.",
+    "outlook.event.list": "List Outlook events",
+    "outlook.event.list.description": "List Outlook events in the default calendar between two timestamps with offsets.",
+    "outlook.draft.create": "Save an Outlook draft",
+    "outlook.draft.create.description": "Save a plain text message to Outlook Drafts without sending it.",
+    "outlook.event.create": "Create an Outlook event",
+    "outlook.event.create.description": "Add an event to the default Outlook calendar with a start and end time and time zone.",
+    "outlook.cli.powershell": "Install PowerShell and Microsoft.Graph.Authentication first. The connection uses your current local CLI sign-in.",
+    "outlook.message.send": "Send an Outlook email",
+    "outlook.message.send.description": "Send plain text to the listed recipients. Acceptance does not guarantee delivery.",
+    "outlook.message.reply": "Reply to an Outlook email",
+    "outlook.message.reply.description": "Reply to the specified Outlook message using its reply address.",
     "outlook.connection.auth-help": "Use a delegated Microsoft Graph token with Mail.Read. Outlook, OneDrive, Teams and SharePoint can share the Graph token if it has the scopes for each service.",
     "outlook.connection.inbound": "Feed reads mail",
     "outlook.connection.summary": "Mail and calendars.",
@@ -16,7 +31,8 @@
     "outlook.oauth.tenant": "Tenant ID (leave blank for personal accounts or multitenant apps)",
     "outlook.setup.get-a-token-in-graph-explorer": "Get a token in Graph Explorer",
     "outlook.setup.register-azure-app": "Register Azure app",
-    "outlook.permission.network.reason": "Read your Outlook account info and latest updates",
+    "outlook.permission.network.reason": "Read Outlook mail and calendars and, with permission, save drafts, send and reply to mail and create events",
+    "outlook.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials"
   }
 }

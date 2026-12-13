@@ -203,18 +203,19 @@ function typeErrors(source: string): string[] {
     .map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
 
-test("RAC-1752: an integration's adapter and the platform's pull receipt are the platform's: the draft is exactly the six fields an adapter fills", async () => {
+test("RAC-1752: an integration's adapter and the platform's source response are the platform's: the draft is exactly the six fields an adapter fills", async () => {
   assert.deepEqual(typeErrors(`
-    import type { ConnectorSignalDraft, RawEventAdapter, RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+    import type { ConnectorSignalDraft, RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
     type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
     type Draft = { kind: string; occurred_at: string | null; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
-    type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
+    import type { SourceResponse } from "@molis-ai/molis-work-contracts/services/connector-host";
+    type Response = { readonly status: number; readonly body: string; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly content_type?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
     export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
     export const bound: Exact<Awaited<ReturnType<PluginSource>>["signal_adapter"], RawEventAdapter> = true;
-    export const receipt: Exact<RssFetchReceipt, Receipt> = true;
+    export const response: Exact<SourceResponse, Response> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
   const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingSource>[0]["manifest"];

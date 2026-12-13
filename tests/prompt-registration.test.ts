@@ -490,7 +490,6 @@ const PENDING_PLUGIN_DATA: Readonly<Record<string, string>> = {
   "plugins/native/cognia/src/ai.ts · prompt · cognia.answer": "127-2b(cognia)",
   "plugins/native/cognia/src/ai.ts · reply · cognia.pick": "127-2b(cognia)",
   "plugins/native/dataset/src/actions.ts · reply · dataset.name-column": "127-2b(dataset)",
-  "plugins/native/feed/src/information-plan.ts · reply · feed.information-plan": "127-2b(feed)",
   "plugins/native/form/src/content-actions.ts · answer · form.receive-questions": "127-2b(form)",
   "plugins/native/form/src/drafting.ts · answer · form.draft-questions": "127-2b(form)",
   "plugins/native/goals/src/split-steps.ts · reply · goals.fragment.split": "127-2b(goals)",

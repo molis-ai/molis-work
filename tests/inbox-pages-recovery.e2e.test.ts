@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
+import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -10,14 +15,18 @@ import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
 test("Inbox restores an unedited preset in the current language and preserves an identical manual edit through Pages retries", { timeout: 140_000 }, async t => {
-  const sent: string[] = [];
-  let answer = "";
-  const b = await openGoalBrowser(t, "user", seedBoard, async prompt => {
-    sent.push(prompt);
-    return answer; // An empty answer fails through Pages validation and leaves a recoverable generation.
-  }, undefined, undefined, { projectPlugins: ["feed", "inbox", "pages"] });
+  let model: Awaited<ReturnType<typeof recordingTextModel>>;
+  let answer = "  \n"; // A blank draft fails through Pages validation and leaves a recoverable generation.
+  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+    projectPlugins: ["feed", "inbox", "pages"],
+    prepareHome: async home => { model = await recordingTextModel(t, home, () => answer); },
+  });
   assert.ok(b?.projectId);
   const { projectId, store, command, sessionId } = b;
+  const sent = model!.requests;
+  const registry = homePrompts(b.homeDirectory);
+  const owner = builtinPluginUuid("pages"), id = "pages.generate-from-materials";
+  const uses = () => registry.uses(owner + "/" + id);
   const capture = async (name: string) => {
     if (!process.env.BL_SCREENSHOT_DIR) return;
     await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
@@ -99,6 +108,7 @@ test("Inbox restores an unedited preset in the current language and preserves an
   await checkEditor(zh(verify), "verify-zh");
   await later();
   assert.equal(sent.length, 0);
+  assert.deepEqual(uses(), [], "closing the editor does not use an instruction");
 
   const en = await open("en", 1024);
   await inbox.click('[data-inbox-compose-open=""]');
@@ -118,7 +128,7 @@ test("Inbox restores an unedited preset in the current language and preserves an
   assert.equal(retry.request_hash, original.request_hash);
   assert.deepEqual(retry.inputs, original.inputs);
   assert.equal(sent.length, 2);
-  for (const prompt of sent) {
+  for (const prompt of sent.map(wireText)) {
     assert.ok(prompt.includes(title));
     assert.ok(![zh(verify), en(verify), ja(verify)].some(text => prompt.includes(text)));
   }
@@ -134,7 +144,7 @@ test("Inbox restores an unedited preset in the current language and preserves an
   assert.equal(manual.mode, undefined);
   assert.equal(manual.instructions, ja(verify));
   assert.equal(sent.length, 3);
-  assert.ok(sent[2]!.includes(ja(verify)));
+  assert.ok(wireText(sent[2]!).includes(ja(verify)));
   await later();
   await open("zh", 1440);
   await restore(manual.request_id);
@@ -160,4 +170,25 @@ test("Inbox restores an unedited preset in the current language and preserves an
   await open("en", 1024);
   await inbox.waitFor(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${original.request_id}"] button')`);
   assert.equal(sent.length, 4, "reopening the original Inbox entry makes no further model call");
+  const base = registry.inForce(owner, id);
+  const notice = registry.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+  const receipts = uses();
+  assert.equal(receipts.length, 4);
+  assert.equal(new Set(receipts.map(use => use.call_id)).size, 4);
+  assert.ok(receipts.every(use => use.hash === base.use.hash && notice.some(n => n.call_id === use.call_id)));
+  for (const [index, locale] of (["en", "ja", "ja", "zh"] as const).entries()) {
+    const wire = sent[index]!, system = wireSystem(wire), user = wireText(wire);
+    const block = extractFencedMaterials(user);
+    assert.ok(block);
+    // A manual edit makes a new request with its own capture time. A retry of either must use its saved inputs.
+    const saved = index === 2 ? manual : original;
+    assert.deepEqual(block.data, { source: id, title: saved.title, inputs: saved.inputs });
+    const task = index === 2 ? ja(verify) : JSON.stringify({ mode: "verify" });
+    assert.ok(user.includes(task + "\n" + block.block));
+    assert.equal(system.split(base.body.trim()).length, 2);
+    assert.ok(!system.includes(title) && !system.includes(ja(verify)));
+    for (const lang of ["en", "zh", "ja"] as const) {
+      assert.equal(system.split(replyLanguageLine(replyLanguage(lang).name)).length, lang === locale ? 2 : 1);
+    }
+  }
 });

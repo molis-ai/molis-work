@@ -3,6 +3,7 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "zh",
   "messages": {
+    "inbox.client.combine-documents": "把这些文档整理成一篇新文稿。分别写明共同结论、分歧和可执行的建议，逐项注明来源。",
     "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "只看需要你介入的事项。",
     "inbox.judgment.capability-bound": "已绑定判断能力",

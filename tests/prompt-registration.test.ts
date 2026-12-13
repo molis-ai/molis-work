@@ -560,8 +560,6 @@ const PENDING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/coding/src/start-round.ts · start · task": "127-2b(coding)",
   "plugins/native/coding/src/browser/subagent-cards.ts · retryButton · text": "127-2b(coding)",
   "plugins/native/coding/src/routes-timeline.ts · ROUTES · text": "127-2b(coding)",
-  "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
-  "plugins/native/inbox/src/pages.ts · createInboxPagesHandlers · instructions": "127-2b(pages) after 91-0c",
   "plugins/native/workflows/src/browser/click.ts · chain · instructions": "127-2b(workflows)",
 };
 

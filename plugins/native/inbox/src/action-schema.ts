@@ -1,4 +1,4 @@
-import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_REQUIREMENTS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export const text = { type: "string" } as const;
 export const ids = { type: "array", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1 } } as const;
@@ -12,7 +12,8 @@ export type InboxStatusInput = InferActionInput<typeof statusInput>;
 
 export const pagesInput = {
   type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_keys: ids,
-    title: text, instructions: { type: "string", minLength: 1 } },
+    title: text, instructions: text, mode: DOCUMENT_GENERATION_MODE },
+  anyOf: DOCUMENT_GENERATION_REQUIREMENTS,
   required: ["request_id", "entry_keys", "title", "instructions"],
 } as const;
 export type InboxPagesInput = InferActionInput<typeof pagesInput>;

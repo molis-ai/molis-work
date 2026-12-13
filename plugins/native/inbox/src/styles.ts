@@ -21,19 +21,17 @@ export const INBOX_STYLES = `
   .inbox-next-suggestion { margin: 4px 0 12px; font-size: 13px; line-height: 1.6; }
   .inbox-next-suggestion small { color: var(--muted); }
   .inbox-compose-trigger { align-self: flex-start; }
-  .inbox-compose-dialog { width: min(640px, calc(100vw - 32px)); max-height: 85vh; overflow: auto; padding: 24px; border: 0; border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: var(--lift-3); }
-  .inbox-compose-dialog::backdrop { background: var(--scrim); }
-  .inbox-compose-dialog form { display: grid; gap: 16px; }
   .inbox-compose-dialog header, .inbox-compose-dialog footer, .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .inbox-compose-dialog h2, .inbox-compose-dialog p { margin: 0; }
   .inbox-compose-dialog h2 { font-size: 15px; font-weight: var(--weight-title, 600); }
-  .inbox-compose-dialog form > label { display: grid; gap: 8px; }
+  .inbox-compose-dialog .mw-form__body > label { display: grid; gap: 8px; }
   .inbox-compose-dialog :is(.mw-input, .mw-textarea) { width: 100%; }
-  .inbox-compose-dialog fieldset { max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .inbox-compose-dialog fieldset { min-width: 0; overflow-wrap: anywhere; max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
   .inbox-compose-dialog fieldset label { display: flex; gap: 12px; padding: 8px 0; line-height: 1.5; }
   .inbox-compose-dialog fieldset input { flex: none; align-self: start; margin-top: 4px; }
   .inbox-compose-dialog [role=status] { color: var(--muted); font-size: 13px; }
-  .inbox-compose-result { padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+  .inbox-compose-dialog :is([role=status], [data-inbox-compose-results]):empty { display: none; }
+  .inbox-compose-result { overflow-wrap: anywhere; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
   .inbox-compose-result button { flex: none; }
   body.immersive-workbench [data-inbox-workbench] .inbox-reference-detail > .mw-detail-header { width: 100%; max-width: none; }
   body.immersive-workbench [data-inbox-workbench] .inbox-reference-detail > .mw-detail-header h1 { width: 100%; max-width: none; }

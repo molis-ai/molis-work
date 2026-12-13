@@ -1,3 +1,4 @@
+import { DOCUMENT_GENERATION_MODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindActionHandler, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -29,7 +30,7 @@ const entrySchema = { type: "object", properties: entryProperties, required: Obj
 const generationProperties = { request_id: text, project_id: text, request_hash: text,
   status: { enum: ["running", "failed", "completed"] }, document_id: nullableText,
   instructions: text, title: text, error: nullableText, updated_at: text, entry_keys: strings };
-const generationSchema = { type: "object", properties: generationProperties, required: Object.keys(generationProperties) };
+const generationSchema = { type: "object", properties: { ...generationProperties, mode: DOCUMENT_GENERATION_MODE }, required: Object.keys(generationProperties) };
 const documentProperties = { id: text, project_id: text, title: text,
   body: { type: "object", properties: { type: { const: "doc" }, content: { type: "array" } }, required: ["type"] },
   folder_id: text, starred: { type: "boolean" }, goal_id: text,

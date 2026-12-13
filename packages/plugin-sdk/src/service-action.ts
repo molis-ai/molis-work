@@ -1,6 +1,6 @@
 import {
   ActionError, SERVICE_REFUSAL_KEYS, bindActionHandler, defineErrorCodes,
-  type ActionAccount, type ActionAccountClient, type ActionDefinition, type ActionHandlerBinding,
+  type ActionAccount, type ActionAccountClient,
   type ActionMetadata, type ActionSchema, type InferActionInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -43,20 +43,24 @@ function checkResponse({ status, headers }: PluginConnectionResponse, write: boo
   refuse(status >= 400 && status < 500 ? "invalid" : "upstream");
 }
 
+function serviceInput<S extends ActionSchema>(input: S) {
+  return { ...input, properties: { ...input.properties as object, account: { type: "string", minLength: 1 } }, additionalProperties: false } as const;
+}
+
 /** The Host consumes the optional selector and supplies a call-bound request port. */
 export function serviceAction<const S extends ActionSchema, O>(id: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
     account: ActionAccount; effect: "read" | "external_send"; input: S; output: ActionSchema;
-  }, run: (input: InferActionInput<S>, call: ServiceCall) => Promise<O>
-): { definition: ActionDefinition<InferActionInput<S> & { account?: string }, O>; handler: ActionHandlerBinding } {
+  }, run: (input: Omit<InferActionInput<ReturnType<typeof serviceInput<S>>>, "account">, call: ServiceCall) => Promise<O>
+) {
   const { input, output, effect, ...metadata } = options;
   const write = effect === "external_send";
-  const definition = createActionDefinition<InferActionInput<S> & { account?: string }, O>(id, write ? effect : "query", {
+  const input_schema = serviceInput(input);
+  const definition = createActionDefinition<InferActionInput<typeof input_schema>, O>(id, write ? effect : "query", {
     ...metadata, scheduling: "concurrent", permissions: [PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
     ...(write ? { external: true, delegation: "confirmation-only", audiences: ["user", "agent"] as const }
       : { audiences: ["user", "agent", "workflow", "mcp"] as const }),
-    input_schema: { ...input, properties: { ...input.properties as object, account: { type: "string", minLength: 1 } }, additionalProperties: false },
-    output_schema: output,
+    input_schema, output_schema: output,
   });
   const handler = bindActionHandler(definition, (fields, caller) => {
     const account = caller.account;

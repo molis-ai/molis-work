@@ -53,6 +53,7 @@
     "cognia.agent-prompt.cognia-pick.title": "質問のための資料選び",
     "cognia.agent-prompt.cognia-pick.used-by-1": "Cognia の質疑応答",
     "cognia.ai.generate": "下書きを作成",
+    "cognia.ai.invalid-selection": "モデルが資料を選択できませんでした。以下が回答の全文です。",
     "cognia.ai.max": "資料は最大 5 件まで選べます",
     "cognia.ai.query-hint": "モデルは質問をもとに現在の分野の資料一覧から関連資料を選び、選んだ資料の全文を読んで回答の下書きを作成します。",
     "cognia.ai.question": "質問または整理の方向性",

@@ -53,6 +53,7 @@
     "cognia.agent-prompt.cognia-pick.title": "Choose materials for a question",
     "cognia.agent-prompt.cognia-pick.used-by-1": "Cognia questions",
     "cognia.ai.generate": "Generate draft",
+    "cognia.ai.invalid-selection": "The model couldn’t select sources. Its full reply follows.",
     "cognia.ai.max": "Select up to 5 materials",
     "cognia.ai.query-hint": "The model uses your question to select materials from this domain’s catalog, then reads their full text to draft an answer.",
     "cognia.ai.question": "Question or synthesis direction",

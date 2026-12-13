@@ -1,3 +1,5 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt, composePrompt } from "@molis-ai/molis-work-service-prompts";
@@ -704,35 +706,35 @@ export function createConfirmedPlanBoards(
       following.set(run.run_id, { place, run, nodes: new Set() });
     },
     unfollow: stopFollowing,
-    progressTool(place: PlanPlace, session: string, assertCurrent: () => void): DynamicTool {
+    progressTool(place: PlanPlace, session: string, assertCurrent: () => void, select?: SelectPrompt): DynamicTool {
       return {
         registration: {
-          name: STEP_PROGRESS_TOOL, description: "Record intermediate progress on the confirmed plan step you hold.",
+          name: STEP_PROGRESS_TOOL, description: TOOL_PROMPTS.progress.body,
           parameters: { type: "object", additionalProperties: false, required: ["step_id", "percent", "basis"], properties: {
-            step_id: { type: "string", description: "The plan step ID or its current board cell ID." },
+            step_id: { type: "string", description: TOOL_PROMPTS.progressStep.body },
             percent: { type: "integer", minimum: 0, maximum: 100 },
-            basis: { type: "string", minLength: 1, pattern: "\\S", description: "What you have done or checked that supports this progress." },
+            basis: { type: "string", minLength: 1, pattern: "\\S", description: TOOL_PROMPTS.progressBasis.body },
           } },
           effectKind: "external_send", timeoutMs: runtime.tools.limits.maxTimeoutMs,
         },
         run: async ({ args: { step_id, percent, basis }, origin, signal }) => {
           if (typeof step_id !== "string" || typeof percent !== "number" || !Number.isInteger(percent) || percent < 0 || percent > 100 || typeof basis !== "string" || !basis.trim())
-            throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Give a step ID, a whole percent from 0 to 100, and a non-empty basis.");
-          if (origin?.session !== session || !origin.run) throw createPrologueError("TASKBOARD_NOT_BOUND", "Only this plan's round can record progress.");
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", toolReply(TOOL_PROMPTS.progressInvalid, select));
+          if (origin?.session !== session || !origin.run) throw createPrologueError("TASKBOARD_NOT_BOUND", toolReply(TOOL_PROMPTS.progressSession, select));
           const runId = origin.run;
           await recordFact({ session_id: session, run_id: runId }, () => {
             // Check the SDK's live holding inside the queued write: assignment to this session alone is insufficient.
             signal?.throwIfAborted();
             assertCurrent();
             const node = activePlanNodes(runtime.boards.get(place.ref), place).find(node => node.id === step_id || canonicalLocalId(place, node.id) === step_id);
-            if (!node) throw createPrologueError("TASKBOARD_NOT_FOUND", "The confirmed plan has no such current step.");
+            if (!node) throw createPrologueError("TASKBOARD_NOT_FOUND", toolReply(TOOL_PROMPTS.progressMissing, select));
             const held = runtime.boards.attemptOf({ kind: "run", id: runId, revision: 1 });
             if (held?.board.id !== place.ref.id || held.node !== node.id || node.generation !== held.generation || ENDED.includes(node.state)
               || !node.attempts.some(attempt => attempt.id === held.attempt && attempt.state === "running"))
-              throw createPrologueError("TASKBOARD_NOT_BOUND", "Take up this step with board-open before reporting progress.");
+              throw createPrologueError("TASKBOARD_NOT_BOUND", toolReply(TOOL_PROMPTS.progressUnheld, select));
             return { stepId: canonicalLocalId(place, node.id)!, fact: { kind: "progress", at_ms: Date.now(), progress: percent / 100, basis } };
           });
-          return "Progress recorded.";
+          return toolReply(TOOL_PROMPTS.progressReceipt, select);
         },
       };
     },

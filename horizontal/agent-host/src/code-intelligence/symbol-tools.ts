@@ -1,3 +1,4 @@
+import { TOOL_PROMPTS } from "../tool-prompts.js";
 /**
  * The official coding pack's symbol tool, added to the round's own pack.
  *
@@ -14,6 +15,7 @@ export const FIND_SYMBOL_HOST_TOOL = "find-symbol";
 const symbolPackTool = OFFICIAL_CODING_PACK.tools?.find((one) => one.executor === CODING_EXECUTORS.symbols);
 /** The pack tool the model calls, derived from the vendored SDK's official coding pack. */
 export const FIND_SYMBOL_TOOL = symbolPackTool?.registration.name ?? FIND_SYMBOL_HOST_TOOL;
+export const SYMBOL_TOOL_PREFIX = `${FIND_SYMBOL_TOOL}-`;
 
 /**
  * `pack` with the symbol tool and its executor added; everything else in the pack is untouched.
@@ -43,7 +45,7 @@ export function withSymbolTool(input: {
       },
       permissions: { ...input.pack.permissions, tools: [...new Set([...(input.pack.permissions?.tools ?? []), input.name])] },
       tools: [...(input.pack.tools ?? []), { ...tool, registration: { ...registration, name: input.name, parameters,
-        description: registration.description + " Pass next_cursor as cursor with the same path and symbol for the next page. remaining counts unread results." } }],
+        description: registration.description + " " + TOOL_PROMPTS.symbolPage.body } }],
     },
     executors: { ...input.executors, [executor]: input.symbolIndex },
   };

@@ -1,3 +1,4 @@
+import { WAIT_FILE, WAIT_QUERY } from "../tool-prompts.js";
 import { isTerminalEventType } from "@prologue/sdk";
 import { isRecord as object } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
@@ -15,7 +16,7 @@ import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-own
  * its directory. What the round could not do now is refused, and the SDK stops looking and holds the step for a person.
  */
 export const ACTION_QUERY_CHECKER = { id: "molis.action-query", version: "1" } as const;
-const FILE_PRESENT_CHECKER = { id: "molis.file-present", version: "1" } as const;
+export const FILE_PRESENT_CHECKER = { id: "molis.file-present", version: "1" } as const;
 
 const REFUSED = agentErrors.collaboration_check_refused("").code;
 const NOT_READ = agentErrors.collaboration_check_not_read("").code;
@@ -126,18 +127,18 @@ const insidePath = (description: string) => ({ type: "string", minLength: 1, max
 const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
   [ACTION_QUERY_CHECKER.id, {
     type: "object",
-    description: "One of this round's read-only query action tools, asked again until its answer says a state.",
+    description: WAIT_QUERY.description.body,
     properties: {
-      tool: { type: "string", minLength: 1, maxLength: 200, description: "The action tool's name itself, as you call it (molis-action-…)." },
-      input: { type: "object", description: "The tool's input, as you would call it." },
+      tool: { type: "string", minLength: 1, maxLength: 200, description: WAIT_QUERY.tool.body },
+      input: { type: "object", description: WAIT_QUERY.input.body },
       status: {
         type: "object",
-        description: "Where the answer says its state, and which states count as what. A state is in one list only.",
+        description: WAIT_QUERY.status.body,
         properties: {
-          path: { type: "array", items: { type: "string", minLength: 1, maxLength: 64 }, maxItems: 8, description: "Field names leading to the state in the answer, like [\"state\"]." },
-          satisfied: states(1, "States that mean the wait is over."),
-          failed: states(0, "States that mean it failed."),
-          pending: states(0, "States that mean not yet."),
+          path: { type: "array", items: { type: "string", minLength: 1, maxLength: 64 }, maxItems: 8, description: WAIT_QUERY.path.body },
+          satisfied: states(1, WAIT_QUERY.satisfied.body),
+          failed: states(0, WAIT_QUERY.failed.body),
+          pending: states(0, WAIT_QUERY.pending.body),
         },
         required: ["path", "satisfied"],
       },
@@ -146,12 +147,12 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
   }],
   [FILE_PRESENT_CHECKER.id, {
     type: "object",
-    description: "A file under the round's directory, written after the round started.",
+    description: WAIT_FILE.description.body,
     properties: {
-      path: insidePath("The file, relative to the round's directory."),
-      marker: insidePath("A file that says it is complete, relative to the round's directory."),
-      failed_marker: insidePath("A file that says it failed, relative to the round's directory."),
-      non_empty: { type: "boolean", description: "Whether an empty file does not count yet." },
+      path: insidePath(WAIT_FILE.path.body),
+      marker: insidePath(WAIT_FILE.marker.body),
+      failed_marker: insidePath(WAIT_FILE.failed_marker.body),
+      non_empty: { type: "boolean", description: WAIT_FILE.non_empty.body },
     },
     required: ["path"],
   }],

@@ -1,11 +1,11 @@
-import { codingPrompts } from "./shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { LocalHost, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./continuation-ready.js";
@@ -170,8 +170,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const home = await mkdtemp(join(tmpdir(), "molis-external-prompts-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const prompts = homePrompts(home);
-  prompts.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Coding", state: "enabled" }, prompts: codingPrompts });
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const session = await adapter.createSession({ ...owner, directory, title: "Waits outside" });
   const start = async (task: string, extra: object = {}, roundMs = live ? 300_000 : 30_000) => {

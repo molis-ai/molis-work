@@ -5,7 +5,7 @@ import test from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions, createCogniaPlugin } from "@molis-ai/molis-work-plugin-cognia";
 import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
@@ -284,13 +284,38 @@ test("schema failures keep the complete paid reply in the review draft, includin
 
 test("prose around a catalog selection surfaces the full reply and stops before answering", async t => {
   const raw = 'Here are the sources:\n{"labels":["M1"]}\nAll done.';
+  const query = { question: "What does the source say?" };
+  let onReply: (() => void) | undefined, calls = 0;
   const f = await fixture(t, async (_prompt, options) => {
     assert.equal(options?.structured?.name, "cognia_pick");
+    calls++;
+    onReply?.();
     return raw;
   });
   await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
-  await assert.rejects(f.bound.invoke(actions.query, { question: "What does the source say?" }),
-    (error: Error & { code?: string }) => error.code === "cognia.model_invalid" && error.message.includes(raw));
+  const permissions = COGNIA_ACTION_PERMISSIONS.filter(permission => permission !== "model:invoke");
+  await assert.rejects(f.service.invoke({ ...f.caller, permissions }, actions.query, query), { code: "actions.forbidden" });
+  assert.equal(calls, 0);
+
+  let allowed = true;
+  onReply = () => { allowed = false; };
+  const assertCurrent = () => { if (!allowed) throw new Error("caller revoked"); };
+  await assert.rejects(f.service.invoke({ ...f.caller, assert_authority_current: assertCurrent }, actions.query, query), { message: "caller revoked" });
+  const controller = new AbortController();
+  onReply = () => controller.abort();
+  await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, query), { name: "AbortError" });
+
+  onReply = undefined;
+  await assert.rejects(f.bound.invoke(actions.query, query), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "cognia.model_invalid");
+    assert.equal(error.kind, "upstream");
+    assert.equal(error.text_key, "cognia.ai.invalid-selection");
+    assert.deepEqual(error.details, { json_invalid: true, text: raw });
+    assert.ok(!error.message.includes(raw));
+    return true;
+  });
+  assert.equal(calls, 3);
   assert.deepEqual((await f.read()).drafts, []);
 });
 

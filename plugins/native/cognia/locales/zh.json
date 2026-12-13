@@ -53,6 +53,7 @@
     "cognia.agent-prompt.cognia-pick.title": "为问题挑选资料",
     "cognia.agent-prompt.cognia-pick.used-by-1": "Cognia 问答",
     "cognia.ai.generate": "生成草稿",
+    "cognia.ai.invalid-selection": "模型未能选出资料。以下是完整回复。",
     "cognia.ai.max": "最多选择 5 份材料",
     "cognia.ai.query-hint": "模型会先根据你的问题查看当前领域的资料目录，再阅读选中的资料全文并起草回答。",
     "cognia.ai.question": "问题或整理方向",

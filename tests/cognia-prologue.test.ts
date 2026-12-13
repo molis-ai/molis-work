@@ -161,6 +161,56 @@ test("the same edits reach selection and both draft paths in three languages, wi
   assert.equal((await f.bound.invoke(actions.workspace, {})).items.length, 1, "review drafts require explicit adoption");
 });
 
+test("a paged Cognia draft uses the whole fixed source and records the notice only when its page is sent", { timeout: 60_000 }, async t => {
+  const pages: string[] = [], counts: number[] = [];
+  let noticeCount = () => 0;
+  const end = "最後の一行 🟢", body = "START_FIXED_SOURCE\r\n" + "α🟢".repeat(42_000) + "\r\n" + end;
+  const f = await fixture(t, await loopbackModel(t, async (_url, request) => {
+    if (isKnowledgeOrganize(request.body)) return cogniaScriptedResponse({ name: "submit_answer", input: JSON.parse(organizedCardFor(request.body)) });
+    const wire = JSON.parse(request.body);
+    const reader = wire.tools.find((tool: { name: string }) => tool.name === "read_text_material");
+    assert.ok(reader);
+    const first = wire.messages[0].content;
+    const pointer = JSON.parse(typeof first === "string" ? first : first[0].text);
+    assert.equal(pointer.source, "request");
+    assert.deepEqual(reader.input_schema.properties.material_id.enum, [pointer.material_id]);
+    counts.push(noticeCount());
+    const last = wire.messages.at(-1).content;
+    const block = Array.isArray(last) && last.find(part => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const page = JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text);
+      pages.push(page.text);
+      if (page.next_cursor === null) {
+        const evidence = extractFencedMaterials(pages.join(""));
+        assert.ok(evidence);
+        const [source] = evidence.data as { body: string }[];
+        return cogniaScriptedResponse(undefined, JSON.stringify({ title: "Review", body: source!.body.split("\r\n").at(-1), cited: ["S1"] }));
+      }
+      cursor = page.next_cursor;
+    }
+    return cogniaScriptedResponse({ name: reader.name, input: { material_id: pointer.material_id, page_size: reader.input_schema.properties.page_size.maximum, ...(cursor ? { cursor } : {}) } });
+  }, ""));
+  const register = homePrompts(f.home);
+  const notices = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === COGNIA_PLUGIN_ID);
+  noticeCount = () => notices().length;
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "Big source", body });
+  const { draft } = await f.bound.invoke(actions.synthesize, { material_refs: [{ id: material.id, revision: material.revision }] });
+  assert.ok(pages.length > 1);
+  const input = pages.join(""), evidence = extractFencedMaterials(input);
+  assert.ok(evidence);
+  assert.deepEqual(JSON.parse(input.split("\n", 1)[0]!), { mode: "synthesize", task: null });
+  assert.deepEqual(evidence.data, [{ label: "S1", material_id: material.id, revision: material.revision, title: material.title, path: material.path, body }]);
+  assert.equal(draft.body, end);
+  assert.equal(draft.references[0]?.body, body);
+  assert.deepEqual(counts, [0, ...pages.map(() => 1)]);
+  const answers = register.uses(keyOf("cognia.answer"));
+  assert.equal(answers.length, 1);
+  assert.ok(answers[0]!.call_id);
+  assert.deepEqual(notices().map(row => row.call_id), [answers[0]!.call_id]);
+  assert.doesNotMatch(JSON.stringify([answers, notices()]), /START_FIXED_SOURCE|最後の一行/u);
+});
+
 for (const change of ["disable", "disconnect"] as const) test(`Cognia packed Prologue rejects ${change} during a run before persisting a draft`, { timeout: 30_000 }, async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let requests = 0;
   const f = await fixture(t, await loopbackModel(t, async () => { requests++; started.resolve(); await release.promise; return draftResponse("Late result", "Fixed evidence [S1]"); }, ""));

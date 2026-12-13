@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
@@ -130,16 +131,21 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const parentTools: string[][] = [], childTools: string[][] = [];
+  const answer = "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。";
   let parentStep = 0;
   const parentScript = [
     () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: INTERVIEW }] } }),
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
-    (body: any) => { assert.match(JSON.stringify(body.messages), /对账/, "the parent reads back the child's reply"); return reply(undefined, "子任务已整理出三条要点。"); },
+    (body: any) => {
+      assert.ok(JSON.stringify(body.messages).includes(answer), "the parent receives the child's complete reply after compaction");
+      return reply(undefined, "子任务已整理出三条要点。"); },
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const selection = compactionAnswer(body, answer);
+    if (selection !== undefined) return reply(undefined, selection);
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
-    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return reply(undefined, "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return reply(undefined, answer); }
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));

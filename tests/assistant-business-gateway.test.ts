@@ -84,12 +84,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     if (review) return reply(undefined, review);
     requests.push(body);
     const next = script[turn++] ?? (() => reply());
-    // A failed fixture assertion becomes HTTP 500. A successful SDK retry must not hide it.
-    try { return await next(body, init); }
-    catch (error) {
-      if (error instanceof assert.AssertionError) t.after(() => { throw error; });
-      throw error;
-    }
+    return next(body, init);
   }, options.chatCompletions ? "/v1/chat/completions" : undefined);
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({

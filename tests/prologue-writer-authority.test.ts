@@ -153,18 +153,21 @@ test("packed SDK read-only coordinator cannot invoke the write tools reserved fo
   } finally { await runtime.shutdown(); await rm(root, { recursive: true, force: true }); }
 });
 
-for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape", "escape-sibling", "restart-pending", "command"] as const) test(`parallel child ${decision}: original Host review targets only its authorized directory and survives restart`, { timeout: 100_000 }, async t => {
+for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-failure", "escape", "escape-sibling", "restart-pending", "command"] as const) test(`parallel child ${decision}: original Host review targets only its authorized directory and survives restart`, { timeout: 100_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-writer-"));
   const parent = join(root, "parent"), childPath = join(root, "child"), sibling = join(root, "sibling");
   await mkdir(parent); await mkdir(childPath); await mkdir(sibling);
   await writeFile(join(parent, "sample.txt"), "PARENT\n"); await writeFile(join(childPath, "sample.txt"), "CHILD ORIGINAL\n");
   await writeFile(join(sibling, "sample.txt"), "SIBLING\n");
   let parentCalls = 0, childCalls = 0, calls = 0;
+  const note = "Keep this file unchanged. Writer feedback 127-2";
+  const recipients: string[] = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const isChild = body.messages.some((message: any) => message.role === "user" && (typeof message.content === "string"
       ? message.content.startsWith("CHILD_WRITE") : message.content.some((block: any) => block.type === "text" && block.text.startsWith("CHILD_WRITE"))));
+    if (JSON.stringify(body.messages).includes(note)) recipients.push(isChild ? "child" : "parent");
     if (isChild) {
       childCalls++;
       if (decision === "command") return childCalls === 1 ? toolResponse("run-command", { executable: "pwd", argv: [] }) : toolResponse();
@@ -253,7 +256,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
             await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
             break polling;
           } else if (decision === "stop") { const [child] = await adapter.subagents!.list(handle.ref); await adapter.subagents!.command!(handle.ref, child!.subagent_id, { kind: "stop", request_id: "stop-writer", child_run: child!.child_run! }, { actor_id: "user", execution: {} }); }
-          else if (decision === "approve" || decision === "reject") {
+          else if (decision === "approve" || decision === "reject" || decision === "reject-bare") {
             if (decision === "approve") {
               await new Promise(resolve => setTimeout(resolve, 65_000));
               assert.equal(parentCalls, 1, "a synchronous parent must still wait for the original child after both its own tool deadline and the Host dispatch permit window");
@@ -263,7 +266,8 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
               assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), "CHILD ORIGINAL\n");
               assert.equal((await adapter.subagents!.list(handle.ref)).length, 1);
             }
-            const result = await queue.respond({ review_id: review.review_id, version: review.reference.version, decision, actor_id: "user" });
+            const result = await queue.respond({ review_id: review.review_id, version: review.reference.version,
+              decision: decision === "reject-bare" ? "reject" : decision, actor_id: "user", ...(decision === "reject" ? { note } : {}) });
             assert.equal(result.delivery_error, undefined);
           }
           else throw new Error("A rejected path or failed bridge must not create an actionable write review");
@@ -281,6 +285,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     const before = await adapter.subagents!.list(handle.ref);
     assert.equal(before[0]!.workspace_path, childPath); assert.match(before[0]!.task, /CHILD_WRITE/u);
     assert.equal(before[0]!.state, ["stop", "bridge-failure", "restart-pending"].includes(decision) ? "cancelled" : "completed");
+    assert.deepEqual(recipients, decision === "reject" ? ["child"] : [], "a bare SDK refusal needs no duplicate Host message");
     const revision = prompts.uses("system:agent-host/review.revise");
     assert.equal(revision.length, decision === "reject" ? 1 : 0);
     if (decision === "reject") assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
@@ -327,11 +332,14 @@ test("production writers role runs two isolated children concurrently with indep
   for (const directory of [parent, ...childPaths]) { await mkdir(directory); await writeFile(join(directory, "sample.txt"), "ORIGINAL\n"); }
   // A repository a commit would succeed in, were the parent's command let through.
   for (const argv of [["init", "-q"], ["config", "user.email", "fixture@example.invalid"], ["config", "user.name", "fixture"]]) execFileSync("git", argv, { cwd: parent });
+  const note = "Do not write into the second checkout. Writer feedback 127-2b";
+  const recipients: string[] = [];
   let calls = 0, parentCalls = 0; const childCalls = [0, 0]; const probeResults: unknown[] = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++; const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const task = body.messages.filter((message: any) => message.role === "user").map((message: any) => typeof message.content === "string" ? message.content : message.content.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n")).join("\n");
     const child = task.match(/PRODUCTION_CHILD_([01])/);
+    if (JSON.stringify(body.messages).includes(note)) recipients.push(child?.[1] ?? "parent");
     if (child) {
       const index = Number(child[1]); childCalls[index]++;
       assert.ok(body.tools.some((tool: any) => tool.name === "write"));
@@ -397,7 +405,7 @@ test("production writers role runs two isolated children concurrently with indep
           if (review.document.kind !== "text-edit") throw new Error("wrong review");
           assert.ok(typeof review.document.workspace_path === "string" && childPaths.includes(review.document.workspace_path));
           decided.add(review.review_id);
-          const response = await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: review.document.workspace_path === childPaths[0] ? "approve" : "reject", actor_id: "user" });
+          const response = await queue.respond({ review_id: review.review_id, version: review.reference.version, ...(review.document.workspace_path === childPaths[0] ? { decision: "approve" as const } : { decision: "reject" as const, note }), actor_id: "user" });
           assert.equal(response.delivery_error, undefined);
         }
       }
@@ -419,6 +427,7 @@ test("production writers role runs two isolated children concurrently with indep
     assert.equal(await readFile(join(childPaths[1]!, "sample.txt"), "utf8"), "ORIGINAL\n");
     const before = await adapter.subagents!.list(handle.ref); assert.equal(before.length, 2);
     assert.ok(before.every(child => child.state === "completed" && child.role_id === "coding-builder"));
+    assert.deepEqual(recipients, ["1"], "a sibling or parent must not receive the reason");
     const revisions = prompts.uses("system:agent-host/review.revise");
     assert.equal(revisions.length, 1, "the decline is sent only to the affected child");
     assert.ok(prompts.uses(`${owner.plugin_id}/coding-builder`).some(use => use.call_id === revisions[0]!.call_id));

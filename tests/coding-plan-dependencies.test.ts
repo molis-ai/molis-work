@@ -74,7 +74,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     const last = () => JSON.stringify([...body.messages].reverse().find((message: { content: unknown }) => Array.isArray(message.content)) ?? "");
     // The round is bound to its conversation board and holds one step at a time: it takes each up (board-open) before it reports on it.
-    if (turn === 1) { assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail"); assert.match(system, /写明了步骤之间的依赖/); return response("", { name: "board-read", input: { board } }); }
+    if (turn === 1) { assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail"); assert.match(system, /ready only when prerequisites succeed/); return response("", { name: "board-read", input: { board } }); }
     if (turn === 2) return open("step-3");
     if (turn === 3) { early = last(); sideBySide = (await adapter.read(ref!)).step_board!.nodes.map(node => node.state); return open("step-2"); }
     if (turn === 4) return report("step-2", "succeeded", "b 的测试通过");
@@ -145,7 +145,8 @@ test("large confirmed plans retain every step, the pinned criteria and the compl
     assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version_uuid: "29f2823d-e95d-5f83-8eda-7206d10de314" }] } as never), /固定材料不一致/);
     const runtime = sdk();
     const board = await runtime.boards.open({ key: "long-plan" });
-    const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined);
+    const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined,
+      async () => assert.fail("placing an unstarted plan must not record progress"));
     const place = await boardHost.admit(plan, { kind: "session", id: "s", revision: 1 }, 1);
     const stored = runtime.boards.get(place.ref).nodes;
     assert.deepEqual(stored.map(node => node.title), steps.map(step => step.title));

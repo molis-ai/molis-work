@@ -25,7 +25,7 @@
 - **(a) 大载荷与长列表**：用游标分页（`pageCursor` / `next_cursor`）与流式/`BlobHandle` 旁路，展示裁剪归 CSS；绝不一次性全表扫出静默截断或塞 base64 进 JSON。
 - **(b) 跨模块/跨时间授权**：统一走 `UnifiedPermissionService`（`check` / `recordGrant` / `onRevoked`），绝不在业务包私建平行权限快照表、人工 TTL 或二次白名单；插件启动阶段不急切循环 `requireGrant` 全部权限（按动作调用按需校验）。
 - **(c) 并发编辑与取消止写**：写前先 `await caller.beforeEffect()` 守 `C-09` 取消/撤权零写；受外部撤权或成员资格影响的写入，须在提交事务内核权。本机并发编辑走后写胜出（D6 LWW）或三方合并/并排保留（结构化三语标「另一处的修改」），绝不用单人 409 CAS 阻断本机保存或丢弃付费 AI 成果；异步提交不串写旧目标、不把已确认提交当失败重发，也不吞掉提交后继续输入的内容。
-- **(d) 多插件协作、统一分区与跨空间边界（决定 94 / 95 / 110 / 111）**：只有一种插件——删 Manifest `kind`，声明即开口子；平台只定义可序列化 Opt-In Manifest 块与中性容器，按 `local_access` 分档隔离 `ExtensionHost`（至多 4 进程，A9；获授 `local:network` 的插件走宿主转发口守 `C-04`）与按需懒加载 `srcdoc` iframe；无启动期声明的插件用到才启动（加载后按调用方重核权限）；服务归平台、账号归用户、插件只声明（卸载不删账号，有账号在用保留服务）。个人空间即普通分区（`PERSONAL_SPACE_PROJECT_ID`，无 `home` 别名）。跨空间固定版本引用只传 `ArtifactReference = { version_uuid }`，读取权以源空间发布记录为准（同步引用不自生读取权）。绝不在平台硬编码具体插件名或 1-of-20 私有钩子。
+- **(d) 多插件协作、统一分区与跨空间边界（决定 72 / 94 / 95；第 110 / 111 批）**：只有一种插件——删 Manifest `kind`，声明即开口子；平台只定义可序列化 Opt-In Manifest 块与中性容器，按 `local_access` 分档隔离 `ExtensionHost`（至多 4 进程，A9；获授 `local:network` 的插件走宿主转发口守 `C-04`）与按需懒加载 `srcdoc` iframe；无启动期声明的插件用到才启动（加载后按调用方重核权限）；服务归平台、账号归用户、插件只声明（卸载不删账号、有账号在用保留服务，随 `129-1` 阶段二落完）。个人空间即普通分区（`PERSONAL_SPACE_PROJECT_ID`，无 `home` 别名）。跨空间固定版本引用只传 `ArtifactReference = { version_uuid }`，读取权以源空间发布记录为准（同步引用不自生读取权）。绝不在平台硬编码具体插件名或 1-of-20 私有钩子。
 - **(e) 模型能力短板（Context Over Control）**：靠清晰目标、结构化工具回执与显式工具（如 `memory.erase`）解决问题，绝不用脆正则拒存或往系统提示词叠加「绝对禁止」。
 
 ## 3. 用户逐条裁决的长期口径与明确例外

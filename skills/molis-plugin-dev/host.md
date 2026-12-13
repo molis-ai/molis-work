@@ -5,7 +5,7 @@
 - **Platform services**: Register timed wakeups via `services.due.register` / `PluginDefinition.onDue` (legacy `services.scheduler.join` / `background.wakeups` are retired; missed runs while offline are not backfilled, D14). Network material reads via `services.materials` (`materials:fetch`) allow public web pages once consented while enforcing `C-04` private/intranet/metadata blocks (`#90`).
 - **Budgets are the caller's (R2)**: a service request's own `timeout_ms` / `deadline_ms` / `max_*` wins; what it leaves out comes from the Manifest's optional `limits` (today `limits.public_feed_pull: { max_items, max_bytes, deadline_ms }`, positive integers); set in neither means no platform clock or cap, only the `C-*` / `L5` physical floors.
 - Use the Manifest UUID for surface keys, side views, deep links, settings, board keys and plugin asset URLs. Scope CSS to the plugin’s own classes or data attributes. Render the view title or plugin name in the UI.
-- Omit unused startup declarations (pages, subscriptions, background work) so idle plugins load lazily on first use.
+- Omit unused startup declarations (e.g., pages, subscriptions, partition DB, sync, overview, background work) so idle plugins load lazily on first use.
 - After adding or changing plugin registrations, run `node scripts/generate-plugin-registry.mjs` (verified by `pnpm health:check`).
 - Update `scripts/workspace-packages.mjs` and `scripts/package-owners.mjs --write` when adding a workspace package. Never hardcode plugin names or 1-of-20 hooks in platform packages.
 

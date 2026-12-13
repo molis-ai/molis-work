@@ -14,7 +14,7 @@
 | 词表与自然语言正则只守 `C-01..C-12`、兜底第三方纯文字或做单向否决；意图、内容与匹配交给模型给结构化输出，自家写出的文字不再读回当状态 | [决定 90](#decision-90) | [代码质量与防腐规范](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §6 |
 | 不改、不截人敲进来的文字；太长就整段作为按需材料交给模型，只在 `L5` 物理上限处说明原因后拒绝 | [决定 91](#decision-91) | 同上 §7 |
 | 界面文字谁的话谁说：平台写整句，插件名由插件提供且只用来显示；给人看的报错只来自词典，代码里的说明写英文只进诊断；取词写完整编号或对照表，删引用同删词条 | [决定 97](#decision-97) | [代码质量与防腐规范](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97) §9 |
-| 只有一种插件：删 Manifest `kind`，声明即开口子，无启动期声明用到才启动，全仓只认 `plugin_uuid`；服务归平台、账号归用户、插件只声明（卸载不删账号，有账号在用保留服务） | [决定 95](#decision-95) | [代码质量与防腐规范](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §2(d)、§8 R1；[插件平台手册](../../../docs/platform/PLUGIN-PLATFORM.md) |
+| 只有一种插件：删 Manifest `kind`，声明即开口子，无启动期声明用到才启动，全仓只认 `plugin_uuid`；服务归平台、账号归用户、插件只声明（卸载不删账号，有账号在用保留服务） | [决定 95](#decision-95) | [代码质量与防腐规范](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §2(d)、§8 R1；[插件平台手册](../../../docs/platform/PLUGIN-PLATFORM.md)（服务/账号解耦见 [129-1](batches/129.md)） |
 | 获授联网权限的插件进程唯一经宿主转发口联网守 `C-04`，沙箱层面断直连 | [决定 94](#decision-94) | [安全不变量 `S-plugin-network-forwarder`](../../../docs/system/security-invariants/S-plugin-network-forwarder.md) |
 | 外装插件与自带插件同权（含安装期钉死 OAuth/远端 MCP、崩溃重开、停用一致应答）；Manifest 顶层未知字段按名拒绝；授权确认卡分页与完整展开；每轮易变内容走动态尾部不进缓存前缀 | [决定 92](#decision-92) | [代码质量与防腐规范](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §8；[AI 手册](../../../docs/platform/PROLOGUE-AI.md) §13.1 |
 | 动作输入只在 `input_schema` 写一份，处理器与存储推导类型，不写 `input as X`，不绕过动作服务直调处理器 | [决定 96](#decision-96) | [包的开发要求](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)；[插件作者指南](../../../skills/molis-plugin-dev/authoring.md#one-schema-per-action-input) |

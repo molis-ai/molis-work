@@ -135,7 +135,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       return write(caller, store => ({ dataset: store.generateColumn(input.id, name) }));
     }, { availability: () => ports.modelAvailability() }),
     bindActionHandler(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
-    bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset) }; })),
+    bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset, true) }; })),
     bindActionHandler(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),
     bindActionHandler(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
     bindActionHandler(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
@@ -181,6 +181,6 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
         sourceKey?.startsWith("molis-source://form/") && sourceKey.length > "molis-source://form/".length ? sourceKey : undefined);
       return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title };
     }),
-    create: ({ title }, caller) => write(caller, store => { const dataset = store.create({ title }); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
+    create: ({ title, request_id }, caller) => write(caller, store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
   });
 }

@@ -78,7 +78,7 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
     // Not `async`: validation and admission run synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
     bindActionHandler(feedItemActions.inbox, (input, caller) => {
       const item = feed.getFeedItem(board, input.item_id);
-      const { entry } = admitToInbox(feed, board, item.item_id, "web_user");
+      const { entry } = admitToInbox(feed, board, item.item_id, caller.delegated_audience ?? caller.audience);
       // Admission starts the Inbox next-step judgment with this caller's authority, as the Workbench route always did. The
       // action runs beside the project's queue while the model answers, so it judges the exact entry it admitted and no other's.
       return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedItemActions.inbox), [entry.entry_id])

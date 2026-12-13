@@ -15,7 +15,7 @@ const writeFields = { title: text,
   body: { ...body, description: "Native Pages document in ProseMirror JSON. Use Pages nodes such as paragraph, heading, bullet_list, ordered_list, list_item, table, table_row, table_header and table_cell. Prefer markdown for assistant and workflow input." },
   folder_id: text, starred: { type: "boolean" }, goal_id: goalId,
   markdown: { ...markdownInput, description: `${markdownInput.description} Supports headings, lists, tables, quotes and code blocks. Provide either this field or body.` } } as const;
-export const createInput = object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []);
+export const createInput = object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1 } }, []);
 export type PagesCreate = InferActionInput<typeof createInput>;
 export type NewDocument = Omit<PagesCreate, "request_id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 export const updateInput = object({ id, ...writeFields,
@@ -31,14 +31,13 @@ export type PagesCreateFolder = InferActionInput<typeof createFolderInput>;
 export const updateFolderInput = object({ id, title: text }, ["id"]);
 export type PagesUpdateFolder = InferActionInput<typeof updateFolderInput>;
 
-export const PAGES_IMPORT_MAX_DOCUMENTS = 1000;
-export const files = { ...array(object({ name: text, data: text })), minItems: 1, maxItems: 100 } as const;
+export const files = { ...array(object({ name: text, data: text })), minItems: 1 } as const;
 export type PagesImportFile = InferActionInput<typeof files>[number];
-export const importInput = object({ files, selected_keys: { ...array(id), minItems: 1, maxItems: PAGES_IMPORT_MAX_DOCUMENTS, uniqueItems: true },
+export const importInput = object({ files, selected_keys: { ...array(id), minItems: 1, uniqueItems: true },
   request_id: { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, folder_id: text }, ["files", "selected_keys", "request_id"]);
 export type PagesImport = InferActionInput<typeof importInput>;
 export const requestIdentity = { request_id: { type: "string", minLength: 1, maxLength: 160 }, request_hash: { type: "string", minLength: 1, maxLength: 160 } } as const;
-export const importDocumentsInput = object({ ...requestIdentity, documents: { ...array(object({ title: text, body })), minItems: 1, maxItems: PAGES_IMPORT_MAX_DOCUMENTS },
+export const importDocumentsInput = object({ ...requestIdentity, documents: { ...array(object({ title: text, body })), minItems: 1 },
   folder_id: text }, ["request_id", "request_hash", "documents"]);
 export type PagesImportDocuments = InferActionInput<typeof importDocumentsInput>;
 

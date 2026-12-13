@@ -16,8 +16,9 @@ export const fileResult = { oneOf: [
   objectSchema({ outcome: { const: "text" }, text, fingerprint: id, mode: fileMode }, ["outcome", "text", "fingerprint"]),
   objectSchema({ outcome: { const: "too-large" }, bytes: integer, limit: integer }),
   // Content that was read but cannot be shown as text carries its fingerprint, so a reference can be written from it (`WorkspaceFileResult`).
-  objectSchema({ outcome: { enum: ["binary", "unsupported"] }, fingerprint: id }),
-  objectSchema({ outcome: { enum: ["unsupported", "missing", "denied", "changed"] } }),
+  objectSchema({ outcome: { const: "binary" }, fingerprint: id }),
+  objectSchema({ outcome: { const: "unsupported" }, fingerprint: id }, ["outcome"]),
+  objectSchema({ outcome: { enum: ["missing", "denied", "changed"] } }),
 ] };
 /** Full Artifact envelope remains owned/versioned by Artifacts; consumers need this fixed identity and origin. */
 export const publication = objectSchema({ artifact: { type: "object", required: ["version_uuid", "artifact_id", "version", "owner_actor_id", "created_by", "created_at", "payload"],

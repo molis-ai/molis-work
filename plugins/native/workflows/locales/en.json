@@ -268,6 +268,7 @@
     },
     "workflows.toast.handed-to": "Handed to {next}",
     "workflows.toast.removed": "Removed {plugin}",
+    "workflows.toast.other-edit": "Saved. Undo to restore the changes from the other window.",
     "workflows.toast.undo": "Undo",
     "workflows.toast.undone": "Change undone",
     "workflows.ui.cancel": "Cancel",

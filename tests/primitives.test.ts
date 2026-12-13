@@ -168,7 +168,8 @@ test("directory add can sit above the list", () => {
     add: { label: "添加任务", attrs: { "data-feed-add-toggle": true } },
     addPlacement: "start",
   });
-  assert.ok(html.indexOf("data-feed-add-toggle") < html.indexOf('data-feed-task="all"'));
+  const add = html.indexOf("data-feed-add-toggle");
+  assert.ok(add >= 0 && add < html.indexOf('data-feed-task="all"'));
   const defaultHtml = renderDirectoryPanel({
     pluginId: builtinPluginUuid("inbox"),
     listLabel: "收件",
@@ -176,7 +177,8 @@ test("directory add can sit above the list", () => {
     body: `<button data-entry>entry</button>`,
     add: { label: "新建条目" },
   });
-  assert.ok(defaultHtml.indexOf("新建条目") > defaultHtml.indexOf("data-entry"));
+  const entry = defaultHtml.indexOf("data-entry");
+  assert.ok(entry >= 0 && defaultHtml.indexOf("新建条目") > entry);
 });
 
 test("hint trigger escapes copy and keeps a popover tooltip", () => {
@@ -192,6 +194,24 @@ test("hint trigger escapes copy and keeps a popover tooltip", () => {
   assert.match(html, /如何生效 &quot;&lt;x&gt;&quot;/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});
+
+test("the two risk specimens describe the lit top-middle cell in the local language and in English", () => {
+  const axes = {
+    zh: ["影响高，可能性中", "影响 高", "可能性 中"],
+    en: ["Impact high, likelihood medium", "Impact high", "Likelihood medium"],
+    ja: ["影響度 高・発生可能性 中", "影響度 高", "発生可能性 中"],
+  };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const html = withPageText(locale, [], () => renderPrimitiveCatalog({ section: "severity-grid" }));
+    const grids = [...html.matchAll(/data-slot="severity-grid" role="img" aria-label="([^"]+)"><span class="mw-severity-grid__cells"[^>]*>([^<]*(?:<i[^>]*><\/i>)+)<\/span><span class="mw-severity-grid__axes"[^>]*><span class="mw-severity-grid__row-label">([^<]+)<\/span><span class="mw-severity-grid__column-label">([^<]+)<\/span>/g)];
+    assert.equal(grids.length, 2, locale);
+    for (const [index, [, name, cells, row, column]] of grids.entries()) {
+      assert.deepEqual([name, row, column], index ? axes.en : axes[locale], locale);
+      assert.deepEqual([...cells!.matchAll(/<i([^>]*)>/g)].map(match => match[1]!.includes("is-lit")),
+        [false, true, false, false, false, false, false, false, false], locale);
+    }
+  }
 });
 
 test("catalog renders every Coss primitive id", () => {

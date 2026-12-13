@@ -44,6 +44,8 @@ function localizeNativeIssue(issue: NativeMaterialIssue, locale?: string): strin
       return readWorkbenchText("workbench.material-native.issue.pdf-page-limit", locale, textArgs({ limit: issue.limit ?? 100 }));
     case "pdf_page_unreadable":
       return readWorkbenchText("workbench.material-native.issue.pdf-page-unreadable", locale, textArgs({ page: issue.page ?? 1 }));
+    case "unsupported_language":
+      return readWorkbenchText("workbench.material-native.error.unsupported-language", locale);
     case "pdf_page_ocr_failed":
       return readWorkbenchText("workbench.material-native.issue.pdf-page-ocr-failed", locale, textArgs({ page: issue.page ?? 1 }));
     case "pdf_page_render_failed":

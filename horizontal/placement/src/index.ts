@@ -217,7 +217,8 @@ export class PlacementService {
     const create = views.find(view => view.action.workflow_content?.id === request.station && view.action.workflow_content.role === "create" && view.availability.available);
     if (!create) throw new ActionError("placement.target_unavailable", placementText(this.ports, "workbench.index.kind-item-can-t-be-created-here"));
     const title = (request.title ?? "").trim() || placementText(this.ports, "workbench.index.untitled");
-    const item = await scope.client.invoke(scope.caller, ref(create), { title }) as WorkflowItemRef;
+    const request_id = "placement:create:" + createHash("sha256").update(JSON.stringify([request.project_id, request.station, request.request_id])).digest("hex");
+    const item = await scope.client.invoke(scope.caller, ref(create), { title, request_id }) as WorkflowItemRef;
     if (!create.action.subject_kinds.includes(item.subject.kind)) throw new ActionError("placement.result_mismatch", placementText(this.ports, "workbench.index.plugin-returned-copy-that-doesn-t-match-request"));
     const created: PlacedObject = { kind: item.subject.kind, id: item.subject.id, project_id: request.project_id };
     await this.ports.beforeEffect?.();

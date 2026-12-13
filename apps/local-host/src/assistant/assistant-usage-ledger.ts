@@ -1,15 +1,32 @@
+import type { AssistantTokenUsage, AssistantUsageTotals as UsageTotals } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentRunUsage, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
-type UsageTotals = { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
-/** One finished round's usage: `null` where the provider reported nothing; `complete` only when input and output were both reported in full. */
-export type RoundUsage = { work_id: string; run_id: string; ended_at: string; input: number | null; output: number | null; cached: number | null; complete: boolean };
+/** The provider's totals and provenance for the three token fields shown by the Assistant. */
+export function assistantTokenUsage(usage?: AgentRunUsage): AssistantTokenUsage {
+  const source = (field: keyof AssistantTokenUsage["coverage"]) => usage?.tokens[field] == null ? "unknown" : usage.coverage?.[field] ?? "unknown";
+  return { input: usage?.tokens.input ?? 0, output: usage?.tokens.output ?? 0, cached_input: usage?.tokens.cached_input ?? 0,
+    coverage: { input: source("input"), output: source("output"), cached_input: source("cached_input") } };
+}
 
-const TOTALS = "COALESCE(SUM(input),0) AS input, COALESCE(SUM(output),0) AS output, COALESCE(SUM(cached),0) AS cached, COUNT(*) AS rounds, COALESCE(SUM(1-complete),0) AS unreported";
-type TotalsRow = { input: number; output: number; cached: number; rounds: number; unreported: number };
+export type RoundUsage = AssistantTokenUsage & { work_id: string; run_id: string; ended_at: string };
+
+const totalsOf = (field: "input" | "output" | "cached") => `COALESCE(SUM(${field}), 0) AS ${field},
+  CASE WHEN COUNT(${field})=0 THEN 'unknown'
+    WHEN COUNT(${field}) < COUNT(*) OR MAX(${field}_source IN ('partial','partial-estimated'))
+      THEN CASE WHEN MAX(${field}_source IN ('estimated','partial-estimated')) THEN 'partial-estimated' ELSE 'partial' END
+    WHEN MAX(${field}_source='estimated') THEN 'estimated'
+    ELSE 'reported' END AS ${field}_source`;
+const TOTALS = `${totalsOf("input")}, ${totalsOf("output")}, ${totalsOf("cached")}, COUNT(*) AS rounds,
+  COUNT(*) FILTER (WHERE input_source IN ('unknown','partial','partial-estimated')
+    OR output_source IN ('unknown','partial','partial-estimated')) AS unreported`;
+type TotalsRow = { input: number; output: number; cached: number; rounds: number; unreported: number;
+  input_source: AgentUsageCoverage; output_source: AgentUsageCoverage; cached_source: AgentUsageCoverage };
 const totals = (row: TotalsRow): UsageTotals =>
-  ({ input: Number(row.input), output: Number(row.output), cached_input: Number(row.cached), rounds: Number(row.rounds), unreported_rounds: Number(row.unreported) });
+  ({ input: Number(row.input), output: Number(row.output), cached_input: Number(row.cached), rounds: Number(row.rounds), unreported_rounds: Number(row.unreported),
+    coverage: { input: row.input_source, output: row.output_source, cached_input: row.cached_source } });
 
 /**
  * Each finished round's reported usage, kept once in the Assistant's own table, and what it adds up to. A count the
@@ -21,8 +38,10 @@ export class AssistantUsageLedger {
 
   /** One finished round's reported usage, kept once. */
   record(actorId: string, usage: RoundUsage): void {
-    this.db.prepare("INSERT OR IGNORE INTO assistant_usage(run_id,actor_id,work_id,ended_at,input,output,cached,complete) VALUES (?,?,?,?,?,?,?,?)")
-      .run(usage.run_id, actorId, usage.work_id, usage.ended_at, usage.input, usage.output, usage.cached, usage.complete ? 1 : 0);
+    const value = (field: keyof AssistantTokenUsage["coverage"]) => usage.coverage[field] === "unknown" ? null : usage[field];
+    this.db.prepare(`INSERT OR IGNORE INTO assistant_usage(run_id,actor_id,work_id,ended_at,input,output,cached,input_source,output_source,cached_source)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(usage.run_id, actorId, usage.work_id, usage.ended_at, value("input"), value("output"), value("cached_input"),
+        usage.coverage.input, usage.coverage.output, usage.coverage.cached_input);
   }
 
   /** The work and every part on its graph, including archived work. */
@@ -56,17 +75,18 @@ export class AssistantUsageLedger {
 
 /** Midnight of `now`'s day in `zone`, as an instant: where today's usage starts. */
 export function startOfToday(now: Date, zone: string): string {
-  const parts = zonedParts(zone, { seconds: true })(now);
-  const midnight = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!);
-  // The offset at the midnight itself, not at `now`: the two sides of a DST change have different offsets, and subtracting
-  // today's offset from the wall date would count an extra or missing hour (BL-assistant-usage-dst-midnight).
-  const offsetAt = (instant: number) => {
-    const at = zonedParts(zone, { seconds: true })(new Date(instant));
-    return Date.UTC(+at.year!, +at.month! - 1, +at.day!, +at.hour!, +at.minute!, +at.second!) - instant;
+  const parts = zonedParts(zone);
+  const day = (at: number) => {
+    const { year, month, day } = parts(at);
+    return Date.UTC(Number(year), Number(month) - 1, Number(day));
   };
-  let instant = midnight - offsetAt(midnight);
-  instant = midnight - offsetAt(instant);
-  // A zone that changes offset at midnight needs the second correction; one more pass settles the ordinary cases.
-  instant = midnight - offsetAt(instant);
-  return new Date(instant).toISOString();
+  // Search for the date's first instant. Midnight itself can be skipped or repeated.
+  const today = day(now.getTime());
+  let left = today - 86_400_000, right = now.getTime();
+  while (left + 1 < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (day(mid) < today) left = mid;
+    else right = mid;
+  }
+  return new Date(right).toISOString();
 }

@@ -964,3 +964,40 @@ test("a long relative date reaches quick entry, while out-of-range dates are omi
   const result = await f.me.invoke(todoDateActions.read, { text: "121天后检查，极远的日期截止", now: "2026-10-05T09:00" });
   assert.deepEqual(result.parts.map(part => [part.field, part.date]), [["planned_date", "2027-02-03"]]);
 });
+
+test("pasted materials differing after the template have independent ignore decisions", async t => {
+  const prefix = "收货清单".repeat(1050);
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "核对门店收货",
+    owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "收货清单" }] }] }));
+  const read = async (suffix: string) => (await f.me.invoke(organize.extract, { materials: [{ title: "交接", text: prefix + suffix }] })).batch;
+  const first = await read("西门店");
+  await f.me.invoke(organize.apply, { id: first.batch_id, decisions: [{ candidate_id: first.candidates[0]!.candidate_id, action: "ignore" }] });
+  assert.equal((await read("西门店")).candidates.length, 0);
+  assert.equal((await read("东门店")).candidates.length, 1);
+});
+
+test("multi-step folding preserves long ids, dependencies, all evidence, and no unverified preselection after placement", async t => {
+  let reply = "";
+  const f = fixture(t, () => reply);
+  const before = (await f.agent.invoke(todoActions.create, { title: "清点数量" })).item;
+  const prefix = "source".repeat(6);
+  const common = { kind: "request", title: "清点数量", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "待核实" }] };
+  const linked = ["same", "update", "conflict"].map((relation, i) => ({ ...common, ref: prefix + i,
+    existing: { id: before.id, relation, ...(i === 1 ? { changes: { notes: "增加盘点" } } : {}) } }));
+  const materials = Array.from({ length: 6 }, (_, i) => ({ title: String(i), text: "门店 " + i }));
+  const receipts = materials.map(({ text }, i) => ({ ...common, ref: prefix + "receipt" + i, title: "收齐凭证",
+    evidence: [{ material: i + 1, excerpt: text }], depends_on: [prefix + "0"] }));
+  reply = JSON.stringify({ reference_only: [], candidates: [...linked, ...receipts] });
+  const { batch } = await f.me.invoke(organize.extract, { materials });
+  const [kept, receiptsEntry] = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates;
+  assert.equal(kept!.existing?.relation, "conflict");
+  assert.equal(kept!.unverified, true);
+  assert.deepEqual(receiptsEntry!.depends_on, [kept!.candidate_id]);
+  assert.deepEqual(receiptsEntry!.evidence.map(entry => entry.material), [1, 2, 3, 4, 5, 6]);
+  const { record } = await f.me.invoke(todoActions.placementExport, { subject: { kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id } });
+  for (const move of [true, false]) {
+    const { subject } = await f.inA.invoke(todoActions.placementPut, { kind: TODO_BATCH_SUBJECT_KIND, record, request_id: "carry-" + move, ...(move ? { target_id: batch.batch_id } : {}) });
+    const { batch: arrived } = await f.inA.invoke(organize.get, { id: subject.id });
+    assert.deepEqual(arrived.candidates.map(c => [c.existing, c.selected]), [[null, false], [null, true]]);
+  }
+});

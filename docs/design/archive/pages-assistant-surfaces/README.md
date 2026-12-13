@@ -1,6 +1,6 @@
 # Pages 与个人助理：可交互切片
 
-这是参考原型，目标为可交互高保真切片。规范沿用 [DESIGN.md](../../../DESIGN.md)，唯一需求来源是 [统一 spec](../../../specs/archive/pages-assistant-surfaces/spec.md)。生产接线与验收进度见规格第 8 节；本目录仍是独立模拟原型，不会连接真实 Home。
+这是参考原型，目标为可交互高保真切片。规范沿用 [DESIGN.md](../../../DESIGN.md)，唯一需求来源是 [统一 spec](../../../../specs/archive/pages-assistant-surfaces/spec.md)。生产接线与验收进度见规格第 8 节；本目录仍是独立模拟原型，不会连接真实 Home。
 
 在本工作树根目录运行：
 
@@ -39,4 +39,4 @@ python3 -m http.server 4349 --bind 127.0.0.1 --directory docs/design/pages-assis
 
 Pages 侧栏与助理主区高保真交互切片
 
-参考原型；生产实施见 [spec](../../../specs/archive/pages-assistant-surfaces/spec.md)
+参考原型；生产实施见 [spec](../../../../specs/archive/pages-assistant-surfaces/spec.md)

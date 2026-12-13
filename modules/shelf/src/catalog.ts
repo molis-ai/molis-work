@@ -27,7 +27,7 @@ export function saveCatalog(writer: PluginOwnerFilesWriter, catalog: CatalogFile
 }
 
 export function publicItem(item: StoredItem): ShelfItemRecord {
-  const { origin_realpath: _origin, copy_hash: _hash, ...visible } = item;
+  const { origin_realpath: _origin, copy_hash: _hash, retained_paths: _retained, ...visible } = item;
   return visible;
 }
 

@@ -12,7 +12,6 @@ import { readCurrent } from "./read.js";
 import { closeReport, showReport } from "./report.js";
 import { api, sessionPath, status } from "./request.js";
 import { errorMessage } from "../dom.js";
-import { DEFAULT_SESSION_TITLE } from "../../session-title.js";
 import type { ArtifactRow, SessionData, SessionRecord } from "./shapes.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
@@ -122,11 +121,11 @@ export async function openCodingItem(page: Page, itemId: string) {
  */
 async function untouched(page: Page): Promise<SessionRecord | null> {
   const { s } = page, { draft } = page.refs;
-  for (const session of s.state.sessions.filter(item => item.state === "idle" && item.title === DEFAULT_SESSION_TITLE && !item.goal_id)) {
+  for (const session of s.state.sessions.filter(item => item.state === "idle" && item.untitled && !item.goal_id)) {
     if (draft.local(session.session_id)) continue;
     try {
       const data = await api<SessionData>(page, sessionPath(session.session_id) + "?window=1");
-      if (!data.runs.length && !(String(data.draft || "")).trim() && !data.character && !(data.materials || []).length) return session;
+      if (data.session.untitled && !data.saved_history?.total && !data.runs.length && !(String(data.draft || "")).trim() && !data.character && !(data.materials || []).length) return session;
     } catch {
       // A session that cannot be read is not reused; the next one is looked at.
     }

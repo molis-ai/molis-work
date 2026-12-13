@@ -11,7 +11,6 @@ import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } 
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions } from "./search.js";
 import { lingguangErrors } from "./error.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const ids = { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: id } as const;
 const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
@@ -84,14 +83,14 @@ export const lingguangActions = {
 };
 /** The complete `lingguang.create` input for a fragment; pure. The same request id saves it once. */
 export function prepareLingguangFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
-  const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n\n");
+  const text = input.fragment.targets.map(target => target.text).join("\n").trim();
   if (!text) return [];
   // The whole first line is the title (decision 91); the page shortens it only in display.
   const title = text.split("\n")[0]!.trim();
   const from = input.fragment.object.title ? `\n\n出自：${input.fragment.object.title}` : "";
   const body = text + from;
   return [{ offer_id: "capture", title: "记下灵光", action: { capability_id: "lingguang.create" },
-    input: { title, body, request_id: cutHead(input.request_id, 160) }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
+    input: { title, body, request_id: input.request_id }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
 }
 
 export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = [...Object.values(lingguangActions), ...sparkPublication.actions];

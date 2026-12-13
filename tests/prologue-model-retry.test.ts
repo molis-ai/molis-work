@@ -25,7 +25,7 @@ test("a model call whose connection drops before any response is sent again, and
   const modelEndpoint = await loopbackModel(t, async () => {
     calls++;
     // The first try: the connection is reset before anything comes back.
-    if (calls === 1) throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }) });
+    if (calls === 1) return Response.error();
     return response("第二次就回来了。");
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });

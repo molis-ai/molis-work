@@ -201,6 +201,34 @@ const select = (root: string, base = "HEAD^1", summary = "") => {
   return { code: run.status, text: `${run.stdout}${run.stderr}`, outputs };
 };
 
+test("selection keeps the same affected files and sizes shards for actual browser and exclusive slots", () => {
+  const { root, put, commit } = scratch();
+  const files = Array.from({ length: 4 }, (_, index) => `tests/sizing-${index}.test.ts`);
+  const product = files.slice(0, 2);
+  put("package.json", JSON.stringify({ scripts: { "test:security": `node scripts/run-tests.mjs tests/security-invariants-*.test.ts ${files.join(" ")}` } }));
+  put("tests/ci-product-subset.txt", [...product, "tests/i18n.test.ts", ...["a", "b", "c"].map(name => `tests/smoke-${name}.e2e.test.ts`)].join("\n"));
+  put("tests/ci-shard-weights.json", JSON.stringify(Object.fromEntries(files.map(file => [file, 200]))));
+  put("tests/fixtures/launch.ts", `export const browser = "google${"-chrome"}";\n`);
+  commit("declare the same four security files and two product files for every selection");
+  for (const [browserCount, alone, securityShards, productShards] of [[0, false, 1, 1], [2, false, 2, 2], [4, false, 4, 2], [0, true, 1, 2]] as const) {
+    for (const [index, file] of files.entries()) {
+      const header = index < browserCount ? 'import "./fixtures/launch.js";' : alone ? "// @runs-alone: starts four workers" : "";
+      put(file, `${header}\nimport test from "node:test";\ntest("case ${browserCount} ${alone}", () => {});\n`);
+    }
+    commit(`${browserCount} browsers, exclusive=${alone}`);
+    const { code, outputs, text } = select(root);
+    assert.equal(code, 0, text);
+    assert.equal(outputs.security_mode, "some", text);
+    assert.deepEqual(outputs.security_files!.split(" "), files, text);
+    assert.equal(JSON.parse(outputs.security_shards!).length, securityShards, text);
+    assert.equal(outputs.product_mode, "some", text);
+    const matches = new RegExp(outputs.product_only!);
+    assert.deepEqual(files.filter(file => matches.test(file)), product, text);
+    assert.equal(JSON.parse(outputs.product_shards!).length, productShards, text);
+    assert.equal(outputs.macos_mode, undefined);
+  }
+});
+
 test("CIP-12 end to end: a single changed gate test reaches the runner as a JSON file list", () => {
   const { root, put, commit } = scratch();
   put("tests/ci-install.test.ts", 'import test from "node:test"; test("install", () => {});\n');

@@ -8,7 +8,7 @@ import { type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_P
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
-import { assertPagesBodySize, MAX_BODY_CHARS } from "./document.js";
+import { assertPagesBodySize } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
@@ -145,7 +145,7 @@ export const pagesActions = {
     createInput, object({ document: page, creation_token: creationToken }, ["document"]), write),
     { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } }),
   // Taking a document back requires the one-time creation_token returned by pages.create and removes the document only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "Undo a new document with the one-use creation_token from its creation. Delete it only if unchanged since creation. If edited or the token is invalid or spent, keep it and explain why.", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
+  discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "Undo a new document with the one-use creation_token from its creation. Delete it only if unchanged since creation and free of comments. If edited, commented on, or the token is invalid or spent, keep it and explain why.", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
   update: withAction(define<{ document: PagesRecord; change_id?: string | null }>()("update", "修改文档", "Edit the current document. Pages can convert markdown. Assistant and workflow edits can be undone with pages.revert. For body edits, pass the version read as read_version and list the attrs.id of edited or added top-level blocks in edited_blocks. With concurrent changes, keep one-sided edits and other writers' new blocks. On a conflicting edit keep your block, then the other version with attrs.copy_of identifying its original. Omitting edited_blocks treats all differences from the current document as your edits. Omitting read_version replaces the entire body without merging. The supplied title is used as written.", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
@@ -377,8 +377,6 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.generations, input => ports.read(store => store.generations(input))),
     bind(pagesActions.generation, (input) => ports.read(store => ({ record: store.generation(input.request_id) }))),
     bind(pagesActions.generate, (input, caller) => {
-      // The new document keeps every material whole under the model's text, so materials one document cannot hold are refused before the paid call.
-      if (input.inputs.reduce((sum, item) => sum + item.body.length, 0) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
       // A card can carry the original preset while the person supplies their own requirements.
       const { mode, ...draft } = input;
       const record: PagesGenerationRecord = { ...draft, ...(!draft.instructions && mode ? { mode } : {}), project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };

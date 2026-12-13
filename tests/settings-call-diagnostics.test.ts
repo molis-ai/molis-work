@@ -271,3 +271,12 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
     assert.deepEqual(idsOf(await read("/settings/diagnostics?call=e1000001")), [E1], "the earliest folded call remains findable");
   });
 });
+
+test("a complete call number shows every distinct step, including the earliest", { timeout: 60_000 }, async () => {
+  await withPages(async ({ read, record }) => {
+    for (let i = 0; i < 51; i++) record(A, "test.step." + i, "步骤 " + i, { ok: true });
+    const page = await read("/settings/diagnostics?call=" + A);
+    assert.deepEqual(idsOf(page), Array(51).fill(A));
+    assert.match(page, /步骤 0</u);
+  });
+});

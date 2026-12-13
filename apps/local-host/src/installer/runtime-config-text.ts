@@ -118,7 +118,7 @@ export function replaceTomlFamily(contents: string, familyName: string, replacem
 }
 
 type TopLevelJsonLocation =
-  | { readonly kind: "replace"; readonly start: number; readonly end: number }
+  | { readonly kind: "replace"; readonly start: number; readonly end: number; readonly keyStart: number; readonly previousComma: number }
   | {
     readonly kind: "insert";
     readonly openBrace: number;
@@ -177,6 +177,27 @@ function insertTopLevelJsonProperty(
   return `${original.slice(0, location.lastValueEnd)}${comma}${between} ${entry}${original.slice(location.closingBrace)}`;
 }
 
+/** Edit a single MCP registration. Siblings, including their comments, stay byte-for-byte as written. */
+export function editJsoncEntry(original: string | null, root: Record<string, unknown>, group: string, key: string, value?: unknown): string {
+  const at = original && findTopLevelJsonProperty(original, group, true);
+  if (!original || !at || at.kind !== "replace" || original[at.start] !== "{") {
+    return value === undefined ? original ?? "" : replaceTopLevelJsonProperty(original, root, group, { [key]: value });
+  }
+  const content = original.slice(at.start, at.end);
+  let edited: string;
+  if (value !== undefined) edited = replaceTopLevelJsonProperty(content, objectOrEmpty(root[group]), key, value);
+  else {
+    const item = findTopLevelJsonProperty(content, key, true);
+    if (item?.kind !== "replace") return original;
+    const next = skipTrivia(content, item.end, true);
+    const head = content.slice(0, item.keyStart), tail = content.slice(item.end);
+    if (content[next] === ",") edited = head + content.slice(item.end, next) + content.slice(next + 1);
+    else if (item.previousComma >= 0) edited = head.slice(0, item.previousComma) + head.slice(item.previousComma + 1) + tail;
+    else edited = head + tail;
+  }
+  return original.slice(0, at.start) + edited + original.slice(at.end);
+}
+
 function findTopLevelJsonProperty(
   contents: string,
   requestedKey: string,
@@ -188,12 +209,14 @@ function findTopLevelJsonProperty(
   index += 1;
   let lastValueEnd = -1;
   let hasTrailingComma = false;
+  let previousComma = -1;
   while (index < contents.length) {
     index = skipTrivia(contents, index, allowComments);
     if (contents[index] === "}") {
       return { kind: "insert", openBrace, closingBrace: index, lastValueEnd, hasTrailingComma };
     }
     if (contents[index] !== '"') return null;
+    const keyStart = index;
     const keyEnd = scanJsonString(contents, index);
     const key = JSON.parse(contents.slice(index, keyEnd)) as string;
     index = skipTrivia(contents, keyEnd, allowComments);
@@ -201,12 +224,13 @@ function findTopLevelJsonProperty(
     const valueStart = skipTrivia(contents, index + 1, allowComments);
     if (valueStart >= contents.length) return null;
     const valueEnd = scanJsonValue(contents, valueStart, allowComments);
-    if (key === requestedKey) return { kind: "replace", start: valueStart, end: valueEnd };
+    if (key === requestedKey) return { kind: "replace", start: valueStart, end: valueEnd, keyStart, previousComma };
     lastValueEnd = valueEnd;
     hasTrailingComma = false;
     index = skipTrivia(contents, valueEnd, allowComments);
     if (contents[index] === ",") {
       hasTrailingComma = true;
+      previousComma = index;
       index += 1;
       continue;
     }

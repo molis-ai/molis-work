@@ -34,7 +34,7 @@ const USE_WORD = {
 } as const;
 
 const agentToolsSettingsHref = () => {
-  const section = pluginSettingsNavItemsFrom(listWorkbenchUiContributions()).find(item => item.settings_runtimes);
+  const section = pluginSettingsNavItemsFrom(listWorkbenchUiContributions()).find(item => item.settings_mcp_connections);
   return section ? `/settings/${section.section_id}` : "/settings/runtimes";
 };
 

@@ -222,7 +222,7 @@
     "form.cap.questions-add.title": "質問を追加",
     "form.cap.questions-draft.description": "設定済みのテキストモデルが、必要に応じて確認を行い、最新のフォームに質問を追加します。生成中の編集は残ります。リクエストに失敗した場合は追加しません。形式が合わない返答でも、内容があれば編集可能なテキストの質問としてそのまま残します。",
     "form.cap.questions-draft.title": "AI で質問を作成",
-    "form.cap.results-csv.description": "すべての回答を質問ごとの列にまとめた CSV ファイル（送信日時と回答元付き）として書き出します。Excel や Numbers でそのまま開け、データは変更しません。",
+    "form.cap.results-csv.description": "送信日時と回答元を含むすべての回答を、Excel や Numbers で開ける CSV 形式で書き出します。データセット用には JSON 形式の表になります。回答自体は変わりません。",
     "form.cap.results-csv.title": "回答を CSV でエクスポート",
     "form.cap.results.description": "回答と送信時に保存された質問をページ単位で取得します。各ページに回答総数、最初のページには全回答に基づく質問別の集計も含まれます。page_size で件数を指定し、続きは next_cursor を cursor に渡して取得します。",
     "form.cap.results.title": "回答を読み取る",

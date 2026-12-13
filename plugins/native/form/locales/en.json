@@ -227,7 +227,7 @@
     "form.cap.questions-add.title": "Add question",
     "form.cap.questions-draft.description": "The configured text model drafts questions and asks for details if needed. New questions go into the latest form, even after edits. A failed request adds nothing. If a nonempty reply has the wrong format, you can edit it as one text question.",
     "form.cap.questions-draft.title": "Draft questions with AI",
-    "form.cap.results-csv.description": "Export all collected responses into a CSV spreadsheet with submission time and source, ready to open in Excel or Numbers. Read-only.",
+    "form.cap.results-csv.description": "Export all responses with submission time and source. The default is a CSV spreadsheet for Excel or Numbers. For a dataset, the export is a JSON table. Responses stay unchanged.",
     "form.cap.results-csv.title": "Export responses as CSV",
     "form.cap.results.description": "Read a page of responses with their recorded question snapshots. Each page includes the total response count. The first also includes per-question statistics across all responses. Set page_size to choose the page length and pass next_cursor as cursor to continue.",
     "form.cap.results.title": "Read responses",

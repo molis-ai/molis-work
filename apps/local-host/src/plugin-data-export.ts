@@ -8,7 +8,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { exportablePluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
-import { describeSqliteBaseline, openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { pluginSyncBusinessTables } from "./plugin-sync-database.js";
+import { openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { checkedOwnerFilesBase } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
@@ -33,15 +34,14 @@ function discoveredSections({ manifest }: PluginDeclaration) {
 }
 
 function allowedTables(declaration: PluginDatabaseDeclaration): string[] {
-  return Object.keys(describeSqliteBaseline(declaration).tables)
-    .filter(name => name !== "molis_storage_space" && !name.includes("replica_") && name !== "aggregate_editor_versions");
+  return [...pluginSyncBusinessTables(declaration).keys()];
 }
 
 function quoteIdent(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-type ReadableSqlite = { prepare(sql: string): { get(...params: readonly unknown[]): unknown; all(...params: readonly unknown[]): unknown[] } };
+type ReadableSqlite = { prepare(sql: string): { setReadBigInts(enabled: boolean): void; get(...params: readonly unknown[]): unknown; all(...params: readonly unknown[]): unknown[] } };
 type TableColumnInfo = { name: string; pk: number };
 
 function tableOrderClause(db: ReadableSqlite, table: string, cols: readonly TableColumnInfo[]): string {
@@ -81,9 +81,9 @@ function readTableItems(
     const orderClause = tableOrderClause(db, table, cols);
     const orderSql = orderClause ? ` ${orderClause}` : "";
     // Every row: an export holds the plugin's data whole, however much there is (decision 70).
-    const raw = (hasProjectCol
-      ? db.prepare(`SELECT * FROM ${quoteIdent(table)} WHERE project_id = ?${orderSql}`).all(projectId)
-      : db.prepare(`SELECT * FROM ${quoteIdent(table)}${orderSql}`).all()) as Record<string, unknown>[];
+    const statement = db.prepare(`SELECT * FROM ${quoteIdent(table)}${hasProjectCol ? " WHERE project_id = ?" : ""}${orderSql}`);
+    statement.setReadBigInts(true);
+    const raw = (hasProjectCol ? statement.all(projectId) : statement.all()) as Record<string, unknown>[];
     items.push({ table, rows: raw.map(row => normalizeRow(row)) });
   }
   return items;
@@ -92,7 +92,10 @@ function readTableItems(
 function normalizeRow(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
-    out[key] = value instanceof Uint8Array ? Buffer.from(value).toString("base64") : typeof value === "bigint" ? Number(value) : value;
+    // SQLite scalar values never contain objects. Tag binary data and large integers to keep them distinct from text.
+    if (value instanceof Uint8Array) out[key] = { base64: Buffer.from(value).toString("base64") };
+    else if (typeof value === "bigint") out[key] = Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
+    else out[key] = value;
   }
   return out;
 }

@@ -50,7 +50,7 @@ export interface RoleMaterial {
   effective: "default" | "user";
   user_revision: number | null;
   body: string;
-  /** Which prompt text this is, for the record once it is handed over. */
+  /** The selected edition, to attribute only when its body is actually dispatched. */
   use: PromptUse;
 }
 
@@ -177,15 +177,11 @@ export class AgentDefinitions {
     const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
     if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
-    const { body, use } = edition === "package" ? { body: prompt.body, use: this.prompts.inForce(pluginId, prompt.prompt_id, prompt).use }
-      : this.prompts.inForce(pluginId, prompt.prompt_id, prompt);
-    const user_revision = edition === "package" ? null : use.user_revision;
+    const current = this.prompts.inForce(pluginId, prompt.prompt_id, prompt);
+    const { body, use } = edition === "package"
+      ? { body: prompt.body, use: { ...current.use, user_revision: null } } : current;
+    const { user_revision } = use;
     return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, effective: user_revision === null ? "default" : "user", user_revision, body, use };
-  }
-
-  /** Called only after an accepted handoff, as a use of the role's own prompt; a later withdrawal does not erase the accepted historical fact. */
-  recordRoleUse(material: RoleMaterial, caller: string): void {
-    this.prompts.recordUse(material.use, caller);
   }
 
   roles(): AgentRoleView[] {

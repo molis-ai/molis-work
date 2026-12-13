@@ -1,9 +1,17 @@
 import unittest
 
-from topics import stage_topics
+from topics import stage_topics, workstream
+from collections import Counter
 
 
 class ReadingGroups(unittest.TestCase):
+    def test_partition_series_uses_the_batch_identity_not_the_title(self):
+        votes = Counter(core=3)
+        for key in ('106', '107', '108', '109', '110', '111'):
+            for title in ('统一工作分区：分区根', '分区根（统一工作分区）'):
+                self.assertEqual(workstream(dict(id=key, title=title), votes), 'partition')
+        self.assertEqual(workstream(dict(id='201', title='统一工作分区：另一项'), votes), 'core')
+
     def test_new_batches_remain_visible_with_partial_or_multitrack_assignments(self):
         def batch(key, tracks):
             return dict(id=key, stage='2', title='新增批次', items=[dict(mainTracks=t) for t in tracks])

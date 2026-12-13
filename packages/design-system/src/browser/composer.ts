@@ -84,7 +84,7 @@ function mount(root: HTMLElement, options: ComposerOptions): ComposerHandle {
     refresh(what) { if (what === "lines") return c.paint(); const typing = Boolean(c.typed && c.open); c.paint(true); if (typing && c.typed) menus.openAdd(false); },
     focus() { c.field.focus(); },
     insert(text) {
-      c.field.setRangeText(text, c.field.selectionStart, c.field.selectionEnd, "end"); window.molisFit?.(c.field); drafts.save(); c.paint();
+      c.field.setRangeText(text, c.field.selectionStart, c.field.selectionEnd, "end"); c.field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     },
     attach(given, replacing = []) {
       const same = (file: File) => replacing.some((one) => one === file || (one.name === file.name && one.size === file.size && one.type === file.type && one.lastModified === file.lastModified));
@@ -191,7 +191,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     else if ((data === "@" || data === "＠") && /(^|\s)[@＠]$/u.test(before) && (options.mentions || c.offersSources)) menus.mention(before.length - 1);
     else if (c.mention) menus.mention();
     // The words after a `/` that opened the menu narrow its commands, until the line is left or the menu closed.
-    else if (c.typed && c.open && /^[/、][^\n]{0,80}$/u.test(before)) { c.typed = before; menus.narrow(); }
+    else if (c.typed && c.open && /^[/、][^\n]*$/u.test(before)) { c.typed = before; menus.narrow(); }
     else if (c.typed) { c.close(); c.typed = ""; }
     c.paint();
   }, { signal });

@@ -56,7 +56,7 @@ export const riskActions = {
     "local_write", updateInput, changed, { result: "record" }),
   // C-08: a close can permanently delete the Schedule task and its conversation.
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", "改风险状态",
-    "Set status to open, mitigating, accepted or closed with an optional note. On transition to closed, try to permanently delete scheduled reviews and their conversations under the caller's permissions. Report review_left if present. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can remain even without review_left.",
+    "Set status to open, mitigating, accepted or closed with an optional note. Setting closed, even again, attempts to permanently delete scheduled reviews and their conversations under the caller's permissions. Report review_left if present. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can remain even without review_left.",
     "destructive", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("links.add", "给风险关联内容",
@@ -109,10 +109,9 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write(caller, (store, tx) => ({
       risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
     bindActionHandler(riskActions.setStatus, async ({ risk_id, status: next, note }, caller) => {
-      const before = read(store => store.get(risk_id)).status;
       const risk = await write(caller, (store, tx) => store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()));
       // The close commits first. Schedule access and deletion are separate checks under the same caller.
-      const left = risk.status === "closed" && before !== "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
+      const left = risk.status === "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
       return { risk, ...(left ? { review_left: left } : {}) };
     }),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {

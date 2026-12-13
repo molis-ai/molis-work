@@ -65,6 +65,7 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
 
   let items: readonly WorkItemSummary[] = [];
   let sources: readonly MainlineSourceView[] = [];
+  let lineRoute = host.route("/api/attention");
   let lineEvents: readonly WorkLineEvent[] = [];
   let currentItemId: string | null = null;
   let renamingFor: string | null = null;
@@ -269,6 +270,7 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
       }
       const evBtn = target.closest<HTMLElement>("[data-item-page-event]");
       if (evBtn?.dataset.itemPageEvent) {
+        if (evBtn.closest<HTMLElement>("[data-work-item-page]")?.dataset.workItemPage !== currentItemId || lineRoute !== host.route("/api/attention")) return;
         const ev = lineEvents.find((one) => one.id === evBtn.dataset.itemPageEvent);
         if (ev?.open) {
           if (ev.open.kind === "surface" || !ev.open.id) host.openSurface(ev.open.surface);
@@ -316,14 +318,19 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
     items = detail.items;
     sources = detail.sources;
+    const route = host.route("/api/attention");
+    if (detail.item_id !== currentItemId || route !== lineRoute) lineEvents = [];
+    lineRoute = route;
     currentItemId = detail.item_id;
     repaintAll();
   });
 
   document.addEventListener("molis-work:attention", (event) => {
-    const line = (event as CustomEvent<{ line?: WorkLineReadResult | null }>).detail?.line;
-    if (!line) return;
-    lineEvents = line.events;
+    const detail = (event as CustomEvent<{ line?: WorkLineReadResult | null; lineRoute?: string; lineItem?: string | null }>).detail;
+    if (!detail || detail.lineRoute !== host.route("/api/attention")) return;
+    if (detail.lineItem && detail.lineItem !== currentItemId) return;
+    lineRoute = detail.lineRoute;
+    lineEvents = detail.lineItem === currentItemId ? detail.line?.events ?? [] : [];
     repaintAll();
   });
 

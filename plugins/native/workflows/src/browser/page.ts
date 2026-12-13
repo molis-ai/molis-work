@@ -37,6 +37,7 @@ export interface WorkflowsPage {
   saveId: ReturnType<typeof setTimeout> | undefined;
   /** Where the open popover hangs; null while it is closed. */
   popAt: (() => Element | null) | null;
+  dialogId: number;
   submitForm: (() => Promise<void>) | null;
   lastRun: { id: string | null; steps: string[] | null; links: string[] | null };
   started: boolean;
@@ -66,7 +67,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
       workflow: null, instances: [], runsCursor: null, runsTotal: 0, instance: null, instanceWorkflowTitle: "", step: 0, handoff: null, busy: null, openLink: null, openGap: null, returnTo: null,
     },
     edits: new Map(), pendingEdits: new Map(), undos: [],
-    toastId: undefined, toastAct: null, navId: 0, focusNext: null, queue: Promise.resolve(), saveId: undefined, popAt: null, submitForm: null,
+    toastId: undefined, toastAct: null, navId: 0, focusNext: null, queue: Promise.resolve(), saveId: undefined, popAt: null, dialogId: 0, submitForm: null,
     lastRun: { id: null, steps: null, links: null }, started: false, listReady: null, pickedItem: undefined, pickedQuiet: false,
     dragging: null, dropGap: null, dragFrom: null, refreshWant: null,
   };

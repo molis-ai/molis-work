@@ -106,7 +106,7 @@ const fromRequest = (request: PluginRouteRequest, keys: readonly string[] = []):
     return [[key, NUMERIC_QUERY_KEYS.has(key) && raw !== "" ? Number(raw) : raw]];
   })) });
 
-const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, delegated: { type: "boolean" }, state: { type: "string" }, archived: { type: "boolean" },
+const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, untitled: { type: "boolean" }, delegated: { type: "boolean" }, state: { type: "string" }, archived: { type: "boolean" },
   goal_id: { type: ["string", "null"] }, runtime_id: id, runtime_session_id: { type: ["string", "null"] }, created_at: { type: "string" }, updated_at: { type: "string" },
   execution_state: { enum: ["active", "archived", null] } });
 const listSessions = define<unknown>()("sessions.list", "浏览编码会话", "Browse active or archived coding sessions page by page without reading run content.",

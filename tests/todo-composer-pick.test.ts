@@ -24,7 +24,7 @@ test("UIV-13 K5: ＋ offers only todos still to do, by title in any case, the on
   const found = todoPicks(items, { query: "  REVIEW ", limit: 10 }).items;
   assert.deepEqual(found.map(one => one.ref.subject.id), ["sooner", "soon", "later"], "finished, cancelled and archived ones are not offered; due first");
   assert.deepEqual(found[1], {
-    ref: { subject: { kind: found[1]!.ref.subject.kind, id: "soon" }, pin: { mode: "current", read_revision: "4" } },
+    ref: { subject: { kind: "todo_item", id: "soon" }, pin: { mode: "current", read_revision: "4" } },
     title: "review budget", hint: "2026-11-12 09:30",
   });
   assert.equal("hint" in found[2]!, false, "no due date, no hint");

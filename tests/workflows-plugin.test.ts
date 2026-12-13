@@ -18,7 +18,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -51,7 +51,12 @@ test("链的编辑：加站、拿掉、调顺序时，每段衔接跟着它连�
   assert.deepEqual(plugins(moved), ["feed", "inbox", "pages", "lingguang"]);
   assert.equal(moved.links.length, 3);
   assert.equal(moveStation(chain, 1, 1), chain);
-  assert.throws(() => parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }), /最多 12 站/);
+  assert.equal(parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }).stations.length, 13);
+  const mapping = Object.fromEntries(Array.from({ length: 41 }, (_, i) => ["input_" + i, { value: "value_" + i }]));
+  const action = { ref: { provider_id: "test-provider", capability_id: "example.save" }, mapping };
+  const saved = parseChain({ stations: [{ plugin: "feed" }, { plugin: "action", action }] }).stations[1]!.action!;
+  assert.deepEqual({ ...saved.mapping }, mapping);
+  assert.throws(() => parseChain({ stations: [{ plugin: "action", action: { ...action, mapping: { ...mapping, last: { from: "unknown" } } } }] }), { code: "workflows.invalid" });
   assert.throws(() => parseChain({ stations: [{ plugin: "../feed" }] }), /站点插件无效/);
   assert.deepEqual(kinds(parseChain({ stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [{ kind: "bogus" }] })), ["manual"]);
 });
@@ -274,12 +279,29 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     assert.match(String(blocked.body.error), /这一段还没接上：还没写交接规则/);
 
     // Configuring the link lets the waiting run go on; handoffs it already crossed keep their record.
-    const saved = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.workflow as { stations: unknown[]; links: WorkflowLink[] };
-    const updated = await call("POST", `/workflows/${workflow.workflow_id}`, {
+    const path = `/workflows/${workflow.workflow_id}`;
+    const save = async (patch: Record<string, unknown>) => {
+      const response = await call("POST", path, patch);
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body as { workflow: Workflow; previous?: Workflow };
+    };
+    const saved = (await call("GET", path)).body.workflow as Workflow;
+    const updated = await save({
       chain: { stations: saved.stations, links: [fn("{body}"), saved.links[1], fn("{body}", "{title} · 灵光")] },
     });
-    assert.equal(updated.status, 200);
-    assert.equal((await call("POST", `/workflows/${workflow.workflow_id}`, { title: "saved again" })).status, 200, "the last save stands (D6)");
+    assert.equal(updated.previous, undefined);
+    const again = await save({ title: "saved again" });
+    assert.equal(again.workflow.title, "saved again", "the last save stands (D6)");
+    assert.equal(again.previous, undefined, "a save without a baseline needs no undo receipt");
+    const merged = await save({ revision: saved.revision, title: "Concurrent" });
+    assert.deepEqual(merged.workflow.links, updated.workflow.links);
+    const conflict = await save({ revision: saved.revision, title: "Later" });
+    assert.ok(conflict.previous);
+    assert.deepEqual([conflict.previous.title, conflict.workflow.title], ["Concurrent", "Later"]);
+    const restored = await save({ revision: conflict.workflow.revision, title: conflict.previous.title });
+    assert.equal(restored.workflow.title, "Concurrent");
+    assert.equal(restored.previous, undefined, "a current revision does not trigger another undo");
+    assert.equal(((await call("GET", path)).body.workflow as Workflow).title, "Concurrent");
     const done = (await continueFrom(afterAi, {})).body.instance as WorkflowInstance;
     assert.equal(done.status, "done");
     assert.equal(done.chain.links[0]!.kind, "manual", "a crossed handoff is history");
@@ -323,6 +345,9 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
 
     const stopped = (await call("POST", `/workflows/instances/${second.instance_id}/stop`)).body.instance as WorkflowInstance;
     assert.equal(stopped.status, "stopped");
+    const stations = Array.from({ length: 13 }, (_, index) => ({ plugin: index === 0 ? "feed" : "pages" }));
+    await save({ chain: { stations } });
+    assert.deepEqual(plugins((await call("GET", path)).body.workflow as Workflow), stations.map(station => station.plugin));
     assert.equal((await call("POST", `/workflows/${workflow.workflow_id}/delete`)).status, 200);
     assert.deepEqual((await call("GET", "/workflows")).body.items, []);
     assert.equal((await call("GET", `/workflows/instances/${first.instance_id}`)).body.workflow_title, "已删除的流程");

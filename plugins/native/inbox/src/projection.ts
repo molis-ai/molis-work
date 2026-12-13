@@ -8,8 +8,8 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
-export const inboxOrigin = (entry: Pick<AttentionEntryRecord, "subject_type" | "subject_id">): ActionSubject => ({
-  kind: entry.subject_type === "goal_decision" ? "goal" : entry.subject_type === "source_fault" ? "source" : entry.subject_type, id: entry.subject_id,
+export const inboxOrigin = (entry: Pick<AttentionEntryRecord, "subject_type" | "subject_id"> & { object_kind?: string }): ActionSubject => ({
+  kind: entry.object_kind ?? (entry.subject_type === "goal_decision" ? "goal" : entry.subject_type === "source_fault" ? "source" : entry.subject_type), id: entry.subject_id,
 });
 
 export type InboxUiFilter = "active" | "history";
@@ -17,6 +17,7 @@ export type InboxUiFilter = "active" | "history";
 export type InboxOpenTarget =
   | { readonly kind: "feed"; readonly item_id: string }
   | { readonly kind: "source"; readonly source_id: string }
+  | { readonly kind: "original"; readonly surface: string; readonly id: string }
   | { readonly kind: "goal"; readonly href: string };
 
 export interface InboxSubjectRef {
@@ -35,6 +36,7 @@ export interface InboxUiEntry {
   readonly entry_key: string;
   readonly entry_id: string;
   readonly revision: number;
+  readonly object_kind?: string;
   readonly subject_type: AttentionSubjectType;
   readonly subject_id: string;
   readonly reason: AttentionReason;
@@ -118,6 +120,7 @@ export function buildInboxUiEntries(
         entry_key: attentionEntryKey(entry),
         entry_id: entry.entry_id,
         revision: entry.revision,
+        object_kind: inboxOrigin(entry).kind,
         subject_type: entry.subject_type,
         subject_id: entry.subject_id,
         reason: entry.reason,

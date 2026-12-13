@@ -297,6 +297,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     assert.ok(!drafts[1]!.material.includes("另一个仓库") && !drafts[1]!.material.includes("f-r1.ts"));
     assert.equal(hostReply?.json_invalid, true);
     assert.equal(again.body.message, modelText);
+    assert.equal(again.body.json_invalid, true);
     assert.equal(again.body.truncated, false);
     modelText = JSON.stringify({ title: "草稿", bullets: "要点" });
     const sibling = inDirectory(1, "独立工作树的修改", root);
@@ -311,8 +312,8 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     earlier[1] = inDirectory(2, "详细说明".repeat(14_525), root);
     const large = await commitDraft();
     assert.equal(large.body.message, "只有标题");
-    assert.ok(!drafts.at(-1)!.material.includes("f-r1.ts"));
-    assert.deepEqual(large.body.rounds, [2], "report only the rounds that reached the model");
+    assert.ok(drafts.at(-1)!.material.includes("f-r1.ts"));
+    assert.deepEqual(large.body.rounds, [1, 2], "report only the rounds that reached the model");
     earlier[1] = original;
     modelText = "接着上次的归档工作。";
     const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled");

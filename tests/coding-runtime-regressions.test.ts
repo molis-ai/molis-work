@@ -146,7 +146,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
   fixture.answerModel(planningResponse({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: [] }));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
-  body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
+  body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id }));
   const confirmed = body<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());

@@ -93,12 +93,9 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
   return [
     bindActionHandler(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
     bindActionHandler(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
-    bindActionHandler(functionAuthoringActions.create, async ({ definition, samples, ...fresh }, caller) => {
-      if (definition === undefined) {
-        if (samples !== undefined) throw functionsErrors.invalid("samples 只随 definition 一起带");
-        return ports.read(service => ({ function: service.create(fresh) }));
-      }
-      if (Object.keys(fresh).length) throw functionsErrors.invalid("带 definition 时，名称、key 和类型都写在 definition 里");
+    bindActionHandler(functionAuthoringActions.create, async (input, caller) => {
+      if (!("definition" in input)) return ports.read(service => ({ function: service.create(input) }));
+      const { definition, samples } = input;
       const next = ports.read(service => service.planCreateFrom({ definition, samples }));
       const checked = await ports.checkSave?.(null, next, caller);
       await caller.beforeEffect();

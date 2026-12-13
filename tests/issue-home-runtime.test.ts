@@ -146,7 +146,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     // W1-b: a submitter or entry in the input is dropped; both come from the call, so the issue is the caller's own manual one.
     const named = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, { ...input, submitter_id: "forged", entered_via: "mcp" } as never) as Issue;
     assert.deepEqual([named.submitter_id, named.entered_via], [saved.submitter_id, saved.entered_via]);
-    await host.actionClient(a.reference).invoke(user("a"), issuesActions.delete, { id: named.id, expected_version: named.version });
+    await host.actionClient(a.reference).invoke(user("a"), issuesActions.delete, { id: named.id });
     await assert.rejects(host.actionClient(a.reference).invoke({ ...user("a"), permissions: [] }, issuesActions.create, input), { code: "actions.forbidden" });
     await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     assert.deepEqual(await host.actionClient(a.reference).invoke(user("a"), issuesActions.read, { id: saved.id }), saved);
@@ -245,12 +245,12 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   assert.deepEqual(created, mcpIssue); assert.deepEqual(mcpIssue.images,[image]);
   assert.equal("creation_token" in mcpIssue, false, "issues.read never discloses creation_token");
   assert.equal(mcpIssue.submitter_id, LOCAL_PERSON_ACTOR_ID); assert.equal(mcpIssue.entered_via, "mcp"); assert.equal(mcpIssue.context.page, null);
-  await mcp.invoke(caller, issuesActions.update, { id: saved.id, expected_version: 1, title: "MCP 修改" });
+  await mcp.invoke(caller, issuesActions.update, { id: saved.id, title: "MCP 修改" });
   const after = await (await request(`${base}/read?id=${saved.id}`)).json() as Issue;
   assert.equal(after.title, "MCP 修改"); assert.deepEqual(after.images,[image]);
-  assert.equal((await request(`${base}/update`, { id: saved.id, expected_version: 1, title: "过期页面" })).status, 200);
+  assert.equal((await request(`${base}/update`, { id: saved.id, title: "过期页面" })).status, 200);
   assert.equal(((await (await request(`${base}/read?id=${saved.id}`)).json()) as Issue).title, "过期页面");
-  await mcp.invoke(caller, issuesActions.delete, { id: mcpIssue.id, expected_version: 1 });
+  await mcp.invoke(caller, issuesActions.delete, { id: mcpIssue.id });
   await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id }]);
   await assert.rejects(mcp.invoke(caller, issuesActions.create, input), { code: "mcp.action_revoked" });
   const remaining = await request(`${base}/list`);

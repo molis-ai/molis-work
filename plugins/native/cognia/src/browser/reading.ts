@@ -62,7 +62,6 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   page.fixedRevision = revision;
   const material = data.material;
   page.cur = material;
-  page.etag = data.etag;
   publishContext(page);
   const directory = q(page, "[data-cognia=directory]");
   if (page.root.dataset.expanded !== "true") {

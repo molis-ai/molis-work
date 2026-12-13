@@ -34,6 +34,6 @@ Issue records only problems the person raises. They own the original wording. Yo
 ### Reading, editing and deleting
 
 - Use `issues.list` and `issues.read` to look up reports. The list has only `image_count`; images are in the detail.
-- Edit or delete only when expressly requested. Read the record first with `issues.read`, then pass its `version` as `expected_version` to `issues.update` or `issues.delete`. Omit unchanged fields. Omitted `images` keeps them; an empty list removes them all.
+- Edit or delete only when expressly requested. Read the record first with `issues.read` to be sure it is the right one, then call `issues.update` or `issues.delete`. Omit unchanged fields. Omitted `images` keeps them; an empty list removes them all.
 - Do not retry automatically after a conflict, refusal, cancellation or unknown outcome. Read back and verify first, then report what happened.
 - All entrances and projects share the person's Issue records. They are not a team pool.

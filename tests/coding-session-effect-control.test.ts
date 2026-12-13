@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDatabase, PluginHostServices, PluginPrivateStorage, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_DATABASE, CodingSessionStore, createCodingPlugin, type CodingBeforeEffect } from "@molis-ai/molis-work-plugin-coding";
+import { pageText } from "./fixtures/page-text.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
@@ -83,7 +84,9 @@ test("W5-01-CODING-16 a write that touches several rows is one transaction, and 
     await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", { from: "按首句命名", to: "不该出现" }), { code: "actions.forbidden" });
     assert.equal(database.committed(), refused, "the body ran for a refused call");
     // Failed inside the body: rolled back, the earlier plan is untouched.
-    await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), /计划已被另一页面修改/);
+    await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), {
+      code: "coding.plan_conflict", message: pageText("zh", "coding")("coding.server.plan-changed-view"),
+    });
     assert.equal(sessions.plan(P, "s1")?.content.title, "计划");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").updated_at], ["按首句命名", AT]);
   } finally { database.close(); }
@@ -117,6 +120,7 @@ const privateStorage = (): PluginPrivateStorage => {
 
 /** A Coding route over a fresh in-memory library whose every write first runs `onWrite`: the moment between a handler having prepared a write and its commit. */
 function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
+  installHostUiText();
   const database = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const hooks = { onWrite: () => {} };
   const watched: PluginDatabase = { ...database, transaction: (beforeEffect, write) => { hooks.onWrite(); return database.transaction(beforeEffect, write); } };

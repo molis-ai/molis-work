@@ -47,8 +47,11 @@ async function commitImport(page: CogniaPage): Promise<void> {
   const receipt = result.receipt;
   page.receipt = receipt;
   page.flow = "receipt";
-  const counts = [[STATUS_KEY.new, receipt.added], [STATUS_KEY.update, receipt.updated], [STATUS_KEY.unchanged, receipt.unchanged], [STATUS_KEY.kept, receipt.kept], [STATUS_KEY.skipped, receipt.skipped]] as const;
-  page.content.innerHTML = `<p class="cognia-receipt">${tx(page, "cognia.import.done")}<br>${counts.map(([key, count]) => `${tx(page, key)} ${count}`).join(" · ")}</p>${entryTable(page, receipt.entries)}`;
+  const counts = [
+    [tx(page, STATUS_KEY.new), receipt.added], [tx(page, STATUS_KEY.update), receipt.updated],
+    [tx(page, STATUS_KEY.unchanged), receipt.unchanged], [tx(page, STATUS_KEY.kept), receipt.kept], [tx(page, STATUS_KEY.skipped), receipt.skipped],
+  ] as const;
+  page.content.innerHTML = `<p class="cognia-receipt">${tx(page, "cognia.import.done")}<br>${counts.map(([label, count]) => `${label} ${count}`).join(" · ")}</p>${entryTable(page, receipt.entries)}`;
   page.submit.textContent = uiText.text("cognia.import.open");
   setStep(page, "cognia.import.step-result");
   await load(page).catch((error: unknown) => fail(page, uiText.text("cognia.import.refresh-failed") + " " + messageOf(error)));

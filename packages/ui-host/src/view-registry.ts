@@ -25,6 +25,7 @@ export interface UiPlacedView {
   icon_svg_data_uri?: string;
   accepts_objects: boolean;
   context_binding?: "focused-object";
+  keys?: string;
   order: number;
   /** The rail group a navigator or island view is listed in; null is 更多. */
   group: UiViewGroup | null;
@@ -97,6 +98,7 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           icon,
           ...(iconSvgDataUri ? { icon_svg_data_uri: iconSvgDataUri } : {}),
           accepts_objects: view.accepts_objects === true,
+          ...(view.slot === "side" && view.keys ? { keys: view.keys } : {}),
           ...(view.context_binding ? { context_binding: view.context_binding } : {}),
           order: view.order ?? 100,
           group: view.group ?? null,
@@ -106,16 +108,13 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
         });
       }
     }
-    // Views of one `order`: one plugin's keep their view ids' order (copies of one plugin keep the order they came in); different plugins'
-    // are told apart by what they declare, the view's title, then the plugin's name and the view's id. A plugin's identity is a UUID,
-    // which says nothing a person reads, so it only settles two plugins alike in every one of those.
+    // Compare the same keys for every pair. Mixing per-plugin and cross-plugin orders creates cycles.
     this.#views = views.sort((left, right) =>
       left.order - right.order
-      || (left.plugin_id === right.plugin_id ? compareCodeUnits(left.view_id, right.view_id)
-        : compareCodeUnits(left.title, right.title)
-          || compareCodeUnits(left.plugin_title, right.plugin_title)
-          || compareCodeUnits(left.view_id, right.view_id)
-          || compareCodeUnits(left.plugin_id, right.plugin_id)));
+      || compareCodeUnits(left.title, right.title)
+      || compareCodeUnits(left.plugin_title, right.plugin_title)
+      || compareCodeUnits(left.view_id, right.view_id)
+      || compareCodeUnits(left.plugin_id, right.plugin_id));
   }
 
   /** Views for one region, already in the order the shell should render them. */

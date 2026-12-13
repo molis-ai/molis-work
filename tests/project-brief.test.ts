@@ -185,3 +185,16 @@ test("the loading and error sheets keep the name and the project they stand for"
   assert.match(failed, /项目简介暂时读不到/);
   assert.match(failed, /项目一/);
 }));
+
+test("The arrival brief keeps the recorded progress with its own open item", () => {
+  const progress = [goal("new", "open", 1), goal("focused", "open", 9), goal("closed", "completed", 6)];
+  const detail = "只有当前目标的说明";
+  const selected = composeProjectBrief(input({ progress, current_id: "focused", current_detail: detail }));
+  assert.equal(selected.progress?.current?.item_id, "focused");
+  assert.equal(selected.current_detail, detail);
+  for (const current_id of ["closed", "missing"]) {
+    const fallback = composeProjectBrief(input({ progress, current_id, current_detail: detail }));
+    assert.equal(fallback.progress?.current?.item_id, "new");
+    assert.equal(fallback.current_detail, null);
+  }
+});

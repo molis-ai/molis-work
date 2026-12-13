@@ -404,7 +404,7 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                 }
             }
         }
-        if !skipping_prior && output.visited % PROGRESS_STRIDE == 0 {
+        if !skipping_prior && output.visited.is_multiple_of(PROGRESS_STRIDE) {
             (output.on_progress)(output.visited, output.files.len(), output.bytes, &path);
         }
     }

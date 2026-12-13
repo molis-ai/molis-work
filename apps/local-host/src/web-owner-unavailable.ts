@@ -6,7 +6,11 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WebRequestContext } from "./web-route-table.js";
 import { htmlLang, readText } from "./web-locale.js";
-import { sendLocalWebJson } from "./web-http.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { currentCallId } from "@molis-ai/molis-work-kernel";
+import { hostLog } from "./host-log.js";
+import { pageActionErrorResponse } from "./ui-error-words.js";
+import { isTopLevelNavigation, sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -34,6 +38,19 @@ function partTitle(owner: UnavailableOwner, project: { display_name: string } | 
 /** The card for a store an open refused, when it is one of this Home's; otherwise nothing, and the caller lets the error go on as it is. */
 export function ownerUnavailableCard(owner: UnavailableOwner, project: { display_name: string } | null, reloadHref: string): OwnerUnavailableCard {
   return { title: partTitle(owner, project), reason: owner.reason, diagnostic_id: owner.diagnostic_id, reload_href: reloadHref };
+}
+
+/** A thrown page read still gets its diagnostic number. Leave unexpected failures and the navigation-only
+ * service-unavailable document to the server's normal error handler. */
+export function sendPageReadError(request: IncomingMessage, response: ServerResponse, error: unknown): true {
+  if (!(error instanceof ActionError) || response.headersSent) throw error;
+  // The outer withOwnerUnavailablePage owns store recovery documents and unavailable read responses.
+  if (isHomePluginStoreRefusal(error) || storeRefusal(error)) throw error;
+  const { status, body } = pageActionErrorResponse(error);
+  if (status === 503 && isTopLevelNavigation(request)) throw error;
+  hostLog.error("web", "request_failed", error);
+  writeLocalJson(response, status, { ...body, diagnostic_id: currentCallId() });
+  return true;
 }
 
 /**

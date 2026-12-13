@@ -54,12 +54,12 @@ function dialogCommand(prompt = PROMPT): { command: string; args: string[] } | n
   return null;
 }
 
-/** The last non-empty line, without a trailing separator, when it is absolute. */
+/** osascript and zenity emit one terminated path. On Unix, embedded line breaks, spaces and backslashes are filename bytes. */
 function cleanPickedPath(raw: string): string | null {
-  const line = raw.split(/\r?\n/).map((item) => item.trim()).filter(Boolean).at(-1) ?? "";
-  if (!line || line.includes("\0")) return null;
-  const value = line.length > 1 && !/^[A-Za-z]:\\$/.test(line) ? line.replace(/[/\\]+$/, "") : line;
-  return path.isAbsolute(value) ? value : null;
+  const line = process.platform === "win32" ? raw.replace(/\r?\n$/u, "") : raw.replace(/\n$/u, "");
+  if (!line || line.includes("\0") || !path.isAbsolute(line)) return null;
+  const root = path.parse(line).root;
+  return root + line.slice(root.length).replace(process.platform === "win32" ? /[\\/]+$/u : /\/+$/u, "");
 }
 
 function text(value: unknown): string {

@@ -36,8 +36,8 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
   assert.match(material, /#### legacy\.cfg \(deleted, \+0 −1\)\n- old/);
   assert.doesNotMatch(material, /rejected\.ts/, "a write that never landed is not described as a change");
   const { material: long } = commitDraftMaterial({ rounds: Array.from({ length: 20 }, (_, index) => index + 1).map(number => ({ number, run: run("第 " + number + " 轮的要求", "x"), change: change("f" + number + ".ts", null, "y\n".repeat(20_000)) })) });
-  assert.ok(long.length <= 58_100);
-  assert.doesNotMatch(long, /### Round 1\n/, "the oldest round goes first"); assert.match(long, /### Round 20/);
+  assert.ok(long.includes("+ y\n".repeat(15_000)));
+  assert.match(long, /### Round 1\n/, "the oldest applied round is still in the material"); assert.match(long, /### Round 20/);
 });
 
 test("packed SDK: short drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {

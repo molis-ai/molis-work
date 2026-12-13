@@ -3,7 +3,6 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codingCreateSessionAction } from "./route-actions.js";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionStore } from "./store.js";
 
@@ -45,7 +44,7 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
       return { items: input.subjects.filter(subject => subject.kind === "coding_session").map((subject): PresentationValueItem => {
         try {
           const session = sessions.get(projectId, subject.id);
-          const named = session.title === DEFAULT_SESSION_TITLE ? tryUiText("coding.session.new-title") ?? session.title : session.title;
+          const named = session.untitled ? tryUiText("coding.session.new-title") ?? session.title : session.title;
           const title = session.delegated ? tryUiText("coding.session.delegated-title", { title: named }) ?? named : named;
           if (!session.archived) return { subject, revision: session.updated_at, state: "ok",
             values: { title, status: session.state, updated_at: session.updated_at, created_at: session.created_at } };

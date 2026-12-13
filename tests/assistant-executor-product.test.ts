@@ -1,11 +1,15 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { assistantServiceFor, ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import type { AssistantExecutorOffer, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { roundPointers } from "./fixtures/round-parts.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-3), on a real Home: the Assistant finds Coding as an executor by the work-executor
 // protocol Coding publishes (C8-2), offers it with the ways its own `state` gives, and carries a work in a Coding session that
@@ -97,4 +101,114 @@ test("a due request keeps its scheduled source on handover to a plugin executor"
   const other = f.requests.find(item => JSON.stringify(item.messages).includes("PERSON_ORDINARY_374"));
   assert.ok(other && !JSON.stringify(other.system).includes(rule.body));
   assert.equal(count(), 1);
+});
+
+const provider = builtinPluginUuid("todo");
+const organizer = `${provider}/todo-organizer`;
+const editorial = allowedEditor("role-author");
+const selectedRole = () => [{ material_id: randomUUID(), kind: "method", title: "整理",
+  method: { kind: "role", plugin_id: provider, role_id: "organizer" }, explicit: true }];
+
+for (const executor of ["assistant", "plugin"] as const) {
+  test(`A role added to a running ${executor} belongs to the request that applies the supplement, never to a withdrawn one`, { timeout: 90_000 }, async t => {
+    const gate = Promise.withResolvers<void>();
+    const f = await codingProductHost(t, async (_, count) => {
+      if (count === 1) await gate.promise;
+      return cogniaModelResponse("Done.");
+    }, { plugins: [CODING, provider], memoryExtractAside: true });
+    const project = f.project.project_id;
+    const send = (data: object, locale: "en" | "ja" | "zh") => f.call<AssistantSendResult>(project, "/api/assistant/send",
+      { scope: project, request_id: randomUUID(), ...data }, locale);
+    const register = homePrompts(f.home);
+    const discard = "This material was withdrawn. 取り消し 🖋", keep = "Use the chosen edition. 包括最后一句。";
+    const first = await send({ text: "Check the handoff.", ...(executor === "plugin" ? { executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss" } : {}) }, "en");
+    assert.equal(first.status, 200);
+    const work_id = first.body.work.work_id;
+    const path = `/api/assistant/works/${work_id}`;
+    const read = async () => (await f.call<AssistantWorkView>(project, path)).body;
+    try {
+      await untilSetup(async () => f.requests[0], "first request in flight");
+      register.save(organizer, discard, editorial);
+      const remove = await send({ work_id, text: "Drop the first one.", materials: selectedRole() }, "ja");
+      assert.equal(remove.status, 200);
+      assert.equal(remove.body.outcome, "steered");
+      const dropped = await untilSetup(async () => (await read()).rounds.at(-1)?.turns.find(turn => turn.steer)?.steer, "first steer");
+      const withdrawn = await f.call(project, path + "/control", { kind: "withdraw", run_id: first.body.run_id, input_id: dropped.id });
+      assert.equal(withdrawn.status, 200);
+      register.save(organizer, keep, editorial);
+      const next = await send({ work_id, text: "Apply the second one.", materials: selectedRole() }, "zh");
+      assert.equal(next.status, 200);
+      assert.equal(next.body.outcome, "steered");
+      assert.equal(register.uses(organizer).length, 0);
+      register.reset(organizer, editorial);
+    } finally { gate.resolve(); }
+    await untilSetup(async () => (await read()).work.state === "completed" ? true : undefined, "finished with a supplement");
+    assert.ok(f.requests.slice(1).some(request => JSON.stringify(request.messages).includes(keep)));
+    assert.ok(!f.requests.some(request => JSON.stringify(request.messages).includes(discard)));
+    const base = executor === "assistant" ? `${ASSISTANT_PLUGIN_ID}/assistant-base` : `${CODING}/coding-base`;
+    const uses = register.uses(organizer);
+    assert.equal(uses.length, 1);
+    assert.equal(uses[0]!.user_revision, 2);
+    assert.equal(uses[0]!.call_id, register.uses(base)[0]!.call_id);
+  });
+}
+
+test("A role handed to an executor at start keeps its original body and shares that agent call", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, async () => cogniaModelResponse("Done."), { plugins: [CODING, provider], memoryExtractAside: true });
+  const project = f.project.project_id;
+  const register = homePrompts(f.home);
+  await f.call(project, "/api/assistant/methods");
+  const draft = "Keep all sources. 保留这句。✍";
+  register.save(organizer, draft, editorial);
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", {
+    text: "Check my handoff.", scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss",
+    request_id: randomUUID(), materials: selectedRole(),
+  }, "ja");
+  assert.equal(sent.status, 200);
+  await untilSetup(async () => {
+    const view = await f.call<AssistantWorkView>(project, `/api/assistant/works/${sent.body.work.work_id}`);
+    assert.notEqual(view.body.work.state, "failed");
+    return view.body.work.state === "completed" ? true : undefined;
+  }, "executor finished");
+  assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes(draft)));
+  const base = register.uses(`${CODING}/coding-base`);
+  assert.equal(base.length, 1);
+  assert.deepEqual(register.uses(organizer).map(use => use.call_id), [base[0]!.call_id]);
+});
+
+test("An executor reading a page of the person's request cannot charge a quoted role, only the supplied body", { timeout: 90_000 }, async t => {
+  const tail = "Final sentence of the selected role. 最后一句。";
+  const body = 'Quote "the title".\n'.repeat(4_100) + tail;
+  let page: "original" | "role" = "original", calls = 0;
+  const f = await codingProductHost(t, async request => {
+    if (++calls === 1) {
+      const task = [...roundPointers(JSON.stringify(request))].find(([id]) => id.startsWith("round-task-"));
+      if (task) return cogniaScriptedResponse({ name: "read-round-text",
+        input: { id: task[0], offset: page === "original" ? 0 : task[1] - 180, length: 180 } });
+    }
+    return cogniaModelResponse("Ready.");
+  }, { plugins: [CODING, provider], memoryExtractAside: true });
+  const project = f.project.project_id;
+  const register = homePrompts(f.home);
+  await f.call(project, "/api/assistant/methods");
+  register.save(organizer, body, editorial);
+  for (page of ["original", "role"] as const) {
+    calls = 0;
+    const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", {
+      text: `The quoted part of my task: ${tail}`, scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss",
+      request_id: randomUUID(), materials: selectedRole(),
+    });
+    assert.equal(sent.status, 200);
+    await untilSetup(async () => {
+      const view = await f.call<AssistantWorkView>(project, `/api/assistant/works/${sent.body.work.work_id}`);
+      assert.notEqual(view.body.work.state, "failed");
+      return view.body.work.state === "completed" ? true : undefined;
+    }, "executor reading by page");
+    assert.ok(calls >= 2, "a follow-up received the requested page");
+    const received = String(toolField(f.requests.at(-1)!.messages, "text"));
+    assert.ok(received.includes(tail), page);
+    assert.equal(received.includes("The quoted part"), page === "original");
+    assert.equal(register.uses(organizer).length, page === "role" ? 1 : 0);
+  }
+  assert.equal(register.uses(organizer)[0]!.call_id, register.uses(`${CODING}/coding-base`)[0]!.call_id);
 });

@@ -188,18 +188,18 @@ export function createLocalShelfCollector(
           continue;
         }
 
-        // Inside a retained `files/<item_id>/...` directory: keep only the active `relative_path` (and its ancestors/folder children).
+        // Inside a retained `files/<item_id>/...` directory: keep the active path and displaced edits (and its ancestors/folder children).
         const itemId = frame.relative.split("/")[0]!;
         const item = index.itemsById.get(itemId);
         if (!item) {
           frames.pop();
           break;
         }
-        const keepPath = item.relative_path;
+        const keepPaths = [item.relative_path, ...(item.retained_paths ?? [])].filter(Boolean);
         const candidate = `${current}/${entry.name}`;
-        if (keepPath) {
-          if (candidate === keepPath || candidate.startsWith(`${keepPath}/`)) continue;
-          if (keepPath.startsWith(`${candidate}/`)) {
+        if (keepPaths.length) {
+          if (keepPaths.some(keepPath => candidate === keepPath || candidate.startsWith(`${keepPath}/`))) continue;
+          if (keepPaths.some(keepPath => keepPath.startsWith(`${candidate}/`))) {
             if (entry.kind === "directory" && frames.length < SHELF_GC_MAX_DEPTH) {
               frames.push({ directory: "files", relative: `${frame.relative}/${entry.name}`, after: null });
               break;
@@ -232,7 +232,7 @@ export function createShelfFileCollector(
         authorize();
         const catalog = read();
         const index = indexCatalogForGc(catalog);
-        const keep = catalog.items.filter((item) => item.relative_path).map((item) => path.normalize(item.relative_path));
+        const keep = catalog.items.flatMap(item => [item.relative_path, ...(item.retained_paths ?? [])]).filter(Boolean).map(name => path.normalize(name));
         let removed = 0;
         let visited = 0;
 

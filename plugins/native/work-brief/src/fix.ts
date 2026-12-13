@@ -35,7 +35,8 @@ function markdownOf(payload: FixedPayload): string {
       notes.push(`${notes.length + 1}. ${note}`);
       return `[${notes.length}]`;
     }).join("");
-    lines.push(`- ${claim.text}${marks ? " " + marks : ""}`);
+    const status = claim.supplied_by === "owner" ? t.text("work-brief.claim.owner") : !marks ? t.text("work-brief.claim.no-basis") : "";
+    lines.push(`- ${claim.text}${marks ? " " + marks : ""}${status ? " · " + status : ""}`);
   }
   if (payload.attention.length) lines.push("", ...payload.attention.map(item => `- ! ${item.why}`));
   if (payload.next.length) lines.push("", ...payload.next.map(option => `- → ${option.text}: ${option.why}`));

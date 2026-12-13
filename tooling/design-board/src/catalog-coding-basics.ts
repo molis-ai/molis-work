@@ -42,7 +42,7 @@ export function codingBasicsSection(say: Say = t): string {
     { state: "idle", text: say("workbench.catalog-coding-basics.checks-not-checked") },
     { state: "failed", text: say("workbench.catalog-coding-basics.checks-format-failed"), source: "rustfmt.toml" },
   ] });
-  return section("coding-basics", say("workbench.catalog-coding-basics.section-title"), `<div class="mw-catalog__specimens">
+  return section("coding-basics", say, `<div class="mw-catalog__specimens">
     ${mark("command-chip", specimen(say("workbench.catalog-coding-basics.specimen-command"), chip + prompt + builtin))}
     ${mark("composer-pictures", specimen(say("workbench.catalog-coding-basics.specimen-thumbs"), pictures))}
     ${mark("check-line", specimen(say("workbench.catalog-coding-basics.specimen-checks"), clean + failing + unchecked))}

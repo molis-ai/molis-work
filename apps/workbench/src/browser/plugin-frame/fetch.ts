@@ -1,4 +1,4 @@
-import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameAnswer, FrameFetch, FrameRequest, FrameScope } from "./types.js";
 
 interface Pending {

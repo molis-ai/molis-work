@@ -1,3 +1,4 @@
+import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -66,21 +67,28 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
 });
 
 test("RAC-135 a whole object or a passage made into a todo lands in the partition the call comes from; the offer names no place", async t => {
-  const home = mkdtempSync(join(tmpdir(), "todo-offers-"));
-  const store = openTodoStore(home);
-  const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
-  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
-  const from = (project: string) => bindActionClient(service, () => ({ actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
+  const { host, request, project, personal } = await serveHomeRuntime(t);
+  const here = await project("选区入口", [todoManifest.plugin_uuid]);
+  const mine = await personal([todoManifest.plugin_uuid]);
+  const titles = async (partition: { project_id: string }) => {
+    const response = await request(`/projects/${encodeURIComponent(partition.project_id)}/api/plugins/${todoManifest.plugin_uuid}/items?view=all`);
+    assert.equal(response.status, 200);
+    return (await response.json() as { items: { title: string }[] }).items.map(item => item.title);
+  };
   const object = { kind: "inbox_entry", id: "entry-9", title: "回复报价" };
-  const asked = (granularity: "object" | "range", project: string) => from(project).invoke(todoActions.fragmentOffers, { request_id: "r", fragment: { object, granularity,
-    targets: [{ kind: granularity === "object" ? "object" : "text_range", text: "回复报价" }] } }).then(out => out.offers[0]!.input as Record<string, unknown>);
-  // Each partition has its own Todo: where the call comes from is where the todo is, so nothing in the input names a place.
-  for (const [granularity, project] of [["object", "project-a"], ["object", "personal"], ["range", "project-a"]] as const) {
-    const input = await asked(granularity, project);
-    assert.equal("placement" in input || "project_id" in input, false, `${granularity} in ${project}`);
-    assert.equal((await from(project).invoke(todoActions.create, input as Partial<TodoCreateInput> as TodoCreateInput)).item.title, "回复报价");
+  for (const [granularity, partition, other, text] of [
+    ["range", here, mine, "项目片段"], ["object", mine, here, "本人对象"], ["object", here, mine, "项目对象"],
+  ] as const) {
+    const caller = person(TODO_ACTION_PERMISSIONS, partition.project_id), actions = host.actionClient(partition.reference);
+    const offered = await actions.invoke(caller, todoActions.fragmentOffers, { request_id: text,
+      fragment: { object: { ...object, id: "entry-" + granularity, title: text }, granularity,
+        targets: [{ kind: granularity === "object" ? "object" : "text_range", text }] } });
+    const input = offered.offers[0]!.input as TodoCreateInput;
+    assert.equal("placement" in input || "project_id" in input, false);
+    const created = await actions.invoke(caller, todoActions.create, input);
+    assert.equal(created.item.title, text);
+    assert.ok((await titles(partition)).includes(text));
+    assert.equal((await titles(other)).includes(text), false);
   }
 });
 test("RAC-1668 a selection made into a todo loses nothing: the title is its whole first line, the notes and the excerpt are the whole selection, and todo.items.create takes it as offered (decision 91)", async t => {
@@ -107,6 +115,15 @@ test("RAC-1668 a selection made into a todo loses nothing: the title is its whol
   const { item } = await inA.invoke(todoActions.create, long);
   assert.deepEqual([item.title, item.notes, item.sources[0]!.title, item.sources[0]!.excerpt], [firstLine, whole, wide(300), whole],
     "todo.items.create takes the offer as it is");
+  const prefix = "ref-".repeat(140);
+  const a = await offered(prefix + "A", ["西门店", "", "    加急"]);
+  const b = await offered(prefix + "B", ["东门店", "", "    稍后"]);
+  const west = await inA.invoke(todoActions.create, a);
+  const east = await inA.invoke(todoActions.create, b);
+  assert.notEqual(west.item.id, east.item.id);
+  assert.equal(east.item.notes, "东门店\n\n    稍后");
+  assert.equal(east.item.sources[0]!.excerpt, east.item.notes);
+  assert.equal((await inA.invoke(todoActions.create, b)).item.id, east.item.id);
   const one = await offered("wide-2", [wide(500)]);
   assert.equal(one.title, wide(500), "a one-line selection is the whole title");
   assert.equal("notes" in one, false, "and needs no notes");

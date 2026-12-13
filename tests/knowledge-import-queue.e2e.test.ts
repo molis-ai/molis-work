@@ -1,3 +1,5 @@
+import { buildSync } from "esbuild";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -354,4 +356,64 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
   await b.idle();
   assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /document transport unavailable/);
   assert.equal(b.records().length, 0);
+});
+
+test("knowledge editing retains newer drafts, punctuation in a keyword and the external reader identity", async t => {
+  const b = await openImport(t, "en"); if (!b) return;
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/detail.ts", import.meta.url));
+  const bundle = buildSync({ entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "editor" }).outputFiles[0]!.text;
+  const result = await b.evaluate<{ sent: unknown[]; title: string; brief: string; readers: string }>(`(async () => {
+    ${bundle}
+    const card = { subject: { kind: "note", id: "saved" }, title: "Old", brief: "", keywords: ["ACME, Inc.", "税"], state: "ready", edited: [], outline: [] };
+    const sent = [], pending = Promise.withResolvers(), redrawn = Promise.withResolvers();
+    let detail, saved;
+    const host = {
+      api: async (path, change) => {
+        if (path.startsWith("/receipts")) return { total: 2, receipts: ["transcoding-plugin", "assistant-personal-archive"].map(actor_id => ({ actor_id, audience: "mcp", at: null, chars: 1 })) };
+        sent.push(change);
+        if (sent.length === 1) await pending.promise;
+        return { ...card, ...change };
+      },
+      fail: error => { throw error; }, toast() {},
+      replaced: next => { saved = next; detail = editor.renderDetail(saved, host); redrawn.resolve(); }
+    };
+    detail = editor.renderDetail(card, host);
+    const field = key => detail.querySelector("[data-knowledge-field=" + key + "]");
+    const set = (key, value) => { const input = field(key); input.value = value; input.dispatchEvent(new Event("input")); };
+    const submit = () => detail.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
+    set("title", "Saved"); submit();
+    set("title", "Later"); set("brief", "My new brief");
+    pending.resolve(); await redrawn.promise;
+    const title = field("title").value, brief = field("brief").value, readers = detail.textContent;
+    set("keywords", "ACME, Inc.;A、B"); submit();
+    return { sent, title, brief, readers };
+  })()`);
+  assert.equal(result.title, "Later");
+  assert.equal(result.brief, "My new brief");
+  const subject = { kind: "note", id: "saved" };
+  assert.deepEqual(result.sent, [{ subject, title: "Saved" }, { subject, title: "Later", brief: "My new brief", keywords: ["ACME, Inc.;A、B", "税"] }]);
+  assert.ok(result.readers.includes("transcoding-plugin"));
+  assert.ok(result.readers.includes("assistant-personal-archive"));
+});
+
+test("a one-character content search reports failure separately and can be retried", async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.__searches = [];
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const here = new URL(url, location.href);
+      if (!here.pathname.endsWith("/api/knowledge/search")) return request(url, init);
+      window.__searches.push(here.searchParams.get("q"));
+      if (window.__searches.length === 1) throw new Error("interrupted");
+      return { cards: [] };
+    }, request);
+    const filter = document.querySelector("[data-side-files-filter]");
+    filter.value = "税"; filter.dispatchEvent(new Event("input"));
+  })()`);
+  await b.waitFor("Boolean(document.querySelector('[data-side-files-action=retry-search]'))");
+  await b.click("[data-side-files-action=retry-search]");
+  await b.waitFor("window.__searches.length === 2 && !document.querySelector('[data-side-files-action=retry-search]')");
+  assert.deepEqual(await b.evaluate("window.__searches"), ["税", "税"]);
 });

@@ -1,8 +1,8 @@
 # 35-2 · Coding A 期定样（命令与说明文件、图片、代码理解工具、写后检查与格式化）
 
-**状态**：用户已选定（2026-11-04：四块都是 A），记在 [Coding 与 Agent 工作流优化需求书 §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。产品代码等第 35 批第 2 项的前置（08、11、33）合入后再写。里面全是示例数据。
+**状态**：用户已选定（2026-11-04：四块都是 A），记在 [Coding 与 Agent 工作流优化需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。产品代码等第 35 批第 2 项的前置（08、11、33）合入后再写。里面全是示例数据。
 
-这是路线书[第 35 批](../../../specs/post-anticorruption-roadmap/reference/batches/35.md)第 2 项「先定样：命令、图片、工具准备与诊断」的样张。对应需求：[Coding 下一阶段](../../../specs/coding-plugin/next-requirements.md) A1 说明文件与 `/init`、A2 命令模板、A3 图片输入、A4 工具获取（CLS-01～03）、A4-2 诊断与审查前格式化。现状核查见第 35 批文件的「本批核账」。
+这是路线书[第 35 批](../../../../specs/post-anticorruption-roadmap/reference/batches/35.md)第 2 项「先定样：命令、图片、工具准备与诊断」的样张。对应需求：[Coding 下一阶段](../../../../specs/coding-plugin/next-requirements.md) A1 说明文件与 `/init`、A2 命令模板、A3 图片输入、A4 工具获取（CLS-01～03）、A4-2 诊断与审查前格式化。现状核查见第 35 批文件的「本批核账」。
 
 ## 怎么打开
 
@@ -17,7 +17,7 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 - **Coding 现有的斜杠菜单与命令面板**：输入框里敲 `/` 弹菜单、`⌘⇧P` 开面板，同一份命令表（`plugins/native/coding/src/browser/main/commands.ts`）。新的「提示文字命令」加进这一份表，不另起一套。
 - **12（已定）**：目录 C 的文件栏、规则菜单（「本轮读到的说明」放在这里也能看）、恢复 A。
 - **33**：工具准备失败用同一个恢复块；方案 C 的语言面板和 33 环境方案 C 在同一个位置。
-- **组件板实件**：菜单、按钮、状态环与状态词、徽标、提示条、过程折叠、**差异视图**（审查卡里的差异就是 plugin-sdk 的 `renderDiff`）都来自 [`../kit/`](../kit/README.md)。
+- **组件板实件**：菜单、按钮、状态环与状态词、徽标、提示条、过程折叠、**差异视图**（审查卡里的差异就是 plugin-sdk 的 `renderDiff`）都来自 [`../kit/`](../../kit/README.md)。
 - **Coding 样张框架**：头部、文件栏、对话列、输入框、弹层、恢复块和原型控制条来自 [`../coding-frame/`](../coding-frame/README.md)。
 
 ## 四块的方案
@@ -86,4 +86,4 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 
 第 35 批第 2 项 Coding A 期的可点定样：命令与说明文件、图片、代码理解工具、写后检查与格式化；每块 A／B／C，审查卡用组件板的差异视图
 
-用户已选定（2026-11-04：四块都是 A，记在 [Coding 需求书 §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)）；产品未实现；里面是示例数据
+用户已选定（2026-11-04：四块都是 A，记在 [Coding 需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)）；产品未实现；里面是示例数据

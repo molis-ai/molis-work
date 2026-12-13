@@ -74,10 +74,10 @@ export async function runHistoryAuthorize(
     caller.assert_authority_current?.();
     const permit = requireProjectAiRead(caller, store);
     const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-    const scope_revision = digest([caller.project_id, permit.revision, store.scopeRevision()]);
+    const { dirDigest, dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
+    const scope_revision = digest([caller.project_id, permit.revision, store.scopeRevision(), dirDigest]);
     if (!input.session_keys.length) return { scope_revision, revision: scope_revision };
 
-    const { dirDigest, dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
     const scopes = new Map(store.decisions.readScopes().map(scope => [`${scope.entry_id}\0${scope.location_key}`, scope]));
     const decisions = store.decisions.allAttributionDecisions();
     const suggestions = store.decisions.allSuggestions();
@@ -93,7 +93,7 @@ export async function runHistoryAuthorize(
       }
       return [key, decisions.get(key)?.revision ?? 0, session.directory_key];
     });
-    return { scope_revision, revision: digest([scope_revision, dirDigest, sessions]) };
+    return { scope_revision, revision: digest([scope_revision, sessions]) };
   });
 }
 

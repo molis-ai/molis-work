@@ -89,7 +89,7 @@ test("CIP-11: direct heavy test and health entry points wait for a build before 
   const marker = path.join(fixture, "ran");
   // Browser (.e2e.test.*) or >3 test files are heavy runs and must queue for the machine slot.
   const file = path.join(fixture, "probe.e2e.test.mjs");
-  writeFileSync(file, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "ran");`);
+  writeFileSync(file, `import { writeFileSync } from "node:fs"; import test from "node:test"; test("probe", () => writeFileSync(${JSON.stringify(marker)}, "ran"));`);
   const holder = hold(slots, "build", "building");
   const start = (name: string, args: string[]) => {
     const child = spawn(process.execPath, [path.join(path.dirname(tool), name), ...args], { env: environment(slots), stdio: "ignore" });
@@ -124,11 +124,11 @@ test("D85: T0 lightweight run-tests (1..3 non-browser unit files) bypasses the g
   const fixture = directory();
   const fastMarker = path.join(fixture, "fast-ran");
   const fastFile = path.join(fixture, "fast.test.mjs");
-  writeFileSync(fastFile, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(fastMarker)}, "fast");`);
+  writeFileSync(fastFile, `import { writeFileSync } from "node:fs"; import test from "node:test"; test("probe", () => writeFileSync(${JSON.stringify(fastMarker)}, "fast"));`);
   const batchMarker = path.join(fixture, "batch-ran");
   const batchFiles = [1, 2, 3, 4].map((index) => {
     const file = path.join(fixture, `unit-${index}.test.mjs`);
-    writeFileSync(file, `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(batchMarker)}, "${index}");`);
+    writeFileSync(file, `import { appendFileSync } from "node:fs"; import test from "node:test"; test("probe", () => appendFileSync(${JSON.stringify(batchMarker)}, "${index}"));`);
     return file;
   });
   const holder = hold(slots, "build", "building");
@@ -430,5 +430,26 @@ test("SLOT-05: a ticket from the one-slot script takes only slot 0, and only fro
 test("SLOT-04 usage: an unknown slot or a missing command is exit 2", () => {
   for (const args of [["run", "gpu", "--", "true"], ["run", "build"], ["nothing"], ["capacity", "0"], ["capacity", "two"]]) {
     assert.equal(spawnSync(process.execPath, [tool, ...args], { encoding: "utf8" }).status, 2, args.join(" "));
+  }
+});
+
+test("a single browser test without an e2e suffix waits for the occupied heavy slot", async () => {
+  const slots = directory(), fixture = directory(), file = path.join(fixture, "single.test.mjs");
+  const marker = path.join(fixture, "ran");
+  writeFileSync(file, `void process.env.MOLIS_WORK_TEST_CHROME; import { writeFileSync } from "node:fs"; import test from "node:test"; test("probe", () => writeFileSync(${JSON.stringify(marker)}, "ran"));`);
+  const holder = hold(slots, "build", "building");
+  await waitFor(holder.started);
+  const child = spawn(process.execPath, [path.join(path.dirname(tool), "run-tests.mjs"), file], { env: environment(slots), stdio: "ignore" });
+  const done = new Promise<number | null>((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); });
+  try {
+    await waitFor(() => slotState(slots).waiting.some((ticket: { kind: string }) => ticket.kind === "test"));
+    assert.equal(existsSync(marker), false);
+    holder.release();
+    assert.equal(await done, 0);
+    assert.equal(readFileSync(marker, "utf8"), "ran");
+  } finally {
+    holder.stop();
+    child.kill("SIGTERM");
+    await Promise.allSettled([holder.done, done]);
   }
 });

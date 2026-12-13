@@ -112,7 +112,7 @@ export function createIntelligenceCollectAdapter(options: {
         options.assertCurrent?.();
         const result = await state.client.executeExact(request, { signal });
         signal.throwIfAborted();
-        return toPublicResult(result);
+        return toPublicResult(result, request.budget);
       })();
       active.add(work);
       try { return await work; } finally { active.delete(work); }
@@ -196,15 +196,22 @@ function isTrustedCallerContext(value: unknown): boolean {
 }
 
 /** Project Client result onto the frozen Molis Work public field whitelist. */
-function toPublicResult(result: SearchIntentExactResultV1): IntelligenceCollectResult {
+function toPublicResult(result: SearchIntentExactResultV1, requested: IntelligenceCollectRequest["budget"]): IntelligenceCollectResult {
+  // A full provider batch cannot prove that this is the end of the feed. Keep its usable items and its ledger,
+  // but never claim completeness where the upstream ceiling was lower than the caller's allowance.
+  const effective = result.budget.effective;
+  const capped = requested.maxMaterials > effective.materials && result.materials.length >= effective.materials && effective.materials > 0;
+  const deadlineReduced = requested.deadlineMs !== Number.MAX_SAFE_INTEGER && requested.deadlineMs > effective.deadlineMs;
+  const warnings = [...result.warnings];
+  if ((capped || deadlineReduced) && !warnings.includes("provider_limit_applied")) warnings.push("provider_limit_applied");
   return Object.freeze({
     operationId: result.operationId,
     intentFingerprint: result.intentFingerprint,
-    outcome: result.outcome,
+    outcome: capped && result.outcome === "completed" ? "partial" : result.outcome,
     requirementMet: result.requirementMet,
     materials: result.materials,
     receipts: result.receipts,
-    warnings: result.warnings,
+    warnings,
     budget: result.budget,
   });
 }

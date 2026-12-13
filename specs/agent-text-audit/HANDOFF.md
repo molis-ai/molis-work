@@ -28,7 +28,7 @@ Phases: P0 review → P1 ledger → P4a baseline → P2 checks → P3 trimming �
   - Hardcoded locale formatting / cross-boundary imports → `tooling/gates/lint/no-hardcoded-locale-format.grit`, `prologue-sdk-outside-agent-host`, `kernel-contextual`.
 
 P2 landed the following:
-- `pnpm lint:ci` blocks CI. It runs two absolute Grit rules, `no-window-dialog` and `no-compat-name`, configured in `tooling/gates/lint/ci/biome.jsonc`. The rest of Biome stays a reminder.
+- `pnpm lint:ci` enforces the rules in `tooling/gates/lint/ci/biome.jsonc`, including `no-window-dialog`, `no-compat-name` and `no-hardcoded-locale-format`. Other Biome findings remain advisory.
 - `pnpm t1` runs the whole T1 check in one command.
 - `tests/ci-check-selection.test.ts` asserts the new CI step.
 

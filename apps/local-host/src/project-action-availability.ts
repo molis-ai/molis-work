@@ -7,63 +7,54 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 type ReachCatalog = Pick<MolisWorkProjectCatalog, "projectPluginMembership"> & {
+  readonly listPartitions?: MolisWorkProjectCatalog["listPartitions"];
   readonly disabledPartitionPlugins?: (partitionId: string) => readonly string[];
   readonly catalogDataStamp?: () => string | null;
   readonly homeDirectory?: string;
 };
 
-interface CachedReach {
-  readonly stamp: string;
-  readonly reachable: ReadonlySet<string> | null;
+interface ProjectMembership {
+  readonly stored: { plugins: readonly string[]; disabled: readonly string[] };
+  readonly members: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
 }
 
-const projectReachCache = new WeakMap<object, Map<string, CachedReach>>();
+const projectReachCache = new WeakMap<object, Map<string, { stamp: string; value: ProjectMembership | null }>>();
 
-/**
- * Live stamp of the catalog file, data and schema. Returns `null` when the catalog does not expose a live stamp (or is inside a
- * transaction), forcing a direct read.
- */
-export function projectReachStamp(catalog: ReachCatalog): string | null {
-  if (typeof catalog.catalogDataStamp !== "function") return null;
-  return catalog.catalogDataStamp();
-}
-
-function readProjectReach(catalog: ReachCatalog, projectId: string): { readonly reachable: ReadonlySet<string> | null; readonly disabled: ReadonlySet<string> } {
-  try {
-    const membership = catalog.projectPluginMembership(projectId);
-    const disabled = new Set(catalog.disabledPartitionPlugins?.(projectId) ?? []);
-    const active = disabled.size ? membership.plugins.filter(id => !disabled.has(id)) : membership.plugins;
-    const reachable = new Set(active);
-    return { reachable, disabled };
-  }
-  catch (error) {
-    // Deleted or standalone projects have no catalog installation; never crash MCP discovery or grant access.
-    if ((error as { code?: string })?.code === "catalog.project_not_found") return { reachable: null, disabled: new Set() };
-    throw error;
-  }
-}
-
-function cachedProjectReach(catalog: ReachCatalog, projectId: string): { readonly reachable: ReadonlySet<string> | null; readonly disabled: ReadonlySet<string> } {
-  const before = projectReachStamp(catalog);
-  if (before !== null) {
-    const cached = projectReachCache.get(catalog)?.get(projectId);
-    if (cached && cached.stamp === before) return cached;
-  }
-  const value = readProjectReach(catalog, projectId);
-  if (before !== null && projectReachStamp(catalog) === before) {
+/** Assembly, installed packages and action discovery use the same membership, only while its live catalog stamp agrees. */
+export function projectMembership(catalog: ReachCatalog, projectId: string): ProjectMembership | null {
+  const before = catalog.catalogDataStamp?.();
+  const cached = projectReachCache.get(catalog)?.get(projectId);
+  if (cached && cached.stamp === before) return cached.value;
+  const value = readProjectMembership(catalog, projectId);
+  // A catalog inside a transaction has no stamp and must always be read directly.
+  if (before != null && catalog.catalogDataStamp?.() === before) {
     let entries = projectReachCache.get(catalog);
     if (!entries) projectReachCache.set(catalog, entries = new Map());
-    entries.set(projectId, { stamp: before, ...value });
+    entries.set(projectId, { stamp: before, value });
     while (entries.size > 64) entries.delete(entries.keys().next().value!);
   }
   return value;
 }
 
+function readProjectMembership(catalog: ReachCatalog, projectId: string): ProjectMembership | null {
+  if (catalog.listPartitions && !catalog.listPartitions().some(row => row.project_id === projectId)) return null;
+  try {
+    const { plugins } = catalog.projectPluginMembership(projectId);
+    const disabled = catalog.disabledPartitionPlugins?.(projectId) ?? [];
+    return { stored: { plugins, disabled }, members: new Set(plugins), disabled: new Set(disabled) };
+  } catch (error) {
+    // Deleted or standalone projects have no catalog installation; never crash MCP discovery or grant access.
+    if ((error as { code?: string })?.code === "catalog.project_not_found") return null;
+    throw error;
+  }
+}
+
 type ReachState = "reachable" | "outside" | "unavailable" | undefined;
 
 export function projectReachState(catalog: ReachCatalog, projectId: string, home = catalog.homeDirectory, directory?: ReadonlyMap<string, PluginDeclaration>) {
-  const { reachable, disabled } = cachedProjectReach(catalog, projectId);
+  const membership = projectMembership(catalog, projectId);
+  const reachable = membership?.members ?? null, disabled = membership?.disabled ?? new Set<string>();
   const fixtures = new Set(fixtureDeclarationsFor(home, "project").map(entry => entry.definition.manifest.plugin_uuid));
   return (pluginId: string): ReachState => {
     if (!isPluginUuid(pluginId)) return undefined;

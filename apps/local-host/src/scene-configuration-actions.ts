@@ -2,8 +2,9 @@ import { ActionError, bindActionHandler, retainActionAuthority, sceneConfigurati
 
 /** These adapters share the original provider registration and the Host's scene execution path. */
 export function withSceneConfigurationActions(registration: ActionProviderRegistration, scenes: ActionSceneClient): ActionProviderRegistration {
+  if (!registration.scenes?.length) return registration;
   const definitions = [...registration.definitions], handlers = [...registration.handlers];
-  for (const scene of registration.scenes ?? []) {
+  for (const scene of registration.scenes) {
     const owner = registration.scene_handlers?.find(handler => handler.scene_id === scene.scene_id && handler.version === scene.version);
     if (!owner?.targets || !scene.configuration_permissions) continue;
     const actions = sceneConfigurationActions(scene);

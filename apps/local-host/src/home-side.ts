@@ -44,12 +44,12 @@ type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginF
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
  * Home's inference once), so there is one entry per Home, and it leaves with its Host.
  */
-const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; startedAt: string; catalog?: LocalWebCatalogRunner }>();
+const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>();
 
 /** Canonical lookup key for a Home directory so symlink aliases (such as macOS `/var` vs `/private/var`) share one side entry. */
 function sideKey(home: string): string {
   const resolved = path.resolve(home);
-  try { return realpathSync(resolved); } catch { return resolved; }
+  try { return realpathSync.native(resolved); } catch { return resolved; }
 }
 
 /** An unscoped service call belongs to the personal partition, even before any project page opens. */
@@ -110,9 +110,12 @@ export function releaseHomeSide(host: MolisWorkLocalHost): void {
 export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const directory = path.resolve(homeDirectory), key = sideKey(directory);
   const side = sides.get(key);
-  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(key)?.options.completeText,
+  if (side?.platformHome?.directory === directory) return side.platformHome;
+  const home = { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(key)?.options.completeText,
     consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory, key),
     storedServiceAllows: () => sides.get(key)?.host.permissions?.storedAllows };
+  if (side) side.platformHome = home;
+  return home;
 }
 
 function homeStorageAssertion(directory: string, key: string): () => StorageOwner {

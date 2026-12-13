@@ -102,5 +102,5 @@ export {
 export { rollbackPreservingError } from "./transaction-errors.js";
 
 export { openExistingBaselineHomeSqlite } from "./sqlite-baseline.js";
-export { heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";
+export { readHomeSqliteSnapshot, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";
 export { PROJECT_JOURNAL_EVENT_COLUMNS, PROJECT_JOURNAL_RECEIPT_COLUMNS, clearProjectJournalFamilies, insertProjectJournalEvent, insertProjectJournalReceipt, projectJournalEventOwner, readProjectJournalEvents, readProjectJournalReceipts, setProjectJournalEventPayload, type ProjectJournalFamilies } from './project-journal-rows.js';

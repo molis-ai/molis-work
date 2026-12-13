@@ -580,11 +580,16 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         // Predecessor-read grants belong only to the specific pair that agreed to them (C-10) and never transfer.
         // When `copyOptions.capabilities` is given, only `allow` rows declared by the successor are copied (C-11); `deny` rows still carry over.
         const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
+        const sourceRows = [...byId.values()].filter(row => row.subject_key === source);
+        // Copy `deny` rows before `allow` rows so a source deny always blocks a same-key allow, and never store a stray `allow` beside an existing `deny` (C-09).
+        const ordered = [...sourceRows.filter(row => row.effect === "deny"), ...sourceRows.filter(row => row.effect === "allow")];
         let copied = 0;
-        for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
+        for (const row of ordered) {
           if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:") || row.capability.startsWith("delegation:")) continue;
           if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
-          const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
+          const slot = index.get(keyOf(row.scope_key, target, row.capability));
+          if (row.effect === "allow" && slot?.deny) continue;
+          const before = slot?.[row.effect];
           store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
             ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
             ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),

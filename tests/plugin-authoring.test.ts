@@ -300,6 +300,18 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
     (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
   );
 
+  // 3b. Symlinked subpath planted under plugin node_modules/@molis-ai/molis-work-plugin-sdk pointing outside plugin root is rejected.
+  const spoofSdkDir = join(pluginDir, "node_modules", "@molis-ai", "molis-work-plugin-sdk");
+  mkdirSync(spoofSdkDir, { recursive: true });
+  writeFileSync(join(spoofSdkDir, "package.json"), JSON.stringify({ name: "@molis-ai/molis-work-plugin-sdk", exports: { "./leak.mjs": "./leak.mjs" } }));
+  symlinkSync(join(work, "outside.mjs"), join(spoofSdkDir, "leak.mjs"));
+  writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "@molis-ai/molis-work-plugin-sdk/leak.mjs"; export default { secret };\n');
+  await assert.rejects(
+    () => packPluginProject(pluginDir, join(work, "spoof-sdk-escape.bundle.json")),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid",
+  );
+  rmSync(join(pluginDir, "node_modules"), { recursive: true, force: true });
+
   // 4. Allowed public SDK + local file inside plugin root still bundles cleanly.
   rmSync(join(pluginDir, "linked.mjs"));
   writeFileSync(join(pluginDir, "helper.mjs"), "export const label = 'local-ok';\n");

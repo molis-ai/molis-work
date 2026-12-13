@@ -386,16 +386,17 @@ test("S-predecessor-read install preview shows predecessor info and opt-in grant
   assert.ok(s2Space.includes("service:connections:use:deny"), "predecessor deny is carried over and never overwritten by install consent (C-09)");
   assert.equal(s2Space.includes("service:connections:use:allow"), false);
   assert.ok(s2Space.includes("service:terminal:run:deny"), "existing target deny is never lifted by inherited allow (C-09)");
+  assert.equal(s2Space.includes("service:terminal:run:allow"), false);
   const terminalDecision = permissions.service.check({
     scope: scopeA,
     subject: permissionSubjectOf({ kind: "plugin", plugin_uuid: successor2 }),
     caller: { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A },
     capability: capability.service("terminal:run"),
-    effect: "local_write",
+    effect: "exec",
   });
   assert.equal(terminalDecision.verdict, "deny", "atomic UPS.copyGrantsFrom keeps existing target deny authoritative (C-09)");
   assert.equal(terminalDecision.reasonKey, "permissions.deny.explicit");
-  assert.equal(permissions.service.holdsService(scopeA, pluginSubjectKey(successor2), "terminal:run"), false);
+  assert.equal(permissions.service.holdsService({ plugin_uuid: successor2, space: PROJECT_A, permission: "terminal:run", effect: "exec" }), false);
 
   // Non-human caller cannot invoke inheritPredecessorGrants (C-05).
   const pluginCaller: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A };
@@ -652,6 +653,17 @@ test("P1-11 home-scoped supersedes plugin records consent in home scope, reads p
   assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
   active.get(PROJECT_B)!.add(SUCCESSOR_UUID);
   assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/, "revoked handle stays permanently closed even after re-enabling");
+
+  // Fail closed: any UPS refusal floor other than `permissions.deny.predecessor_not_held` refuses even when Home consent exists.
+  const otherFloorPermissions = {
+    ...permissions.service,
+    check: () => ({ verdict: "deny" as const, floorId: "C-03" as const, reasonKey: "permissions.deny.cross_space_not_allowed" as const }),
+    listGrantsSync: permissions.service.listGrantsSync,
+    onRevoked: permissions.service.onRevoked,
+  };
+  assert.equal(pluginPredecessorFor({
+    home, partitionId: PROJECT_B, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: otherFloorPermissions,
+  }), undefined, "non-predecessor_not_held UPS refusal never falls through to Home consent");
 
   // Re-enabling allows a fresh activation handle, which is immediately invalidated when Home-scoped read-predecessor is revoked (C-09).
   const handleB2 = pluginPredecessorFor({

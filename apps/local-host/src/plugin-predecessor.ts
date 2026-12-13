@@ -139,8 +139,9 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
       return !(options.partitionId !== null && isHomeScoped && homeGrantState() === "deny");
     }
     if (options.partitionId === null || !isHomeScoped) return false;
-    // C-09 (disabled/stopped in this partition) and explicit partition deny always refuse over a Home-scoped consent.
-    if (decision.verdict === "deny" && (decision.floorId === "C-09" || decision.reasonKey === "permissions.deny.explicit")) {
+    // Fail closed: only fall back to Home-scoped consent when the partition check passed every other floor (C-09, C-03, explicit deny, cross-space, etc.)
+    // and refused solely because no partition-scoped predecessor grant was held (`permissions.deny.predecessor_not_held`).
+    if (decision.verdict !== "deny" || decision.reasonKey !== "permissions.deny.predecessor_not_held") {
       return false;
     }
     return homeGrantState() === "allow";

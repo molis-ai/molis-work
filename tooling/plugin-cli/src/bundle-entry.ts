@@ -1,12 +1,12 @@
 import { createRequire } from "node:module";
-import { realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"] as const;
-const isPlatformSpecifier = (specifier: string): boolean =>
-  PLATFORM_PACKAGES.some(name => specifier === name || specifier.startsWith(name + "/"));
+const matchPlatformPackage = (specifier: string): (typeof PLATFORM_PACKAGES)[number] | undefined =>
+  PLATFORM_PACKAGES.find(name => specifier === name || specifier.startsWith(name + "/"));
 const cliDirectory = dirname(fileURLToPath(import.meta.url));
 const requireHere = createRequire(import.meta.url);
 
@@ -42,6 +42,19 @@ function inside(root: string, candidate: string): boolean {
   return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
 }
 
+async function findPackageRoot(startFile: string, expectedName: string): Promise<string | null> {
+  let dir = dirname(startFile);
+  for (;;) {
+    try {
+      const parsed = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: unknown };
+      if (parsed.name === expectedName) return await realpath(dir);
+    } catch { /* walk up to enclosing package.json */ }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
 function resolvePlatformSpecifier(specifier: string, projectDir: string): string {
   for (const base of [pathToFileURL(join(cliDirectory, "package.json")).href, pathToFileURL(join(projectDir, "package.json")).href]) {
     try {
@@ -51,13 +64,25 @@ function resolvePlatformSpecifier(specifier: string, projectDir: string): string
   throw pluginErrors.package_invalid(`无法解析平台包入口：${specifier}`);
 }
 
-async function resolvePlatformRoots(projectDir: string): Promise<string[]> {
-  const roots: string[] = [];
+async function resolvePlatformRoots(realRoot: string): Promise<Map<string, string>> {
+  const roots = new Map<string, string>();
+  const cliBase = pathToFileURL(join(cliDirectory, "package.json")).href;
+  const projectBase = pathToFileURL(join(realRoot, "package.json")).href;
   for (const pkg of PLATFORM_PACKAGES) {
-    try {
-      const entry = await realpath(resolvePlatformSpecifier(pkg, projectDir));
-      roots.push(dirname(dirname(entry)));
-    } catch { /* platform package unavailable in this environment */ }
+    let fromCli: string | null = null;
+    try { fromCli = fileURLToPath(import.meta.resolve(pkg, cliBase)); } catch { /* unavailable from cli */ }
+    if (fromCli) {
+      const realEntry = await realpath(fromCli).catch(() => null);
+      const pkgRoot = realEntry ? await findPackageRoot(realEntry, pkg) : null;
+      if (pkgRoot) { roots.set(pkg, pkgRoot); continue; }
+    }
+    let fromProject: string | null = null;
+    try { fromProject = fileURLToPath(import.meta.resolve(pkg, projectBase)); } catch { /* unavailable from project */ }
+    if (fromProject) {
+      const realEntry = await realpath(fromProject).catch(() => null);
+      const pkgRoot = realEntry && inside(realRoot, realEntry) ? await findPackageRoot(realEntry, pkg) : null;
+      if (pkgRoot && inside(realRoot, pkgRoot)) roots.set(pkg, pkgRoot);
+    }
   }
   return roots;
 }
@@ -79,17 +104,23 @@ export async function bundlePluginEntry(
     throw pluginErrors.package_invalid(`入口文件超出插件目录边界：${entryRelativePath}`);
   }
   const platformRoots = await resolvePlatformRoots(realRoot);
-  const insidePlatform = (candidate: string) => platformRoots.some(root => inside(root, candidate));
+  const platformRootList = [...platformRoots.values()];
+  const insidePlatform = (candidate: string) => platformRootList.some(root => inside(root, candidate));
   const containment: EsbuildPlugin = {
     name: "molis-plugin-cli-containment",
     setup(builder) {
       builder.onResolve({ filter: /.*/ }, async args => {
         if (args.kind === "entry-point" || args.pluginData === "contained") return undefined;
-        if (isPlatformSpecifier(args.path)) {
+        const platformPkg = matchPlatformPackage(args.path);
+        if (platformPkg) {
           try {
+            const trustedRoot = platformRoots.get(platformPkg);
+            if (!trustedRoot) {
+              return { errors: [{ text: `平台包路径超出允许边界：${args.path}` }] };
+            }
             const targetPath = resolvePlatformSpecifier(args.path, realRoot);
-            const realTarget = await realpath(targetPath).catch(() => targetPath);
-            if (platformRoots.length > 0 && !insidePlatform(realTarget)) {
+            const realTarget = await realpath(targetPath).catch(() => null);
+            if (!realTarget || !inside(trustedRoot, realTarget)) {
               return { errors: [{ text: `平台包路径超出允许边界：${args.path}` }] };
             }
             return { path: realTarget };

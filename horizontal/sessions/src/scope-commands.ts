@@ -435,6 +435,8 @@ export async function runAttributionSet(
         project_id: targetProjectId, basis,
         actor_id: caller.actor_id, decided_at: nowIso(ports),
       });
+      // A previous authorization page may contain this session. Invalidate it in the same commit as the decision.
+      store.bumpScopeRevision();
     });
 
     const materialized = materializeFullRow(

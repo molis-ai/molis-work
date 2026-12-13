@@ -54,7 +54,6 @@ import { AssistantUsageStats } from "./assistant-budget.js";
 import { AssistantNotices } from "./assistant-notices.js";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
 export { holdingRule } from "./assistant-notices.js";
@@ -66,10 +65,17 @@ function checkContext(value: unknown): AssistantContextSnapshot | null {
   if (value === undefined || value === null) return null;
   const context = value as AssistantContextSnapshot;
   if (!context || typeof context !== "object" || !context.source || typeof context.source.surface !== "string") throw assistantErrors.invalid("当前页面信息格式无效");
+  // Identifiers are lookup keys. A truncated prefix can name a different object or surface.
+  const { object, source } = context;
+  if (!source.surface || (source.plugin_id !== undefined && typeof source.plugin_id !== "string")
+    || (object !== undefined && (!object || typeof object.kind !== "string" || !object.kind || typeof object.id !== "string" || !object.id
+      || (object.version !== undefined && typeof object.version !== "string" && typeof object.version !== "number")))) {
+    throw assistantErrors.invalid("当前页面信息格式无效");
+  }
   // The person's selection and the names of what they look at go whole (decision 91); `truncated` is only the page's own word that it could read part of it.
   const selection = context.selection && typeof context.selection.text === "string" ? { text: context.selection.text, ...(context.selection.truncated ? { truncated: true } : {}) } : undefined;
-  return { source: { surface: cutHead(context.source.surface, 80), ...(context.source.plugin_id ? { plugin_id: String(context.source.plugin_id) } : {}), ...(context.source.title ? { title: String(context.source.title) } : {}) },
-    ...(context.object ? { object: { kind: String(context.object.kind).slice(0, 80), id: cutHead(String(context.object.id), 200), ...(context.object.version !== undefined ? { version: context.object.version } : {}), ...(context.object.title ? { title: String(context.object.title) } : {}) } } : {}),
+  return { source: { surface: source.surface, ...(source.plugin_id ? { plugin_id: source.plugin_id } : {}), ...(context.source.title ? { title: String(context.source.title) } : {}) },
+    ...(context.object ? { object: { kind: context.object.kind, id: context.object.id, ...(context.object.version !== undefined ? { version: context.object.version } : {}), ...(context.object.title ? { title: String(context.object.title) } : {}) } } : {}),
     ...(selection ? { selection } : {}), ...(context.unsaved ? { unsaved: true } : {}), ...checkLanding(context), captured_at: typeof context.captured_at === "string" ? context.captured_at : new Date().toISOString() };
 }
 
@@ -175,7 +181,7 @@ export class AssistantService {
       // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
       open: async (project, title) => {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: readWorkbenchText("workbench.assistant-notice.report-origin") }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
       start: (work, text, tasks) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
       followed: async projectId => new Set((await Promise.all(

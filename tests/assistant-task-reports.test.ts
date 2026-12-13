@@ -1,3 +1,4 @@
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -161,7 +162,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
     assert.deepEqual(intents, ["整理周报", "导出名单"].map(title => ({
-      byHost: true, report_only: true, event: { source: "report", tasks: [{ origin: "示例", title, outcome: "done", detail: undefined }] },
+      byHost: true, report_only: true, event: { source: "report", tasks: [{ origin: "示例", source: SOURCE, title, outcome: "done", detail: undefined }] },
     })), "as the Host, a round that only reports");
     assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
   } finally { service.continuations.close(); db.close(); }
@@ -175,11 +176,21 @@ const projectWork = (store: AssistantStore) => {
 };
 const roundOf = (runId: string, over: Record<string, unknown> = {}) => ({ run_id: runId, text: "t", materials: [], context: null, started_at: new Date().toISOString(), ...over });
 
-test("RRC-01 the report's round, started the real way (the service's own report, the Host's start), is stored marked as one that only reports", { timeout: 90_000 }, async t => {
+for (const race of ["ordinary turn", "none"] as const) test(race !== "none"
+  ? "RRC-01 a late report cannot become a supplement to the person's first turn"
+  : "RRC-01 the report's round, started the real way (the service's own report, the Host's start), is stored marked as one that only reports", { timeout: 90_000 }, async t => {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), "molis-report-real-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "整理周报已经办完。")));
+  const calls: string[] = [];
+  const releaseModel = Promise.withResolvers<void>();
+  t.signal.addEventListener("abort", () => releaseModel.resolve(), { once: true });
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    calls.push(JSON.stringify(body.messages));
+    if (calls.at(-1)!.includes("PERSON_RUNNING")) await releaseModel.promise;
+    return reply(undefined, "整理周报已经办完。");
+  }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
@@ -188,13 +199,60 @@ test("RRC-01 the report's round, started the real way (the service's own report,
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
-    assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
+    const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
+    if (race !== "none") {
+      // The report has opened its own session but another window reaches the runtime first.
+      const ready = Promise.withResolvers<string>(), resume = Promise.withResolvers<void>();
+      const read = adapter.readSession.bind(adapter);
+      let held = false;
+      const pause = t.mock.method(adapter, "readSession", async (...args: Parameters<typeof read>) => {
+        const pending = store.list("user").find(work => work.session_id === args[0].session_id);
+        if (!held && pending) { held = true; ready.resolve(pending.work_id); await resume.promise; }
+        return read(...args);
+      });
+      try {
+        const earlier = service.reports.report(report, P);
+        const id = await Promise.race([ready.promise, earlier.then(() => assert.fail("report never checked its own session"))]);
+        await service.send({ work_id: id, text: "PERSON_RUNNING", request_id: "report-race-request" }, { project_ref: P });
+        resume.resolve();
+        assert.equal(await earlier, "later");
+        assert.equal(store.rounds(id).length, 1);
+        const current = await service.read(id);
+        assert.equal(current.work.state, "running");
+        assert.ok(!current.rounds.some(round => round.turns.some(turn => turn.steer)));
+        releaseModel.resolve();
+        assert.equal(await service.reports.report(report, P), "reported");
+        assert.equal(await service.reports.report(report, P), "none");
+        assert.equal(store.list("user").length, 2);
+        const other = store.list("user").find(work => work.work_id !== id)!;
+        assert.deepEqual(store.rounds(other.work_id).map(round => round.report_only), [true]);
+        for (const work of store.list("user")) {
+          for (let i = 0; i < 300 && (await service.read(work.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        assert.ok(calls.some(messages => messages.includes("PERSON_RUNNING")));
+        assert.ok(calls.some(messages => messages.includes(SOURCE.provider_id)));
+        assert.ok(!calls.some(messages => messages.includes("PERSON_RUNNING") && messages.includes(SOURCE.provider_id)));
+        return;
+      } finally { resume.resolve(); releaseModel.resolve(); pause.mock.restore(); }
+    }
+    assert.equal(await service.reports.report(report, P), "reported");
     const [work] = store.list("user");
     assert.ok(work);
     let view = await service.read(work.work_id);
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
+    const captions = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await service.read(work.work_id)).rounds[0]!.text)));
+    assert.equal(new Set(captions).size, 3);
+    assert.ok(captions.every(text => text.includes("整理周报") && text.includes(ORIGIN.title)));
+    assert.ok(calls.some(messages => messages.includes("整理周报") && messages.includes(SOURCE.provider_id)));
+    assert.ok(calls.every(messages => !messages.includes(ORIGIN.title) && !captions.some(text => messages.includes(text))));
+    assert.equal(store.rounds(work.work_id)[0]?.text, "整理周报");
+    const origins = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await service.read(work.work_id)).work.origin!.title!)));
+    assert.ok(calls.every(messages => !origins.some(title => messages.includes(title))));
+    assert.equal(new Set(origins).size, 3);
   } finally { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

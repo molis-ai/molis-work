@@ -6,7 +6,7 @@ import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
 import { methodKey, roleData, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -28,14 +28,14 @@ import { readWorkSubject, whereNow, workPartition, workReference, type Assistant
 import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import { MATERIAL_PART_UNITS, chunked, roundTextMaterial } from "./assistant-material-parts.js";
+import { MATERIAL_PART_UNITS, chunked } from "./assistant-material-parts.js";
 
 /** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
   let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    const item = planTextMaterial({ material_id: `material-${material.material_id}`, ...formatted }, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
@@ -52,7 +52,7 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
-  return roundTextMaterial(part.material_id, part.title, part.text, maxChars);
+  return planTextMaterial(part, maxChars);
 }
 
 /**
@@ -148,7 +148,7 @@ export class AssistantRoundMaterials {
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = { timestamp, zone, work: work.title, scope: where, page: work.origin?.title ?? work.origin?.surface,
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
-    const situationMaterial = roundTextMaterial("situation", "Current round", JSON.stringify(situation));
+    const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
@@ -190,9 +190,9 @@ export class AssistantRoundMaterials {
       ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
-    if (selected.length) dynamic.push(roundTextMaterial("page-selection", "Selections for action cards",
-      JSON.stringify(selected.map(card => ({ source: card.from!.title ?? card.from!.surface, card: card.title,
-        materials: card.materials!.map(({ title, text }) => ({ title, text })) }))), budgets.untrustedChars));
+    if (selected.length) dynamic.push(planTextMaterial({ material_id: "page-selection", title: "Selections for action cards",
+      text: JSON.stringify(selected.map(card => ({ source: card.from!.title ?? card.from!.surface, card: card.title,
+        materials: card.materials!.map(({ title, text }) => ({ title, text })) }))) }, budgets.untrustedChars));
     // What the person asked to be remembered reaches the round as Prologue memory-recall data (memoryForRound), not here;
     // only what did not come along is said, so the round can tell the person honestly.
     const left = this.chosenMemory.get(work.work_id)?.omitted ?? [];
@@ -202,7 +202,7 @@ export class AssistantRoundMaterials {
         JSON.stringify({ budget, conflicts, preferred: "person-stated" })));
     }
     if (!work.delegated_by && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
-      dynamic.push(roundTextMaterial("memory-off", "Memory settings", JSON.stringify({ formation: false, suggestions: false })));
+      dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false }) }, budgets.untrustedChars));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
@@ -270,7 +270,7 @@ export class AssistantRoundMaterials {
       for (const [index, rows] of methodChunks.entries()) {
         const id = methodChunks.length === 1 ? "methods" : `methods.${index + 1}`;
         const title = methodChunks.length === 1 ? "Methods" : `Methods (${index + 1}/${methodChunks.length})`;
-        semiStatic.push(roundTextMaterial(id, title, `${methodsHeader}\n${JSON.stringify(rows)}`, budgets.untrustedChars));
+        semiStatic.push(planTextMaterial({ material_id: id, title, text: `${methodsHeader}\n${JSON.stringify(rows)}` }, budgets.untrustedChars));
       }
       const rolesCatalog = await rolesText, choosable = rolesCatalog ? choosableRoles(rolesCatalog) : [];
       if (choosable.length) semiStatic.push(...chunked({ title: "Available delegates" }, "roles",
@@ -283,14 +283,14 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
+        dynamic.push(planTextMaterial({ material_id: "page", ...page }, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
       }
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       const instructions = [ROUND_CONTEXT];
       if (handed.length) instructions.push(HANDBACK);
       if (methodChunks.length || chosen.size) instructions.push(ROUND_METHODS);
       if (needsBindings) instructions.push(SKILL_BINDINGS);
-      if (bindings) dynamic.push(roundTextMaterial("skill-bindings", "Skill connections", bindings, budgets.untrustedChars));
+      if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);
       return { instructions, materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };

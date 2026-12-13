@@ -1,6 +1,3 @@
-import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -9,7 +6,7 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { reportedTask } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -205,7 +202,14 @@ export class AssistantTaskReports {
   }
 }
 
-export interface ReportFact { title: string; outcome: EndedTask["end"]; origin: string; detail?: string }
+export interface ReportFact {
+  title: string;
+  outcome: EndedTask["end"];
+  /** Stable action identity for the runtime. The origin's display title only belongs in the viewer's caption. */
+  source: BackgroundTaskRow["source"];
+  origin: string;
+  detail?: string;
+}
 
 interface ReportRoundPorts {
   store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "unstartedFrom" | "update">;
@@ -245,11 +249,8 @@ export class AssistantReportRounds {
       : waiting.title === title ? waiting : this.ports.store.update(this.ports.actorId, waiting.work_id, null, { title }, false);
     let startedRound = false;
     try {
-      const facts = news.map(({ row, end }) => ({ title: row.title, outcome: end, origin: row.origin.title, detail: row.step?.text }));
-      const locale = activeLocale() ?? DEFAULT_WEB_LOCALE;
-      const shown = facts.map(({ title, outcome, origin }) => readWorkbenchText(outcome === "done"
-        ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", locale, textArgs({ title, from: origin })));
-      await this.ports.start(work, shown.join("\n"), facts);
+      const facts = news.map(({ row, end }) => ({ title: row.title, outcome: end, source: row.source, origin: row.origin.title, detail: row.step?.text }));
+      await this.ports.start(work, facts.map(task => task.title).join("\n"), facts);
       startedRound = true;
     } catch (error) {
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
@@ -265,7 +266,7 @@ export class AssistantReportRounds {
         // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
         ...(startedRound ? { work_id: work.work_id, work_title: work.title }
           : { work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
-        text: assistantWords(end === "done" ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", { title: row.title, from: row.origin.title }),
+        text: reportedTask({ title: row.title, outcome: end, origin: row.origin.title }),
       }, key);
     }
     return startedRound ? "reported" : "noticed";

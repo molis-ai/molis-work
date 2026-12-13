@@ -330,15 +330,26 @@ test("STRIP-05: the Host keeps a landing only in the object the Send carries and
       await f.service.send({ text, request_id: `req-${text}`, context: { source: { surface: NOTES_PLUGIN_ID, title: "Notes" }, captured_at: new Date().toISOString(), ...context } } as never, { project_ref: f.project });
       return JSON.stringify(await until(() => f.requests.find(body => JSON.stringify(body).includes(text)), text));
     };
+    const prefix = "p".repeat(200), full = prefix + "/actual";
+    f.notes.set(prefix, { text: "WRONG_SHORT_OBJECT", version: 1 });
+    f.notes.set(full, { text: "所有者が確認した名前", version: 2 });
+    const exact = await asked("landing-long-id", { object: { kind: "note", id: full }, landing: landing(full, "cursor") });
+    assert.doesNotMatch(exact, /WRONG_SHORT_OBJECT/);
+    assert.deepEqual(roundMaterial(exact, "landing"), {
+      source: "page", object: { label: "所有者が確認した名前", kind: "note", id: full }, position: "cursor", heading_path: ["步骤"], before: "第二步，",
+    });
     const object = { object: { kind: "note", id: "bg", version: 4, title: "background" } };
     const told = await asked("landing-kept", { ...object, landing: landing("bg", "cursor") });
-    for (const fact of ["左边可以放进去的位置", "对象：background", "「步骤」下，光标处", "第二步，"]) assert.ok(told.includes(fact), `the round is told ${fact}`);
-    assert.equal((await asked("landing-other-object", { ...object, landing: landing("other", "cursor") })).includes("左边可以放进去的位置"), false,
+    assert.deepEqual(roundMaterial(told, "landing"), {
+      source: "page", object: { label: "background", kind: "note", id: "bg" }, position: "cursor", heading_path: ["步骤"], before: "第二步，",
+    });
+    assert.equal(roundMaterial(await asked("landing-other-object", { ...object, landing: landing("other", "cursor") }), "landing"), undefined,
       "a landing in another object than the one the Send carries is dropped");
-    assert.equal((await asked("landing-no-object", { landing: landing("bg", "cursor") })).includes("左边可以放进去的位置"), false,
-      "a landing without the object going with the Send is dropped (§21.5 L-1)");
+    assert.equal(roundMaterial(await asked("landing-no-object", { landing: landing("bg", "cursor") }), "landing"), undefined,
+      "a landing without the object going with the Send is dropped");
     const inherited = await asked("landing-prototype-key", { ...object, landing: landing("bg", "constructor") });
-    assert.equal(inherited.includes("左边可以放进去的位置") || inherited.includes("function Object"), false, "a position that is not one of the landing's own is dropped");
+    assert.equal(roundMaterial(inherited, "landing"), undefined, "a position outside the surface contract is dropped");
+    assert.doesNotMatch(inherited, /function Object/);
   } finally { await f.close(); }
 });
 
@@ -354,5 +365,10 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
   const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing });
   assert.ok(parts.length > 1, "longer than one material: split");
   assert.ok(parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
-  assert.ok(parts.map(part => part.text).join("").includes(selected), "the parts joined hold the selection whole");
+  const all = parts.map(part => part.text).join("");
+  const split = all.indexOf("\n\n");
+  assert.deepEqual(JSON.parse(all.slice(0, split)), { source: "page", object: { label: title, kind: "note", id: "n1" },
+    position: "selection", heading_path: headings });
+  assert.equal(all.slice(split + 2), selected, "the parts joined hold the selection whole");
+  assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }), []);
 });

@@ -9,7 +9,7 @@ import { parseExactActionReferences, type ExactActionReference } from "@molis-ai
 import type { PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
@@ -366,6 +366,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
     material => codingDraft(context, { purpose: "Summarize the earlier rounds of this coding conversation", prompt: "coding.history-summary", material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
+  // A WorkExecutor subtask is authorized to resume only its accepted answer.
+  const answer = body.resume_answer as AgentStartRequest["resume_answer"];
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
     ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(body.reask !== undefined ? { reask: true as const } : {}),
@@ -377,7 +379,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     session_title: record.title,
     ...(mode === "digest" ? { history: "digest" as const } : {}),
     // What waits in the session comes in with the round: asked for the next round, or unread when its round ended (specs/ai-input-receipts §4.8).
-    queued: "carry", ...(body.resume_answer ? { resume_answer: body.resume_answer as import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"] } : {}),
+    queued: answer ? [answer.queued_input_id] : "carry", ...(answer ? { resume_answer: answer } : {}),
     budget: { max_turns: Math.max(60, plan ? 8 + plan.content.steps.length * 3 : 0) },
     model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), action_tools, mcp_tools: chosenMcpTools, mcp_sources: chosenMcpSources }]);
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });

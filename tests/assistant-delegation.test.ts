@@ -1017,6 +1017,7 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       const queued = answered.queued_inputs!.find(item => item.key === `answer.${question.pending_id}`)!;
       assert.equal(queued.left_by?.run_id, binding.run.run_id);
       f.store.update("web-user", child.work_id, null, { draft: "keep the independent composer" }, false);
+      const extra = await f.adapter.inputs!.send(binding.run, { text: "UNRELATED_QUEUE_47", key: "send.unrelated-47", mode: "after-run" });
       const resume = { request_id: "sai-resume-original-answer", subtask: binding, pending_id: question.pending_id, queued_input_id: queued.input_id };
       await f.service.workSubtasks.resume(child.work_id, resume);
       await f.service.workSubtasks.resume(child.work_id, resume);
@@ -1024,6 +1025,8 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       const after = await f.service.read(child.work_id);
       assert.equal(after.rounds.length, original.view.rounds.length + 1);
       assert.equal(after.work.draft, "keep the independent composer");
+      assert.deepEqual(after.queued_inputs?.map(item => item.input_id), [extra.input_id]);
+      assert.ok(!after.rounds.at(-1)!.turns.some(turn => turn.text.includes("UNRELATED_QUEUE_47")));
       assert.ok(after.rounds.at(-1)!.turns.some(turn => turn.text.includes("45")));
     } else await until(async () => (await f.service.read(child.work_id)).rounds.at(-1)?.phase === "completed", "answered live child");
     assert.equal((await f.service.read(parent.work.work_id)).rounds.length, beforeParent, "the answer and explicit child continuation never start the parent");

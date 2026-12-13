@@ -454,7 +454,8 @@ export class AgentHost implements AgentHostApi {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
-    const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, authority.call_id);
+    const callId = authority.call_id ?? randomUUID();
+    const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, callId);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch);
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
@@ -589,7 +590,7 @@ export class AgentHost implements AgentHostApi {
         host_tools: hostTools,
       },
     }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
-      select: dispatch.selectMaterial,
+      select: dispatch.selectMaterial, taskSpans: dispatch.taskSpans, replay: dispatch.replay,
       inline() {
         dispatch.selectMaterial(null);
         for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);
@@ -598,7 +599,7 @@ export class AgentHost implements AgentHostApi {
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
-      ...(authority.call_id ? { call_id: authority.call_id } : {}), ...(images.length ? { images } : {}) });
+      call_id: callId, ...(images.length ? { images } : {}) });
     if (widensFrozen(handle, { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded(`Runtime 返回的角色权限与 Manifest 冻结的不一致，已取消该 Run`);

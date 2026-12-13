@@ -2152,6 +2152,13 @@ test("a change held for review names the object this work knows by its title, no
     assert.match(reviewHtml, /「周报草稿」/u, reviewHtml);
     // The exact parameters stay exact.
     assert.ok(fields.some(field => field.label === "完整参数" && field.value.includes("note-7f3a")));
+    // A local note with a familiar title cannot disambiguate an untyped approval field in this partition.
+    f.store.rememberObjectTitle("web-user", f.project.project_id, { kind: "todo_item", id: "note-7f3a" }, "同号待办");
+    const view = await f.service.read(sent.work.work_id);
+    inAssistantPage("zh", () => drawAssistantReply(view, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
+    const html = (view.reviews[0] as { html?: string }).html ?? "";
+    assert.ok(html.includes("note-7f3a") && !html.includes("周报草稿") && !html.includes("同号待办"));
+    assert.deepEqual(view.reviews[0]!.fields, fields);
   } finally { await f.close(); }
 });
 

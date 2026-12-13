@@ -151,7 +151,7 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
   ? { title: material.title, version_uuid: material.source_version_uuid }
   : { title: material.title, material_id: material.material_id });
 
-/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+/** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
   if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS
@@ -622,7 +622,8 @@ export interface AgentFrozenRole {
 interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
-  /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */
+  /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
+   * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };
   /** Host-proven original text before assembly. Mutually exclusive with continued_from; person requires Host authority. */
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;

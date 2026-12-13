@@ -62,11 +62,12 @@ const sessionRef = { type: "object", required: ["session_id", "runtime_id"], pro
 /** A round of a session, and what a session's recovery, checkpoints and command receipts read as (R8 batch 3). */
 const runRef = { type: "object", required: ["run_id", "session_id"], properties: { run_id: entryId, session_id: entryId } } as const;
 const strings = { type: "array", items: { type: "string" } } as const;
+const queuedInputsOutput = { type: "array", items: { type: "object", required: ["input_id", "text", "source"], properties: {
+    input_id: { type: "string" }, text: { type: "string" }, source: { enum: ["person", "host", "peer"] }, key: { type: "string" }, about: { type: "string" },
+    left_by: { type: "object", required: ["run_id", "applied"], properties: { run_id: { type: "string" }, applied: { type: "boolean" } } } } } } as const;
 const recoveryOutput = { type: "object", required: ["session_id", "blockers", "runs"], properties: {
   session_id: { type: "string" }, blockers: strings,
-  inputs: { type: "array", items: { type: "object", required: ["input_id", "text", "source"], properties: {
-    input_id: { type: "string" }, text: { type: "string" }, source: { enum: ["person", "host", "peer"] }, key: { type: "string" }, about: { type: "string" },
-    left_by: { type: "object", required: ["run_id", "applied"], properties: { run_id: { type: "string" }, applied: { type: "boolean" } } } } } },
+  inputs: queuedInputsOutput,
   runs: { type: "array", items: { type: "object", required: ["run_id", "version", "live", "waiting", "can_close", "blockers", "operations"], properties: {
     run_id: { type: "string" }, version: { type: "number" }, live: { type: "boolean" }, waiting: { type: "number" }, can_close: { type: "boolean" }, can_answer: { const: true },
     questions: { type: "array", items: { type: "object", required: ["pending_id", "pending_revision", "kind", "prompt"], properties: {
@@ -176,7 +177,7 @@ const sessionViewOutput = { type: "object", required: ["owner", "session", "titl
   workspace: { enum: ["required", "none", "business"] }, checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
-  queued_inputs: list(shape(["input_id", "text", "source"], { input_id: string, text: string, source: { enum: ["person", "host", "peer"] }, key: string, about: string })) } } as const;
+  queued_inputs: queuedInputsOutput } } as const;
 const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },
   document: object, requested_at: { type: "string" } } } as const;

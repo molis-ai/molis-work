@@ -1,3 +1,4 @@
+import { SURFACE_LANDING_POSITIONS } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantLanding } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,7 +20,7 @@ export interface AssistantLandingPorts {
   readReferences?(projectId: string, picked: readonly ActionSubject[]): Promise<readonly ({ label: string } | null)[]>;
 }
 
-const WHERE: Record<AssistantLanding["position"], string> = { cursor: "光标处", selection: "选中的文字", end: "文末", object: "整个对象" };
+const POSITIONS: ReadonlySet<string> = new Set(SURFACE_LANDING_POSITIONS);
 /** The text the page reports around the place: a window of the object, not the person's words, kept within 400 units on whole characters. */
 const around = (value: unknown) => typeof value === "string" && value ? cutHead(value, 400) : null;
 
@@ -30,7 +31,7 @@ const around = (value: unknown) => typeof value === "string" && value ? cutHead(
 export function checkLanding(context: AssistantContextSnapshot): { landing?: AssistantLanding } {
   const value = context.landing, object = context.object;
   if (!value || typeof value !== "object" || !value.object || typeof value.object.kind !== "string" || typeof value.object.id !== "string"
-    || typeof value.plugin_id !== "string" || typeof value.position !== "string" || !Object.hasOwn(WHERE, value.position)
+    || typeof value.plugin_id !== "string" || typeof value.position !== "string" || !POSITIONS.has(value.position)
     || !object || object.kind !== value.object.kind || object.id !== value.object.id
     || hasExternalSessionContext(context) || isExternalSessionObject(value.object) || value.plugin_id === SESSIONS_SURFACE_ID) return {};
   // The headings, the object's name and what the person selected go whole (decision 91); only the text around the place is a window the page bounds.
@@ -38,7 +39,7 @@ export function checkLanding(context: AssistantContextSnapshot): { landing?: Ass
   const [before, after] = [around(value.before), around(value.after)];
   const selected = typeof value.selected === "string" && value.selected ? value.selected : null;
   return { landing: { plugin_id: value.plugin_id, position: value.position,
-    object: { kind: cutHead(value.object.kind, 80), id: cutHead(value.object.id, 200), ...(typeof value.object.title === "string" ? { title: value.object.title } : {}) },
+    object: { kind: value.object.kind, id: value.object.id, ...(typeof value.object.title === "string" ? { title: value.object.title } : {}) },
     ...(headings.length ? { heading_path: headings } : {}), ...(before ? { before } : {}), ...(after ? { after } : {}), ...(selected ? { selected } : {}) } };
 }
 
@@ -48,10 +49,8 @@ export async function landingMaterials(ports: AssistantLandingPorts, projectId: 
   if (!landing || !ports.readReferences) return [];
   const [owned] = await ports.readReferences(projectId, [{ kind: landing.object.kind, id: landing.object.id }]).catch(() => [null]);
   if (!owned) return [];
-  const lines = [`对象：${owned.label}（${landing.object.kind}，标识 ${landing.object.id}）`,
-    `位置：${landing.heading_path?.length ? `「${landing.heading_path.join(" › ")}」下，` : ""}${WHERE[landing.position]}`,
-    landing.selected ? `选中的文字：\n${landing.selected}` : "",
-    landing.before ? `位置之前的原文：\n${landing.before}` : "",
-    landing.after ? `位置之后的原文：\n${landing.after}` : ""].filter(Boolean);
-  return chunked({ title: "左边可以放进去的位置（页面报告，对象已由所有者确认）" }, "landing", lines.join("\n"));
+  const { position, heading_path, before, after, selected } = landing;
+  const header = JSON.stringify({ source: "page", object: { label: owned.label, kind: landing.object.kind, id: landing.object.id },
+    position, heading_path, before, after });
+  return chunked({ title: "Page insertion point and selection" }, "landing", selected ? header + "\n\n" + selected : header);
 }

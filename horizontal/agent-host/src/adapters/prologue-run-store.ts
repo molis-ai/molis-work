@@ -64,6 +64,7 @@ export class PrologueRunStore {
   readonly #requests = new Map<string, RoundObserver["request"]>();
   /** Sessions starting a round, closing an interrupted one or preparing a rewind: one at a time each. */
   readonly #startingSessions = new Set<string>();
+  readonly #changingInputs = new Map<string, { operation: "withdraw" | "resume"; count: number }>();
   readonly #restoring = new Map<string, Promise<SessionRecord>>();
   /** When each held session was last read or written (ms), for letting a rested one go. */
   readonly #touched = new Map<string, number>();
@@ -104,10 +105,22 @@ export class PrologueRunStore {
   }
 
   /** The caller has just checked its original busy conditions; hold until all of its work has settled. */
-  async withSessionHeld<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+  async withSessionHeld<T>(sessionId: string, work: () => Promise<T>, requiredInput?: string): Promise<T> {
     this.#startingSessions.add(sessionId);
-    try { return await work(); }
+    try { return await (requiredInput ? this.withQueuedInput(sessionId, requiredInput, "resume", work) : work()); }
     finally { this.#startingSessions.delete(sessionId); }
+  }
+
+  /** The SDK drops a carry withdrawn during launch. A required answer must survive from validation to acceptance.
+   * Only a conflicting operation on that exact receipt waits for a retry. Duplicate withdrawals stay idempotent. */
+  async withQueuedInput<T>(sessionId: string, inputId: string, operation: "withdraw" | "resume", work: () => Promise<T>): Promise<T> {
+    const key = JSON.stringify([sessionId, inputId]);
+    const pending = this.#changingInputs.get(key) ?? { operation, count: 0 };
+    if (pending.operation !== operation) throw agentErrors.session_busy("正在处理这条回答，请核对后重试");
+    pending.count++;
+    this.#changingInputs.set(key, pending);
+    try { return await work(); }
+    finally { if (!--pending.count) this.#changingInputs.delete(key); }
   }
 
   invalidateSession(sessionId: string): void {

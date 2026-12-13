@@ -106,7 +106,8 @@ export interface StoredRound {
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
-  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" };
+  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" }
+    | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin">[] };
   text: string;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
@@ -434,12 +435,16 @@ export class AssistantStore {
     if (title && this.setting(actorId, key) !== title) this.setSetting(actorId, key, title);
   }
 
-  /** An approval field can contain an id alone. Keep it verbatim if the kind is ambiguous. */
-  objectTitle(actorId: string, partition: PartitionId, object: { kind?: string; id: string }): string | null {
-    const prefix = objectTitlePrefix(partition, object.id);
-    if (object.kind !== undefined) return this.setting(actorId, prefix + object.kind);
-    const rows = this.db.prepare("SELECT value FROM assistant_settings WHERE actor_id=? AND key GLOB ? LIMIT 2").all(actorId, prefix + "*");
-    return rows.length === 1 ? String(rows[0]!.value) : null;
+  objectTitle(actorId: string, partition: PartitionId, object: { kind: string; id: string }): string | null {
+    return this.setting(actorId, objectTitlePrefix(partition, object.id) + object.kind);
+  }
+
+  /** No kind in an approval field: all known kinds in the partition must agree with the work's own context. */
+  approvalTitle(actorId: string, partition: PartitionId, id: string, local?: { kind: string; title?: string }): string | null {
+    const prefix = objectTitlePrefix(partition, id);
+    const rows = this.db.prepare("SELECT key, value FROM assistant_settings WHERE actor_id=? AND key GLOB ? LIMIT 2").all(actorId, prefix + "*");
+    if (rows.length > 1 || (local && rows.length && rows[0]!.key !== prefix + local.kind)) return null;
+    return local?.title ?? (rows.length ? String(rows[0]!.value) : null);
   }
 
   setSetting(actorId: string, key: string, value: string): void {

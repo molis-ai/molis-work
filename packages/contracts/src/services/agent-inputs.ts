@@ -100,6 +100,13 @@ export interface AgentQueuedInput {
   left_by?: { run_id: string; applied: boolean };
 }
 
+/** The receipt for one unanswered carry. A stale id, applied answer or ambiguous queue cannot start a new round. */
+export function queuedAnswerFor(inputs: readonly AgentQueuedInput[] | undefined, runId: string, pendingId: string): AgentQueuedInput | undefined {
+  if (!runId || !pendingId) return undefined;
+  const matches = inputs?.filter(input => input.key === `answer.${pendingId}` && input.left_by?.run_id === runId && input.left_by.applied === false);
+  return matches?.length === 1 && matches[0]!.input_id ? matches[0] : undefined;
+}
+
 /** Trusted Host report between two of its own Sessions. It is context data, never a person input or permission. */
 export interface AgentSessionNotification {
   readonly from_session_id: string;

@@ -42,8 +42,20 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
 
+/** A due request or accepted answer may only start its own turn. Neither can steer another run. */
+function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
+  if (intent?.schedule_label && latest && !isTerminalAgentPhase(latest.phase))
+    throw assistantErrors.busy(uiText.text("workbench.assistant-followup.busy"));
+  if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
+  if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !isTerminalAgentPhase(latest.phase)))
+    throw assistantErrors.stale("原问题的答案已由另一轮接手");
+  assertRoundToAddress(Boolean(latest), intent);
+}
+
 function opening(intent: SendIntent | undefined): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
+  if (intent?.event?.source === "report") return { kind: "report",
+    tasks: intent.event.tasks.map(({ title, outcome, origin }) => ({ title, outcome, origin })) };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
   if (intent?.reask) return { kind: "reask" };
 }
@@ -160,7 +172,8 @@ export class AssistantDispatch {
     // StoredRound.text is the opening as sent, before materials or a handover brief were composed.
     const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
       .map(round => ({ author: round.written_by ?? "person", ...(round.opening ? { kind: round.opening.kind } : {}),
-        ...(round.opening && round.opening.kind !== "scheduled" ? {} : { text: round.text }) }));
+        ...(round.opening?.kind === "report" ? { tasks: round.opening.tasks.map(({ title, outcome }) => ({ title, outcome })) }
+          : round.opening && round.opening.kind !== "scheduled" ? {} : { text: round.text }) }));
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
     // Never re-read an unscoped id after checking ownership. It may have moved between the two calls.
     const documents = new Map<AssistantWorkObject, ActionSubjectContext>();
@@ -184,7 +197,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("当前环境不能从这里使用执行方插件");
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("这项工作不由执行方插件承担");
-    const handed = dispatch?.original || dispatch?.skills?.length ? { original: dispatch.original, skills: dispatch.skills } : undefined;
+    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled
+      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -221,6 +235,7 @@ export class AssistantDispatch {
       handoff?.assertCurrent();
     };
     const executor = await this.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+      ...(intent?.schedule_label ? { scheduled: true as const } : {}),
       control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
         assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
     if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");
@@ -231,8 +246,7 @@ export class AssistantDispatch {
     assertSendCurrent(stillCurrent);
     if (read.recovery) throw assistantErrors.needs_check(read.recovery.message, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
     const latest = read.runs.at(-1);
-    if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-    assertRoundToAddress(Boolean(latest), intent);
+    assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
       if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
@@ -287,7 +301,11 @@ export class AssistantDispatch {
     assertStoredCharacter(work.character);
     // A report is the first round of the conversation opened for it: one with a round already (someone has spoken in it since) is
     // theirs, and the report waits for a conversation of its own.
-    if (intent?.report_only && this.store.rounds(work.work_id, 1).length) throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
+    const assertFreshReport = (hasRun = false) => {
+      if (intent?.report_only && (hasRun || this.store.rounds(work.work_id, 1).length))
+        throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
+    };
+    assertFreshReport();
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const assertLifetime = intent?.delivery === "after-run" ? undefined : await holdAssistantWorkLifetime(host, work);
@@ -307,6 +325,7 @@ export class AssistantDispatch {
       if (!stillHeld(current) || current.session_id !== work.session_id) throw assistantErrors.state("原工作的执行归属已经变化，不能继续批准");
     };
     const assertStartCurrent = () => {
+      assertFreshReport();
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
       assertLifetime?.();
       assertDispatchCurrent();
@@ -330,18 +349,21 @@ export class AssistantDispatch {
       // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
       // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
       // That rare case is refused below and leaves the empty session behind.
-      if (stillHeld(this.store.get(this.actorId, work.work_id))) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      const current = this.store.get(this.actorId, work.work_id);
+      if (stillHeld(current) && !current.session_id) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
       assertStartCurrent();
       // Action ownership includes the newly created session, also on the very first round.
       base = await roundAuthority(); authority = startAuthority();
     }
     assertSendCurrent(stillCurrent);
-    const session = await reportTurn(adapter, sessionRef(work), await adapter.readSession(sessionRef(work)), runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
+    const snapshot = await adapter.readSession(sessionRef(work));
+    // A report may never stop, supplement, or append to a conversation another sender has since taken.
+    assertFreshReport(Boolean(snapshot.latest_run));
+    const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
     if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;
-    if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-    assertRoundToAddress(Boolean(latest), intent);
+    assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", { action: "打开这项工作核对" });
       // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
@@ -405,7 +427,9 @@ export class AssistantDispatch {
         if (event) directives.push(event.prompt);
         if (intent?.schedule_label) directives.push(SCHEDULED_REQUEST);
         const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
-        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
+          ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
+          ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}),
             round_instructions: directives,
@@ -436,7 +460,7 @@ export class AssistantDispatch {
     // A round that started is seen as running from here: however soon it ends, its end is news (a new work included). A report's is not.
     if (outcome === "started" && !quiet) this.link.notice(work, "running");
     // Only this Send's unchanged draft is consumed; a later saved draft stays while the work moves to the top.
-    const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, !draftCurrent || draftCurrent() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
+    const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, draftCurrent?.() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
     return { work: this.link.publicWork(updated, await this.link.stateSafely(updated)), outcome, run_id: runId };
   }
 

@@ -169,20 +169,22 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
   const images = await takeImagesIn(runtime, imageMaterials, execution);
-  const { check, sent, select, selectMaterial } = dispatchParts(execution?.beforeDispatch);
+  const { check, sent, select, materials: materialDispatch } = dispatchParts(execution?.beforeDispatch);
   const held = { ...execution, beforeDispatch: check, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
+  let paged: PrologueStartInput["provenance"]["paged_task"];
   try {
     select?.(DUTIES[role.execution]);
-    if (!taskMaterialId) selectMaterial?.(null);
-    for (const item of textMaterials) if (!item.read_by_range) selectMaterial?.(item.material_id);
+    if (taskMaterialId) paged = { id: taskMaterialId, use: select?.(TASK_POINTER),
+      opening: fillPrompt(TASK_POINTER.body, { reader: ROUND_TEXT_READER, id: taskMaterialId }) };
+    else materialDispatch?.select(null);
+    for (const item of textMaterials) if (!item.read_by_range) materialDispatch?.select(item.material_id);
     if (images.materials.length && model.vision === undefined) select?.(UNMARKED_IMAGES);
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, check);
-  const paged = taskMaterialId && { id: taskMaterialId, opening: fillPrompt(TASK_POINTER.body, { reader: ROUND_TEXT_READER, id: taskMaterialId }) };
-  const input = { selectPrompt: select, selectMaterial, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}) }, held), ...(original ? { original_input: original } : {}) };
+  const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
+    { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
     requireSynchronous(execution?.handing?.(), "受理回调必须同步完成");

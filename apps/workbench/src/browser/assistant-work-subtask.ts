@@ -1,3 +1,4 @@
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { UI_HOST_CLIENT_CODES, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { subtaskDraft, type SubtaskActionOutcome, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
@@ -154,7 +155,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
         let accepted: AssistantWorkView | undefined;
         const outcome = await perform(view, requestId, "action", signal, async () => { accepted = await api<AssistantWorkView>(pathOf(view.target) + "/" + action.id,
           { ...answer, run_id: binding.run.run_id, subtask: binding, request_id: requestId }, signal); }, { id: action.id, ref: answer.pending_id });
-        const queued = outcome.state === "applied" && action.id === "answer" && accepted?.queued_inputs?.find(input => input.key === `answer.${answer.pending_id}` && input.left_by?.run_id === binding.run.run_id && !input.left_by.applied);
+        const queued = outcome.state === "applied" && action.id === "answer" && queuedAnswerFor(accepted?.queued_inputs, binding.run.run_id, answer.pending_id);
         if (!queued || signal.aborted) return outcome;
         const next = await source.act(view, { id: "resume-answer", ref: JSON.stringify({ pending_id: answer.pending_id, queued_input_id: queued.input_id }), label: t.text("workbench.subtask-conversation.continue") }, crypto.randomUUID(), signal);
         return next.state === "not-applied" ? { ...next, reason: t.text("workbench.subtask-conversation.answer-accepted") + " " + next.reason } : next;

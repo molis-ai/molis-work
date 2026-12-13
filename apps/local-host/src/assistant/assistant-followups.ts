@@ -293,7 +293,14 @@ export class AssistantFollowUps<W extends FollowUpWork> {
           detail = assistantWords(skipped);
         } else {
           try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
-          catch (error) { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+          catch (error) {
+            // A human Send may have won the race between the state read and the actual start.
+            const code = (error as { code?: string })?.code;
+            if (code === "assistant.busy" || code === "assistant.needs_check") {
+              outcome = "skipped";
+              detail = assistantWords(code === "assistant.busy" ? "workbench.assistant-followup.busy" : "workbench.assistant-followup.needs-check");
+            } else { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+          }
         }
       }
       if (!current()) return;

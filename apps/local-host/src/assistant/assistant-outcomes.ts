@@ -1,3 +1,4 @@
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReviewDecision } from "./assistant-action-schema.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
@@ -94,8 +95,25 @@ export class AssistantOutcomes {
       ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
-    if (execution) { execution.accepted(); return this.link.read(workId); }
-    return afterParkedAnswer(question.parked ? await roundAfterParkedAnswer(() => this.link.dispatch(this.store.get(this.actorId, workId), "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, { byHost: true, event: { source: "parked-answer" }, ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }), async () => adapter.recovery?.inspect(sessionRef(work))) : undefined, await this.link.read(workId));
+    execution?.accepted();
+    if (execution || !question.parked) return this.link.read(workId);
+    // The answer is already durable. A competing Send can take it before either the automatic start or its one retry.
+    const runId = run.ref.run_id, pendingId = question.pending_id;
+    let receipt: string | undefined;
+    const refused = await roundAfterParkedAnswer(async () => {
+      assertCurrent();
+      const session = await adapter.readSession(sessionRef(work));
+      assertCurrent();
+      const queued = queuedAnswerFor(session.queued_inputs, runId, pendingId);
+      if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
+      receipt = queued.input_id;
+      await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
+        byHost: true, event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
+        ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
+      });
+    }, async () => adapter.recovery?.inspect(sessionRef(work)));
+    const view = await this.link.read(workId);
+    return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
   async decide(workId: string, input: ReviewDecision, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {

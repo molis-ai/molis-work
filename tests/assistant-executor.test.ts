@@ -348,6 +348,22 @@ test("Home and the personal-space page discover the same executor and cannot bot
   assert.deepEqual((await service.reads.related(personalPartition.project_id, { kind: KIND, id: started.session_id })).map(w => w.work_id), [first.work.work_id]);
 });
 
+test("handing a report to a plugin passes the task outcome without the original display language", async () => {
+  const { exec, store, service, plugin } = fixture();
+  const project_ref = PROJECT_REF;
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: "project", origin: null, project_ref });
+  store.addRound(work.work_id, { run_id: "report", text: "CAPTION_ONLY", written_by: "host", report_only: true,
+    opening: { kind: "report", tasks: [{ title: "整理周报", outcome: "done", origin: "DISPLAY_ONLY" }] },
+    materials: [], context: null, started_at: work.created_at });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  await service.send({ work_id: work.work_id, text: "复核", request_id: randomUUID() }, { project_ref });
+  const start = exec.calls.find(call => call.role === "run.start")!.input as { material: { text: string } };
+  assert.deepEqual(executorData(start.material.text, "work-handover").history, [
+    { author: "host", kind: "report", tasks: [{ title: "整理周报", outcome: "done" }] },
+  ]);
+  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY/u);
+});
+
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {
   const { exec, store, service, plugin } = fixture();
   const project_ref = PROJECT_REF;

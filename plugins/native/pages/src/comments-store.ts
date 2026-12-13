@@ -56,16 +56,16 @@ export class PagesComments {
         return this.present(thread!, pageAnnotations(page.body));
       }
       if (!thread) {
-        if (!input.anchor) throw pagesErrors.invalid("新评论缺少引用范围");
+        const asked = input.anchor ?? { kind: "document" };
         // Anchored on the body as it is now. A paragraph gone meanwhile keeps the comment, shown as 「原文已不在」 (`detached`).
-        const mark = input.anchor.kind === "text" ? pageAnnotations(page.body).get(input.anchor.mark_id ?? "") : null;
-        const picked = input.anchor.kind === "text" ? input.anchor.excerpt?.trim() ?? "" : "";
-        const anchor: PagesCommentAnchor = { kind: input.anchor.kind, excerpt: mark?.excerpt || picked || page.title,
-          ...(input.anchor.kind === "text" ? { mark_id: input.anchor.mark_id } : {}) };
+        const mark = asked.kind === "text" ? pageAnnotations(page.body).get(asked.mark_id ?? "") : null;
+        const picked = asked.kind === "text" ? asked.excerpt?.trim() ?? "" : "";
+        const anchor: PagesCommentAnchor = { kind: asked.kind, excerpt: mark?.excerpt || picked || page.title,
+          ...(asked.kind === "text" ? { mark_id: asked.mark_id } : {}) };
         thread = { thread_id: input.thread_id, page_id: page.id, revision: 0, anchor, messages: [] };
         // An explicit reply starts a discussion about an existing annotation; its text remains in the document.
-        if (mark?.text) thread = { ...thread, messages: [{ message_id: `annotation-${input.anchor.mark_id}`, author: "annotation",
-          body: mark.text, created_at: page.updated_at, request_id: `annotation-${input.anchor.mark_id}` }] };
+        if (mark?.text) thread = { ...thread, messages: [{ message_id: `annotation-${asked.mark_id}`, author: "annotation",
+          body: mark.text, created_at: page.updated_at, request_id: `annotation-${asked.mark_id}` }] };
       }
       if (input.reply_to && !thread.messages.some(message => message.message_id === input.reply_to)) throw pagesErrors.invalid("被回复的消息不在这条评论里");
       const next: StoredThread = { ...thread, revision: thread.revision + 1, messages: [...thread.messages, {

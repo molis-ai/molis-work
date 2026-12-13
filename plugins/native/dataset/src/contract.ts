@@ -50,8 +50,9 @@ export function datasetContent<T extends { readonly columns: readonly DatasetCol
 }
 
 
-export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number];
-export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number];
+/** A column or row as a save sends it; one read back from storage or a carried table also has the store's stamps. */
+export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number] & DatasetStamps;
+export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number] & DatasetStamps;
 
 export interface DatasetRecord {
   readonly id: string;

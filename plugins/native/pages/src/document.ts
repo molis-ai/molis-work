@@ -95,6 +95,6 @@ export function parsePagesBody(value: unknown): PagesBody {
       ? raw.content
       : (() => { throw pagesErrors.invalid("正文内容须是列表"); })();
   if (content) validateHeadingLevels(content);
-  const checkpoint = typeof raw.room_checkpoint === "string" && raw.room_checkpoint.length <= 160 ? raw.room_checkpoint : undefined;
+  const checkpoint = typeof raw.room_checkpoint === "string" ? raw.room_checkpoint : undefined;
   return { type: "doc", ...(content && { content: withoutNestedIdentity(content) }), ...(checkpoint && { room_checkpoint: checkpoint }) };
 }

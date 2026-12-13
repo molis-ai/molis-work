@@ -544,33 +544,34 @@ flowchart LR
 | --- | --- | --- |
 | `91-0a`（新） | **已合入**（[#2221](https://github.com/molis-ai/molis-work/pull/2221)，`51bf5e1f02`，2026-11-22）：新增仓内 Skill `skills/molis-design-ui/` 与多代理接线；对齐 `DESIGN.md`／`taste.md`／`shell-page-exceptions` 等规范文档；`docs/design/` 59→9 归档与唯一 `docs/design/kit/` | [91](batches/91.md#batch-91-item-0a) |
 | `91-0b`（新） | **已合入**（[#2222](https://github.com/molis-ai/molis-work/pull/2222)，`57a6fad615` 及补清小修，2026-11-22）：落 4 套内置皮肤＋暗色 `on-accent` 修复、F1 Sans＋思源黑体三字重、纸感边框／6px 状态标签与 CSS 漂移清扫（含 40 批 `on-demand-help.ts` 与 `im-ui` 补齐）、交付原 `91-1` 全站体验共用底座（同步纳入 `<80 KB` 插件基础样式表）、重构 `/__ui/catalog` 93 节、统一全部 30 个设置页到 P5，并同步校准 `skills/molis-design-ui/` 与 `skills/molis-plugin-dev/`（`studio:replay`＋隔离 `smoke`）；`91B` 与 `91A` 对 `91-0b` 的前置已满足 | [91](batches/91.md#batch-91-item-0b) |
-| `91A`（`91-2`～`91-4`） | 经[决定 64](decisions.md#decision-64)、[决定 65](decisions.md#decision-65)与[决定 66](decisions.md#decision-66)校准：等 [`111`](batches/111.md)（`44B`+UPP 全套收口）、`91-0b`、`91-0c`（列表-详情底座与共享样式片 1）、`101`、`36A`（1～7 全量已合）、`37-2` 与 Prologue 窗口 A，基于 `109` 开放审查与 Git 随启用依赖（V9）实施纯流式内核、Assistant/Coding SSE 及 `91-4` 共享样式片 2（见下方两节 [11-22 列表-详情更新](#deps-2026-11-22-list-detail-shared-styles) 与 [11-22 决定 66 主干前置](#deps-2026-11-22-demotion-upp)） | [91](batches/91.md) |
-| `91B` | 经[决定 64](decisions.md#decision-64)、[决定 65](decisions.md#decision-65)与[决定 66](decisions.md#decision-66)校准：等 [`111`](batches/111.md)、`91-0b`、`91-0c` 与 `101` 后并行推进 `91B-1`～`3`（`91B-1` 纳入纯平台 `modules/shelf`［含 `.shelf-*` 清理与宽侧栏容器］、`horizontal/plugin-studio` 与 UPP 切换器/市场，`91B-2`/`3` 对齐 20 平等内置插件 + 3 统一连接器驱动并移除已删 Alchemist/YouTube/Text Stats）；`91B-4` 等 `91B-1`～`3` 与 `91-4` 全合后收口五层防回归门禁与 `BL-b44-shared-styles-plugin-names` 片 4 | [91B](batches/91b.md) |
+| `91A`（`91-2`～`91-4`） | [91-2](batches/91.md#batch-91-item-2) 保留 `111-1`、`113-7`、`127-3` 与既有流式基础。随后 `91-3` 和 `91-4` 各按其余前置并行，Coding 保留对象行定位和共享样式清理。 | [91](batches/91.md#batch-91-item-2) |
+| `91B` | [91B-0](batches/91b.md#batch-91b-item-0) 保留 `91-0b`、`91-2`、`111-1` 和 `127-1`。目录与项目发布共用外壳，插件各按真实接口排队，见[分工](#deps-2026-11-22-list-detail-shared-styles)。 | [91B](batches/91b.md#batch-91b-item-0) |
 
 <a id="deps-2026-11-22-list-detail-shared-styles"></a>
 
-### 11-22 统一列表—详情底座（`91-0c`）与 `BL-b44-shared-styles-plugin-names` 编入 91／91B 批的依赖与切片（[决定 64](decisions.md#decision-64)、[决定 65](decisions.md#decision-65)）
+### 全局目录、发布与共享样式交接（2026-12-12 [决定 64 调整](decisions.md#decision-64-detail)）
 
-1. **`91-0c` 零阻塞前置**：仅依赖已合入的 `91-0b`（`#2222` + `#2230`）与 `36A`（1～7 全量已合），**不等 `37-2`，亦可与 `44B` 并行/前置**；落地 `.mw-stage-list-detail`（`[data-stage-list-detail]`，显式避让设置页既有 `.mw-list-detail`）容器与标签组联动底座，并承接 `BL-b44-shared-styles-plugin-names` 片 1（将共享样式表中沿用插件名的共用写法统一改 `mw-*` 与中性属性，清零 `plugin-stage.ts`、`craft-finish.ts`、`immersive-navigation.ts` 硬编码并迁出 `Git` 专属样式；与在途 `#2258` 共享样式 `.mw-*` 泛化成果协同消费）。
-2. **`BL-b44-shared-styles-plugin-names` 四段切片依赖关系（覆盖 `9 + 13 = 22` 个共享样式模块、`250+` 行；按[决定 66](decisions.md#decision-66)校准下游归属与 `111` 前置）**：
-   - `91-0c`（片 1：公共 `mw-*` 更名、通用属性泛化、Git 迁出）→ 解锁下游（均在 `111` 之后实施）的 `91-4`（片 2：Coding `.coding-*` 迁出 + `recordRow`）与 `91B-1`～`91B-3`（片 3a：`capabilities.ts` `.functions-*`、`arrival-components.ts` `.mw-goal-track*`、`desktop-titlebar.ts` `.personal-new-goal` 中性化，以及收归纯平台 `modules/shelf` 后的 `.shelf-*` 迁移；片 3b：Goals 剩余 `.goal-*`/`.desktop-goal-directory`/`.navigator-goal*`/`.placement-goal-*`/`.frame-goal-actions`/`.is-editing-goal` 与 Inbox `.inbox-*` 迁回按需样式表；片 3c：迁出 Form 插件 `.form-export-panel`［非插件通用 `.form-disclosure` 保持通用或并入 `.mw-disclosure` 不搬进 `form` 插件］并核验其余创作/知识插件零残留，旧 `alchemist` 已于 `44B` 删除）。四处下游切片各自插件目录 100% 正交，仅在 `plugin-stage.ts`、`craft-finish-pages.ts`、`disclosure.ts`、`primitives-plugin.ts` 4 个共享样式模块上存在分属不同插件的选择器删除，并行拆 PR 时按先合先删、后合 rebase `origin/main` 协调；
-   - **`91B-4`（片 4：首屏共享 CSS 字节压降与全量零插件名绝对防回流门禁）** 须以 **`91B-1`～`91B-3` 与 `91-4` 全部合入** 为硬前置（否则 `91-4` 尚未迁出的 `.coding-*` 会被 `plugin-styles.mjs` 绝对零门禁拦截，绝不为未迁完的切片留临时豁免）。
+1. **`91-0c` 按调整后的范围关闭。** [#2635](https://github.com/molis-ai/molis-work/pull/2635) 的组件按需使用。取消阻塞 `91-2`、`91-4`、`91B-0`、`127-5` 和 Pages、Feed、Git 的统一布局前置。下文旧决策的同类排期和图示以此处为准。
+2. **先做共用基础，再按使用场景交付。** `91B-0a` 完成隔离与侧栏契约后，`91B-2/3` 按各插件已具备的能力推进。`91B-0` 完成后 `91B-1` 和 `111-3a` 共用 U-1，先上目录与布局，再接项目读取和个人发布。跨插件实测复用 `111-2` 的发布能力。`111-3b` 核对 `111-2` 与 `111-3a` 两项交付。
+3. **共享样式按下表分工。** `91B-4` 等 `91B-1`～`91B-3` 和 `91-4` 全部合入后验首屏共享 CSS 与插件选择器。`#2258` 已结清原 BL，保留实际残余检查。
 
 ```mermaid
 flowchart LR
-  B910B["91-0b（已合）"] --> B910C["91-0c 列表-详情底座 + 共享样式片 1"]
-  S36A["36A 1~7（已合）"] --> B910C
-  B910C --> B914["91-4 Coding 容器/recordRow + 共享样式片 2 (.coding-*)"]
-  B111["111 44B+UPP 全套收口"] --> B914
-  B912["91-2 平台流式合同"] --> B914
-  B372["37-2 事项工作台"] --> B913["91-3 助理 SSE（合并入 91A PR）"]
-  B912 --> B913
-  B910C --> B91B1["91B-1 外壳/入口/Artifacts/Sessions/纯平台 Shelf 与创作台 + 片 3a"]
-  B111 --> B91B1
-  B910C --> B91B2["91B-2 工作主干 9 插件 + 3 驱动 + 片 3b (Goals/Inbox)"]
-  B111 --> B91B2
-  B910C --> B91B3["91B-3 创作/知识/Git/Diff 10 插件 + 片 3c (Form)"]
-  B111 --> B91B3
+  B1111["111-1 发布引擎"] --> B912["91-2 平台流式合同"]
+  B912 --> B914["91-4 Coding 与对象导航"]
+  B912 --> B913["91-3 助理 SSE"]
+  B910b["91-0b 共享组件"] --> A
+  B912 --> A["91B-0a 隔离与侧栏"]
+  B1271["127-1"] --> A
+  A --> B91B2["91B-2 工作插件"]
+  A --> B91B3["91B-3 创作、知识与开发插件"]
+  A --> O["91B-0b → 91B-0c"]
+  O --> B91B1["91B-1 目录与工作台"]
+  O --> P["111-3a 空间与发布引用"]
+  B91B1 -.共享外壳按序交付.-> P
+  B1111 --> W["111-2 插件接入"]
+  W --> T["111-3b 收尾"]
+  P --> T
   B914 --> B91B4["91B-4 首屏 CSS 减负量测 + 全量零插件名防回流门禁 (片 4)"]
   B91B1 --> B91B4
   B91B2 --> B91B4
@@ -579,16 +580,16 @@ flowchart LR
 
 | 批次／切片 | 精确依赖与剥离范围（`BL-b44-shared-styles-plugin-names` / `UXP-19`，`22` 模块 `250+` 行） | 文件 |
 | --- | --- | --- |
-| `91-0c`（片 1） | 等 `91-0b`、`36A`（已合，**不等 `37-2` 与 `111`**）：公共 `.goal-collection-*`→`.mw-collection-*`、`.goal-status`→`.mw-status`、`[data-feed-search]`→`[data-mw-inline-search]`、`craft-finish.ts` 钩子泛化、`plugin-stage.ts` 7 处 `[data-*-delete]`/`[data-feed-stage-shell]`/`[data-work-surface="jelly"]`/`[data-lingguang-save-status]`/`.form-tabs` 与 `immersive-navigation.ts` `.immersive-goal-tools` 清零、`coding-companions.ts` `.git-*` 迁回 `git` 按需表 | [91](batches/91.md#batch-91-item-0c)、[UXP §2.4](../../product-experience-polish/spec.md) |
-| `91-4`（片 2） | 等 `111`、`91-0c`、`91-2`、`35-2`、`36A-4`（整段 `91A` 合并 PR 时随 `91-3` 一并等 `37-2`）：剥离 `plugin-stage.ts`、`craft-finish-pages.ts`、`disclosure.ts`、`primitives-plugin.ts` 的 `.coding-start-mark`/`.coding-checkpoints`/`.coding-material` 至 `coding/src/styles.ts`，并补齐 Coding `recordRow` | [91](batches/91.md#batch-91-item-4) |
-| `91B-1`～`91B-3`（片 3a/3b/3c） | 等 `111`、`91-0b`、`91-0c`（目录严格正交，4 个共享样式模块按合入顺序 rebase 协调）：`91B-1` 改 `capabilities.ts` `.functions-*`→`.capabilities-*`、`arrival-components.ts` `.mw-goal-track*`→`.mw-progress-track*`、`desktop-titlebar.ts` `.personal-new-goal` 中性化，并承接已收归纯平台 `modules/shelf` 的 `.shelf-*` 与宽侧栏 `.mw-stage-list-detail`；`91B-2` 迁出 Goals 剩余 `.goal-*`/`.desktop-goal-directory`/`.navigator-goal*`/`.placement-goal-*`/`.frame-goal-actions`/`.is-editing-goal`（含 `directory-ledger.ts` 48 行、`foundation.ts` 12 行、`placement.ts` 9 行）与 Inbox `.inbox-*`（含 `detail-reading.ts` 21 行）；`91B-3` 迁出 Form `.form-export-panel`（非插件通用 `.form-disclosure` 保持通用或并入 `.mw-disclosure`）并核验其余创作/知识插件零残留 | [91B](batches/91b.md) |
-| `91B-4`（片 4） | 等 `91B-1`～`91B-3` 与 `91-4`：实测并收紧首屏共享 CSS 预算（`page-asset-budgets.json`），将平台共享样式模块（`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 全目录 `.ts`，显式不误伤非插件通用 HTML 表单类 `.form-actions`/`.form-error`/`.form-disclosure`）全量零插件名检查接入 `scripts/gates/plugin-styles.mjs` 与 `tests/plugin-styles.test.ts`，配合 `44B`～`111` G1 门禁，结清删除 `BL-b44-shared-styles-plugin-names.md` | [91B](batches/91b.md#batch-91b-item-4)、[已删除的 BL（#2258 提前结清）](../../../docs/backlog-removed.md) |
+| 共享样式（片 1，#2258 历史范围） | 等 `91-0b`、`36A`（已合，**不等 `37-2` 与 `111`**）：公共 `.goal-collection-*`→`.mw-collection-*`、`.goal-status`→`.mw-status`、`[data-feed-search]`→`[data-mw-inline-search]`、`craft-finish.ts` 钩子泛化、`plugin-stage.ts` 7 处 `[data-*-delete]`/`[data-feed-stage-shell]`/`[data-work-surface="jelly"]`/`[data-lingguang-save-status]`/`.form-tabs` 与 `immersive-navigation.ts` `.immersive-goal-tools` 清零、`coding-companions.ts` `.git-*` 迁回 `git` 按需表 | [91](batches/91.md#batch-91-item-0c)、[UXP §2.4](../../product-experience-polish/spec.md) |
+| `91-4`（片 2） | 等 `91-1`、`91-2`、`35-2`、`36A-4`（整段 `91A` 合并 PR 时随 `91-3` 一并等 `37-2`）：剥离 `plugin-stage.ts`、`craft-finish-pages.ts`、`disclosure.ts`、`primitives-plugin.ts` 的 `.coding-start-mark`/`.coding-checkpoints`/`.coding-material` 至 `coding/src/styles.ts`，并补齐 Coding `recordRow` | [91](batches/91.md#batch-91-item-4) |
+| `91B-1`～`91B-3`（片 3a/3b/3c） | 工作台等 `91B-0`，插件按 `91B-0a` 与逐项条件执行（目录严格正交，4 个共享样式模块按合入顺序 rebase 协调）：`91B-1` 改 `capabilities.ts` `.functions-*`→`.capabilities-*`、`arrival-components.ts` `.mw-goal-track*`→`.mw-progress-track*`、`desktop-titlebar.ts` `.personal-new-goal` 中性化，并承接已收归纯平台 `modules/shelf` 的 `.shelf-*` 与宽侧栏 `.mw-stage-list-detail`；`91B-2` 迁出 Goals 剩余 `.goal-*`/`.desktop-goal-directory`/`.navigator-goal*`/`.placement-goal-*`/`.frame-goal-actions`/`.is-editing-goal`（含 `directory-ledger.ts` 48 行、`foundation.ts` 12 行、`placement.ts` 9 行）与 Inbox `.inbox-*`（含 `detail-reading.ts` 21 行）；`91B-3` 迁出 Form `.form-export-panel`（非插件通用 `.form-disclosure` 保持通用或并入 `.mw-disclosure`）并核验其余创作/知识插件零残留 | [91B](batches/91b.md) |
+| `91B-4`（片 4） | 等 `91B-1`～`91B-3` 与 `91-4`：实测并收紧首屏共享 CSS 预算（`page-asset-budgets.json`），将平台共享样式模块（`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 全目录 `.ts`，显式不误伤非插件通用 HTML 表单类 `.form-actions`/`.form-error`/`.form-disclosure`）全量零插件名检查接入 `scripts/gates/plugin-styles.mjs` 与 `tests/plugin-styles.test.ts`，配合 `44B`～`111` G1 门禁 | [91B](batches/91b.md#batch-91b-item-4)、[已删除的 BL（#2258 提前结清）](../../../docs/backlog-removed.md) |
 
 <a id="deps-2026-11-22-demotion-upp"></a>
 
 ### 11-22 特殊逻辑平民化（`44B`）与统一工作分区（`106`～`111`）主干前置（[决定 66](decisions.md#decision-66)）
 
-按 V1 先加后迁再删排入 7 个正式批次（1 批 = 1 PR，每波恒绿），在途前置 PR（`#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`）均已合入，`44B` 已随 `#2262`/`#2279`/`#2294` 合入；与 `#2259` 确立规格的 `91-0c`（[决定 64](decisions.md#decision-64)／[决定 65](decisions.md#decision-65)，代码实现 PR 仍待在 `91-4` 与 `91B` 之前合入）衔接，整体排在 **`91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前**：
+原计划按 V1 先加后迁再删排入 7 个正式批次，在途前置 PR（`#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`）均已合入，`44B` 已随 `#2262`/`#2279`/`#2294` 合入。`#2259` 仅合入原规格，按[现行分工](#deps-2026-11-22-list-detail-shared-styles)不再等 `91-0c`。下图只画主线，具体等待以各交付项为准。
 
 ```mermaid
 flowchart LR
@@ -603,11 +604,16 @@ flowchart LR
   B108 --> B109["109 UPP-B3 主库去列+双实例归零+Git 迁入 · 已合入 #2360/#2371"]
   B109 --> B113["113 全仓瘦身、插件大一统、长期权限层与 Zero Dead Code<br/>(决定 70 · 113-1 零等待先行)"]
   B113 --> B110["110 UPP-B4 全员独立分库统一放置/同步/搜索/MCP"]
-  B110 --> B111["111 UPP-C 发布+引用式推送(决定 72)+界面+G1~G5+Clean v1"]
-  B111 --> B91A["91-2..4 流式与 Coding"]
-  B111 --> B91B["91B 全产品收口"]
-  B111 --> B105["105 审批与缓存硬化"]
-  B111 --> BDOWN["45~90 / REL-4~5 / SRV-1~8"]
+  B110 --> B1111["111-1 发布与引用底座"]
+  B1111 --> B91A["91-2 平台流式合同"]
+  B91A --> B91B["91B-0 工作台底座"]
+  B91A --> B105["105-1 审批与恢复"]
+  B1111 --> B1112["111-2 插件接入"]
+  B91B --> BDIR["91B-1 全局目录与布局"]
+  BDIR -.共用外壳按序交付.-> B1113
+  B91B --> B1113["111-3a 发布与引用右栏"]
+  B1113 --> END111["111-3b 收尾"]
+  B1112 --> END111
 ```
 
 | 批次 | 真实前置与范围 | 文件 |
@@ -621,7 +627,7 @@ flowchart LR
 | `109`（UPP-B3） | 已合入（`109-1` [#2360](https://github.com/molis-ai/molis-work/pull/2360) `eab28ef02d`，2026-11-28；`109-2`+`109-3` [#2371](https://github.com/molis-ai/molis-work/pull/2371) `75892d881c`，2026-11-30；收尾检查与「留给 113」见[批次文件](batches/109.md)）。原前置与范围：等 `108`（严守 `D-54` 不打断在途 `109-2`/`109-3`）：主库插件删 `project_id`，Workspace Git+Writers 迁 `plugins/native/git`（D6=B，`S-git-plugin-command-scope`，保留 `#2244` 隔离），沙箱开放 `databases.partition`，彻底删 `dual_instance`、`scope:"home"`、`outsideBuild` 链、`project_rows`、`artifact_join` 与旧平行装配（G2/G3） | [109](batches/109.md) |
 | `113`（全仓瘦身总批） | 按[决定 70](decisions.md#decision-70) 插入 `109` 与 `110` 之间：`113-1`（纯文档/规范与 Skill 前移）无前置零等待先行；`113-2` ～ `113-8` 等 `109-1..3` 全合（2026-11-30 已全合，#2371），详情见下方[11-28 决定 70 依赖表](#deps-2026-11-28-slimming) | [113](batches/113.md) |
 | `110`（UPP-B4） | 等 `109` 与 `113-8`：放置/同步（直接面向全员独立分库 `<partition>/libraries/<plugin_uuid>.db` WAL，零内置/外部双轨）/搜索/MCP（`110-3` 走 `UnifiedPermissionService` 默认长期授权，`D-22`）/记忆去双轨、V4 分区启用清单独立同步、零唤醒发现、G5 | [110](batches/110.md) |
-| `111`（UPP-C） | 等 `110`：推送按[决定 72](decisions.md#decision-72)改为发布 + 引用（个人空间固定一版带资产 UUID，项目只存引用、按 UUID 只读取用、要改另存；U7/U8、>256 KiB `BlobHandle`；无跨库同提交）、先定样界面、焊死 G1～G5、清退复位白名单；作为 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 共同前置 | [111](batches/111.md) |
+| `111`（UPP-C） | 等 `110`：推送按[决定 72](decisions.md#decision-72)改为发布 + 引用（个人空间固定一版带资产 UUID，项目只存引用、按 UUID 只读取用、要改另存；U7/U8、>256 KiB `BlobHandle`；无跨库同提交）、先定样界面、焊死 G1～G5、清退复位白名单；`91-2`、`91B-0` 消费 `111-1`，目录与右栏按[工作台分工](#deps-2026-11-22-list-detail-shared-styles)联验。其余批次按各自前置执行 | [111](batches/111.md) |
 
 <a id="recall-delivery-order"></a>
 
@@ -642,7 +648,7 @@ flowchart LR
 
 1. **新增第 [`112`](batches/112.md) 批并入前置链**：拆为正交并行两 PR——`112-1`（删除 `jelly-whisper` 与 626 MB WhisperKit 链、更名 `molis-material` 补 `ja-JP` OCR）与 `112-2`（`Jelly` 瘦身为 4 张关系表：日历＋极简笔记，砍除私有 AI 与 `JellyCommand`），与 `44C` 并行推进（`106`、`107` 已合入 `main`），在 [`108`](batches/108.md)（Jelly 迁分区）与 [`54`](batches/54.md)（轻量语音双通道）之前合入。两 PR 均已合入（`112-1` [#2337](https://github.com/molis-ai/molis-work/pull/2337) `d866aa2b57`、`112-2` [#2338](https://github.com/molis-ai/molis-work/pull/2338) `17face2867`，2026-11-26），`108` 与 `54` 的这条前置已满足。
 2. **关键批次内部 PR 拆分与解耦提速**：
-   - `91`：`111 → 91-0c → 91A` 串行；`91B`：`91B-1 → (91B-2 ∥ 91B-3) → 91B-4` 四 PR；
+   - `91`、`91B` 和 `111` 按[工作台分工](#deps-2026-11-22-list-detail-shared-styles)分步交付。
    - `62`：`62-0`（窗口 B 换包）→ `62-1A`（Agent Host 与四策略，联动 `105-1` 波次审批）→ `62-2/3`（结清 `BL-128`）→ `62-1B`；
    - `63`：`63-1`（Piece 0 接 `91-2`＋`104-1` 不等 `62`）→ `63-2`（含图形化「`设置 › 评测`」后台）；`63A`：`63A-0`（`111` 后先行拆大文件）→ `63A-1` → `63A-2`；
    - `66` 与 `67`：`66-2` PR 评论产线化消费 `67-1A` `plugins/native/git` 公开 PR 动作；
@@ -671,8 +677,8 @@ flowchart LR
   P6["113-6 · PR5 聊天/首页/设置/模型大一统\n+ 12 类自有资产 + ?desktop=1/桌面松绑"]
   P8["113-8 · PR7 Zero Dead Code 清零\n+ 升级引擎/签名退场 + 45 E2E + C-07/C-10"]
   B110["110 · UPP 批 B4\n(接 113-8 · 全员独立分库统一同步/MCP)"]
-  B111["111 · UPP 批 C\n(发布 + 引用式推送 · 决定 72)"]
-  B91["91-0c / 91A / 91B / 104 / 105\n(60 FPS SSE · 零重复换包)"]
+  B111["111-1 · 发布与引用底座"]
+  B91["91A / 91B / 104 / 105\n(60 FPS SSE · 零重复换包)"]
   REST["43..89 -> 114..129 -> 90 (01~129 封板) -> REL-1..5 -> SRV-1..8"]
 
   B109 --> P2
@@ -714,7 +720,7 @@ flowchart LR
 flowchart LR
   B113["113 全部（K 线 Agent＋Advanced Settings＋沙箱）"] --> S114
   B111["111"] --> S114
-  B91["91（91-0c、91A）"] --> S114
+  B91["91（91A）"] --> S114
   B91B["91B-0～3"] --> S114
   B127["127 全部"] --> S114
   B104["104-1"] --> S114
@@ -741,7 +747,7 @@ flowchart LR
 
 | 批次／子项 | 前置改成什么 | 文件 |
 | --- | --- | --- |
-| `114` | 等 `113` 全部、`111`、`127` 全部、`91`（`91-0c`、`91A`）、`91B-0`～`3`、`104-1`、`62`（`62-0`、`62-1A`、`62-2/3`、`62-4A`/`62-4B`）、`63-2`、`121-3`（原 `64-2`）、`123-5`（原 `70-7`）、`124-2`（原 `62-1B`）；另 `114-6` 等 `122-3`、`118-4`/`119-2` 按专项注记衔接；原各批已列、多数已合入的 08、09、20、26-5、32、37、38、40、42、44-5、44-6、44-7、46、47、`112-2` 照旧。内部 ①→⑨ 串行，⑦A ∥ ⑦B | [114](batches/114.md) |
+| `114` | 等 `113` 全部、`111`、`127` 全部、`91`（`91A`）、`91B-0`～`3`、`104-1`、`62`（`62-0`、`62-1A`、`62-2/3`、`62-4A`/`62-4B`）、`63-2`、`121-3`（原 `64-2`）、`123-5`（原 `70-7`）、`124-2`（原 `62-1B`）；另 `114-6` 等 `122-3`、`118-4`/`119-2` 按专项注记衔接；原各批已列、多数已合入的 08、09、20、26-5、32、37、38、40、42、44-5、44-6、44-7、46、47、`112-2` 照旧。内部 ①→⑨ 串行，⑦A ∥ ⑦B | [114](batches/114.md) |
 | `48`、`68`、`77`、`78`、`82` | 整批并入 114，只留编号写去处 | [48](batches/48.md)、[68](batches/68.md)、[77](batches/77.md)、[78](batches/78.md)、[82](batches/82.md) |
 | `73-A` → `114-5`；`73-B` | `73-B` 原等 `73-A`、`68-B`，改等 `114-4` 与 `126-2`（原 `71-1`） | [73](batches/73.md) |
 | `83-A` → `114-8`；`83-B` | `83-B` 只剩全站智能呈现声明、三语文案补缺与旧项清账（现为 [`121-4`](batches/121.md#batch-121-item-4)），改等 `114-1`～`114-8` 与 `73-B` | [83](batches/83.md) |
@@ -935,7 +941,7 @@ flowchart LR
 | 批次／子项 | 调整内容与前置 | 文件 |
 | --- | --- | --- |
 | `117-10`（新增，决定 77） | 个人助理工作终端与上下文一次带入（仅限本人）；依赖 113 `S06` 对象上下文申报与 `horizontal/runtime-host` 共用底层 PTY，排在 `117-9` 整项验收之前（`117-9` 加等 `117-10`）；**本项为 3→1 PTY 宿主合流与清退 `character-native-execution.ts` 的唯一主人**（消除与 `115-6` 的并行撞车；`115-6` 专注外部会话控制、交接与 `report({ app: true })` 上板） | [117](batches/117.md#batch-117-item-10) |
-| `91B-0` → `91B-1` | `91B-0`（前置 `111`/`91`）：`srcdoc`/`window.top.document` `C-10` 补口、删 `?workbenchPane=` 与双 `rAF` 叠层（改宿主弹层守 `C-02`/`C-08`）、4→1 非插件表面、**唯一统一 `SidePanelContribution` / `ui.views[slot="side"]` Manifest+SDK 合同**（`119-2` 仅消费不重复迁）、从 `127` 迁入 **`CharacterMembers` `roles.ts` 清理**、分段 `String.raw`→ES 包；`91B-1`（前置 `91B-0`）：外壳/入口/账号/市场/侧栏四视图/IM/4 纯平台表面视觉打磨与决定 63 令牌；**彻底移出 5→1 审批卡与 3→1 恢复卡至 `121-2` 独占，消除与 `62-4B` 的 DAG 环** | [91B](batches/91b.md#batch-91b-item-0) |
+| `91B-0` → `91B-1` | `91B-0`（前置 `91-0b`、`91-2`、`111-1`、`127-1`）：`srcdoc`/`window.top.document` `C-10` 补口、删 `?workbenchPane=` 与双 `rAF` 叠层（改宿主弹层守 `C-02`/`C-08`）、4→1 非插件表面、**唯一统一 `SidePanelContribution` / `ui.views[slot="side"]` Manifest+SDK 合同**（`119-2` 仅消费不重复迁）、从 `127` 迁入 **`CharacterMembers` `roles.ts` 清理**、分段 `String.raw`→ES 包；`91B-1`（前置 `91B-0`）：全局目录与布局、外壳/入口/账号/市场/侧栏四视图/IM/4 纯平台表面视觉打磨与决定 63 令牌；**彻底移出 5→1 审批卡与 3→1 恢复卡至 `121-2` 独占，消除与 `62-4B` 的 DAG 环** | [91B](batches/91b.md#batch-91b-item-0) |
 | `62-0` / `62-1A` / `62-2/3` / `62-4A` ∥ `62-4B` | `62-0`：上游 Goal×TaskBoard 三路正交原语（`objective.ts` 不感知板 + `params` 范围化 + 原生 `park > stalled > continue > met`、`handoffSession` 可选 `boards` 仅移交 `from` 未完成格 + `boards.unstartedResumes()` + `sessionSuccessor`、2 态 `control.steer` + `session.queueInput()`）、退役 `runtime.goals`/`runtime.heartbeats`、移除已随 `113-7` 落地的 `invokeAll`/`runtimeProbeModel`/`code-mode` AST 扩展、补回 `read-resource`/`grep-resource`/`pinnedToolNames`/80% 资源 GC、同步 `after-write-check` `resolveCheck(ctx)`、`official.ts` 死字段清理（完整 `P1-1` 留 `65-0`）、含 §5.9 #26 缓存计费供 `75-A` 消费；`62-1A`：拆除 3 等级 `workspace`/`business` 壁垒并注明懒 `reviewRef` 下 `allow` 写不假设必有 `reviewRef`；`62-2/3`：承接 §5.9 #20 用户自配局域网模型/MCP 出站；`62-4A` ∥ `62-4B`（均在 `62-1A` 后与 `62-2/3` 并行，**移出 `118`/`119`/`121` 共同前置，仅挂消费步 `118-2`/`119-2`/`119-5`/`121-2`/`124-3`/`125-4`，绝不阻断第 1 步定样**）：`62-4A` 落 Goal×TaskBoard 底座、3+1 插话、共享 `/plan→cells`（解锁 `114-2`/`115-10`/`115-11`）、中性 `step_pause_mode`、Opt-In `conversation_board`/Goal Manifest+SDK、唯一共享 `/` `prompt-commands` 与退役 `ending-review`；`62-4B` 落中性会话底座、`AgentReviewRow`（仅归 `121-2`）、`agent-host` 二级函数口（同服 `judgment-rules` 与默认模型划选 Context Bus）与单点 `project-guidance` 注入 | [62](batches/62.md)、[75](batches/75.md#batch-75-item-1) |
 | `63-2` | 纳入 113 PR-3 任务板离线回放评测集（`TB-06`），并将 `evaluation_holds` 移出生产 `observation.db`、刷新 `coverage-plan.ts`、以真实回放替换子串评测规则 | [63](batches/63.md#batch-63-item-2) |
 | `65-0` + `116` | `65-0`（位于 `BASE`）：**正式退役已随 `113-7` `HOST_PROTOCOL_MAJOR = 3` 落地的 `C3`（Tauri `"hook"` 通道与 `OutputWindow`）**，保留 `stderrCursor` 在 `P1-5`；一次完成 `P1-1` `ScenarioPack→DynamicTool` 预设合流；约束 `P1-2` `WaitRegistry` `{ kind: "session" }` 为纯等待观测 + `"settled"` 事件（不造第二套 `ContinuationDriver`，子代理仍绑 `board-step`）；同步 `P0-2` `memory/` 通用 `tags` 瘦身（核验上游已存在的 `HARD_SECRET_PATTERNS` 与 WAL 失效解码 LRU 完整保留，守 `C-02`）、`P0-3 pt2` 按行存储、`P1-3`、`P1-5` 持久 MCP OAuth `refresh_token`（`destroy` 原子清除）、`P2-1`、`P2-3 pt2`，配合 `116` 压平 `horizontal/memory` 14 管理器（保留独立 `project-guidance`） | [65](batches/65.md#batch-65-item-0)、[116](batches/116.md) |
@@ -978,8 +984,8 @@ flowchart LR
 
 | 批次／子项 | 前置与衔接 | 文件 |
 | --- | --- | --- |
-| `128-1` | 等 `91B-1`（隐含 `91B-0`、`113`、`111`、`91`）；与 `91B-2/3`、`62`、`104`、`105` 并行；交付合同、动效内核与 `/__ui/catalog` 交互定样关口 | [128](batches/128.md#batch-128-item-1) |
-| `128-2` | 等 `128-1` 合入且用户定样确认；交付外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与 A～E、G 类既有枢纽自动接管 | [128](batches/128.md#batch-128-item-2) |
+| `128-1` | 等 `91B-1`（经 `91B-0` 承接 `113`、`91-2` 和 `111-1`，不等整批 `111`）；与 `91B-2/3`、`62`、`104`、`105` 并行；交付合同、动效内核与 `/__ui/catalog` 交互定样关口 | [128](batches/128.md#batch-128-item-1) |
+| `128-2` | 等 `128-1` 合入且用户定样确认；交付外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与 A～E、G 类既有枢纽自动接管。跨空间发布在右栏与动效都接入后联验，不改变开工顺序 | [128](batches/128.md#batch-128-item-2) |
 | `128-3` | 等 `128-2`、`62-1A`；交付 F 类 AI 跨插件与端口联动单复用 SSE `transfer_hint`（守 D-5 克制规则）、文档/Skill 同步与全量验收 | [128](batches/128.md#batch-128-item-3) |
 | `114`、`117-10`、`119`～`122` | **非阻塞弱衔接**：不挡各专项第 1 步定样；`128-2` 合入后各专项新入口自动继承平台枢纽或按需标 `data-mw-transfer-source` / 调 `host.transfer` | [114](batches/114.md)、[117](batches/117.md)、[119](batches/119.md)～[122](batches/122.md) |
 | `90`、`REL-5`、服务端批 | 覆盖范围改为 `01～128` | [90](batches/90.md) |
@@ -1027,7 +1033,7 @@ flowchart LR
 | `123-5` 与 `124-6` | 「资产引用图」互指对方提供 | **已结清（决定 84 · R-18）**：由 `123-5` 在 `home_relations` 上落地双向（正+反）资产引用图索引，`124-6` 纯消费 |
 | `104-2`、`127-4`、`113-4` | `ui-error-words.ts` 分工不清 | **已结清（决定 84 · R-08）**：加边 `127-4 → 104-2`；`104-2` 仅清 `prologue-stream.ts:158` 中文匹配，不改待删 `assistant-present.ts:190-221` 活动正则（归 `62-4B`） |
 | `127-2` | 登记门禁扩至全文字但待删文件需临时放行名单 | **已结清（决定 84 · R-03）**：在 `tests/prompt-registration.test.ts` 设带目标删除批号的临时豁免表，覆盖 `schedule/reply.ts`、`memory/text.ts` 及新查出的 5 处待删提示词，并删幻觉条目 `judgment-rules/src/provider.ts:101-120` |
-| `127-5` 与 `91-0c`、`91B-0`、`91B-4`、`128-3` | 同改 `DESIGN.md` 与开发 Skill | **已结清（决定 84 · R-05）**：加边 `91-0c → 127-5`；`91B-0`/`91B-4`/`128-3` 若晚于 `127-5` 按决定 74 G-11 直接写英文单份 |
+| `127-5` 与 `91-0c`、`91B-0`、`91B-4`、`128-3` | 同改 `DESIGN.md` 与开发 Skill | **已结清（决定 84 · R-05）**：原 `91-0c → 127-5` 等待随 2026-12-12 移交取消；`91B-0`/`91B-4`/`128-3` 若晚于 `127-5` 按决定 74 G-11 直接写英文单份 |
 | `117-4` 与 `125-4` | 定时简报先建在旧调度与半套重复规则上 | **已结清（决定 84 · R-16）**：`52-1` 日/周/月规则并入 `125-4`，翻转边为 `125-3 → 125-4 → 117-4` |
 | `117-5` 与 `117-7` | 每日预算护栏建在消费者之后 | **已结清（决定 84 · R-18）**：`117-5` 落地唯一 `ProactiveBudgetGate` + `ProactiveEventDebouncer` + 勿扰闸门，供 `117-7`/`120-4` 共用 |
 | `118-3`/`118-5` 与 `122-3` | `blueprints/adopt.ts` 先旧后新 | **已结清（决定 84 · R-17）**：`blueprints/adopt.ts` 355L Saga 瘦身移归主人 `118-2`（零新前置） |
@@ -1045,10 +1051,10 @@ flowchart LR
 
 | # | 变更边 / 归属调整 | 根治哪项返工 | 文件 |
 | :-: | --- | --- | --- |
-| 1 | **`110 → 127-1`**（取消 `127-1` 与 `110` 并行，仍与 `111`/`91-0c` 并行） | R-02：`modules/characters` 与同步收敛撞车；`110-2` 排除待删 `schedule_conversation_turns` 且不动即将被 `127-1` 替换的 `prompt-overrides-replica.ts` 细节 | [110](batches/110.md)、[127](batches/127.md) |
+| 1 | **`110 → 127-1`**（取消 `127-1` 与 `110` 并行，仍与 `111` 并行） | R-02：`modules/characters` 与同步收敛撞车；`110-2` 排除待删 `schedule_conversation_turns` 且不动即将被 `127-1` 替换的 `prompt-overrides-replica.ts` 细节 | [110](batches/110.md)、[127](batches/127.md) |
 | 2 | **`127-1 → 91B-0`** | R-02：`roles.ts` 清理顺序对齐 | [91B](batches/91b.md)、[127](batches/127.md) |
 | 3 | **`127-3 → 91-2`** | R-04：`D-63` 首轮 Prompt 瘦身与 84 对提示词英文化/转 Skill 撞车 | [91](batches/91.md)、[127](batches/127.md) |
-| 4 | **`91-0c → 127-5`** | R-05：`DESIGN.md` 与 `skills/molis-design-ui/` 中英双线互踩；`91B-0`/`91B-4`/`128-3` 若晚于 `127-5` 按 G-11 直接写英文单份 | [91](batches/91.md)、[91B](batches/91b.md)、[127](batches/127.md) |
+| 4 | **原 `91-0c → 127-5` 已取消** | R-05：`DESIGN.md` 与 `skills/molis-design-ui/` 中英双线互踩；`91B-0`/`91B-4`/`128-3` 若晚于 `127-5` 按 G-11 直接写英文单份 | [91](batches/91.md)、[91B](batches/91b.md)、[127](batches/127.md) |
 | 5 | **`127-4 → 104-2`** | R-08：`ui-error-words.ts` 撞车；`104-2` 不改待删 `assistant-present.ts:190-221` 活动正则（归 `62-4B`） | [104](batches/104.md)、[127](batches/127.md) |
 | 6 | **`62-1A → 63-1`** | R-15：`prologue-run-observation.ts` 撞 `62-0` 换包与 `act__`，取消接已退役 `endedOnPromise`；`63-2` 对 `MEM-65/75` 与智能呈现先立结果级题面桩、由 `116-3/4` 与 `121-2/3` 接可执行适配器 | [62](batches/62.md)、[63](batches/63.md) |
 | 7 | **`125-4 ↔ 117-4` 翻转为 `125-3 → 125-4 → 117-4`** | R-16：`52-1` 日/周/月规则并入 `125-4` 一次交付 5 种重复＋`jelly_series`＋`Schedule` 收纯触发器＋`horizontal/scheduler` 收敛，`117-4` 直接消费新调度 | [117](batches/117.md)、[125](batches/125.md) |
@@ -1066,7 +1072,7 @@ flowchart LR
 
 | 手术项 | 改造前（串行瓶颈） | 改造后（决定 85 全宽并行） | 涉及批次 |
 | --- | --- | --- | --- |
-| **1. Wave 0 合同冻结＋零代码起跑** | 12 个专项 `*-1` 体检定样锁在 `91B-4`/`62-4` 之后；下游等完整实现 PR 合入 | 6 份跨模块纯接口（`110-1`/`111-1`/`91-0c`/`91B-0`/`62-4`/`127-1` 及 `notifications.channels`/`materials.extract`/`AgentReviewRow`）极薄冻结先行；**全部 12 专项 `*-1` 体检定样原型**、`REL-1`、`127-4` 与上游 Prologue B/C 立即零代码阻塞并发起跑 | `110`、`111`、`91`、`91B`、`62`、`127`、`115`～`126`、`REL-1` |
+| **1. Wave 0 合同冻结＋零代码起跑** | 12 个专项 `*-1` 体检定样锁在 `91B-4`/`62-4` 之后；下游等完整实现 PR 合入 | 跨模块纯接口（`110-1`/`111-1`/`91B-0`/`62-4`/`127-1` 及 `notifications.channels`/`materials.extract`/`AgentReviewRow`）极薄冻结先行；**全部 12 专项 `*-1` 体检定样原型**、`REL-1`、`127-4` 与上游 Prologue B/C 立即零代码阻塞并发起跑 | `110`、`111`、`91`、`91B`、`62`、`127`、`115`～`126`、`REL-1` |
 | **2. 砸碎 10 波底座单车道** | `110 → 111 → 91-0c → 91-2 → 91-3 → 91B-0 → 91B-1 → 91B-2 → 91B-3 → 91B-4` 串成单车道 | `111`（星型推送）与 `91`（SSE 流式）/`91B`（工作台统一槽）/`104`（AI 单次双通道）/`62`（动作卡）/`127`（提示词包）**物理正交并发**；`111-2` 与 `111-3` 在 `111-1` 后并行；**`91B-1`/`91B-2`/`91B-3`/`91B-4` 在 `91B-0` 后 4 路并发**（不再 1→2→3→4 串行） | [110](batches/110.md)、[111](batches/111.md)、[91](batches/91.md)、[91B](batches/91b.md)、[104](batches/104.md)、[62](batches/62.md)、[127](batches/127.md) |
 | **3. 剪断 11/12 专项跨专项乒乓** | `117 ↔ 118 ↔ 119 ↔ 120 ↔ 121 ↔ 122 ↔ 123 ↔ 124` 中途互相等待实现 PR（`120`/`121` 被拉长跨 20+ 波） | 各专项仅依赖「Wave 0 冻结合同 ＋ 自身必需底座（`91B-0` / `62-4A` / `127-1`）」，**不再等待兄弟专项业务实现 PR 合入**；跨专项端到端联调统一收口在阶段关口 `57` / `76` / `90` | [116](batches/116.md)～[126](batches/126.md)、[57](batches/57.md)、[76](batches/76.md)、[90](batches/90.md) |
 | **4. 拆开巨批内部假串行** | `115` 16 步单链串联；`114` 压至 Wave 40 才开且 9 步串行；`117`～`125` 内部正交功能串行 | **`115` 拆 4 条独立泳道并行**（A 主循环 `115-2→2A→3→7→8` ∥ B 会话/计划/现代化 `115-5/10/11` ∥ C 桌面浏览器与外部会话 `115-4` ∥ `115-6→12` ∥ D **独立 Git 插件 `115-9`**）；**`114` 提前至 `91B-0 + 127-1 + 62-4a` 后开跑**，`114-2/3/4` 并行、`114-5/6` 并行；`120-2` ∥ `120-3`、`123-2/3/4` 四插件并行、`125-2/3/4` 并行、`117`/`118`/`119`/`121`/`124` 正交子项并行 | [114](batches/114.md)、[115](batches/115.md)、[117](batches/117.md)～[125](batches/125.md) |
@@ -1103,7 +1109,7 @@ flowchart LR
 | **`110`** | `110-1 → 110-2` 单线栈式小 PR；**`110-3`**（MCP 个人空间显式绑定守卫）拆为独立并行小 PR（与 `127-4a` 在 `apps/mcp/` 显式文件分界或错峰） | 不让 `110-3` 被 `110-1/2` 的存储迁移拖住 |
 | **`70-10`** | 行业规划方法单独交付，等 `113-5`、`127-2a` 和 `127-2c`，不等 `127-2b` | 消除不必要等待 |
 | **`127-2` / `127-4`** | **`127-2a` + `127-2c`**（平台核心提示词＋带分插件临时豁免的登记门禁）直接解锁 `127-3`／`91-2`／`62-1A`／`70-10`，**不等各插件 `127-2b`**（根治循环依赖）；`127-4` 拆三张独立小 PR：**`127-4a`**（TS 报错词，优先解锁 `104-2`）∥ **`127-4b`**（Desktop Rust `tr()`，归统一桌面原生接线链）→ **`127-4c`**（死词条 CI 门禁，波尾与 `127-5`、`91B-4` 同收） | 消除 `127-2b` 与 `91B-0`/`104-1a` 隐藏死锁；严禁把 Rust + TS + CI 门禁混进同一个大 PR |
-| **`91B-0`..`4` ＋ 全仓 20 插件基础升级** | `[data-dimmed]` 提进 **`91B-0`**（`U-1` 内拆 `91B-0a/0b/0c` 栈式小 PR）；`plugins/native/coding/src/prompts.ts` 与 `coding` 4 条 CSS 规则归 **`91-4`**（或独立 `127-2b(coding)` 小 PR）；`form` 3 条 CSS 归 `plugins/native/form` 小 PR；其余 **19 个非 Coding 内置插件的 `111-2` + `104-1b` + `127-2b` + `91B-2/3` = 19 个按单插件独立小 PR 并行**（`pages`/`feed`/`git` 剩余工作叠在 `111-1`/`91-0c` 后；全仓 20 插件零孤儿，谁先合入立刻解锁该插件的阶段 4 专项！）；**`91B-4`** 收纯静态 CSS/AST 门禁＋黄金 E2E 放在全插件合入后 | 彻底消灭「1 个 PR 横扫 19 插件」大 PR、`coding/src/prompts.ts` 孤儿遗漏与跨批反复踩同一插件 `manifest.json` 的撞车；`91-0c → 91B-0 → 111-3a / 91B-1` 收归单一外壳主人泳道 `U-1` |
+| **`91B-0`..`4` ＋ 全仓 20 插件基础升级** | `[data-dimmed]` 提进 **`91B-0`**（`U-1` 内拆 `91B-0a/0b/0c` 栈式小 PR）；`plugins/native/coding/src/prompts.ts` 与 `coding` 4 条 CSS 规则归 **`91-4`**（或独立 `127-2b(coding)` 小 PR）；`form` 3 条 CSS 归 `plugins/native/form` 小 PR；保留 `111-2` 的发布与引用合同。**19 个非 Coding 内置插件的 `104-1b` + `127-2b` + `91B-2/3` = 19 个按单插件独立小 PR 并行**（`pages` 保留 `111-1` 前置；全仓 20 插件零孤儿，谁先合入立刻解锁该插件的阶段 4 专项！）；**`91B-4`** 收纯静态 CSS/AST 门禁＋黄金 E2E 放在全插件合入后 | 彻底消灭「1 个 PR 横扫 19 插件」大 PR、`coding/src/prompts.ts` 孤儿遗漏与跨批反复踩同一插件 `manifest.json` 的撞车；`91B-0 → 111-3a / 91B-1` 收归单一外壳主人泳道 `U-1` |
 | **`91-2` / `104`** | `91-2 → 104-1a → 104-2` 顺序聚焦小 PR（`104-1b` 随单插件 PR 落地） | 避免在 `prologue-stream.ts` 与 `ui-error-words.ts` 并发互踩 |
 | **`62-4A` / `62-4B`** | `62-0 → 62-1A → 62-4A → 62-4B-1` 沿 `horizontal/agent-host/` **单主人线顺序推进**（仅与 `62-2/3` 并行，消除旧案 `62-4A ∥ 62-4B` 假并行撞车）；**`62-4B-2`**（Mode C 安静结构重构 ⑦–⑩）排在 `62-4B-1` 与 `63-1` 之后、阶段 4 `local-host` 泳道之前 | 严禁 `62-4A ∥ 62-4B` 同改 `agent-host` 枢纽，也严禁把跨 5 包纯结构大重构与运行期功能混在同一个 PR 里 |
 | **`63` / `75-A` / `89-C`** | `63-1 → (63-2 ∥ 75-A) → 89-C` 独立功能小 PR | `63-2`（评测）与 `75-A`（用量/费用）物理目录正交并发 |
@@ -1172,7 +1178,7 @@ flowchart LR
 | 批次／子项 | 前置与衔接 | 文件 |
 | --- | --- | --- |
 | `129-1` | 等 `110`；另等已装连接器插件自持 OAuth 与远程 MCP、评审连接器整改合入；两项都已合入。`124-2(非 feed)` 里碰旧驱动的部分与 `124-5` 等本项对应的新接口合入（用户 2026-12-12 定，129 的 D-8），`124-2(非 feed)` 其余部分不等 | [129](batches/129.md#batch-129-item-1) |
-| `129-2` | 等 `110`、`91B-0`（隐含 `111-1`、`91-0c`、`127-1`）；另等评审插件页面整改合入；与 `128-2` 同碰 `plugin-frame` 桥接、与 19 个非 Coding 插件的单插件小 PR 同改 `src/ui.ts`，按开放 PR 错开或栈式推进（非阻塞） | [129](batches/129.md#batch-129-item-2) |
+| `129-2` | 等 `110`、`91B-0`（隐含 `111-1`、`91-0b`、`91-2`、`127-1`）；另等评审插件页面整改合入；与 `128-2` 同碰 `plugin-frame` 桥接、与 19 个非 Coding 插件的单插件小 PR 同改 `src/ui.ts`，按开放 PR 错开或栈式推进（非阻塞） | [129](batches/129.md#batch-129-item-2) |
 | `129-3` | 已合入（[#3057](https://github.com/molis-ai/molis-work/pull/3057)，2026-12-11）。前置 `110` 与评审沙箱整改（#3029）均已合入；`home-backup.ts` 是单写主人文件，与 `73-B` 不并发，先开工的先合、后开工的叠在其上（Step 0 按当时开放 PR 定，不加新的硬边） | [129](batches/129.md#batch-129-item-3) |
 | `90`、`REL-5`、服务端批 | 覆盖范围改为 `01～129` | [90](batches/90.md) |
 

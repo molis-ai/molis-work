@@ -122,7 +122,7 @@ export class AssistantDispatch {
       else {
         if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作已经由助理执行");
         await control.beforeEffect(); control.assertCurrent();
-        this.store.update(this.actorId, workId, null, { executor: { kind: "assistant" }, handover_brief: undefined });
+        this.store.update(this.actorId, workId, null, { executor: { kind: "assistant" }, pending_handover: undefined });
       }
       return await this.link.read(workId);
     } finally { release(); }
@@ -131,7 +131,6 @@ export class AssistantDispatch {
   private async handoverToPlugin(work: StoredWork, pluginId: string, mode: string | undefined, control: AgentActionReviewControl): Promise<void> {
     if (work.executor.kind === "plugin") throw assistantErrors.invalid("这项工作已经由执行方插件承担：先交回助理，再交给别的");
     const executor = await this.executorOf(work, pluginId, { control: { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent } });
-    const brief = await this.handoverBrief(work);
     const { provider } = executor;
     const host = await this.ports.host();
     assertAssistantSessionSettled(host, work);
@@ -145,19 +144,19 @@ export class AssistantDispatch {
     } else if (mode) await executor.setMode(sessionId, mode);
     await finish?.();
     await control.beforeEffect(); control.assertCurrent();
-    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId }, handover_brief: brief });
+    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId }, pending_handover: true });
   }
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
-  private async handoverBrief(work: StoredWork): Promise<MaterialText> {
+  private async handoverBrief(work: StoredWork, author: StoredRound["written_by"]): Promise<MaterialText> {
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
     // StoredRound.text is the opening as sent, before materials or a handover brief were composed.
     const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
       .map(round => ({ author: round.written_by ?? "person", text: round.text }));
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
-    const objects = await this.link.workObjects(work);
+    const objects = (await this.link.workObjects(work)).filter(object => object.relation !== "session");
     // The executor reads files, not the plugins' objects: what this work made or started from travels as it reads now.
-    const readable = objects.filter(object => object.relation !== "session" && (object.state === "current" || object.state === "changed"))
+    const readable = objects.filter(object => object.state === "current" || object.state === "changed")
       .sort((a, b) => Number(b.relation === "result") - Number(a.relation === "result"))
       .filter((object, index, all) => all.findIndex(other => other.subject.kind === object.subject.kind && other.subject.id === object.subject.id) === index);
     const contents = (await Promise.all(readable.map(async object => {
@@ -165,7 +164,7 @@ export class AssistantDispatch {
       if (!read || read === "missing" || !read.content?.trim()) return null;
       return { title: read.title || object.title, relation: object.relation, revision: read.revision, content: read.content, truncated: read.truncated };
     }))).filter(Boolean);
-    return fencedMaterialText({ source: "work-handover", work: work.title, history, last_reply: reply,
+    return fencedMaterialText({ source: "work-handover", current_author: author ?? "person", work: work.title, history, last_reply: reply,
       objects: objects.map(({ subject, title, relation, state, current_revision }) => ({ subject, title, relation, state, current_revision })),
       contents }, "WORK_" + randomUUID());
   }
@@ -226,14 +225,15 @@ export class AssistantDispatch {
         send: async input => { intent?.handed?.(); const receipt = await executor.send(sessionId, latest.ref.run_id, input); handoff?.accepted(); return receipt; } }, intent);
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
-    const handover = Boolean(work.handover_brief);
-    const brief = work.handover_brief;
-    // A handover is a separate data resource. The person's current task keeps its original author and wording.
-    const material = brief ? { material_id: "work-handover", title: work.title, ...brief } : undefined;
+    const handover = work.pending_handover;
+    // Read at send, including on retry. Cancellation or refusal keeps the pending handover and never reuses an old read.
+    const material = handover ? { material_id: "work-handover", title: work.title, ...await this.handoverBrief(work, writtenBy) } : undefined;
+    assertSendCurrent(stillCurrent);
+    handoff?.assertCurrent();
     intent?.handed?.();
     const runId = await executor.start(sessionId, this.inputs.compose(text, told, context), skills, intent?.resume_answer, material);
     handoff?.accepted();
-    if (work.handover_brief) work = this.store.update(this.actorId, work.work_id, null, { handover_brief: undefined }, false);
+    if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
     this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}) });
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }

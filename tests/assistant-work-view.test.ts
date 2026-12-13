@@ -25,7 +25,7 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   const project_ref = { project_id: "p1", storage_key: "p1" };
   const plain = store.create({ actor_id: "web-user", title: "整理周报", scope: "p1", origin: null, project_ref });
   storeBody(plain.work_id, { handed_back_run: "run-1", hand_back_held: true, some_later_key: { kept: "no" }, taskboard_id: "graph-plain",
-    handover_brief: { text: "交接" }, question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
+    pending_handover: true, question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
   const view = service.saveDraft(plain.work_id, "草稿");
   assert.deepEqual(Object.keys(view).sort(), REQUIRED, "no stored key outside the contract, and no absent optional field written as undefined");
   assert.equal(view.draft, "草稿");

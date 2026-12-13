@@ -1,5 +1,4 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -15,7 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
@@ -95,7 +94,7 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
   const modelEndpoint = await loopbackModel(t, () => { throw new Error("this round sends no model request"); });
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attachments-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attachments-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -130,7 +129,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     return reply();
   }));
   let vision: boolean | undefined, configured = true;
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => configured ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) } : null,
     resolveCredential: () => "fixture-only" });
@@ -153,8 +152,14 @@ test("a picture the person brings is kept by the platform's attachments and show
     const first = requests.at(-1)!;
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
     assert.match(first, /"type":"image"/);
-    assert.ok(first.includes("看不到图片内容就直接说看不到"), "the model is told not to guess");
-    assert.ok(first.includes(UNMARKED_IMAGES.body), "the platform tells an unmarked model too, as it does every caller's round (decision 51)");
+    const register = homePrompts(home);
+    const round = register.inForce("system:assistant", "round.context");
+    const { system } = JSON.parse(first);
+    assert.equal(typeof system, "string");
+    assert.ok(system.includes(round.body), "the round's registered rules about image access reach the model");
+    assert.equal(system.split(UNMARKED_IMAGES.body).length, 2, "an unmarked model gets one request-specific instruction (decision 51)");
+    const visionUses = () => register.uses(`${UNMARKED_IMAGES.owner_id}/${UNMARKED_IMAGES.prompt_id}`);
+    assert.deepEqual(visionUses().map(row => row.call_id), register.uses(round.use.key).map(row => row.call_id));
     assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.kind, "image");
     // The picture can be looked at again from the work (the side panel shows it), exactly as it was brought.
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
@@ -167,6 +172,8 @@ test("a picture the person brings is kept by the platform's attachments and show
     await service.send({ text: "继续说说颜色的含义", request_id: "image-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     assert.ok(!requests.at(-1)!.includes(bytes), "a later round does not see the picture again");
+    assert.ok(!requests.at(-1)!.includes(UNMARKED_IMAGES.body));
+    assert.equal(visionUses().length, 1);
     assert.deepEqual(roundMaterial(requests.at(-1)!, "situation").previous_images, ["chart.png"], "it is told a picture came earlier, so it does not disown what it saw");
 
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
@@ -174,6 +181,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     const before = requests.length;
     await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
     assert.equal(requests.length, before, "no model call ran");
+    assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
     // LH4C-1 a refusal of the Host's own, before the round is handed to the runtime, is a known no: the request is let go (not left
     // pending forever) and the same request can be sent again. So is a missing model, with no code of its own in the Assistant now.

@@ -1,4 +1,4 @@
-import { MATERIALS_NOTICE, isMaterialNoticeAt, type MaterialNotices, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -8,15 +8,8 @@ import { agentErrors } from "./errors.js";
 
 /** Validate a supplied coordinate only. Do not search someone's text for evidence of a platform instruction. */
 export function verifiedNotices(text: string, offsets: MaterialNotices["material_notice_offsets"]): readonly number[] {
-  if (offsets === undefined) return [];
-  const invalid = () => agentErrors.capability_unavailable("资料提示位置与本次提交的文字不一致");
-  if (!Array.isArray(offsets) || typeof text !== "string") throw invalid();
-  let end = 0;
-  for (const at of offsets) {
-    if (at < end || !isMaterialNoticeAt(text, at)) throw invalid();
-    end = at + MATERIALS_NOTICE.body.length;
-  }
-  return offsets;
+  if (!validMaterialNotices(text, offsets)) throw agentErrors.capability_unavailable("资料提示位置与本次提交的文字不一致");
+  return offsets ?? [];
 }
 
 /** Keep attribution separate from the user channel. Splitting a long block changes coordinates,

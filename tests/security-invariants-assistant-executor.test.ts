@@ -1,3 +1,4 @@
+import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
@@ -6,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ActionDefinition, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionView, BoundActionClient, WorkExecutorCalls } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
@@ -17,11 +18,12 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 // work-executor protocol and the plugin's id. A look-alike is not an executor; a plugin that is gone, unavailable or short of a role is
 // refused and no other one takes its place; and nothing in the Assistant names a plugin.
 
+type WorkExecutorRunStart = WorkExecutorCalls["run.start"]["input"];
 const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", KIND = "fixture_session", PROJECT = { project_id: "project", storage_key: "memory:project" };
 
 /** A directory of executor providers; every call that reaches a role is counted by the plugin it reached. */
 function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: string }>) {
-  const reached = new Map<string, string[]>(), tasks: string[] = [];
+  const reached = new Map<string, string[]>(), tasks: WorkExecutorRunStart[] = [];
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => rows.flatMap(row => row.views),
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
       // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
@@ -34,7 +36,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
       if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null } as Output;
-      if (role === "run.start") { tasks.push((input as { task: string }).task); return { run_id: "run-1" } as Output; }
+      if (role === "run.start") { tasks.push(structuredClone(input as WorkExecutorRunStart)); return { run_id: "run-1" } as Output; }
       return { accepted: true } as Output;
     } });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -138,7 +140,18 @@ test("S-13 executor handover attributes each opening and the current instruction
   }));
   await service.dispatcher.handover(work.work_id, { to: choose });
   await service.send({ work_id: work.work_id, text: "自动继续", request_id: randomUUID() }, { project_ref: PROJECT }, "host");
-  const task = tasks.at(-1)!;
-  assert.ok(task.includes("用户：（Molis 转告）本人原话\n保留第二行\n\n宿主：等候已结束\n\n助理：核对委派结果\n\n页面：材料页说明"));
-  assert.ok(task.endsWith("宿主现在的要求：自动继续"));
+  const { task, material } = tasks.at(-1)!;
+  assert.equal(task, "自动继续");
+  assert.ok(material);
+  assert.deepEqual(material.material_notice_offsets, [0]);
+  const [notice, start, encoded, end, ...extra] = material.text.split("\n");
+  assert.equal(notice, UNTRUSTED_MATERIALS_NOTICE);
+  assert.ok(start?.startsWith("BEGIN_"));
+  assert.equal(end, "END_" + start.slice("BEGIN_".length));
+  assert.deepEqual(extra, []);
+  const brief = JSON.parse(encoded!);
+  assert.deepEqual(brief.history, entries.map(([author, text]) => ({ author: author ?? "person", text })));
+  assert.equal(brief.current_author, "host");
+  assert.equal(brief.source, "work-handover");
+  assert.ok(!entries.some(([, text]) => task.includes(text)), "no previous author's instruction can become today's task");
 });

@@ -157,9 +157,18 @@ export const MATERIALS_NOTICE = internalPrompt("system:agent-host", "untrusted-m
 export const UNTRUSTED_MATERIALS_NOTICE = MATERIALS_NOTICE.body;
 const noticeStart = UNTRUSTED_MATERIALS_NOTICE + "\nBEGIN_";
 
-/** Verify a position supplied by the assembler without looking for markers in free text. */
-export function isMaterialNoticeAt(text: string, offset: number): boolean {
-  return Number.isSafeInteger(offset) && offset >= 0 && text.startsWith(noticeStart, offset);
+/** Check declared positions only. An executor checks before creating state, queueing or calling another
+ * model. The Host checks again against the exact text it is asked to dispatch. */
+export function validMaterialNotices(text: string, offsets: readonly number[] | undefined): boolean {
+  if (typeof text !== "string") return false;
+  if (offsets === undefined) return true;
+  if (!Array.isArray(offsets)) return false;
+  let end = 0;
+  for (const at of offsets) {
+    if (!Number.isSafeInteger(at) || at < end || !text.startsWith(noticeStart, at)) return false;
+    end = at + UNTRUSTED_MATERIALS_NOTICE.length;
+  }
+  return true;
 }
 
 /**

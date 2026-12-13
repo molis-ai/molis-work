@@ -1,5 +1,5 @@
 import { PRIORITY, hostNote } from "../coordination-prompts.js";
-import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { appliedSupplements, stageSupplement, steerNotice } from "./prologue-supplements.js";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -334,6 +334,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       return session;
     }),
     restore: id => deps.recovery.restore(id),
+    stageSupplement: (id, identity, facts, check) => stageSupplement(deps.index, id, identity, facts, check),
     originalInput: (id, input) => resolveOriginalInput(deps.index, id, input),
     readOriginalInput: ref => readOriginalInput(deps.index, ref),
     notify: sessionNotifier(deps.runtime, deps.index, deps.effects),
@@ -586,11 +587,7 @@ async function continueSubagentAttempt(
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
-    steer: async (text, prompt) => {
-      dispatch?.select(prompt);
-      dispatch?.select(MATERIALS_NOTICE);
-      await continued.control.steer({ text, source: "app" });
-    },
+    steer: steerNotice(deps.index, parentRun.session_id, continued.control, assertCurrent),
   });
   state.liveSessions.set(child.session.id, newRunId);
   state.runSessions.set(newRunId, child.session.id); state.runRefs.set(newRunId, continued.run.ref);
@@ -618,7 +615,9 @@ async function continueSubagentAttempt(
   };
   let continuedDone = false;
   let unsubContinued: (() => void) | undefined;
+  const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
+    observeSupplement(event);
     for (const changed of state.subagentListeners) changed(parentRun.run_id);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {

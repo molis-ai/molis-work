@@ -161,7 +161,7 @@ A2#38～41 的用户裁定和落实情况见[输入上限待办](../backlog/BL-d
 | 41 | `apps/local-host/src/computer/computer-ocr.ts:35` | 发给模型的 OCR 结果固定以中文说明文字来自窗口截图、内容不可信 | 换界面语言后模型仍收到中文说明。按 R6 将这句说明统一为英文，保留来源和不可信提示，识别出的文字照原语言传递 | G（桌面操控） | 127 |
 | 42 | `horizontal/agent-host/src/adapters/` 下的 `prologue-stream.ts`、`prologue-stream-usage.ts`、`prologue-run-store.ts` 等 | `unavailable_reason` 直接写入「运行时尚未报告用量」「正在读取原问题」等中文 | 英日界面也会显示中文原因。按 R6 传原因码，界面按语言取词 | R6（Agent Host / 工作台） | 已合 #3013（传原因码，界面按语言取词） |
 
-编码插件 `plugins/native/coding/src/inserted-step.ts` 从自写说明读回插入步骤的完成条件，沿用[已有待办](../backlog/BL-coding-self-text-readback.md)。
+编码插件曾从自写说明读回插入步骤的完成条件。[#3032](https://github.com/molis-ai/molis-work/pull/3032) 已改为直接读步骤的 `inserted.acceptance`。
 
 **规模数字（仅产品代码，供参考，不作为门禁）：**
 - 约 5660 处错误构造带中文消息，约 71 处带 `text_key`。界面侧由 `ui-error-words` 转译，归 127-4a。

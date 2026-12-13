@@ -1,7 +1,5 @@
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
-import { ASSIGNMENT, HAND_BACK_TRIGGER, PARKED_ANSWER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { CONTINUATION_RESUME } from "@molis-ai/molis-work-service-agent-host";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MethodHandoff } from "./assistant-method-materials.js";
@@ -26,7 +24,7 @@ import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
-import { AssistantInputs, addressesRound, assertRoundToAddress, inputsOf, type SendIntent } from "./assistant-inputs.js";
+import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { carriesExternalSessionInput, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { ownerOf, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -365,10 +363,10 @@ export class AssistantDispatch {
         dispatchHanded = true;
         const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
         // D-13 / AST-29: toggling Personal Space cross-space permissions governs subsequent reads only (C-09) and never wipes conversation history.
-        const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
+        const event = inputEvent(intent, text);
         const directives = [...ready.instructions ?? []];
-        if (event) directives.push({ wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER }[event.source]);
-        const task = intent?.reask ? QUESTION_REASK.task : event ? fencedMaterials(event, "EVENT_" + randomUUID()) : text;
+        if (event) directives.push(event.prompt);
+        const task = intent?.reask ? QUESTION_REASK.task : event ? fencedMaterials(event.event, "EVENT_" + randomUUID()) : text;
         const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}),

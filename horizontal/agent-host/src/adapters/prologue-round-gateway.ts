@@ -70,11 +70,16 @@ export function roundGateway(
     } } : {}),
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
-  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page) => {
+  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
     // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
     const origin = callOrigins.get(page.call_id);
     if (!origin?.run || origin.session !== input.session_id) throw new Error("Missing catalog read origin.");
     await deps.index.update(input.session_id, saved => {
+      // Both the session queue and the read of its index can outlast a tool or its authority.
+      check();
+      const active = state.activeRuns.get(origin.run!);
+      if (!active) throw new Error("The original catalog read ended.");
+      active.assertAuthority();
       const attempt = saved.attempts.find(item => item.run_id === origin.run);
       if (!attempt) throw new Error("Missing catalog read attempt.");
       (attempt.skill_read_pages ??= {})[id] = page;

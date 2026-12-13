@@ -1,3 +1,4 @@
+import type { SupplementContext } from "../supplement-context.js";
 import { createHash } from "node:crypto";
 import type { ExactRef, PurgePreview } from "@prologue/sdk";
 import type { AgentReviewReceipt, AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -61,6 +62,8 @@ export interface SessionIndex {
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-after-write.ts). */
     write_checks?: Record<string, AgentWriteCheckNote> }>;
+  /** Host context only, without a second copy of the person's input, credentials or account labels. */
+  supplements?: Record<string, SupplementContext>;
   rewinds?: PrologueRewindIntent[];
   review_decisions?: Record<string, Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note"> & { requested_at?: string }>;
   /** The SDK purge decision, kept before the purge starts so a purge cut short is finished with the same one (prologue-session-purge.ts). */
@@ -74,7 +77,9 @@ export interface SessionIndexStore {
   read(id: string): Promise<SessionIndex | undefined>;
   /** Changes the latest index under the session's own queue. */
   update(id: string, change: (index: SessionIndex) => void): Promise<void>;
-  /** The index already loaded in this process, read synchronously (a board rule asks in a synchronous step); not loaded → undefined. */
+  /** Already loaded Host metadata, joined to the SDK event without a second store read. */
+  supplement(id: string, identity: string): SupplementContext | undefined;
+  /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
   peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
   /**
    * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
@@ -197,7 +202,8 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     if (record) await host.storage.purge({ kind: indexKind, id });
     indexes.delete(id);
   };
-  return { save, read, update, peek, ownedBy, remove };
+  const supplement = (id: string, identity: string) => indexes.get(id)?.value.supplements?.[identity];
+  return { save, read, update, peek, supplement, ownedBy, remove };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

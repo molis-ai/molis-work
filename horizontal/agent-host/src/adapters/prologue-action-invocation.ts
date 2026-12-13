@@ -17,7 +17,7 @@ export interface ActionToolExecution {
   callId?: string;
   signal: AbortSignal;
   dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
-  invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<unknown>;
+  invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
@@ -48,10 +48,13 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     const expire = () => controller.abort(deadline!.signal.reason);
     deadline?.signal.addEventListener("abort", expire, { once: true });
     try {
-      const send = () => client.invoke(reference, input, signal, undefined, review?.control);
+      let assertReadCurrent: (() => void) | undefined;
+      const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
       const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
-      return await lifetime.wait(result);
+      const value = await lifetime.wait(result);
+      return { value, assertReadCurrent };
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);
@@ -93,14 +96,16 @@ export async function currentAction(client: AgentActionClient, view: ActionView)
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
  * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
 export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
-  savePage?: (id: string, page: SkillReadPages[string]) => Promise<void>) {
+  savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>) {
   const skill_read_pages: SkillReadPages = Object.create(null);
-  const entries = new Map<string, { text: string; check(): Promise<void> }>();
+  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void }>();
   signal.addEventListener("abort", () => entries.clear(), { once: true });
   return {
     skill_read_pages,
-    async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown, callId?: string): Promise<string> {
-      signal.throwIfAborted();
+    async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown,
+      tool?: { callId?: string; signal: AbortSignal; assertReadCurrent?: () => void }): Promise<string> {
+      const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); tool?.assertReadCurrent?.(); };
+      current();
       const text = JSON.stringify(value) ?? "null";
       if (Buffer.byteLength(text) <= maxBytes) return text;
       const id = `result-${randomUUID()}`;
@@ -109,13 +114,14 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
       if (reads.length) {
-        if (!callId) throw new Error("A catalog result needs its originating tool call.");
-        const page = { call_id: callId, reads };
-        await savePage?.(id, page);
-        signal.throwIfAborted();
+        if (!tool?.callId || !tool.assertReadCurrent) throw new Error("A paged catalog result needs its original authority and tool call.");
+        const page = { call_id: tool.callId, reads };
+        await savePage?.(id, page, current);
+        current();
         skill_read_pages[id] = page;
       }
-      entries.set(id, { text, async check() {
+      // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
+      entries.set(id, { text, assertReadCurrent: tool?.assertReadCurrent, async check() {
         await currentAction(client, view);
         await client.check?.(reference, input);
       } });
@@ -127,6 +133,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       if (!item) return;
       await item.check();
       signal.throwIfAborted();
+      item.assertReadCurrent?.();
       let size = length;
       for (;;) {
         const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };

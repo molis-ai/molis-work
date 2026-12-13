@@ -1,0 +1,36 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { agentErrors } from "./errors.js";
+
+export type SupplementClause = Pick<OwnedPrompt, "owner_id" | "prompt_id"> & { readonly class: "internal"; readonly hash: string };
+const mark = Symbol("Host supplement");
+
+/** Only the Host holds this mark. JSON sent through actions cannot name instructions or authorize manual Skills. */
+export interface SupplementContext {
+  readonly clauses: readonly SupplementClause[];
+  readonly named: readonly SkillSelection[];
+  readonly categories: readonly string[];
+}
+type Marked = AgentInputSend & { [mark]?: SupplementContext };
+
+export function hostSupplement(input: AgentInputSend, prompts: readonly OwnedPrompt[], named: readonly SkillSelection[] = [],
+  categories?: ReadonlySet<string>): AgentInputSend {
+  if (!prompts.length && !named.length && !categories?.size) return input;
+  const clauses = prompts.map(({ owner_id, prompt_id, body, class: kind }): SupplementClause => {
+    if (kind !== "internal") throw agentErrors.capability_unavailable("补充材料只能引用已登记的内部指令");
+    return { owner_id, prompt_id, class: kind, hash: promptHash(body) };
+  });
+  const marked: Marked = { ...input, key: input.key ?? `host.${randomUUID()}`, source: "host",
+    [mark]: { clauses, named: structuredClone(named), categories: [...(categories ?? [])] } };
+  return marked;
+}
+
+export const supplementContext = (input: Marked): SupplementContext | undefined => input[mark];
+
+/** Join the Host's snapshot to the SDK input by its original key and exact payload, never by the wording of a message. */
+export function supplementIdentity(key: string, text: string): string {
+  return createHash("sha256").update(key).update("\0").update(text).digest("hex");
+}

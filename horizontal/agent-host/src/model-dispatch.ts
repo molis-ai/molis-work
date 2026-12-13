@@ -1,3 +1,4 @@
+import type { SupplementClause } from "./supplement-context.js";
 import { randomUUID } from "node:crypto";
 import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptResolver } from "./index.js";
@@ -12,7 +13,7 @@ export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRo
 type Fence = () => void;
 type Sent = (sidePrompt?: string) => void;
 type Check = () => void | Fence | Promise<void | Fence>;
-export type SelectPrompt = (prompt: OwnedPrompt, sidePrompt?: string) => void;
+export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string) => void;
 
 /** Resolve fixed clauses at composition and account only for the calls that cross the dispatch fence.
  * Each logical send owns a set, including clauses selected after a tool result. A retry reuses the set. */
@@ -30,10 +31,15 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
     const call = scope(side);
     if (!call.used.has(use.key)) { call.used.set(use.key, use); call.dirty = true; }
   }
-  function select(prompt: OwnedPrompt, side?: string) {
+  function select(prompt: OwnedPrompt | SupplementClause, side?: string) {
     if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("缺少已登记的内部提示词");
-    if (scope(side).used.has(promptKey(prompt.owner_id, prompt.prompt_id))) return;
-    add(resolver.inForce(prompt.owner_id, prompt.prompt_id, prompt).use, side);
+    const { owner_id, prompt_id } = prompt;
+    if ("body" in prompt && scope(side).used.has(promptKey(owner_id, prompt_id))) return;
+    const { use } = resolver.inForce(owner_id, prompt_id, "body" in prompt ? prompt : undefined);
+    if (!("body" in prompt) && (use.hash !== prompt.hash || use.user_revision !== null)) {
+      throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");
+    }
+    add(use, side);
   }
   function sent(side?: string) {
     const call = calls.get(side);

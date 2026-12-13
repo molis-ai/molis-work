@@ -1,5 +1,5 @@
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { READ_MATERIALS, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
+import { READ_MATERIALS, TASK_POINTER, TEXT_MATERIAL_READER, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -188,7 +188,7 @@ test("overflow after dispatch adds the reader exactly once to the same receipt a
   t.after(() => db.close());
   register.register(owner([prompt("request")]));
   register.register({ owner_id: REPLY_LANGUAGE.owner_id, source: { kind: "system", module: "agent-host", title: "Runtime" },
-    prompts: [REPLY_LANGUAGE, UNMARKED_IMAGES, READ_MATERIALS, MATERIALS_NOTICE] });
+    prompts: [REPLY_LANGUAGE, UNMARKED_IMAGES, READ_MATERIALS, TASK_POINTER, MATERIALS_NOTICE] });
   const prepared = register.prepare(call("request", "private", { accompanying: [MATERIALS_NOTICE] }));
   const system = prepared.withInternal(UNMARKED_IMAGES);
   assert.equal(system, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${replyLanguageLine("日本語")}`);
@@ -196,11 +196,19 @@ test("overflow after dispatch adds the reader exactly once to the same receipt a
   assert.deepEqual(records(), []);
   prepared.recordUse();
   assert.ok(!records().some(row => row.key.endsWith("/" + READ_MATERIALS.prompt_id)));
+  assert.throws(() => prepared.withInternal(TASK_POINTER, { reader: TEXT_MATERIAL_READER }), code("prompts.invalid"));
   const retry = prepared.withInternal(READ_MATERIALS);
   assert.equal(retry, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${READ_MATERIALS.body}\n\n${replyLanguageLine("日本語")}`);
   prepared.recordUse();
   assert.equal(prepared.withInternal(READ_MATERIALS), retry);
   prepared.recordUse();
-  assert.deepEqual(records().map(row => row.key), [`${PLUGIN}/request`, ...[UNMARKED_IMAGES, READ_MATERIALS, REPLY_LANGUAGE, MATERIALS_NOTICE].map(item => `${item.owner_id}/${item.prompt_id}`)].sort());
+  assert.ok(!records().some(row => row.key.endsWith("/" + TASK_POINTER.prompt_id)), "invalid parameters never add a receipt");
+  const params = { reader: TEXT_MATERIAL_READER, id: "request-42" };
+  const pointed = prepared.withInternal(TASK_POINTER, params);
+  assert.equal(pointed, composePrompt("Do request.", UNMARKED_IMAGES.body, READ_MATERIALS.body,
+    fillPrompt(TASK_POINTER.body, params), replyLanguageLine("日本語")));
+  assert.equal(prepared.withInternal(TASK_POINTER, params), pointed);
+  prepared.recordUse();
+  assert.deepEqual(records().map(row => row.key), [`${PLUGIN}/request`, ...[UNMARKED_IMAGES, READ_MATERIALS, TASK_POINTER, REPLY_LANGUAGE, MATERIALS_NOTICE].map(item => `${item.owner_id}/${item.prompt_id}`)].sort());
   assert.equal(new Set(records().map(row => row.call_id)).size, 1);
 });

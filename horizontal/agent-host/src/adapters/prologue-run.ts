@@ -1,3 +1,4 @@
+import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF } from "../coordination-prompts.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
@@ -360,7 +361,9 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
+    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"));
     unsubSubagent = observed.run.subscribe(event => {
+      observeSupplement(event);
       // The first attempt inherits its parent's network fence. Only this child's own model events prove which run sent.
       if (dispatch && (event.type === "model-reported" || event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-call"
         || event.type === "usage-recorded" || (event.type === "retry-waiting" && event.reason !== "not-sent"))) {
@@ -377,17 +380,13 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     // Every child's run hears what its neighbours on the task graph send it (letters are handed over by the Host).
     state.sessionRuns.add(observed.run.ref.id); state.liveSessions.set(observed.childSession.ref.id, observed.run.ref.id);
     const parentWork = children.work;
+    const assertAuthority = () => {
+      if (input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
+      requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+    };
     state.activeRuns.set(observed.run.ref.id, { live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
-      assertAuthority: () => {
-        if (input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
-        requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
-      },
-      steer: async (text, prompt) => {
-        dispatch?.select(prompt);
-        dispatch?.select(MATERIALS_NOTICE);
-        await observed.control.steer({ text, source: "app" });
-      } });
+      assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;
     let unsubEnded: (() => void) | undefined;
     unsubEnded = observed.run.subscribe(event => {
@@ -613,6 +612,10 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   if (at.hasActions) state.actionControllers.set(started.run.ref.id, at.actionController);
   // A round is live until it ends: before its first model event it is still "prepared", and it hears a steer then too.
   state.sessionRuns.add(started.run.ref.id); state.runSessions.set(started.run.ref.id, session.ref.id); state.runRefs.set(started.run.ref.id, started.run.ref); at.surface.noteRun(started.run.ref.id);
+  const assertAuthority = () => {
+    if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
+    requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+  };
   state.activeRuns.set(started.run.ref.id, { live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
     stop: () => stopSdkRun(started.run), usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
@@ -621,15 +624,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
         if (!ref) throw agentErrors.review_not_permitted("原授权操作不可读");
         at.exactPermissions.set(id, { ref, control });
       } } : {}), mcp: at.mcp,
-    assertAuthority: () => {
-      if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
-      requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
-    },
-    steer: async (text, prompt) => {
-      input.selectPrompt?.(prompt);
-      input.selectPrompt?.(MATERIALS_NOTICE);
-      await started.control.steer({ text, source: "app" });
-    } });
+    assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
   if (at.projectDirectory) {
@@ -737,7 +732,11 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     void deps.roundResources.expire(outputs).catch(() => undefined);
     roundEnded(deps, at, type);
   };
+  const observeSupplement = appliedSupplements(deps.index, input.session_id, input.selectPrompt,
+    () => stopForHost("这条补充的指令或方法不可用，请重新选择并发送"),
+    [input.action_gateway?.client, input.actions?.client]);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
+    observeSupplement(event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
     if (event.type === "command-receipt") {
       const events = deps.state.commandEvents.get(started.run.ref.id) ?? [];

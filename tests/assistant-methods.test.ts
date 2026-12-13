@@ -1,3 +1,4 @@
+import { toolField } from "./fixtures/connector-assistant-model.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { testProjectReference } from "./fixtures/test-home.js";
@@ -359,11 +360,16 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
 });
 
-test("M3: Assistant reads automatic and named Skill resources by compact handle and records the canonical SkillSelection once", { timeout: 120_000 }, async t => {
+for (const delivery of ["inline", "page", "off", "disable", "uninstall", "replace"] as const)
+test(`M3: Assistant reads automatic and named Skill resources by compact handle and records the canonical SkillSelection once (${delivery})`, { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
   let named = false;
   const inputs: string[] = [];
   const lastLine = "会议资料终行・原文を残す・complete";
+  const paged = delivery !== "inline";
+  const author = packageAuthor();
+  let beforePage: () => Promise<void>;
+  let pageId: unknown;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     // The service can make other one-shot calls. Drive only a round with the actual capability reader.
@@ -378,6 +384,15 @@ test("M3: Assistant reads automatic and named Skill resources by compact handle 
         return invoke(skillCatalogActions.readResource.capability_id, { ref: listed.handle, path: listed.resources[0] });
       }
     }
+    if (paged && inputs.length === 3) {
+      const messages = JSON.parse(body).messages;
+      pageId = toolField(messages, "id");
+      const units = toolField(messages, "units");
+      if (typeof pageId === "string" && typeof units === "number") {
+        await beforePage();
+        return cogniaScriptedResponse({ name: "read-round-text", input: { id: pageId, offset: units - 90 } });
+      }
+    }
     return reply("已按会议纪要方法整理完成。");
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
@@ -387,11 +402,24 @@ test("M3: Assistant reads automatic and named Skill resources by compact handle 
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
   try {
-    await h.install(contentBundle(packageAuthor(), { skills: [{ ...MEETING_NOTES, resources: { "references/template.md": `## 议程\n${lastLine}` } }] }));
+    await h.install(contentBundle(author, { skills: [{ ...MEETING_NOTES, resources: {
+      "references/template.md": `## 议程\n${paged ? "meeting".repeat(12_000) : ""}${lastLine}`,
+    } }] }));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "auto" });
+    beforePage = async () => {
+      if (delivery === "off") await h.client.invoke(person, ref(skillCatalogActions.setState), {
+        install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "off" });
+      if (delivery === "disable") await h.control("disable", { plugin_id: CONTENT_PLUGIN_ID });
+      if (delivery === "uninstall") {
+        await h.control("uninstall", { plugin_id: CONTENT_PLUGIN_ID, keep_data: true });
+        const { skills } = await h.client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
+        assert.ok(!skills.some(row => row.ref.install_id === off.ref.install_id), "the source was actually removed");
+      }
+      if (delivery === "replace") await h.install(contentBundle(author, { version: "edited", skills: [MEETING_NOTES] }));
+    };
     const check = async (picked: "auto" | "named") => {
       named = picked === "named";
       inputs.length = 0;
@@ -405,14 +433,26 @@ test("M3: Assistant reads automatic and named Skill resources by compact handle 
       assert.equal(Boolean(row.selected), named);
       assert.deepEqual(row.resources, ["skills/meeting-notes/references/template.md"]);
       assert.ok(!inputs[0]!.includes(lastLine), "listing references must not load them");
-      assert.equal(inputs.length, named ? 2 : 3, "read a body only when not included, then fetch the actual resource");
-      assert.ok(inputs.at(-2)!.includes("先读 references/template.md"), "the unmodified third-party body reached the SDK");
-      assert.ok(inputs.at(-1)!.includes(lastLine), "the resource is available to the model on its next request");
+      assert.equal(inputs.length, paged ? 4 : named ? 2 : 3, "read a body only when not included, then fetch the actual resource");
+      assert.ok(inputs[named ? 0 : 1]!.includes("先读 references/template.md"), "the unmodified third-party body reached the SDK");
       const round = (await service.read(sent.work.work_id)).rounds[0]!;
+      if (paged) {
+        assert.equal(typeof pageId, "string");
+        assert.ok(!inputs[2]!.includes(lastLine), "only the reference reached the model");
+        const latest = JSON.parse(inputs[3]!).messages.at(-1).content.find((part: { type: string }) => part.type === "tool_result");
+        assert.ok(latest);
+        const activity = round.activity.find(item => item.call_id === latest.tool_use_id);
+        assert.equal(activity?.state, delivery === "page" ? "completed" : "failed", "the page reader must refuse a stale Skill");
+      }
+      assert.equal(inputs.at(-1)!.includes(lastLine), !paged || delivery === "page", "only an authorized page can release the last line");
       assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked }]);
       assert.equal(JSON.stringify(round.skills).includes(lastLine), false);
     };
     await check("auto");
+    if (paged) {
+      assert.equal(homeAgentDefinitions(h.home).skills.uses(off.ref.install_id, off.ref.skill_id).length, 1, "reading a page never rebooks the Skill");
+      return;
+    }
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "manual" });
     await check("named");
   } finally {

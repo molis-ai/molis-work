@@ -253,7 +253,7 @@ function renderResultsInLocale(
   });
 }
 
-test("BL-mr21-review-followups 3: scene adoption and undo persist structured error codes/keys and render active page language across zh/en/ja without leaking raw debug message", async (t) => {
+for (const literal of [false, true]) test(`scene adoption and undo resolve refusal words in zh/en/ja for ${literal ? "literal" : "localized"} setting titles`, async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "molis-scene-step-errors-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
@@ -266,13 +266,14 @@ test("BL-mr21-review-followups 3: scene adoption and undo persist structured err
     read: { provider_id: "system.settings", capability_id: "settings.read" },
     write: { provider_id: "system.settings", capability_id: "settings.write" },
   };
+  const provider = literal ? "plugin:notes-settings" : PLUGIN_OWNER;
   const pluginBinding: SettingBinding = {
-    provider_id: PLUGIN_OWNER,
+    provider_id: provider,
     project_scoped: true,
     install_id: "inst-notes",
     generation: "gen-1",
-    read: { provider_id: PLUGIN_OWNER, capability_id: "notes.settings.read" },
-    write: { provider_id: PLUGIN_OWNER, capability_id: "notes.settings.write" },
+    read: { provider_id: provider, capability_id: "notes.settings.read" },
+    write: { provider_id: provider, capability_id: "notes.settings.write" },
   };
 
   const discovered: DiscoveredSetting[] = [
@@ -291,7 +292,7 @@ test("BL-mr21-review-followups 3: scene adoption and undo persist structured err
       binding: pluginBinding,
       entry: {
         key: "notes.sync_limit",
-        title: { key: "notes.setting.sync_title" },
+        title: literal ? { literal: "Sync limit" } : { key: "notes.setting.sync_title" },
         layers: ["project"],
         schema: { type: "number" },
       },
@@ -375,7 +376,7 @@ test("BL-mr21-review-followups 3: scene adoption and undo persist structured err
           });
         }
         if (input.key === "notes.spoof_key") {
-          throw new ActionError("notes.spoof_attempt", "RAW_DEBUG_SPOOF_WORKBENCH_KEY", {
+          throw new ActionError(literal ? "actions.input_invalid" : "notes.spoof_attempt", "RAW_DEBUG_SPOOF_WORKBENCH_KEY", {
             kind: "invalid",
             text_key: "workbench.scene.title",
           });
@@ -491,6 +492,7 @@ test("BL-mr21-review-followups 3: scene adoption and undo persist structured err
     code: "notes.quota_exceeded",
     message: "RAW_DEBUG_PLUGIN_QUOTA_INTERNAL",
     text_key: "notes.error.quota",
+    text_owner: PLUGIN_OWNER,
     text_args: { max: 3 },
   });
 

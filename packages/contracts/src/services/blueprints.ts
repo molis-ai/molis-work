@@ -131,7 +131,8 @@ const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_se
 const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
 type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };
-export type BlueprintStepError = { code: string; message: string; text_key?: string; text_args?: Record<string, string | number> };
+/** Non-shared plugin keys carry the dictionary owner from the setting's binding. The message is diagnostic only. */
+export type BlueprintStepError = { code: string; message: string; text_key?: string; text_owner?: string; text_args?: Record<string, string | number> };
 type InterruptedStep =
   | ({ state: "needs_approval" } & BlueprintApprovalStep)
   | { state: "failed"; error: BlueprintStepError }
@@ -291,6 +292,7 @@ const stepError = objectSchema({
   code: token,
   message: token,
   text_key: token,
+  text_owner: token,
   text_args: { type: "object", additionalProperties: { type: ["string", "number"] } },
 }, ["code", "message"]);
 const interrupted = [

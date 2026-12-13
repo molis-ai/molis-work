@@ -156,113 +156,12 @@ interface Controls {
 export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, state: Review, controls: Controls) {
   const { main, aside, bar, words, say, name, project, pageUrl, node, button, link, printable, titleOf, heading, field } = page;
   const { selection, cursor, parts, applied, undone, undo, adopted, destination: targetProject } = state;
-  const ERROR_WORDS = {
-    "blueprints.dependency_unmet": "workbench.blueprints.error.setting-temporarily-unreadable-retry",
-    "blueprints.part_unsupported": "workbench.blueprints.error.part-not-previewed",
-    "blueprints.step_conflict": "workbench.blueprints.error.adoption-progress-changed",
-    "actions.forbidden": "common.error.forbidden",
-    "actions.scope_mismatch": "common.error.forbidden",
-    "actions.owner_mismatch": "common.error.forbidden",
-    "actions.plugin_permission": "common.error.forbidden",
-    "actions.home_mismatch": "common.error.forbidden",
-    "actions.unauthenticated": "common.error.forbidden",
-    "actions.plugin_disabled": "common.error.plugin-disabled",
-    "actions.missing": "common.error.not-found",
-    "actions.binding_missing": "common.error.not-found",
-    "actions.judgment_deleted": "common.error.judgment-deleted",
-    "actions.scene_missing": "common.error.not-found",
-    "actions.recommendation_missing": "common.error.not-found",
-    "actions.subject_unavailable": "common.error.not-found",
-    "actions.conflict": "common.error.conflict",
-    "actions.subject_changed": "common.error.conflict",
-    "actions.binding_changed": "common.error.conflict",
-    "actions.provider_changed": "common.error.conflict",
-    "actions.host_replaced": "common.error.conflict",
-    "actions.provider_replaced": "common.error.conflict",
-    "actions.definition_changed": "common.error.conflict",
-    "actions.configuration_changed": "common.error.conflict",
-    "actions.expired": "common.error.conflict",
-    "actions.scene_duplicate": "common.error.conflict",
-    "actions.input_invalid": "common.error.invalid",
-    "actions.project_required": "common.error.invalid",
-    "actions.reference_invalid": "common.error.invalid",
-    "actions.binding_invalid": "common.error.invalid",
-    "actions.transport_invalid": "common.error.invalid",
-    "actions.usage_invalid": "common.error.invalid",
-    "actions.schema_invalid": "common.error.invalid",
-    "actions.definition_invalid": "common.error.invalid",
-    "actions.provider_invalid": "common.error.invalid",
-    "actions.target_invalid": "common.error.invalid",
-    "actions.scene_incompatible": "common.error.invalid",
-    "actions.subject_incompatible": "common.error.invalid",
-    "actions.subject_mismatch": "common.error.invalid",
-    "actions.subject_ambiguous": "common.error.invalid",
-    "actions.recommendation_incompatible": "common.error.invalid",
-    "actions.gateway_mismatch": "common.error.invalid",
-    "actions.home_required": "common.error.invalid",
-    "actions.dependency_cycle": "common.error.invalid",
-    "actions.provider_ambiguous": "common.error.same-name-choice",
-    "actions.scene_ambiguous": "common.error.same-name-choice",
-    "actions.input_too_large": "common.error.too-large",
-    "actions.rate_limited": "common.error.rate-limited",
-    "actions.cancelled": "common.error.cancelled",
-    "actions.timeout": "common.error.timeout",
-    "actions.connection_required": "common.error.connection-required",
-    "actions.connection_unavailable": "common.error.connection-required",
-    "actions.reauthorize": "common.error.connection-required",
-    "actions.binding_required": "common.error.connection-required",
-    "actions.binding_disabled": "common.error.connection-required",
-    "actions.plugin_unavailable": "common.error.plugin-unavailable",
-    "actions.service_unavailable": "common.error.unavailable",
-    "actions.unavailable": "common.error.unavailable",
-    "actions.host_closed": "common.error.unavailable",
-    "actions.unredeemed": "common.error.unavailable",
-    "actions.configuration_unavailable": "common.error.unavailable",
-    "actions.dependency_unknown": "common.error.unavailable",
-    "actions.dependency_missing": "common.error.unavailable",
-    "actions.provider_stopped": "common.error.unavailable",
-    "actions.stopped": "common.error.unavailable",
-    "actions.source_unavailable": "common.error.unavailable",
-    "actions.recommendation_unavailable": "common.error.unavailable",
-    "actions.schema_unsupported": "common.error.unavailable",
-    "actions.mcp_unavailable": "common.error.unavailable",
-    "actions.discovery_required": "common.error.unavailable",
-    "actions.host_context_missing": "common.error.unavailable",
-    "actions.delivery_unknown": "common.error.upstream",
-    "actions.execution_failed": "common.error.internal",
-    "actions.judgment_failed": "common.error.internal",
-    "actions.async_required": "common.error.internal",
-    "actions.output_invalid": "common.error.internal",
-    "actions.outcome_unknown": "common.error.outcome-unknown",
-  } as const;
-  function failureWords(part: BlueprintPreviewPart, failure: BlueprintStepError): string {
-    const trimmed = failure.text_key?.trim() ?? "";
-    if (failure.text_key && /^[a-z0-9-]+(?:\.[a-z0-9_-]+){1,4}$/.test(trimmed)) {
-      const explicitOwner = part.title && "owner" in part.title && part.title.owner ? part.title.owner
-        : part.summary && "owner" in part.summary && part.summary.owner ? part.summary.owner : "";
-      const providerId = part.candidates.find((c): c is Extract<typeof c, { kind: "owner" }> => c.kind === "owner")?.action.provider_id ?? "";
-      const partOwner = explicitOwner || providerId;
-      const hostOwned = explicitOwner === "workbench" || explicitOwner.startsWith("molis.builtin.")
-        || (!explicitOwner && (providerId.startsWith("system.") || providerId.startsWith("molis.builtin.")))
-        || failure.code.startsWith("blueprints.") || failure.code.startsWith("actions.");
-      const sharedRefusal = /^common\.(?:error\.(?:invalid|forbidden|not-found|conflict|too-large|rate-limited|cancelled|internal|upstream|unavailable|timeout)|scene-mismatch\.[a-z_]+|input-mismatch\.[a-z_]+)$/.test(trimmed);
-      const owner = sharedRefusal ? "workbench"
-        : trimmed.startsWith("workbench.") || trimmed.startsWith("common.") ? (hostOwned ? "workbench" : "")
-        : partOwner && partOwner !== "workbench" ? partOwner : "";
-      if (owner) {
-        const args: TextArg[] = failure.text_args
-          ? Object.entries(failure.text_args).flatMap(([argName, value]): TextArg[] =>
-            !/^[A-Za-z_]\w*$/.test(argName) ? []
-              : typeof value === "number" && Number.isFinite(value) ? [{ name: argName, kind: "number", number: value }]
-              : typeof value === "string" ? [{ name: argName, kind: "text", text: value }] : [])
-          : [];
-        const fallback = "\uFFFC";
-        const resolved = say({ owner, key: failure.text_key.trim(), ...(args.length ? { args } : {}), fallback });
-        if (resolved !== fallback) return resolved;
-      }
-    }
-    const codeKey = Object.hasOwn(ERROR_WORDS, failure.code) ? ERROR_WORDS[failure.code as keyof typeof ERROR_WORDS] : undefined;
-    return words(codeKey ?? "workbench.scene.step-failed");
+  function failureWords(failure: BlueprintStepError): string {
+    const fallback = words("workbench.scene.step-failed");
+    if (!failure.text_key) return fallback;
+    const args: TextArg[] = Object.entries(failure.text_args ?? {}).map(([name, value]) =>
+      typeof value === "number" ? { name, kind: "number", number: value } : { name, kind: "text", text: value });
+    return say({ owner: failure.text_owner ?? "workbench", key: failure.text_key, args, fallback });
   }
   function check(part: BlueprintPreviewPart, label: string) {
     const row = node("label"), box = node("input"); box.type = "checkbox"; box.checked = selection.has(part.part_id);
@@ -337,7 +236,7 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
         const search = new URLSearchParams({ openPlugin: "home", homePage: step.page_id, homeVersion: String(step.version), homeApproval: step.approval_request_id });
         row.append(link(words("workbench.scene.needs_approval"), "/projects/" + encodeURIComponent(targetProject) + "/?" + search));
       }
-      if (step?.state === "failed") row.append(node("p", failureWords(part, step.error)));
+      if (step?.state === "failed") row.append(node("p", failureWords(step.error)));
       if (step?.state === "skipped") row.append(node("p", words(SCENE_WORD[step.reason])));
       if (step?.state === "pending_verification" && step.current)
         row.append(node("p", page.words(step.current === "owner_replaced" ? "workbench.scene.pending-owner-replaced" : "workbench.scene.pending-owner-unavailable")));

@@ -215,7 +215,7 @@ test("SKL-11: multiple successful reads fit one small pointer, with identities k
   const events = [
     { type: "tool-call", call: { id: "both", name: "read-capability", input: { ...READ, input: { refs: [a, b] } } } },
     { type: "tool-result", callId: "both", name: "read-capability", outcome: "returned", text: encoded },
-  ] as PrologueEvent[];
+  ] satisfies PrologueEvent[];
   const state = runStreamState(false, pages);
   for (const event of events) applyRunEvent(state, event, null);
   assert.deepEqual(state.skill_reads, [{ ref: a, name }, { ref: b, name: "B" }]);

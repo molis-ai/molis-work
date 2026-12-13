@@ -245,16 +245,21 @@ for (const [locale, scopeText, evidenceTitle, contextTokens] of [
 test("Todo organizer role and tool instructions reach the assistant model", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "todo-role-"));
   const calls: ModelWire[] = [];
+  const wanted = [todoActions.create, todoActions.update];
   const tools = new Map<string, { summary: string; description: string; input_schema: { properties: Record<string, { description?: string }> } }>();
+  const cursors = new Set<string>();
   await recordingTextModel(t, home, wire => {
     if (!Array.isArray(wire.tools) || !wire.tools.some(tool => tool.name === "find-capabilities")) return "Finished.";
     calls.push(wire);
+    if (calls.length === 1) return toolReply({ name: "find-capabilities", input: {} });
     const rows = toolField(wire.messages, "capabilities"), cursor = toolField(wire.messages, "next_cursor");
     if (Array.isArray(rows)) {
       for (const row of rows) if (row.plugin_uuid === TODO_PLUGIN_ID) tools.set(row.capability_id, row);
     }
-    if (!tools.has("todo.items.update") && calls.length < 12 && (!Array.isArray(rows) || typeof cursor === "string")) {
-      return toolReply({ name: "find-capabilities", input: { page_size: 8, ...(typeof cursor === "string" ? { cursor } : {}) } });
+    // The installed catalog varies by project. Follow the actual SDK pages until both tools have reached this model.
+    if (wanted.some(action => !tools.has(action.capability_id)) && typeof cursor === "string" && !cursors.has(cursor)) {
+      cursors.add(cursor);
+      return toolReply({ name: "find-capabilities", input: { cursor } });
     }
     return "Tools found.";
   });
@@ -265,6 +270,8 @@ test("Todo organizer role and tool instructions reach the assistant model", { ti
   const mine = "My original\n\n尾行";
   const send = async (locale: WebLocale, text: string, expectedBody: string) => {
     calls.length = 0;
+    tools.clear();
+    cursors.clear();
     const request_id = crypto.randomUUID();
     const response = await env.request("/api/assistant/send", { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=${locale}` }, body: {
       scope: PERSONAL_SPACE_PROJECT_ID, request_id, text,
@@ -288,6 +295,14 @@ test("Todo organizer role and tool instructions reach the assistant model", { ti
     assert.equal(rolePart?.source, "source-hit");
     const data = JSON.parse(rolePart!.text.slice(rolePart!.text.indexOf("\n\n") + 2));
     assert.deepEqual([data.role_id, data.plugin_id, data.body], ["organizer", TODO_PLUGIN_ID, expectedBody]);
+    for (const action of wanted) {
+      const row = tools.get(action.capability_id)!;
+      assert.ok(row, `${locale}: ${action.capability_id} was not returned after ${cursors.size} cursors`);
+      assert.equal(row.description, action.action.description);
+      assert.equal(row.summary, todoManifest.summary);
+      assert.ok(row.input_schema.properties.remind_at?.description?.includes("offset"));
+      assert.doesNotMatch(JSON.stringify([row.summary, row.description, row.input_schema]), /\p{Script=Han}/u);
+    }
   };
   register.save(role, mine, editor);
   await send("ja", "Which tools can create a task?", mine);
@@ -296,14 +311,6 @@ test("Todo organizer role and tool instructions reach the assistant model", { ti
   assert.equal(register.uses(role).length, 2);
   assert.deepEqual(register.uses(role).map(use => use.call_id), register.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`).map(use => use.call_id));
   assert.equal(register.uses(role).filter(use => use.user_revision !== null).length, 1);
-  for (const action of [todoActions.create, todoActions.update]) {
-    const row = tools.get(action.capability_id)!;
-    assert.ok(row);
-    assert.equal(row.description, action.action.description);
-    assert.equal(row.summary, todoManifest.summary);
-    assert.ok(row.input_schema.properties.remind_at?.description?.includes("offset"));
-    assert.doesNotMatch(JSON.stringify([row.summary, row.description, row.input_schema]), /\p{Script=Han}/u);
-  }
 });
 
 test("Only a delivered organizer body is used, including manual and tool-selected pages", { timeout: 120_000 }, async t => {

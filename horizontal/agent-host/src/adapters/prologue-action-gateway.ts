@@ -232,7 +232,7 @@ async function invokeGatewayAction(client: AgentActionClient, args: CapabilityAr
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
     const result = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
-    return results ? results.encode(result, client, view, input, execution.callId) : JSON.stringify(result) ?? "null";
+    return results ? results.encode(result, client, view, input, execution.callId, execution.signal) : JSON.stringify(result) ?? "null";
   } catch (error) {
     throw await inputRefusal(error, view.action.input_schema, fitsContract(client, view, args));
   }

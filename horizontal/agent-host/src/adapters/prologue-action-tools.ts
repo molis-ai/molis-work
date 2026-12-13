@@ -104,7 +104,7 @@ export function prologueActionTools(
       const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions);
       const result = await execution.invoke(actions!.client, view, preparedInput, held);
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
-      return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput, call.callId) : JSON.stringify(result) ?? "null";
+      return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput, call.callId, execution.signal) : JSON.stringify(result) ?? "null";
     }).finally(() => reviews?.release(call.callId));
     return { executor: name, registration: { name, ...definitions[index]! } };
   });

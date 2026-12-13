@@ -1,6 +1,8 @@
 import { readTextOrNull, statOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import os from "node:os";
 import path from "node:path";
 import { validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
@@ -11,9 +13,9 @@ import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/loca
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { readInstalledRelease } from "./home-files.js";
 import type { RuntimeIntegrationServiceOptions, PreparedPlan, RuntimeIntegrationDetection, SupportedRuntimeId, RuntimeIntegrationAction, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResult, RuntimeAdapter, RuntimeSnapshot, ConfigInspection, InstalledArtifacts, IntegrationReceipt, RuntimeConnectionState } from "./runtime-integration-contract.js";
-import { ADAPTERS, adapterFor } from "./runtime-config-adapters.js";
+import { runtimeAdapters, adapterFor } from "./runtime-config-adapters.js";
 import { applyRuntimeIntegration, serializeRuntimeConfirmation } from "./runtime-integration-apply.js";
-import { RuntimeIntegrationPlanner } from "./runtime-integration-planner.js";
+import { ownsRuntimeEntry, RuntimeIntegrationPlanner } from "./runtime-integration-planner.js";
 import { captureRuntimeConfigBackup, runtimeConfigBackupPath } from "./runtime-config-backups.js";
 import { digest } from "./runtime-config-text.js";
 import { writeAtomic, anyPathExists, canExecute, isInside } from "./runtime-installation-files.js";
@@ -21,6 +23,7 @@ import { resolveConfiguredHome } from "../product-home.js";
 import { hasMcpClientCredential } from "../mcp-client-credentials.js";
 
 export class RuntimeIntegrationService {
+  private readonly adapters: readonly RuntimeAdapter[];
   private readonly planner: RuntimeIntegrationPlanner;
 
   readonly homeDirectory: string;
@@ -35,32 +38,42 @@ export class RuntimeIntegrationService {
     this.homeDirectory = resolveConfiguredHome(options.homeDirectory);
     this.userHomeDirectory = path.resolve(options.userHomeDirectory ?? os.homedir());
     this.options = options;
-    this.planner = new RuntimeIntegrationPlanner({ homeDirectory: this.homeDirectory, userHomeDirectory: this.userHomeDirectory, receiptPath: id => this.receiptPath(id), backupPath: (id, plan) => runtimeConfigBackupPath(this.homeDirectory, id, plan) });
+    const env = options.configEnvironment ?? (options.userHomeDirectory === undefined ? process.env : {});
+    this.adapters = runtimeAdapters(this.userHomeDirectory, env);
+    this.planner = new RuntimeIntegrationPlanner({ homeDirectory: this.homeDirectory, receiptPath: id => this.receiptPath(id), backupPath: (id, plan) => runtimeConfigBackupPath(this.homeDirectory, id, plan) });
   }
 
   clientDescriptors(): readonly { id: string; title: string }[] {
-    return ADAPTERS.map(adapter => ({ id: `runtime:${adapter.id}`, title: adapter.displayName }));
+    return this.adapters.map(adapter => ({ id: `runtime:${adapter.id}`, title: adapter.displayName }));
   }
 
   async detectAll(): Promise<RuntimeIntegrationDetection[]> {
-    return Promise.all(ADAPTERS.map((adapter) => this.detect(adapter.id)));
+    return Promise.all(this.adapters.map((adapter) => this.detect(adapter.id)));
   }
 
   async detect(runtimeId: SupportedRuntimeId): Promise<RuntimeIntegrationDetection> {
-    const snapshot = await this.snapshot(adapterFor(runtimeId));
-    const connectionState = connectionStateFor(snapshot);
+    const snapshot = await this.snapshot(adapterFor(this.adapters, runtimeId));
+    let connectionState = connectionStateFor(snapshot);
+    if (connectionState === "connected") {
+      try {
+        if (!ownsRuntimeEntry(snapshot, await this.readReceipt(runtimeId))) connectionState = "needs_repair";
+      } catch (error) {
+        if (!(error instanceof ActionError && error.code === "installer.receipt_invalid")) throw error;
+        connectionState = "conflict";
+      }
+    }
     return {
       runtime_id: snapshot.adapter.id,
       display_name: snapshot.adapter.displayName,
       executable_path: snapshot.executablePath,
-      config_path: snapshot.adapter.configPath(this.userHomeDirectory),
+      config_path: snapshot.adapter.configPath,
       connection_state: connectionState,
       message: detectionMessage(connectionState, snapshot.adapter.displayName),
     };
   }
 
   async prepare(runtimeId: SupportedRuntimeId, action: RuntimeIntegrationAction): Promise<RuntimeIntegrationPlan> {
-    const adapter = adapterFor(runtimeId);
+    const adapter = adapterFor(this.adapters, runtimeId);
     const snapshot = await this.snapshot(adapter);
     const receipt = await this.readReceipt(adapter.id);
     const prepared = action === "connect"
@@ -72,8 +85,8 @@ export class RuntimeIntegrationService {
 
   confirm(confirmation: RuntimeIntegrationConfirmation, assertCurrent: () => void = () => {}): Promise<RuntimeIntegrationResult> {
     const request = structuredClone(confirmation);
-    const target = adapterFor(request.runtime_id).configPath(this.userHomeDirectory);
-    return serializeRuntimeConfirmation(target, () => this.confirmPrepared(request, assertCurrent));
+    const target = adapterFor(this.adapters, request.runtime_id).configPath;
+    return serializeRuntimeConfirmation([target, this.receiptPath(request.runtime_id)], () => this.confirmPrepared(request, assertCurrent));
   }
 
   private async confirmPrepared(confirmation: RuntimeIntegrationConfirmation, assertCurrent: () => void): Promise<RuntimeIntegrationResult> {
@@ -122,27 +135,24 @@ export class RuntimeIntegrationService {
     if (plan.action === "connect" && !current.artifacts) {
       return integrationResult("unavailable", plan.runtime_id, plan.plan_id, null, null, "Molis Work 本体安装不完整，请先修复安装。");
     }
-    const replay = await this.replayedResult(prepared, current);
+    const receipt = await this.readReceipt(plan.runtime_id);
     assertCurrent();
+    const replay = this.replayedResult(prepared, current, receipt);
     if (replay) return replay;
-    if (current.configHash !== prepared.beforeConfigHash) {
+    if (current.configHash !== prepared.beforeConfigHash || !isDeepStrictEqual(receipt, prepared.receipt) || plan.status === "no_change") {
       return integrationResult(
         "stale",
         plan.runtime_id,
         plan.plan_id,
         null,
         this.receiptPath(plan.runtime_id),
-        "Runtime 配置在预览后发生了变化。没有写入，请重新生成预览。",
+        "Runtime 配置或接入状态在预览后发生了变化。没有写入，请重新生成预览。",
       );
-    }
-    if (plan.status === "no_change") {
-      const status = plan.action === "connect" ? "already_connected" : "already_removed";
-      return integrationResult(status, plan.runtime_id, plan.plan_id, null, this.receiptPath(plan.runtime_id), plan.message);
     }
 
     return applyRuntimeIntegration(prepared, {
       assertCurrent,
-      homeDirectory: this.homeDirectory, userHomeDirectory: this.userHomeDirectory,
+      homeDirectory: this.homeDirectory,
       receiptPath: this.receiptPath(plan.runtime_id), validate: () => this.validateAppliedPlan(prepared, assertCurrent),
       writeBackup: (contents, mode) => captureRuntimeConfigBackup(this.homeDirectory, plan.runtime_id, plan.plan_id, contents, mode, assertCurrent),
       writeReceipt: (receipt, mode) => this.writeReceipt(receipt, assertCurrent, mode),
@@ -152,9 +162,9 @@ export class RuntimeIntegrationService {
 
   private async snapshot(adapter: RuntimeAdapter): Promise<RuntimeSnapshot> {
     const executablePath = await this.findRuntimeExecutable(adapter);
-    const runtimeDetected = executablePath != null || await anyPathExists(adapter.detectionPaths(this.userHomeDirectory));
+    const runtimeDetected = executablePath != null || await anyPathExists(adapter.detectionPaths);
     const artifacts = await this.installedArtifacts();
-    const configPath = adapter.configPath(this.userHomeDirectory);
+    const configPath = adapter.configPath;
     const configText = await readTextOrNull(configPath);
     const inspectionArtifacts = artifacts ?? { launcherPath: path.join(this.homeDirectory, "bin", "molis-work-mcp") };
     const desired = adapter.desiredConnection(inspectionArtifacts, this.homeDirectory);
@@ -238,11 +248,10 @@ export class RuntimeIntegrationService {
     return Boolean(valid);
   }
 
-  private async replayedResult(prepared: PreparedPlan, current: RuntimeSnapshot): Promise<RuntimeIntegrationResult | null> {
+  private replayedResult(prepared: PreparedPlan, current: RuntimeSnapshot, receipt: IntegrationReceipt | null): RuntimeIntegrationResult | null {
     const plan = prepared.publicPlan;
-    const receipt = await this.readReceipt(plan.runtime_id);
     if (plan.action === "connect") {
-      if (current.configInspection.state === "current" && receipt) {
+      if (current.configInspection.state === "current" && ownsRuntimeEntry(current, receipt)) {
         return integrationResult(
           "already_connected",
           plan.runtime_id,

@@ -1,3 +1,4 @@
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
@@ -22,8 +23,9 @@ const QUICK_DATES: Record<string, unknown[]> = {
 const lineWithSpacing = "明天  问问设计进展";
 const wrappedDates = `  Here is the answer.\n${JSON.stringify({ dates: [{ phrase: "明天", when: { kind: "days", offset: 1 } }] })}\nAll done.  `;
 const quickDatesModel = async (prompt: string) => {
-  const data = prompt.split("\n").map(line => line.trim()).find(line => line.startsWith('{"now":'));
-  const line = data ? JSON.parse(data).text : "";
+  const { source, text: line, now, weekday } = parseFencedMaterials<{ source: string; text: string; now: string; weekday: string }>(prompt);
+  assert.equal(source, "todo.quick-entry");
+  assert.ok(now && weekday);
   return line === lineWithSpacing ? wrappedDates : JSON.stringify({ dates: QUICK_DATES[line] ?? [] });
 };
 

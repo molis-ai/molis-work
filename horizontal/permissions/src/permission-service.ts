@@ -291,8 +291,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
-      // An explicit local-access deny can take away a grant inherited from another scope (C-09).
-      if (effect === "deny" && !opposite && isLocalAccess(input.capability)) revoking!.push(row);
+      // A newly recorded explicit deny revokes whatever relied on default, inherited, once, or conversation access (C-09).
+      if (effect === "deny" && !opposite) revoking!.push(row);
     } else if (input.coverage !== undefined) {
       const nextCoverage = JSON.stringify(input.coverage);
       if (row.coverage_json !== nextCoverage) {
@@ -399,7 +399,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     return { grantId: row.grant_id, lifespan };
   }
 
-  function setSpaceGrant(partitionId: string, capability: string, effect: "allow" | "deny" | undefined) {
+  function setSpaceGrant(partitionId: string, capability: string, effect: "allow" | "deny" | undefined, pending?: Promise<void>[]) {
     const scope: PermissionScope = { kind: "partition", partitionId }, subjectKey = spaceSubjectKey(partitionId);
     write(db => {
       if (effect) {
@@ -408,7 +408,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       }
       const slot = index.get(keyOf(permissionScopeKey(scope), subjectKey, capability));
       if (slot?.allow) remove(db, slot.allow);
-    });
+    }, pending);
   }
 
   function applyToggleInTx(db: DatabaseSync, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
@@ -424,11 +424,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
     if (keptOff(input.capability) || input.capability.startsWith("assistant:")
       || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
-      const hadDecision = Boolean(slot?.allow || slot?.deny);
-      const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-      // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
-      // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
-      if (!hadDecision && !isLocalAccess(input.capability)) revoking!.push(denied);
+      // `store()` stages revocation for every newly recorded explicit deny (C-09), including ones that took no stored allow away.
+      store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
     } else if (slot?.allow) remove(db, slot.allow);
   }
 
@@ -606,7 +603,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
       requirePerson(caller);
-      setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny");
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny", pending));
     },
     directoryAccess: (partitionId, dirId) => {
       current();
@@ -615,7 +612,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
-      setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined);
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined, pending));
     },
     patchToggleSync,
     revokeSync,

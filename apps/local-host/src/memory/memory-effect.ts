@@ -1,10 +1,11 @@
 import { ActionError, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { capability, isDirectHuman, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MemoryService, memoryErrors, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 
 /** A nested action is performed by the delegating plugin named by the Host. */
@@ -20,14 +21,21 @@ export type MemoryEditEffect = "local_write" | "destructive";
  * gave, and what the person asks the Assistant to do (`ASSISTANT_ON_REQUEST`). Every caller of a memory edit asks this one function, the
  * directory's actions and the Assistant's own memory tools alike; only an `allow` lets it through.
  */
-export function memoryEditCheck(permissions: Pick<UnifiedPermissionService, "check">, context: ActionCallContext): (id: string, effect: MemoryEditEffect) => void {
+export function memoryEditCheck(permissions: RevocationTrackedPermissionService, context: ActionCallContext): (id: string, effect: MemoryEditEffect) => void {
+  const principal = memoryPrincipal(context);
+  // Capture revocation epoch at call entry so a revoke -> immediate re-grant during async work still refuses this in-flight write (C-09).
+  const hold = holdAssetEditPermission(permissions, "memory", permissions.revocationEpoch?.());
+  const held = new Map<string, () => boolean>();
   return (id, effect) => {
-    const principal = memoryPrincipal(context);
     if (context.actor_id !== LOCAL_PERSON_ACTOR_ID || (principal.kind === "human" && !isMemoryPerson(context)))
       throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
-    const decision = permissions.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
-      subject: permissionSubjectOf(principal), caller: context, capability: capability.assetEdit("memory", id), effect });
-    if (decision.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+    const key = `${effect}\u0000${id}`;
+    let check = held.get(key);
+    if (!check) {
+      check = hold(id, context, effect, principal);
+      held.set(key, check);
+    }
+    if (!check()) throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
   };
 }
 

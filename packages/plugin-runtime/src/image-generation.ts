@@ -1,8 +1,8 @@
 import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { defineErrorCodes, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { currentPluginAction, inPluginInstance, type PluginInstance } from "./action-scope.js";
+import { currentPluginAction, inPluginInstance, type PluginActionScope, type PluginInstance } from "./action-scope.js";
 
 const errors = defineErrorCodes("plugin", {
   image_action_required: "forbidden", image_permission_undeclared: "forbidden", image_concurrent_required: "forbidden", image_input_invalid: "invalid", image_connection_changed: "conflict",
@@ -59,10 +59,12 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     if (scope) action([permission], false, false);
     else permit(permission); // Discovery sees metadata; it cannot dispatch or mutate a binding.
   };
-  const current = (caller: ActionExecutionContext, required: readonly string[]) => {
-    caller.signal?.throwIfAborted();
+  const current = (scope: PluginActionScope, required: readonly string[]) => {
+    // Caller abort first, then the instance's own grant/active errors, then activation revocation (`scope.signal`, C-09).
+    scope.caller.signal?.throwIfAborted();
     for (const permission of required) permit(permission);
-    requireSynchronous(caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
+    scope.signal?.throwIfAborted();
+    requireSynchronous(scope.caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
   };
   return Object.freeze({
     templates() { read(); return port.templates(); },
@@ -70,13 +72,13 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     inspect(target: PluginImageTarget) { read(true); return port.inspect(copyTarget(target)); },
     async bind(target: PluginImageTarget, connectionId: string) {
       const copied = copyTarget(target), id = text(connectionId);
-      const { caller } = action([permissions.write], true);
-      await caller.beforeEffect(); current(caller, [permissions.write]);
+      const scope = action([permissions.write], true);
+      await scope.caller.beforeEffect(); current(scope, [permissions.write]);
       port.bind(copied, id);
     },
     async unbind(slotId: string) {
-      const id = text(slotId), { caller } = action([permissions.write], true);
-      await caller.beforeEffect(); current(caller, [permissions.write]);
+      const id = text(slotId), scope = action([permissions.write], true);
+      await scope.caller.beforeEffect(); current(scope, [permissions.write]);
       port.unbind(id);
     },
     async generate(request: PluginImageGenerationRequest, options: { readonly signal?: AbortSignal } = {}) {
@@ -85,11 +87,17 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
       const { caller, definition } = scope;
       if (definition.action.scheduling !== "concurrent") throw errors.image_concurrent_required("图片生成需要并发动作");
       const signal = AbortSignal.any([scope.signal, options.signal].filter(value => value !== undefined));
-      const assertCurrent = () => { signal.throwIfAborted(); current(caller, required); };
+      const assertCurrent = () => { caller.signal?.throwIfAborted(); options.signal?.throwIfAborted(); current(scope, required); };
       const beforeEffect = async () => { assertCurrent(); await caller.beforeEffect(); assertCurrent(); };
       await beforeEffect();
       const original = port.inspect(copied);
-      const result = await port.generate(copied, { signal, beforeEffect, assertCurrent });
+      let result: Awaited<ReturnType<PluginImageGenerationClient["generate"]>>;
+      try {
+        result = await port.generate(copied, { signal, beforeEffect, assertCurrent });
+      } catch (error) {
+        if (scope.signal?.aborted && !caller.signal?.aborted && !options.signal?.aborted) assertCurrent();
+        throw error;
+      }
       await beforeEffect();
       const state = port.inspect(copied);
       if (!original.authorization_id || !state.available || state.authorization_id !== original.authorization_id) throw errors.image_connection_changed("本次生成使用的账号已断开或停用");

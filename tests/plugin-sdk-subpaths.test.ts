@@ -285,6 +285,58 @@ test("C-02 ai-04: redactSecrets parses JSON and nested JSON strings to redact Co
   }
 });
 
+test("P1-25 C-02: redactSecrets closes [REDACTED ...] prefix bypasses in JSON, nested JSON, flat key-values, and Bearer/Basic headers while keeping exact markers", () => {
+  const awsLike = ["AKIA", "1234567890ABCDEF"].join("");
+  const jsonPayload = JSON.stringify({
+    api_key: `[REDACTED ${awsLike}]`,
+    token: "[REDACTED MY_UPPERCASE_SECRET_999]",
+    secret: "[REDACTED TOKEN] extra_secret_value",
+    password: "[REDACTED] hunter2",
+    private_key: "[REDACTED PRIVATE KEY] leaked_body",
+    cookie: { sid: "[REDACTED SESSION_SECRET_123]", csrf: "[REDACTED CSRF_VALUE]" },
+    nested: JSON.stringify({ authorization: "[REDACTED BEARER_SECRET_XYZ]" }),
+  });
+  const redactedJson = redactSecrets(jsonPayload);
+  for (const leak of [
+    awsLike,
+    "MY_UPPERCASE_SECRET_999",
+    "extra_secret_value",
+    "hunter2",
+    "leaked_body",
+    "SESSION_SECRET_123",
+    "CSRF_VALUE",
+    "BEARER_SECRET_XYZ",
+  ]) {
+    assert.equal(redactedJson.includes(leak), false, `JSON payload leak must be redacted: ${leak}`);
+  }
+  const parsed = JSON.parse(redactedJson) as Record<string, unknown>;
+  assert.equal(parsed.api_key, "[REDACTED]");
+  assert.equal(parsed.token, "[REDACTED]");
+  assert.equal(parsed.secret, "[REDACTED]");
+  assert.equal(parsed.password, "[REDACTED]");
+  assert.equal(parsed.private_key, "[REDACTED]");
+  assert.deepEqual(parsed.cookie, { sid: "[REDACTED]", csrf: "[REDACTED]" });
+  assert.deepEqual(JSON.parse(parsed.nested as string), { authorization: "[REDACTED]" });
+
+  // Exact platform markers remain untouched and idempotent in JSON.
+  const exactJson = JSON.stringify({
+    api_key: "[REDACTED]",
+    token: "[REDACTED TOKEN]",
+    private_key: "[REDACTED PRIVATE KEY]",
+  });
+  assert.equal(redactSecrets(exactJson), exactJson);
+
+  // Flat key-value and Bearer/Basic lines with `[REDACTED <payload>]` also redact the embedded payload.
+  const flatBypass = "token=[REDACTED MY_FLAT_SECRET_42] user=pat\nBearer [REDACTED MY_BEARER_SECRET_99]\nBasic [REDACTED TOKEN]extraSecret";
+  const redactedFlat = redactSecrets(flatBypass);
+  for (const leak of ["MY_FLAT_SECRET_42", "MY_BEARER_SECRET_99", "extraSecret"]) {
+    assert.equal(redactedFlat.includes(leak), false, `flat leak must be redacted: ${leak}`);
+  }
+  assert.equal(redactedFlat, "token=[REDACTED] user=pat\nBearer [REDACTED]\nBasic [REDACTED]");
+  assert.equal(redactSecrets("Bearer [REDACTED] failed"), "Bearer [REDACTED] failed");
+  assert.equal(redactSecrets("Bearer [REDACTED TOKEN]"), "Bearer [REDACTED TOKEN]");
+});
+
 test("C-02 sweep-09: redactSecrets and SECRET_TOKEN_PATTERNS detect every shared secret token prefix", () => {
   const labels = new Set(SECRET_TOKEN_PATTERNS.map(entry => entry.label));
   for (const sample of SECRET_TOKEN_SAMPLES) {

@@ -4,7 +4,7 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import type { HostTextRequestOptions } from "../host-complete-text.js";
-import { hostAssetEditPermission } from "../board-permission.js";
+import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
 import { modelRoundLocale, replyLanguage } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
@@ -14,10 +14,25 @@ export function homePrompts(homeDirectory: string): PromptRegister {
   return homeAgentDefinitions(homeDirectory).prompts;
 }
 
-/** A caller as the register asks about them: who may change a prompt is the Home's permission service's answer (`asset:edit:prompt:<key>`). */
+/**
+ * A caller as the register asks about them: who may change a prompt is the Home's permission service's answer (`asset:edit:prompt:<key>`),
+ * pinned to the revocation epoch at call entry so a revoke -> immediate re-grant during async waits still refuses this write (C-09).
+ */
 export function promptEditor(caller: ActionCallContext, permissions: UnifiedPermissionService | undefined): PromptEditor {
-  const mayEdit = hostAssetEditPermission(permissions, "prompt");
-  return { actor_id: caller.actor_id, mayEdit: key => mayEdit(key, caller) };
+  const tracked = permissions as RevocationTrackedPermissionService | undefined;
+  const hold = holdAssetEditPermission(tracked, "prompt", tracked?.revocationEpoch?.());
+  const held = new Map<string, () => boolean>();
+  return {
+    actor_id: caller.actor_id,
+    mayEdit: key => {
+      let check = held.get(key);
+      if (!check) {
+        check = hold(key, caller);
+        held.set(key, check);
+      }
+      return check();
+    },
+  };
 }
 
 /**

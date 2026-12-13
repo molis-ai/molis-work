@@ -7,11 +7,12 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { BrowserSiteDecisions, ComputerSettings, HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, ComputerDesk, ComputerRecords, ComputerSettings, HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { desktopState, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 
 /** The person reading the permission list (only the person reads it, C-11). */
 const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
@@ -202,4 +203,97 @@ test("Decision 70 C-07/C-09: browser sites, desktop apps, and lasting commands l
   assert.deepEqual(computer.allowedAppIds(), []);
   assert.deepEqual(computer.forbiddenIds(), ["com.apple.TextEdit"]);
   assert.ok(revoked.some(event => event.subjectKey === "desktop_app:com.apple.TextEdit"));
+});
+
+test("P0-02 C-07/C-09: storing a new explicit deny without a prior permanent allow fires onRevoked, advances revocationEpoch, and triggers ComputerDesk panicStop", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t);
+  const service = f.host.permissions!.service;
+  const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => revoked.push(event)));
+
+  // 1. desktop_app:* forbidden with NO prior permanent allow (e.g. assistant was operating via a one-time grant) triggers panicStop().
+  const computer = new ComputerSettings(f.home);
+  computer.setEnabled(true);
+  const records = new ComputerRecords(f.home);
+  const status = { version: "1", pid: 999, bundle_id: "com.molis.helper", last_synthetic: 0, watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
+  const deskState = desktopState({
+    bundle_id: "com.example.Notes", name: "Notes", pid: 7, active: true, hidden: false, front_pid: 7,
+    window: { title: "Draft", frame: [0, 0, 120, 80], window_id: 1, document: "" },
+  });
+  const desk = new ComputerDesk({
+    helper: {
+      on: () => () => {},
+      ensure: async () => status,
+      status: () => status,
+      unsupported: () => null,
+      problem: () => null,
+      ready: true,
+      generation: 1,
+      async call<T>(op: string): Promise<T> {
+        if (op === "monitor") return { watching: true } as T;
+        if (op === "app.open" || op === "app.state") return deskState as T;
+        if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: deskState.bundle_id, name: deskState.name }] } as T;
+        if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [7], password_fields: 0, masked: 0 } as T;
+        if (op === "observe.tree") return { window: { title: "Draft", frame: [0, 0, 120, 80] }, nodes: [], truncated: false, menus: [] } as T;
+        return { done: true } as T;
+      },
+    },
+    settings: computer,
+    records,
+    onRevoked: listener => service.onRevoked(listener),
+  });
+  t.after(() => desk.close());
+  await performSurface(desk.driver(), { what: "app", app: deskState.bundle_id }, surfaceContext("p0-02-session"));
+  assert.equal(desk.state().control.mode, "assistant");
+
+  const epochBeforeApp = service.revocationEpoch();
+  computer.forbid({ bundle_id: deskState.bundle_id, name: "Notes" });
+  assert.equal(desk.state().control.mode, "taken-over", "P0-02: new desktop_app deny without prior allow must fire onRevoked and trigger panicStop()");
+  assert.ok(service.revocationEpoch() > epochBeforeApp, "P0-02: revocationEpoch advances on new desktop_app deny");
+  assert.equal(service.revokedSince(epochBeforeApp, "home", `desktop_app:${deskState.bundle_id}`, permissionCapability.operateSurface), true);
+  assert.equal(revoked.filter(e => e.subjectKey === `desktop_app:${deskState.bundle_id}`).length, 1);
+
+  // Re-forbidding the already-forbidden app emits zero duplicate revocations.
+  computer.forbid({ bundle_id: deskState.bundle_id, name: "Notes" });
+  assert.equal(revoked.filter(e => e.subjectKey === `desktop_app:${deskState.bundle_id}`).length, 1);
+
+  // 2. browser:* blocked with NO prior permanent allow fires onRevoked and advances revocationEpoch.
+  const sites = new BrowserSiteDecisions(f.home);
+  const epochBeforeSite = service.revocationEpoch();
+  sites.set("https://blocked-fresh.example", "block");
+  assert.ok(service.revocationEpoch() > epochBeforeSite);
+  assert.equal(service.revokedSince(epochBeforeSite, "home", "browser:https://blocked-fresh.example", permissionCapability.operateSurface), true);
+  assert.equal(revoked.filter(e => e.subjectKey === "browser:https://blocked-fresh.example").length, 1);
+
+  // 3. dir:write:* set to read-only with NO prior permanent allow fires onRevoked and advances revocationEpoch.
+  const epochBeforeDir = service.revocationEpoch();
+  await service.setDirectoryAccess(person, "proj-p0-02", "dir-1", "read-only");
+  assert.ok(service.revocationEpoch() > epochBeforeDir);
+  assert.equal(service.revokedSince(epochBeforeDir, "partition:proj-p0-02", "space:proj-p0-02", permissionCapability.dirWrite("dir-1")), true);
+  assert.equal(revoked.filter(e => e.capability === permissionCapability.dirWrite("dir-1")).length, 1);
+
+  // 4. action:* explicit deny via recordGrant with NO prior allow fires onRevoked once, and patchToggle(enabled: false) fires once without duplicates.
+  const epochBeforeAction = service.revocationEpoch();
+  await service.recordGrant(person, {
+    scope: { kind: "partition", partitionId: "proj-p0-02" },
+    subjectKey: "assistant",
+    capability: permissionCapability.action("demo.write"),
+    origin: "explicit_grant",
+    effect: "deny",
+    source: "ui_toggle",
+  });
+  assert.ok(service.revocationEpoch() > epochBeforeAction);
+  assert.equal(service.revokedSince(epochBeforeAction, "partition:proj-p0-02", "assistant", permissionCapability.action("demo.write")), true);
+  assert.equal(revoked.filter(e => e.capability === permissionCapability.action("demo.write")).length, 1);
+
+  const epochBeforeToggle = service.revocationEpoch();
+  await service.patchToggle(person, {
+    scope: { kind: "partition", partitionId: "proj-p0-02" },
+    subjectKey: "assistant",
+    capability: permissionCapability.action("demo.toggled"),
+    enabled: false,
+  });
+  assert.ok(service.revocationEpoch() > epochBeforeToggle);
+  assert.equal(revoked.filter(e => e.capability === permissionCapability.action("demo.toggled")).length, 1, "patchToggle off emits exactly one onRevoked (no duplicate)");
 });

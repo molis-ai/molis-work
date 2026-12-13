@@ -201,8 +201,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("当前环境不能从这里使用执行方插件");
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("这项工作不由执行方插件承担");
-    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled
-      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled } : undefined;
+    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
+      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -238,7 +238,13 @@ export class AssistantDispatch {
       assertSendCurrent(stillCurrent);
       handoff?.assertCurrent();
     };
+    const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
+    // A live round takes a supplement and never builds an opening task. For a new one the stamp and the executor
+    // share the same assembled input, including its randomly chosen fence.
+    let initial: ReturnType<AssistantInputs["compose"]> | undefined;
+    const openingTask = () => initial ??= this.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
     const executor = await this.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+      roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
       ...(intent?.schedule_label ? { scheduled: true as const } : {}),
       control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
         assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
@@ -280,8 +286,7 @@ export class AssistantDispatch {
     const material = handover ? { material_id: "work-handover", title: work.title, ...await this.handoverBrief(work, writtenBy) } : undefined;
     // The executor forwards resume_answer to the Host. Its structured start checks the pending answer and
     // adds the registered rule. No display sentence or user-authored reply is reconstructed from this marker.
-    const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
-    const task = this.inputs.compose(resume ? "" : text, told, context, undefined, resume);
+    const task = openingTask();
     assertCurrent();
     intent?.handed?.();
     const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);

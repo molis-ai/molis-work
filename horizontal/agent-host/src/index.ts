@@ -9,6 +9,12 @@ import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch, promptDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
 export type PromptMaterial = import("./model-dispatch.js").MaterialSpan & { readonly material_id: string };
+/** A Host-supplied task may pass through an executor. No source field in its public request can create this proof. */
+export interface TaskPromptDelivery {
+  readonly text: string;
+  readonly offset: number;
+  readonly spans: readonly import("./model-dispatch.js").MaterialSpan[];
+}
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
@@ -280,6 +286,7 @@ export interface AgentStartAuthority {
   round_instructions?: readonly OwnedPrompt[];
   /** Body locations from the Host's scoped reads. These never come from an AgentStartRequest. */
   prompt_materials?: readonly PromptMaterial[];
+  executor_task?: TaskPromptDelivery;
   /**
    * The language this round replies in, with the language's own name. Only the Host gives it, like `call_id`: no start request carries a
    * language, so a Plugin cannot set it. The Agent Host says it in its one fixed sentence (`replyLanguageLine`), and the language is

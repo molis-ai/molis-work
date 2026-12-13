@@ -7,6 +7,8 @@ export interface MethodHandoff { assertCurrent(): void; accepted(): void }
 /** A running Plugin's role material as one round is handed it. */
 export type ReadRoleMaterial = Extract<AssistantMethod, { kind: "role" }> & { body: string; effective: "default" | "user"; user_revision: number | null; use: PromptUse; assertCurrent(): void };
 
+export const roleMaterialId = (id: string) => `role-${id}`;
+
 /** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
 export function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
   if (method.kind === "role") return `role\0${method.plugin_id}\0${method.role_id}`;

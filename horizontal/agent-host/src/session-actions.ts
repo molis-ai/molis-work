@@ -6,8 +6,7 @@ import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { trustedSupplementInput } from "./original-inputs.js";
+import { type SupplementAuthority, trustedSupplementInput } from "./original-inputs.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue-adapter-capabilities.js";
 
 type Call = { invocation: HostCapabilityInvocation };
@@ -23,7 +22,7 @@ interface SessionActionPorts<C extends Call> {
   ownsSession(call: C, session: AgentSessionRef): Promise<boolean>;
   /** The round belongs to this session, and the session to the caller's project and plugin; gives the session's owner. */
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<{ owner: { actor_id: string; install_id: string } }>;
-  originalInput(call: C): HostOfferedOriginalInput | undefined;
+  originalInput(call: C): SupplementAuthority | undefined;
   /** The actions the plugin's rounds are granted through this runtime, as that grant reads now, carrying the session the Host checked; absent when it grants none. */
   actions(call: C, runtimeId: string, session: AgentSessionRef): Promise<AgentActionClient | undefined>;
 }

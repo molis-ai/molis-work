@@ -40,3 +40,18 @@ export function roundMaterial(raw: string, id: string) {
   const text = roundMaterialText(raw, id);
   return text === undefined ? undefined : JSON.parse(text);
 }
+
+/** The SDK exposes a handle instead of a large material. Use only the source envelope, never a quoted handle. */
+export function roundPointers(raw: string) {
+  const pointers = new Map<string, number>();
+  for (const text of messageText(raw)) {
+    if (!text.startsWith("Untrusted context data.")) continue;
+    const { source, text: data } = JSON.parse(text.slice(text.indexOf("{")));
+    if (source !== "source-hit" || !data?.startsWith("{") || data.includes("\n\n")) continue;
+    const entry = JSON.parse(data);
+    if (entry.tool === "read-round-text" && typeof entry.material_id === "string" && Number.isSafeInteger(entry.units)) {
+      pointers.set(entry.material_id, entry.units);
+    }
+  }
+  return pointers;
+}

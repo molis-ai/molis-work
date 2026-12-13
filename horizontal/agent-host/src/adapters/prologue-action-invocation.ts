@@ -113,6 +113,10 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
   delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }) {
   const skill_read_pages: SkillReadPages = Object.create(null);
   const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
+  const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
+    try { prompt?.assertCurrent(); }
+    catch { throw new ActionError("actions.forbidden", feedback("roleUnavailable")); }
+  };
   signal.addEventListener("abort", () => entries.clear(), { once: true });
   return {
     skill_read_pages,
@@ -121,7 +125,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); tool?.assertReadCurrent?.(); };
       current();
       const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
-      prompt?.assertCurrent();
+      checkPrompt(prompt);
       const text = JSON.stringify(value) ?? "null";
       if (Buffer.byteLength(text) <= maxBytes) {
         prompt?.include(0, text.length);
@@ -153,7 +157,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       await item.check();
       signal.throwIfAborted();
       item.assertReadCurrent?.();
-      item.prompt?.assertCurrent();
+      checkPrompt(item.prompt);
       let size = length;
       for (;;) {
         const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };

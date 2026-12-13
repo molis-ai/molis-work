@@ -4,7 +4,7 @@ import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/a
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
-import { methodKey, type MethodHandoff } from "./assistant-method-materials.js";
+import { methodKey, roleMaterialId, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -47,8 +47,6 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
     if (material.method?.kind === "role") rolePart(material, maxChars);
   }
 }
-
-const roleMaterialId = (id: string) => `role-${id}`;
 
 /** A role is a scoped material. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {

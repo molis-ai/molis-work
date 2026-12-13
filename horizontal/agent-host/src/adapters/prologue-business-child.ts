@@ -31,9 +31,8 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
     authority.assertCurrent();
     const page = await parts.results.read(id, offset, length);
     authority.assertCurrent();
-    if (!page) throw new Error("This child does not have the requested original.");
     return page;
-  }, ref.id));
+  }, ref.id, authority.selectPrompt));
   const session = await deps.runtime.sessions.open(ref, { tools: [...packToDynamicTools(tools.pack, tools.executors, parts.parameterBranches), ...readers] });
   if (!session) throw agentErrors.session_unknown("业务子会话不存在");
   deps.state.sessions.set(ref.id, ref);

@@ -1040,8 +1040,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       fence();
       if (page) return page;
       if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
-      throw new Error("This round does not have the requested original.");
-    }, index.ref.id) : undefined;
+      return undefined;
+    }, index.ref.id, input.selectPrompt) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
     // stopped by now leaves the queue as it was: the start's check comes first, so the cell is not cancelled for a start that
@@ -1071,7 +1071,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
       const tools: DynamicTool[] = [];
       if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent,
-        windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys())));
+        windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys()), input.selectPrompt));
       if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent, input.selectPrompt));
       return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
@@ -1162,7 +1162,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         childDispatches.prepared.set(request.childSessionId, dispatch);
       }
       const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets,
-        dispatch?.deferInstructions(originals.keys()));
+        dispatch?.deferInstructions(originals.keys()), dispatch?.select);
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       if (!mode.business) {
         if (reader) await runtime.sessions.open(ref, { tools: [reader] });

@@ -1,6 +1,7 @@
+import { extractFencedMaterials } from './fixtures/fenced-materials.js';
 import { allowedEditor } from './fixtures/agent-prompts.js';
 import { PrologueInferenceError, ROLE_POINTER } from '@molis-ai/molis-work-service-agent-host';
-import { fencedMaterialText, MATERIALS_NOTICE } from '@molis-ai/molis-work-contracts/platform/model-prompts';
+import { fencedMaterialText, MATERIALS_NOTICE, promptCallData } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -154,7 +155,13 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
           data: input.prompt.includes('fixture question'), pointer: input.instruction_pages?.get(key) === original });
         if (attempts.length === 1) throw new PrologueInferenceError('MODEL_CONTEXT_OVERFLOW', 'the provider has a smaller window', 400);
         if (overflow.loseSeat) access = 'denied';
-      } else assert.match(input.prompt, /fixture question/);
+      } else {
+        assert.match(input.prompt, /fixture question/);
+        if (calls === 3 || calls === 4) {
+          assert.deepEqual(extractFencedMaterials(input.prompt)?.data, { source: 'pages.writing-assistant', text: 'fixture question' });
+          assert.ok(!input.system?.includes('fixture question'));
+        }
+      }
       if (calls === 2) {
         assert.ok(input.signal);
         waiting.resolve(input.signal);
@@ -218,7 +225,10 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   let retained: Awaited<ReturnType<typeof port.complete>> | undefined;
   const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
     async prompt => {
-      const result = await port.complete(pages.manifest.plugin_uuid, prompt, {
+      // This fixture calls the Host port directly. Project Pages' data and evidence exactly once, as the Runtime does.
+      const data = promptCallData(prompt);
+      const result = await port.complete(pages.manifest.plugin_uuid, { prompt_id: prompt.prompt_id, data: data.text }, {
+        material_notice_offsets: data.material_notice_offsets,
         origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
         signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
       });
@@ -261,6 +271,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   assert.equal(register.uses(pagesKey).length, 1);
   const pointer = `${ROLE_POINTER.owner_id}/${ROLE_POINTER.prompt_id}`;
   const notice = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
+  assert.deepEqual(register.uses(notice).map(row => row.call_id), register.uses(pagesKey).map(row => row.call_id));
   const material = fencedMaterialText({ source: 'page', content: 'fixture question'.repeat(400) });
   for (const key of [pagesKey, 'system:team-ai/team-ai.reply']) {
     register.save(key, original, allowedEditor('alice'));

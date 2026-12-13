@@ -1,7 +1,31 @@
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+
+/**
+ * Canonicalize a Home directory path so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing
+ * slashes map to the same UPS singleton key, even before the leaf directory exists on disk.
+ */
+function canonicalHomeKey(home: string): string {
+  const resolved = path.resolve(home);
+  let current = resolved;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const parent = path.dirname(current);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
 
 /**
  * Where a Home's project folders keep their 「只读 / 可读写」 switch (batch 113 D-10): the Home's unified permission service, as
@@ -13,8 +37,9 @@ const services = new Map<string, UnifiedPermissionService>();
 
 /** Binds the Home's permission service for its catalogs; the returned function unbinds it (only if it is still the one bound). */
 export function bindHomeDirectoryAccess(home: string, service: UnifiedPermissionService): () => void {
-  services.set(home, service);
-  return () => { if (services.get(home) === service) services.delete(home); };
+  const key = canonicalHomeKey(home);
+  services.set(key, service);
+  return () => { if (services.get(key) === service) services.delete(key); };
 }
 
 /**
@@ -22,8 +47,9 @@ export function bindHomeDirectoryAccess(home: string, service: UnifiedPermission
  * through it and no check is made by it), and is dropped after, so it never holds an index another writer changed since.
  */
 function serviceOf(home: string): UnifiedPermissionService {
-  return services.get(home) ?? createPermissionService({
-    database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
+  const key = canonicalHomeKey(home);
+  return services.get(key) ?? createPermissionService({
+    database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: { enabled: () => false, pathFloor: () => undefined, holdsPermission: () => false },
   });
 }

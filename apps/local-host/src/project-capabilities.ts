@@ -41,10 +41,22 @@ export interface ProjectCapabilityPorts {
 
 const c03Forbidden = () => new ActionError("actions.forbidden", "目标路径未通过 C-03 路径边界核验", { details: { floor: "C-03" } });
 
+const upsPathForbidden = (decision: PermissionDecision) => {
+  if (decision.verdict === "deny" && decision.floorId === "C-03") return c03Forbidden();
+  if (decision.verdict === "deny") {
+    return new ActionError("actions.forbidden", "当前调用方没有读取此工作区路径的权限", {
+      details: { floor: decision.floorId, reason: decision.reasonKey },
+    });
+  }
+  return new ActionError("actions.forbidden", "当前调用方没有读取此工作区路径的权限", {
+    details: { verdict: decision.verdict },
+  });
+};
+
 /**
- * Enforces the `C-03` credential & path floor through UPS (`resourcePath`) for all non-`isDirectHuman` callers
- * (assistant, workflow, plugin, external MCP, delegated/scene calls, system). Direct human reads continue to succeed
- * (Decision 88 / Ruling 28 D5; user 2026-12-01).
+ * Enforces UPS workspace read authorization (`C-03` credential & path floor, explicit `dir:read` denials, disabled subjects,
+ * and cross-space isolation) for all non-`isDirectHuman` callers (assistant, workflow, plugin, external MCP, delegated/scene calls,
+ * system). Direct human reads continue to succeed (Decision 88 / Ruling 28 D5; user 2026-12-01).
  */
 export function workspacePathAuthorizer(
   checkWorkspacePath: WorkspacePathCheck | undefined,
@@ -58,7 +70,7 @@ export function workspacePathAuthorizer(
     if (checkWorkspacePath) {
       const decision = checkWorkspacePath({ projectId, workspaceId, folders, caller: effectiveCaller, resourcePath });
       if (decision) {
-        if (decision.verdict === "deny" && decision.floorId === "C-03") throw c03Forbidden();
+        if (decision.verdict !== "allow") throw upsPathForbidden(decision);
         return;
       }
     }

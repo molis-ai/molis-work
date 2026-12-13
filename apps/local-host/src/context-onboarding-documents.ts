@@ -74,9 +74,10 @@ export function stripMaterialSecrets(text: string): string {
   let out = text.replace(PEM_KEY_RE, "[PRIVATE_KEY_REDACTED]");
   out = out.replace(SECRET_TOKEN_REPLACE_RE, "<REDACTED>");
   out = out.replace(CREDENTIAL_URI_RE, (full, pass: string) => full.replace(`:${pass}@`, ":<REDACTED>@"));
-  out = out.replace(/\b(password|account)\s+(?!<REDACTED>)([^\s#\r\n]+)/giu, "$1 <REDACTED>");
-  out = out.replace(/^([^:\s#]+:\d+:[^:\s]+:[^:\s]+:)(?!<REDACTED>)([^\r\n#]+)(\s*#.*)?$/gmu, "$1<REDACTED>$3");
-  out = out.replace(/^(\s*(?:\/\/[^\s=:]+:)?_(?:authToken|password|auth)\s*=\s*)(?!<REDACTED>)([^\r\n#]+)(\s*#.*)?$/gimu, "$1<REDACTED>$3");
+  // Only an exact standalone `<REDACTED>` marker is skipped; a value that merely starts with it is redacted (C-02).
+  out = out.replace(/\b(password|account)\s+(?!<REDACTED>(?:$|[\s#\r\n]))([^\s#\r\n]+)/giu, "$1 <REDACTED>");
+  out = out.replace(/^([^:\s#]+:\d+:[^:\s]+:[^:\s]+:)(?!<REDACTED>[ \t]*(?:#.*)?\r?$)([^\r\n#]+?)([ \t]*(?:#.*)?\r?)$/gmu, "$1<REDACTED>$3");
+  out = out.replace(/^(\s*(?:\/\/[^\s=:]+:)?_(?:authToken|password|auth)\s*=\s*)(?!<REDACTED>[ \t]*(?:#.*)?\r?$)([^\r\n#]+?)([ \t]*(?:#.*)?\r?)$/gimu, "$1<REDACTED>$3");
   out = out.replace(SECRET_ASSIGNMENT_RE, (full, _keyName: string, q1?: string, q2?: string, unquoted?: string) => {
     const rawValue = (q1 ?? q2 ?? unquoted ?? "").trim();
     if (!rawValue) return full;
@@ -85,7 +86,7 @@ export function stripMaterialSecrets(text: string): string {
   });
   // Held secret files chosen for "strip" keep only variable/key/structure names: redact remaining quoted or scalar key-value assignments of any length.
   out = out.replace(/^(\s*(?:-\s+)?["']?[A-Za-z0-9_./@-]{1,96}["']?\s*(?:=|:)\s*)(["'])(?!<REDACTED>\2)([^"'\r\n]+)\2/gmu, "$1$2<REDACTED>$2");
-  out = out.replace(/^(\s*(?:export\s+|-\s+)?[A-Za-z_][A-Za-z0-9_.-]{0,95}\s*(?:=|:)\s*)(?!<REDACTED>\b)(?![{[|>]\s*(?:#.*)?$)([^\s#'"{\[\r\n][^\r\n#]*?)(\s*(?:,\s*)?(?:#.*)?)$/gmu, "$1<REDACTED>$3");
+  out = out.replace(/^(\s*(?:export\s+|-\s+)?[A-Za-z_][A-Za-z0-9_.-]{0,95}\s*(?:=|:)\s*)(?!<REDACTED>[ \t]*(?:,[ \t]*)?(?:#.*)?\r?$)(?![{[|>]\s*(?:#.*)?$)([^\s#'"{\[\r\n][^\r\n#]*?)(\s*(?:,\s*)?(?:#.*)?)$/gmu, "$1<REDACTED>$3");
   return out.trim() || "# Redacted configuration\n<REDACTED>";
 }
 

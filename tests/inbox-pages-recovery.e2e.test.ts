@@ -11,9 +11,10 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
 test("Inbox restores an unedited preset in the current language and preserves an identical manual edit through Pages retries", { timeout: 140_000 }, async t => {
   const sent: string[] = [];
+  let answer = "";
   const b = await openGoalBrowser(t, "user", seedBoard, async prompt => {
     sent.push(prompt);
-    return ""; // Fail through the real Pages validation, leaving the generation available for recovery.
+    return answer; // An empty answer fails through Pages validation and leaves a recoverable generation.
   }, undefined, undefined, { projectPlugins: ["feed", "inbox", "pages"] });
   assert.ok(b?.projectId);
   const { projectId, store, command, sessionId } = b;
@@ -41,7 +42,7 @@ test("Inbox restores an unedited preset in the current language and preserves an
     await inbox.waitFor("document.querySelector('[data-inbox-row]')");
     await inbox.click("[data-inbox-row]");
     await inbox.waitFor(`document.querySelector('[data-inbox-compose-mode="verify"]')?.offsetWidth`);
-    return pageText(locale, "inbox");
+    return pageText(locale, "inbox", "pages");
   };
   const checkEditor = async (expected: string, name: string) => {
     await inbox.waitFor(field);
@@ -103,6 +104,7 @@ test("Inbox restores an unedited preset in the current language and preserves an
   await inbox.click('[data-inbox-compose-open=""]');
   await checkEditor(en(verify), "verify-en");
   const original = await submit(1);
+  assert.equal(original.error, en("pages.generate.empty-result"));
   assert.equal(original.mode, "verify");
   assert.equal(original.instructions, "");
   assert.equal(original.inputs[0]?.title, title);
@@ -111,6 +113,7 @@ test("Inbox restores an unedited preset in the current language and preserves an
   await restore(original.request_id);
   await checkEditor(ja(verify), "verify-ja");
   const retry = await submit(1);
+  assert.equal(retry.error, ja("pages.generate.empty-result"));
   assert.equal(retry.request_id, original.request_id);
   assert.equal(retry.request_hash, original.request_hash);
   assert.deepEqual(retry.inputs, original.inputs);
@@ -141,4 +144,20 @@ test("Inbox restores an unedited preset in the current language and preserves an
   await inbox.waitFor(field);
   assert.equal(await inbox.evaluate(field + ".value"), zh(verify));
   assert.equal(sent.length, 3);
+
+  answer = "Sales figures still need independent verification.";
+  await inbox.click("[data-inbox-compose] button[type=submit]");
+  const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
+  await pages.waitFor(`document.querySelector(".ProseMirror")?.textContent.includes(${JSON.stringify(answer)})`, 30_000);
+  const records = stored();
+  assert.equal(records.length, 2);
+  const completed = records.find(row => row.request_id === original.request_id)!;
+  assert.equal(completed.status, "completed");
+  assert.ok(completed.document_id);
+  assert.equal(completed.mode, "verify");
+  assert.deepEqual(completed.inputs, original.inputs);
+  assert.equal(records.find(row => row.request_id === manual.request_id)?.status, "failed");
+  await open("en", 1024);
+  await inbox.waitFor(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${original.request_id}"] button')`);
+  assert.equal(sent.length, 4, "reopening the original Inbox entry makes no further model call");
 });

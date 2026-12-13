@@ -19,6 +19,10 @@
     "monday.setup.open-monday-developer-dashboard": "monday 開発者ダッシュボードを開く",
     "monday.setup.view-monday-com-authentication-guide": "monday.com 認証ガイドを見る",
     "monday.permission.network.reason": "monday のアカウントデータを読み、承認された外部操作を実行します",
-    "monday.permission.secret.reason": "安全に保存された monday.com の接続資格情報を使用します"
+    "monday.permission.secret.reason": "安全に保存された monday.com の接続資格情報を使用します",
+    "monday.task.search": "monday · アイテムを検索",
+    "monday.task.search.help": "指定した monday ボードでアイテムを名前で検索します。",
+    "monday.task.read": "monday · アイテムを読む",
+    "monday.task.read.help": "ID を指定して monday のアイテムと更新内容を読み取ります。"
   }
 }

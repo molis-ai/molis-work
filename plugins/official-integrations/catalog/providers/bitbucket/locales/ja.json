@@ -17,7 +17,13 @@
     "bitbucket.guide.token-note": "Bitbucket App Password は廃止されました。API Token または OAuth ユーザーアクセストークンを使ってください。",
     "bitbucket.oauth.note": "Consumer で account・repository・pullrequest の読み取り権限を設定してください。",
     "bitbucket.setup.create-atlassian-api-token": "Atlassian API Token を作成",
-    "bitbucket.permission.network.reason": "Bitbucket のアカウント情報と最新の更新を読み取ります",
-    "bitbucket.permission.secret.reason": "安全に保存された Bitbucket の接続資格情報を使用します"
+    "bitbucket.permission.network.reason": "Bitbucket のアカウントデータを読み、承認された外部操作を実行します",
+    "bitbucket.permission.secret.reason": "安全に保存された Bitbucket の接続資格情報を使用します",
+    "bitbucket.pull.list": "Bitbucket · プルリクエスト一覧",
+    "bitbucket.pull.list.help": "Bitbucket リポジトリでオープン中のプルリクエストを一覧表示します。",
+    "bitbucket.pull.read": "Bitbucket · プルリクエストを読む",
+    "bitbucket.pull.read.help": "Bitbucket のプルリクエストの説明とコメントを読み取ります。",
+    "bitbucket.pull.comment": "Bitbucket · プルリクエストにコメント",
+    "bitbucket.pull.comment.help": "指定した Bitbucket のプルリクエストにコメントを投稿します。"
   }
 }

@@ -16,7 +16,11 @@
     "airtable.guide.mcp-link": "查看 Airtable 官方 MCP",
     "airtable.guide.oauth-link": "查看 Airtable OAuth",
     "airtable.setup.create-airtable-personal-access-token": "创建 Airtable Personal Access Token",
-    "airtable.permission.network.reason": "读取 Airtable 账号信息与最新动态",
-    "airtable.permission.secret.reason": "使用已安全保存的 Airtable 连接凭据"
+    "airtable.permission.network.reason": "读取 Airtable 账号数据，并执行你确认的外部操作",
+    "airtable.permission.secret.reason": "使用已安全保存的 Airtable 连接凭据",
+    "airtable.record.create": "Airtable · 新建记录",
+    "airtable.record.create.help": "在指定的 Airtable 表中按给定字段新建一条记录。",
+    "airtable.record.update": "Airtable · 修改记录",
+    "airtable.record.update.help": "只修改指定 Airtable 记录中给出的字段。"
   }
 }

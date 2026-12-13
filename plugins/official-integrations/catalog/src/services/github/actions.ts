@@ -68,7 +68,8 @@ const readFile = serviceAction("github.file.read", {
   return { path: filename, sha, content, encoding };
 });
 
-const send = { method: "POST", path: "/graphql", definite_failures: {} } as const;
+const definite_failures = { "401": "reauth_required", "429": "rate_limited" } as const;
+const send = { method: "POST", path: "/graphql", definite_failures } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 
@@ -99,7 +100,8 @@ const postComment = serviceAction("github.issue.comment", {
   }), output: receipt,
 }, deliver);
 
-const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}" } as const;
+const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
+  definite_failures: { ...definite_failures, "404": "not_found", "422": "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
   title: "GitHub · Close issue", description: "Close a GitHub issue by repository and issue number.",
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },

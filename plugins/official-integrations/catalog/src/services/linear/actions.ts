@@ -1,22 +1,56 @@
-import { objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
 const task = objectSchema({ id: str, identifier: str, title: str, url: str });
-const post = { path: "/graphql", graphql: "query Issue($id: String!) { issue(id: $id) { id identifier title url } }", parameters: ["id"] };
-const read = serviceAction("linear.task.read", {
-  title: "Read a Linear issue", description: "Read a Linear issue by its ID or identifier.",
-  title_text: { key: "linear.task.read" }, description_text: { key: "linear.task.read.help" },
-  account: { service_id: "linear", methods: ["oauth", "token"], post }, effect: "read",
-  input: objectSchema({ id: str }), output: task,
-}, async ({ id }, { request }) => {
-  const { data } = await request(post.path, { parameters: { id }, response: objectSchema({ data: objectSchema({ issue: task }) }) });
-  return data.data.issue;
+const cursor = { type: ["string", "null"] } as const;
+const pageInfo = objectSchema({ hasNextPage: { type: "boolean" } });
+const account = { service_id: "linear", methods: ["oauth", "token"] } as const;
+const find = { path: "/graphql", parameters: ["term", "after"],
+  graphql: `query Search($term: String!, $after: String) {
+    searchIssues(term: $term, first: 50, after: $after) { nodes { id identifier title url } pageInfo { hasNextPage endCursor } }
+  }` };
+const search = serviceAction("linear.task.search", {
+  title: "Linear · Search tasks", description: "Find Linear issues matching the search text.",
+  title_text: { key: "linear.task.search" }, description_text: { key: "linear.task.search.help" },
+  account: { ...account, post: find }, effect: "read",
+  input: objectSchema({ query: { ...str, maxLength: 1024 }, cursor }, ["query"]),
+  output: objectSchema({ items: arraySchema(task), next_cursor: cursor }),
+}, async ({ query }, { request, cursor, refuse }) => {
+  const { data } = await request(find.path, { parameters: { term: query, after: cursor.read() },
+    response: objectSchema({ data: objectSchema({ searchIssues: objectSchema({ nodes: arraySchema(task), pageInfo }) }) }) });
+  const { nodes, pageInfo: page } = data.data.searchIssues;
+  const end = Reflect.get(page, "endCursor");
+  if (page.hasNextPage && typeof end !== "string") return refuse("upstream");
+  return { items: nodes, next_cursor: page.hasNextPage ? cursor.next(end) : null };
 });
 
-const send = { method: "POST", path: "/graphql", definite_failures: {} } as const;
+const message = objectSchema({ id: str, body: { type: "string" } });
+const detail = objectSchema({ ...task.properties, comments: objectSchema({ nodes: arraySchema(message), pageInfo }) }, task.required);
+const post = { path: "/graphql", parameters: ["id", "after"],
+  graphql: `query Issue($id: String!, $after: String) {
+    issue(id: $id) { id identifier title url comments(first: 50, after: $after) { nodes { id body } pageInfo { hasNextPage endCursor } } }
+  }` };
+const read = serviceAction("linear.task.read", {
+  title: "Read a Linear issue", description: "Read a Linear issue and its comments by ID or identifier.",
+  title_text: { key: "linear.task.read" }, description_text: { key: "linear.task.read.help" },
+  account: { ...account, post }, effect: "read",
+  input: objectSchema({ id: str, cursor }, ["id"]),
+  output: objectSchema({ ...task.properties, comments: arraySchema(message), next_cursor: cursor }, task.required),
+}, async ({ id }, { request, cursor, refuse }) => {
+  const after = cursor.read();
+  const { data } = await request(post.path, { parameters: { id, ...(after && { after }) },
+    response: objectSchema({ data: objectSchema({ issue: detail }) }) });
+  const { comments, ...issue } = data.data.issue;
+  if (!comments) return issue;
+  const end = Reflect.get(comments.pageInfo, "endCursor");
+  if (comments.pageInfo.hasNextPage && typeof end !== "string") return refuse("upstream");
+  return { ...issue, comments: comments.nodes, next_cursor: comments.pageInfo.hasNextPage ? cursor.next(end) : null };
+});
+
+const send = { method: "POST", path: "/graphql", definite_failures: { "401": "reauth_required", "429": "rate_limited" } } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
 
@@ -30,7 +64,7 @@ async function deliver(input: unknown, { request }: ServiceCall) {
 const create = serviceAction("linear.task.create", {
   title: "Linear · Create a task", description: "Create an issue for a Linear team.",
   title_text: { key: "linear.task.create" }, description_text: { key: "linear.task.create.help" },
-  account: { service_id: "linear", methods: ["oauth", "token"], scopes: ["issues:create"], send }, effect: "external_send",
+  account: { ...account, scopes: ["issues:create"], send }, effect: "external_send",
   input: objectSchema({
     query: { type: "string", const: "mutation($input:IssueCreateInput!){result:issueCreate(input:$input){success record:issue{id}}}" },
     variables: { ...objectSchema({ input: { ...objectSchema({ teamId: str, title: str, description: str }, ["teamId", "title"]), additionalProperties: false } }), additionalProperties: false },
@@ -40,7 +74,7 @@ const create = serviceAction("linear.task.create", {
 const update = serviceAction("linear.task.update", {
   title: "Linear · Edit a task", description: "Change a Linear issue title, state, assignee or due date.",
   title_text: { key: "linear.task.update" }, description_text: { key: "linear.task.update.help" },
-  account: { service_id: "linear", methods: ["oauth", "token"], scopes: ["issues:create"], send }, effect: "external_send",
+  account: { ...account, scopes: ["issues:create"], send }, effect: "external_send",
   input: objectSchema({
     query: { type: "string", const: "mutation($id:String!,$input:IssueUpdateInput!){result:issueUpdate(id:$id,input:$input){success record:issue{id}}}" },
     variables: { ...objectSchema({ id: str, input: { ...objectSchema(fields, []), minProperties: 1, additionalProperties: false } }), additionalProperties: false },
@@ -50,11 +84,11 @@ const update = serviceAction("linear.task.update", {
 const comment = serviceAction("linear.task.comment", {
   title: "Linear · Comment on a task", description: "Post a comment on the specified Linear issue.",
   title_text: { key: "linear.task.comment" }, description_text: { key: "linear.task.comment.help" },
-  account: { service_id: "linear", methods: ["oauth", "token"], scopes: ["comments:create"], send }, effect: "external_send",
+  account: { ...account, scopes: ["comments:create"], send }, effect: "external_send",
   input: objectSchema({
     query: { type: "string", const: "mutation($input:CommentCreateInput!){result:commentCreate(input:$input){success record:comment{id}}}" },
     variables: { ...objectSchema({ input: { ...objectSchema({ issueId: str, body: str }), additionalProperties: false } }), additionalProperties: false },
   }), output: receipt,
 }, deliver);
 
-export default { actions: [read, create, update, comment], additional_scopes: ["issues:create", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, read, create, update, comment], additional_scopes: ["issues:create", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;

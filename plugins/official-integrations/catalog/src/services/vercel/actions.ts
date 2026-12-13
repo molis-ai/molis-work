@@ -46,7 +46,8 @@ const read = serviceAction("vercel.deployment.read", {
   return { id, name, url, readyState, logs };
 });
 
-const send = { method: "POST", path: "/v13/deployments", definite_failures: {} } as const;
+const send = { method: "POST", path: "/v13/deployments",
+  definite_failures: { "400": "invalid", "401": "reauth_required", "404": "not_found", "429": "rate_limited" } } as const;
 
 const redeploy = serviceAction("vercel.deployment.redeploy", {
   title: "Vercel · Redeploy", description: "Redeploy the specified Vercel deployment using its existing settings.",

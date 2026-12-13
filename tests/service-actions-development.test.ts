@@ -22,7 +22,8 @@ test("development and task actions reach the provider through the selected accou
     const replies: unknown[] = [];
     oauthNetwork(context, (url, init) => {
       calls.push({ method: init.method, url, ...(init.body && { body: JSON.parse(init.body) }) });
-      return Response.json(replies.shift());
+      const reply = replies.shift();
+      return reply instanceof Response ? reply : Response.json(reply);
     });
     const account = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: serviceId, token } }).connection_id;
     const cli = withConnectorConnections(home, store => store.saveCli({ serviceId, displayName: "CLI", externalId: serviceId, accountLabel: "CLI" }));
@@ -38,6 +39,7 @@ test("development and task actions reach the provider through the selected accou
         assert.deepEqual(calls, []);
       },
       async read(id: string, input: object, scopes: string[], responses: [string, unknown][], expected: unknown) {
+        grant([]);
         await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
         if (scopes.length) await assert.rejects(invoke(id, input), { code: "service.scope_required" });
         assert.deepEqual(calls, []);
@@ -46,7 +48,19 @@ test("development and task actions reach the provider through the selected accou
         assert.deepEqual(await invoke(id, input), expected);
         assert.deepEqual(calls.splice(0), responses.map(([path]) => ({ method: "GET", url: origin + path })));
       },
-      async send(id: string, path: string, scope: string, fields: object, reply: unknown, receipt: unknown, mutation?: string) {
+      async query(id: string, input: object, scopes: string[], path: string, variables: object, result: object, expected: object) {
+        grant([]);
+        await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
+        if (scopes.length) await assert.rejects(invoke(id, input), { code: "service.scope_required" });
+        grant(scopes);
+        replies.push({ data: result });
+        assert.deepEqual(await invoke(id, input), expected);
+        const body = calls[0]?.body as { query: string };
+        assert.ok(body.query.startsWith("query "));
+        assert.deepEqual(calls.splice(0), [{ method: "POST", url: origin + path, body: { query: body.query, variables } }]);
+      },
+      async send(id: string, path: string, scope: string, fields: object, reply: unknown, receipt: unknown, options?: { method: string; body: object } | string) {
+        const mutation = typeof options === "string" ? options : undefined;
         grant([]);
         const properties = action(id).action.input_schema.properties as Record<string, { const: string }>;
         const input = mutation ? { query: properties.query!.const, variables: fields } : fields;
@@ -58,12 +72,13 @@ test("development and task actions reach the provider through the selected accou
           await assert.rejects(invoke(id, { ...input, query: "mutation { other }" }), { code: "actions.input_invalid" });
         }
         assert.deepEqual(calls, []);
+        const delivery = typeof options === "object" ? options : { method: "POST", body: input };
         replies.push(reply);
         assert.deepEqual(await invoke(id, input), receipt);
-        assert.deepEqual(calls.splice(0), [{ method: "POST", url: origin + path, body: input }]);
+        assert.deepEqual(calls.splice(0), [{ ...delivery, url: origin + path }]);
         replies.push({});
         await assert.rejects(invoke(id, input), { code: "actions.outcome_unknown" });
-        assert.deepEqual(calls.splice(0), [{ method: "POST", url: origin + path, body: input }]);
+        assert.deepEqual(calls.splice(0), [{ ...delivery, url: origin + path }]);
       },
     };
   }
@@ -87,6 +102,22 @@ test("development and task actions reach the provider through the selected accou
       [["/api/v4/projects/19/repository/files/src%2Fa%20b?ref=a%2Fb", { ...file, size: 1 }]], file);
     await gitlab.send("gitlab.merge.state", "/api/graphql", "api", { projectPath: "a/b", iid: "4", state: "OPEN" },
       { data: { result: { errors: [], record: { id: "mr4" } } } }, { id: "mr4" }, "mergeRequestUpdate");
+  });
+
+  await t.test("Bitbucket reads review comments and posts one to the chosen pull request", async context => {
+    const bitbucket = connect(context, "bitbucket", "https://api.bitbucket.org", "user@example.org:private-test-key");
+    const repo = { workspace: "a", repository: "docs" };
+    const path = "/2.0/repositories/a/docs/pullrequests";
+    const pull = { id: 3, title: "Ship", state: "OPEN" };
+    await bitbucket.read("bitbucket.pull.list", repo, ["pullrequest"], [[path + "?page=1", { values: [pull] }]],
+      { items: [pull], next_cursor: null });
+    await bitbucket.read("bitbucket.pull.read", { ...repo, id: 3 }, ["pullrequest"], [
+      [path + "/3", { ...pull, description: "Ready" }],
+      [path + "/3/activity?page=1", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
+    ], { ...pull, description: "Ready", comments: [{ id: 5, body: "Good" }], next_cursor: null });
+    const content = { raw: "Thanks!" };
+    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest", { ...repo, id: 3, content },
+      { id: 6, content }, { id: 6 }, { method: "POST", body: { content } });
   });
 
   await t.test("Vercel combines build events with a deployment and redeploys it", async context => {
@@ -115,6 +146,10 @@ test("development and task actions reach the provider through the selected accou
     await cloudflare.read("cloudflare.worker.list", { accountId: "tenant" }, ["workers-scripts.read"], [
       ["/client/v4/accounts/tenant/workers/workers?page=1", { success: true, result: [worker], result_info: { page: 1, total_pages: 1 } }],
     ], { items: [worker], next_cursor: null });
+    await cloudflare.invalid("cloudflare.cache.purge", { zone: zone.id, purge_everything: false });
+    await cloudflare.send("cloudflare.cache.purge", "/client/v4/zones/z1/purge_cache", "cache.purge",
+      { zone: zone.id, purge_everything: true }, { success: true, result: { id: zone.id } }, { id: zone.id },
+      { method: "POST", body: { purge_everything: true } });
   });
 
   await t.test("Sentry returns stack locations without local variables", async context => {
@@ -126,6 +161,9 @@ test("development and task actions reach the provider through the selected accou
       ["/api/0/organizations/org/issues/7/", issue],
       ["/api/0/organizations/org/issues/7/events/latest/", { eventID: "e", entries: [{ type: "exception", data: { values: [{ stacktrace }] } }] }],
     ], { ...issue, eventID: "e", stacks: [[frame]] });
+    await sentry.send("sentry.issue.status", "/api/0/organizations/org/issues/7/", "event:write",
+      { organization: "org", issue: "7", status: "resolved" }, { ...issue, status: "resolved" },
+      { id: "7", status: "resolved" }, { method: "PUT", body: { status: "resolved" } });
   });
 
   await t.test("Supabase reads table definitions without running SQL", async context => {
@@ -141,13 +179,29 @@ test("development and task actions reach the provider through the selected accou
 
   await t.test("Hugging Face reads a dataset card", async context => {
     const hub = connect(context, "huggingface", "https://huggingface.co");
-    const card = { id: "team/docs", cardData: { license: "mit" }, description: "Line one\n  line two" };
-    await hub.read("huggingface.card.read", { kind: "datasets", owner: "team", name: "docs" }, [],
-      [["/api/datasets/team/docs?expand=cardData&expand=description", card]], card);
+    const text = "# Dataset\n\n  Line two\n";
+    await hub.read("huggingface.readme.read", { kind: "datasets", owner: "team", name: "docs" }, [],
+      [["/datasets/team/docs/raw/main/README.md", new Response(text)]], { text });
+    const path = "/api/datasets?search=demo&expand=downloads&expand=likes";
+    hub.replies.push(Response.json([{ id: "team/docs", likes: 1, downloads: 5 }], {
+      headers: { link: '<https://other.example/page?cursor=a%2Bb>; rel="next"' },
+    }));
+    const first = await hub.invoke("huggingface.dataset.search", { query: "demo" }) as { next_cursor: string };
+    assert.ok(first.next_cursor);
+    assert.deepEqual(hub.calls.splice(0), [{ method: "GET", url: "https://huggingface.co" + path }]);
+    await hub.read("huggingface.dataset.search", { query: "demo", cursor: first.next_cursor }, [],
+      [[path + "&cursor=a%2Bb", []]], { items: [], next_cursor: null });
   });
 
   await t.test("Linear changes the selected task fields", async context => {
     const linear = connect(context, "linear", "https://api.linear.app");
+    const task = { id: "abc", identifier: "DEV-1", title: "Test", url: "https://linear.app/abc" };
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const comment = { id: "123", body: "Ready" };
+    await linear.query("linear.task.search", { query: "Test" }, [], "/graphql", { term: "Test", after: null },
+      { searchIssues: { nodes: [task], pageInfo } }, { items: [task], next_cursor: null });
+    await linear.query("linear.task.read", { id: "abc" }, [], "/graphql", { id: "abc" },
+      { issue: { ...task, comments: { nodes: [comment], pageInfo } } }, { ...task, comments: [comment], next_cursor: null });
     await linear.send("linear.task.update", "/graphql", "issues:create", { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } },
       { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
   });
@@ -161,16 +215,16 @@ test("development and task actions reach the provider through the selected accou
     await jira.send("jira.task.create", "/rest/api/3/issue", "write:jira-work",
       { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } },
       { id: "6", key: "DEMO-2", self: "private" }, { id: "6", key: "DEMO-2" });
-    const edit = { selectedIssueIdsOrKeys: ["DEMO-2"], selectedActions: ["assignee"], sendBulkNotification: false,
-      editedFieldsInput: { singleSelectClearableUserPickerFields: [{ fieldId: "assignee", user: { accountId: "a1" } }] } };
-    await jira.invalid("jira.task.update", { ...edit, selectedIssueIdsOrKeys: ["DEMO-2", "DEMO-3"] });
-    await jira.invalid("jira.task.update", { ...edit, selectedActions: ["duedate"] });
-    await jira.send("jira.task.update", "/rest/api/3/bulk/issues/fields", "write:jira-work", edit,
-      { taskId: "100" }, { taskId: "100" });
-    const transition = { selectedIssueIdsOrKeys: ["DEMO-2"], transitionId: "4" };
-    await jira.invalid("jira.task.transition", { bulkTransitionInputs: [transition, transition], sendBulkNotification: false });
-    await jira.send("jira.task.transition", "/rest/api/3/bulk/issues/transition", "write:jira-work",
-      { bulkTransitionInputs: [transition], sendBulkNotification: false }, { taskId: "101" }, { taskId: "101" });
+    const issue = "DEMO-2", fields = { summary: "Ship", assignee: { accountId: "a1" }, duedate: "2027-03-04" };
+    await jira.invalid("jira.task.update", { issue, fields: { ...fields, status: "done" } });
+    await jira.invalid("jira.task.update", { issue: "DEMO-2/other", fields });
+    await jira.send("jira.task.update", "/rest/api/3/issue/DEMO-2", "write:jira-work", { issue, fields },
+      new Response(null, { status: 204 }), { issue }, { method: "PUT", body: { fields } });
+    const transition = { id: "4" };
+    await jira.send("jira.task.transition", "/rest/api/3/issue/DEMO-2/transitions", "write:jira-work", { issue, transition },
+      new Response(null, { status: 204 }), { issue }, { method: "POST", body: { transition } });
+    await jira.send("jira.task.comment", "/rest/api/2/issue/DEMO-2/comment", "write:jira-work", { issue, body: "Ready" },
+      { id: "7", body: "Ready" }, { id: "7" }, { method: "POST", body: { body: "Ready" } });
   });
 
   await t.test("Asana excludes system stories and creates a workspace task", async context => {
@@ -208,6 +262,12 @@ test("development and task actions reach the provider through the selected accou
 
   await t.test("monday posts an update to the selected item", async context => {
     const monday = connect(context, "monday", "https://api.monday.com");
+    const item = { id: "43", name: "Test" }, comment = { id: "4", body: "Check this" };
+    await monday.query("monday.task.search", { board: "1", query: "Test" }, ["boards:read"], "/v2",
+      { board: "1", filter: { rules: [{ column_id: "name", operator: "contains_text", compare_value: ["Test"] }] } },
+      { boards: [{ items_page: { items: [item], cursor: null } }] }, { items: [item], next_cursor: null });
+    await monday.query("monday.task.read", { id: "43" }, ["boards:read", "updates:read"], "/v2", { id: "43", page: 1 },
+      { items: [{ ...item, updates: [comment] }] }, { ...item, comments: [comment], next_cursor: null });
     await monday.send("monday.task.comment", "/v2", "updates:write", { item: "43", body: "Check this" },
       { data: { result: { id: "5" } } }, { id: "5" }, "create_update");
   });
@@ -217,5 +277,12 @@ test("development and task actions reach the provider through the selected accou
     const record = { id: "rec1", createdTime: "2026-12-11T00:00:00Z", fields: { "Due date": "2026-12-12", Done: true } };
     await airtable.read("airtable.record.read", { base: "app1", table: "Notes & tasks", id: "rec1" }, ["data.records:read"],
       [["/v0/app1/Notes%20%26%20tasks/rec1", record]], record);
+    const target = { base: "app1", table: "Notes & tasks" };
+    const path = "/v0/app1/Notes%20%26%20tasks";
+    await airtable.send("airtable.record.create", path, "data.records:write", { ...target, fields: record.fields },
+      record, { id: record.id }, { method: "POST", body: { fields: record.fields } });
+    const fields = { Done: false };
+    await airtable.send("airtable.record.update", path + "/rec1", "data.records:write", { ...target, id: record.id, fields },
+      { ...record, fields }, { id: record.id }, { method: "PATCH", body: { fields } });
   });
 });

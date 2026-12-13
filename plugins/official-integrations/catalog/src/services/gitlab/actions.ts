@@ -62,7 +62,7 @@ const readFile = serviceAction("gitlab.file.read", {
   return { file_path, content, encoding, blob_id };
 });
 
-const send = { method: "POST", path: "/api/graphql", definite_failures: {} } as const;
+const send = { method: "POST", path: "/api/graphql", definite_failures: { "401": "reauth_required", "429": "rate_limited" } } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt, errors: { ...arraySchema(str), maxItems: 0 } }) }) });
 

@@ -32,4 +32,18 @@ const workers = serviceAction("cloudflare.worker.list", {
   input: objectSchema({ accountId: segment, cursor }, ["accountId"]), output,
 }, ({ accountId }, call) => list("accounts/" + encodeURIComponent(accountId) + "/workers/workers", new URLSearchParams(), call));
 
-export default { actions: [zones, workers], additional_scopes: ["workers-scripts.read"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+const send = { method: "POST", path: "/client/v4/zones/{zone}/purge_cache",
+  definite_failures: { "400": "invalid", "401": "reauth_required", "404": "not_found", "429": "rate_limited" } } as const;
+const receipt = objectSchema({ id: str });
+const purge = serviceAction("cloudflare.cache.purge", {
+  title: "Cloudflare · Purge zone cache", description: "Purge all cached files for one Cloudflare zone.",
+  title_text: { key: "cloudflare.cache.purge" }, description_text: { key: "cloudflare.cache.purge.help" },
+  account: { ...account, scopes: ["cache.purge"], send }, effect: "external_send",
+  input: objectSchema({ zone: segment, purge_everything: { type: "boolean", const: true } }), output: receipt,
+}, async ({ purge_everything }, { request }) => {
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ purge_everything }), response: objectSchema({ success: { type: "boolean", const: true }, result: receipt }) });
+  return { id: data.result.id };
+});
+
+export default { actions: [zones, workers, purge], additional_scopes: ["workers-scripts.read", "cache.purge"], scope_upgrade: "reconnect" } satisfies ServiceActions;

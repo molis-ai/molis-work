@@ -3,7 +3,7 @@
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
   "locale": "ja",
   "messages": {
-    "linear.task.read.help": "ID または識別子で Linear の課題を読みます。",
+    "linear.task.read.help": "ID または識別子を指定して Linear の課題とコメントを読み取ります。",
     "linear.task.read": "Linear の課題を読む",
     "linear.task.create": "Linear · タスクを作成",
     "linear.task.create.help": "指定した Linear チームにタスクを作成します。",
@@ -19,6 +19,8 @@
     "linear.guide.oauth-link": "Linear OAuth アプリを見る",
     "linear.setup.open-linear-api-settings": "Linear API 設定を開く",
     "linear.permission.network.reason": "Linear のアカウントデータを読み、承認された外部操作を実行します",
-    "linear.permission.secret.reason": "安全に保存された Linear の接続資格情報を使用します"
+    "linear.permission.secret.reason": "安全に保存された Linear の接続資格情報を使用します",
+    "linear.task.search": "Linear · タスクを検索",
+    "linear.task.search.help": "検索語に一致する Linear の課題を探します。"
   }
 }

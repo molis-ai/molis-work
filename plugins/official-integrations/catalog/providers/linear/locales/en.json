@@ -3,7 +3,7 @@
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
   "locale": "en",
   "messages": {
-    "linear.task.read.help": "Read a Linear issue by its ID or identifier.",
+    "linear.task.read.help": "Read a Linear issue and its comments by ID or identifier.",
     "linear.task.read": "Read a Linear issue",
     "linear.task.create": "Linear · Create a task",
     "linear.task.create.help": "Create an issue for a Linear team.",
@@ -19,6 +19,8 @@
     "linear.guide.oauth-link": "View Linear OAuth app",
     "linear.setup.open-linear-api-settings": "Open Linear API settings",
     "linear.permission.network.reason": "Read Linear account data and perform the external actions you approve",
-    "linear.permission.secret.reason": "Use your securely stored Linear connection credentials"
+    "linear.permission.secret.reason": "Use your securely stored Linear connection credentials",
+    "linear.task.search": "Linear · Search tasks",
+    "linear.task.search.help": "Find Linear issues matching the search text."
   }
 }

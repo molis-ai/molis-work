@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "sentry.issue.search": "Sentry · エラーを検索",
-    "sentry.issue.search.help": "組織内の Sentry エラーを検索し、最初のページを表示します。",
+    "sentry.issue.search.help": "指定した Sentry 組織の問題を検索します。",
     "sentry.issue.read": "Sentry · エラーとスタックを読む",
     "sentry.issue.read.help": "Sentry のエラーと最新イベントのスタックフレームを読みます。",
     "sentry.cli.note": "この接続先はSentry公式クラウドサービス（sentry.io）に接続します。",
@@ -16,7 +16,9 @@
     "sentry.guide.mcp-link": "Sentry 公式 MCP を見る",
     "sentry.guide.oauth-link": "Sentry OAuth アプリを見る",
     "sentry.setup.create-sentry-auth-token": "Sentry Auth Token を作成",
-    "sentry.permission.network.reason": "Sentry のアカウント情報と最新の更新を読み取ります",
-    "sentry.permission.secret.reason": "安全に保存された Sentry の接続資格情報を使用します"
+    "sentry.permission.network.reason": "Sentry のアカウントデータを読み、承認された外部操作を実行します",
+    "sentry.permission.secret.reason": "安全に保存された Sentry の接続資格情報を使用します",
+    "sentry.issue.status": "Sentry · 問題の状態を変更",
+    "sentry.issue.status.help": "Sentry の問題を解決済み、無視または未解決に変更します。"
   }
 }

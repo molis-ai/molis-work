@@ -24,9 +24,11 @@
     "jira.setup.view-jira-cloud-authentication-guide": "Jira Cloud 認証ガイドを見る",
     "jira.permission.network.reason": "Jira のアカウントデータを読み、承認された外部操作を実行します",
     "jira.permission.secret.reason": "安全に保存された Jira の接続資格情報を使用します",
-    "jira.task.update": "Jira · タスクの変更を申請",
-    "jira.task.update.help": "Jira の一括変更権限でタスク 1 件の担当者または期限の変更を申請し、受付番号を返します。",
-    "jira.task.transition": "Jira · ステータス変更を申請",
-    "jira.task.transition.help": "Jira の一括変更権限でタスク 1 件のトランジション ID を指定し、受付番号を返します。"
+    "jira.task.update": "Jira · タスクを編集",
+    "jira.task.update.help": "Jira 課題の要約、担当者、期限を変更します。",
+    "jira.task.transition": "Jira · タスクの状態を変更",
+    "jira.task.transition.help": "トランジション ID を指定して Jira 課題の状態を変更します。",
+    "jira.task.comment": "Jira · タスクにコメント",
+    "jira.task.comment.help": "キーまたは ID で指定した Jira 課題にコメントを投稿します。"
   }
 }

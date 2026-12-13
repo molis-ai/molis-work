@@ -11,14 +11,19 @@ const frame = objectSchema({ filename: cursor, function: cursor, lineNo: { type:
 const event = objectSchema({ eventID: str, entries: arraySchema(objectSchema({ type: str, data: objectSchema({}) })) });
 
 const search = serviceAction("sentry.issue.search", {
-  title: "Sentry · Search issues", description: "Search the first page of Sentry issues in an organization.",
+  title: "Sentry · Search issues", description: "Search Sentry issues in an organization.",
   title_text: { key: "sentry.issue.search" }, description_text: { key: "sentry.issue.search.help" },
-  account, effect: "read", input: objectSchema({ organization: segment, query: str }),
-  output: objectSchema({ items: arraySchema(issue), first_page_only: { type: "boolean" } }),
-}, async ({ organization, query }, { request }) => {
-  // Sentry supplies the opaque continuation only in Link, including a next link on the last page.
-  const { data } = await request(path(organization) + "?query=" + encodeURIComponent(query), { response: arraySchema(issue) });
-  return { items: data.map(({ id, title, status, permalink }) => ({ id, title, status, permalink })), first_page_only: true };
+  account: { ...account, cursor: { link: "cursor" } }, effect: "read",
+  input: objectSchema({ organization: segment, query: str, cursor }, ["organization", "query"]),
+  output: objectSchema({ items: arraySchema(issue), next_cursor: cursor }),
+}, async ({ organization, query }, { request, cursor }) => {
+  const params = new URLSearchParams({ query });
+  const after = cursor.read();
+  if (after) params.set("cursor", after);
+  const { data, nextCursor } = await request(path(organization) + "?" + params, { response: arraySchema(issue) });
+  // Sentry supplies a next link even on an empty page.
+  return { items: data.map(({ id, title, status, permalink }) => ({ id, title, status, permalink })),
+    next_cursor: data.length && nextCursor ? cursor.next(nextCursor) : null };
 });
 
 const read = serviceAction("sentry.issue.read", {
@@ -41,4 +46,19 @@ const read = serviceAction("sentry.issue.read", {
   return { id, title, status, permalink, eventID, stacks };
 });
 
-export default { actions: [search, read] } satisfies ServiceActions;
+const send = { method: "PUT", path: "/api/0/organizations/{organization}/issues/{issue}/",
+  definite_failures: { "400": "invalid", "401": "reauth_required", "404": "not_found", "429": "rate_limited" } } as const;
+const receipt = objectSchema({ id: str, status: str });
+const update = serviceAction("sentry.issue.status", {
+  title: "Sentry · Change issue status", description: "Resolve, ignore or reopen a Sentry issue.",
+  title_text: { key: "sentry.issue.status" }, description_text: { key: "sentry.issue.status.help" },
+  account: { ...account, scopes: ["event:write"], send }, effect: "external_send",
+  input: objectSchema({ organization: segment, issue: segment, status: { type: "string", enum: ["resolved", "ignored", "unresolved"] } }),
+  output: receipt,
+}, async ({ status }, { request }) => {
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status }), response: receipt });
+  return { id: data.id, status: data.status };
+});
+
+export default { actions: [search, read, update], additional_scopes: ["event:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;

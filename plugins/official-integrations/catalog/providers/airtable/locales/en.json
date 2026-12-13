@@ -16,7 +16,11 @@
     "airtable.guide.mcp-link": "View the official Airtable MCP",
     "airtable.guide.oauth-link": "View Airtable OAuth",
     "airtable.setup.create-airtable-personal-access-token": "Create Airtable personal access token",
-    "airtable.permission.network.reason": "Read your Airtable account info and latest updates",
-    "airtable.permission.secret.reason": "Use your securely stored Airtable connection credentials"
+    "airtable.permission.network.reason": "Read Airtable account data and perform the external actions you approve",
+    "airtable.permission.secret.reason": "Use your securely stored Airtable connection credentials",
+    "airtable.record.create": "Airtable · Create a record",
+    "airtable.record.create.help": "Create a record with the supplied fields in an Airtable table.",
+    "airtable.record.update": "Airtable · Edit a record",
+    "airtable.record.update.help": "Update only the supplied fields of one Airtable record."
   }
 }

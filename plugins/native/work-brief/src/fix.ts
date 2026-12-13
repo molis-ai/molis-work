@@ -1,9 +1,9 @@
-import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
-import { briefReader, type BriefPorts } from "./briefs.js";
+import { briefReader, isDirectBriefHuman, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
 import { WORK_BRIEF_PLUGIN_ID, BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND } from "./identity.js";
 import { briefFixed, type BriefVersion } from "./model.js";
@@ -61,7 +61,8 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
     });
   });
   return [
-    bindActionHandler(workBriefActions.fix, async ({ brief_id, version }) => {
+    bindActionHandler(workBriefActions.fix, async ({ brief_id, version }, caller) => {
+      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以固定简报版本");
       const { brief, shown, json } = await read(brief_id, version);
       const { artifact_type_id, schema_version } = briefPublication.produces;
       // The same edition can now show fewer sources. Let the platform compare what this caller can see.

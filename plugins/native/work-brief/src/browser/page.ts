@@ -23,7 +23,7 @@ export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> 
 export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
 
 function initialState(): BriefPageState {
-  return { loading: true, error: "", head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
+  return { loading: true, briefId: null, error: "", head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
     old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "" };
 }
 

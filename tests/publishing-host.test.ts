@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, publishingActions, PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
+import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions, placementAttachActions, publishingActions, PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { ASSET_BLOBS_HOME_TABLES, openAssetBlobStore, openHomeSqliteDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference, openAssetBlob } from "@molis-ai/molis-work-app-local-host";
+import { PLACEMENT_LEDGER_ACCESS, PublishingService } from "@molis-ai/molis-work-service-placement";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
@@ -198,4 +201,159 @@ test("a copy being saved stops with the call that asked for it", async t => {
   call.abort();
   await assert.rejects(me.invoke(publishingActions.saveCopy, { ...here, request_id: randomUUID() }, { signal: call.signal, beforeEffect: async () => call.signal.throwIfAborted() }), { name: "AbortError" });
   assert.equal((await at(a).invoke(pagesActions.list, {})).items.length, before);
+});
+
+test("P0-06 C-09 saveCopy cancelled or revoked while owner IPC is in flight writes zero derived edge to ContextLedger", async t => {
+  const { home, host, a, publish } = await fixture(t);
+  const sent = await publish(a.project_id);
+  const referenceId = sent.targets[0]!.reference_id!;
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  createContextLedgerSchema(db as unknown as ContextLedgerDatabase);
+  const ledger = createContextLedger(db as unknown as ContextLedgerDatabase, { authorize: () => true });
+  const abort = new AbortController();
+  let revoked = false;
+  let beforeEffects = 0;
+  let changedCalls = 0;
+
+  // Drive PublishingService directly with a real ContextLedger + real project scope where the caller cancels mid-IPC.
+  const person = await host.localPersonContext(a);
+  const makeCaller = (signal: AbortSignal) => ({
+    ...person,
+    project_id: null,
+    signal,
+    beforeEffect: async () => {
+      beforeEffects += 1;
+      signal.throwIfAborted();
+      if (revoked) throw Object.assign(new Error("revoked"), { code: "actions.forbidden" });
+    },
+    assert_authority_current: () => {
+      signal.throwIfAborted();
+      if (revoked) throw Object.assign(new Error("revoked"), { code: "actions.forbidden" });
+    },
+  });
+  const caller = makeCaller(abort.signal);
+
+  const base = host.placement!.publishing;
+  const servicePorts = (base as unknown as { ports: ConstructorParameters<typeof PublishingService>[0] }).ports;
+  const racingService = new PublishingService({
+    ...servicePorts,
+    scope: async partitionId => {
+      const scoped = await servicePorts.scope(partitionId);
+      return {
+        caller: scoped.caller,
+        client: {
+          discover: scoped.client.discover.bind(scoped.client),
+          discoverOne: scoped.client.discoverOne?.bind(scoped.client),
+          invoke: async (nestedCaller, ref, input) => {
+            const out = await scoped.client.invoke(nestedCaller, ref, input);
+            // Cancel the outer call after the plugin IPC returns, right before PublishingService records `derived`.
+            abort.abort();
+            return out;
+          },
+        },
+      };
+    },
+    derived: (object, from, derivedCaller) => {
+      derivedCaller?.signal?.throwIfAborted();
+      derivedCaller?.assert_authority_current?.();
+      const { scope } = PLACEMENT_LEDGER_ACCESS;
+      ledger.commands.put(PLACEMENT_LEDGER_ACCESS, {
+        key: JSON.stringify(["saved_from", object.kind, object.id]),
+        type: "placement.saved_from",
+        cause: "placement.saved_copy",
+        source: { module: "plugins", object_type: object.kind, id: object.id, version: null, scope, project_id: null },
+        target: { module: "projects", object_type: "push_reference", id: JSON.stringify([from.reference_id, from.version_uuid]), version: null, scope, project_id: object.project_id },
+      });
+    },
+    changed: () => { changedCalls += 1; },
+  });
+
+  await assert.rejects(
+    racingService.saveCopy(caller, a.project_id, referenceId, randomUUID()),
+    { name: "AbortError" },
+  );
+  assert.equal(beforeEffects, 2, "saveCopy must call beforeEffect both before and after owner.client.invoke");
+  assert.deepEqual(ledger.query.list(PLACEMENT_LEDGER_ACCESS, { type: "placement.saved_from" }), [], "cancelled post-IPC saveCopy must write zero derived ledger rows");
+  assert.equal(changedCalls, 0, "cancelled post-IPC saveCopy must not broadcast changed");
+  assert.ok(home);
+
+  // Also test revocation without AbortSignal abort.
+  const abort2 = new AbortController();
+  revoked = false;
+  let invokeCount = 0;
+  const revokingService = new PublishingService({
+    ...servicePorts,
+    scope: async partitionId => {
+      const scoped = await servicePorts.scope(partitionId);
+      return {
+        caller: scoped.caller,
+        client: {
+          discover: scoped.client.discover.bind(scoped.client),
+          discoverOne: scoped.client.discoverOne?.bind(scoped.client),
+          invoke: async (nestedCaller, ref, input) => {
+            invokeCount += 1;
+            const out = await scoped.client.invoke(nestedCaller, ref, input);
+            revoked = true;
+            return out;
+          },
+        },
+      };
+    },
+    derived: (object, from) => {
+      const { scope } = PLACEMENT_LEDGER_ACCESS;
+      ledger.commands.put(PLACEMENT_LEDGER_ACCESS, {
+        key: JSON.stringify(["saved_from", object.kind, object.id]),
+        type: "placement.saved_from",
+        cause: "placement.saved_copy",
+        source: { module: "plugins", object_type: object.kind, id: object.id, version: null, scope, project_id: null },
+        target: { module: "projects", object_type: "push_reference", id: JSON.stringify([from.reference_id, from.version_uuid]), version: null, scope, project_id: object.project_id },
+      });
+    },
+    changed: () => { changedCalls += 1; },
+  });
+  await assert.rejects(
+    revokingService.saveCopy(makeCaller(abort2.signal), a.project_id, referenceId, randomUUID()),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(invokeCount, 1);
+  assert.deepEqual(ledger.query.list(PLACEMENT_LEDGER_ACCESS, { type: "placement.saved_from" }), [], "revoked post-IPC saveCopy must write zero derived ledger rows");
+  assert.equal(changedCalls, 0);
+});
+
+test("P1-08 moving a published personal item to a project leaves published fixed versions anchored in personal while carrying unpublished versions", async t => {
+  const { home, host, a, me, personal, publish, edit, document } = await fixture(t);
+  const c = (await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
+    const created = await catalog.createProject({ display_name: "Project C", actor_id: LOCAL_PERSON_ACTOR_ID });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: LOCAL_PERSON_ACTOR_ID });
+    return created;
+  }));
+  const first = await publish(a.project_id);
+  const publishedUuid = first.publication.version.asset_uuid;
+  const referenceId = first.targets[0]!.reference_id!;
+
+  // Edit and pin a second, UNPUBLISHED fixed version locally on the same document in personal space.
+  await edit("未发布的本地固定版");
+  const pinned = await personal.invoke(pagesActions.artifactPin, { subject_id: document.id });
+  const unpublishedUuid = pinned.artifact.version_uuid;
+  assert.notEqual(unpublishedUuid, publishedUuid);
+
+  // Move the original document from personal space into Project C.
+  await me.invoke(placementActions.move, {
+    object: { kind: PAGES_SUBJECT_KIND, id: document.id, project_id: PERSONAL_SPACE_PROJECT_ID },
+    to_project_id: c.project_id,
+  });
+
+  const blobs = openAssetBlobStore(home);
+  assert.equal(blobs.record(publishedUuid)?.partition_id, PERSONAL_SPACE_PROJECT_ID, "published fixed version must stay anchored in personal");
+  assert.equal(blobs.record(unpublishedUuid)?.partition_id, c.project_id, "unpublished fixed version carries along to the target project");
+
+  // Deleting Project C's blobs must NOT destroy the published version still referenced by Project A.
+  withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => ASSET_BLOBS_HOME_TABLES.forgetProject!.forget(db, c.project_id, home));
+  assert.equal(blobs.record(unpublishedUuid), null, "target project's own unpublished blob is removed on deletion");
+  assert.equal(blobs.record(publishedUuid)?.partition_id, PERSONAL_SPACE_PROJECT_ID, "published blob survives deletion of the move target project");
+
+  const opened = await me.invoke(publishingActions.open, { project_id: a.project_id, reference_id: referenceId });
+  assert.match(opened.file.data, /第一版正文/u, "Project A still opens its published reference cleanly");
+  assert.deepEqual(await me.invoke(publishingActions.withdraw, { version_uuid: publishedUuid }), { withdrawn: [a.project_id], unfinished: [] });
 });

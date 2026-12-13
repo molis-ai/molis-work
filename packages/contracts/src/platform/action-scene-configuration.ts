@@ -16,7 +16,7 @@ export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targe
 /** Canonical callable adapters, derived from the scene's own declaration; no separate capability/grant catalog. */
 export function sceneConfigurationActions(scene: ActionSceneDefinition) {
   const define = <I, O>(name: string, title: string, description: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
-    capability_id: `scenes.${name}:${scene.scene_id}`, operation: write ? "command" : "query", action: {
+    capability_id: `scenes.${name}:${scene.scene_id}:${scene.version}`, operation: write ? "command" : "query", action: {
       title: `${title} · ${scene.title}`, description,
       kind: write ? "operation" : "query", effect: write ? "local_write" : "read", scope: scene.scope, audiences: ["user", "mcp", "agent", "workflow", "plugin"],
       permissions: [...new Set(permissions)], subject_kinds: [], input_schema, output_schema,

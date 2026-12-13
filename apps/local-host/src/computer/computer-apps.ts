@@ -90,8 +90,7 @@ async function scanDirectories(directories: readonly string[], maxApps: number):
     const candidates = entries
       .filter(entry => entry.name.endsWith(".app") && (entry.isDirectory() || entry.isSymbolicLink()))
       .map(entry => path.join(dir, entry.name));
-    const remaining = maxApps - seen.size;
-    const results = await readAppBatch(candidates.slice(0, Math.max(remaining * 2, remaining)));
+    const results = await readAppBatch(candidates);
     for (const app of results) {
       if (!app || seen.has(app.bundle_id)) continue;
       seen.set(app.bundle_id, app);
@@ -109,12 +108,12 @@ export async function listVerifiableComputerApps(
   userForbidden: ReadonlyArray<{ readonly bundle_id: string; readonly name: string }>,
   options: { readonly directories?: readonly string[]; readonly maxApps?: number; readonly useCache?: boolean } = {},
 ): Promise<DiscoveredComputerApp[]> {
-  const useCache = options.useCache !== false && !options.directories;
+  const useCache = options.useCache !== false && !options.directories && options.maxApps === undefined;
   let discovered: readonly AppIdentity[];
   if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) {
     discovered = cached.apps;
   } else {
-    discovered = await scanDirectories(options.directories ?? DEFAULT_APP_DIRS(), options.maxApps ?? 200);
+    discovered = await scanDirectories(options.directories ?? DEFAULT_APP_DIRS(), options.maxApps ?? Infinity);
     if (useCache) cached = { at: Date.now(), apps: discovered };
   }
   const byId = new Map<string, AppIdentity>();

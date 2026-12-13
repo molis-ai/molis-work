@@ -65,7 +65,7 @@ const entry = (packagePath, contract, status = {}) => {
  * in its own package, and nothing here names it. In directory order, which is code-point order. The block may only carry the keys
  * in NATIVE_PLUGIN_BLOCK_KEYS (W5-15): the layer comes from the path, and the contract from NATIVE_PLUGIN_CONTRACT.
  */
-function nativePluginEntries(root) {
+export function nativePluginEntries(root) {
   const directory = path.join(root, NATIVE_PLUGINS);
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory).sort().flatMap((name) => {

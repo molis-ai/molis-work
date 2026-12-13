@@ -106,10 +106,32 @@ export function getLabelIds(msgJson: Record<string, unknown>): string[] | null {
 function headerContainsEmail(value: string | undefined, email: string): boolean {
   if (!value) return false;
   const target = email.trim().toLowerCase();
-  return value
-    .toLowerCase()
-    .split(/[;,]/)
-    .some((part) => part.match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+/i)?.[0]?.toLowerCase() === target);
+  // Mailbox syntax: separators in quoted display names or nested comments do not divide the address list.
+  let part = "", quote = false, escaped = false, comment = 0, angle = false;
+  const matches = () => {
+    const start = part.lastIndexOf("<"), end = part.lastIndexOf(">");
+    const address = start < 0 ? part : end > start ? part.slice(start + 1, end) : "";
+    return address.trim().toLowerCase() === target;
+  };
+  if (!target) return false;
+  for (const ch of value) {
+    if (escaped) { escaped = false; if (!comment) part += ch; continue; }
+    if (ch === "\\" && (quote || comment)) { escaped = true; if (!comment) part += ch; continue; }
+    if (comment) { if (ch === "(") comment++; else if (ch === ")") comment--; continue; }
+    if (ch === '"') quote = !quote;
+    if (!quote) {
+      if (ch === "(") { comment++; continue; }
+      if (ch === "<") angle = true;
+      if (ch === ">") angle = false;
+      if (!angle && (ch === "," || ch === ";" || ch === ":")) {
+        if (ch !== ":" && matches()) return true;
+        part = "";
+        continue;
+      }
+    }
+    part += ch;
+  }
+  return !comment && !quote && !angle && matches();
 }
 
 function isAutomatedMail(headers: Array<{ name?: unknown; value?: unknown }>): boolean {

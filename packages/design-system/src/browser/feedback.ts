@@ -337,11 +337,11 @@ function molisAutosave(
     }, delayMs);
     try {
       await save();
-      window.clearTimeout(savingTimer);
-      savingTimer = 0;
       if (disposed || current !== sequence) {
         return false;
       }
+      window.clearTimeout(savingTimer);
+      savingTimer = 0;
       setState("saved");
       savedTimer = window.setTimeout(() => {
         if (!disposed && current === sequence && state === "saved") {
@@ -350,11 +350,11 @@ function molisAutosave(
       }, savedHoldMs);
       return true;
     } catch (error) {
-      window.clearTimeout(savingTimer);
-      savingTimer = 0;
       if (disposed || current !== sequence) {
         return false;
       }
+      window.clearTimeout(savingTimer);
+      savingTimer = 0;
       setState("error", error);
       return false;
     }
@@ -370,8 +370,8 @@ function molisAutosave(
       if (disposed) {
         return;
       }
-      window.clearTimeout(debounceTimer);
-      window.clearTimeout(savedTimer);
+      sequence += 1;
+      clearTimers();
       setState("dirty");
       debounceTimer = window.setTimeout(() => {
         void runSave();

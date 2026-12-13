@@ -1,8 +1,8 @@
 # 外部会话：可点的定样（路线书第 22 批）
 
-状态：用户已定（2026-11-04）：发现会话 B 按时间排加来源条、归属建议 B 待归类集中处理、查看历史 A 原文对话，都是推荐方案；决定记在[原需求 §8](../../../specs/sessions-rebuild/spec.md#8-决策记录)。没选的方案留在原型里作对照，不再实施。产品代码还没写。第四块「项目 AI 读取」用户 2026-11-06 定 **A Sheet 分两页，全部项目一张表**，见下面[第四块](#第四块项目-ai-读取已定-a)。
+状态：用户已定（2026-11-04）：发现会话 B 按时间排加来源条、归属建议 B 待归类集中处理、查看历史 A 原文对话，都是推荐方案；决定记在[原需求 §8](../../../../specs/sessions-rebuild/spec.md#8-决策记录)。没选的方案留在原型里作对照，不再实施。产品代码还没写。第四块「项目 AI 读取」用户 2026-11-06 定 **A Sheet 分两页，全部项目一张表**，见下面[第四块](#第四块项目-ai-读取已定-a)。
 
-这是参考原型，不是产品界面。需求来源：[Sessions 重做](../../../specs/sessions-rebuild/spec.md) §1.2「获准后自动发现」、§1.3「项目归属」、§3「读取可展示历史」，验收 SRB-02、08、12～16。来源盘点见[来源盘点](../../../specs/sessions-rebuild/source-inventory-2026-11.md)，排期见[第 22 批](../../../specs/post-anticorruption-roadmap/reference/batches/22.md)。
+这是参考原型，不是产品界面。需求来源：[Sessions 重做](../../../../specs/sessions-rebuild/spec.md) §1.2「获准后自动发现」、§1.3「项目归属」、§3「读取可展示历史」，验收 SRB-02、08、12～16。来源盘点见[来源盘点](../../../../specs/sessions-rebuild/source-inventory-2026-11.md)，排期见[第 22 批](../../../../specs/post-anticorruption-roadmap/reference/batches/22.md)。
 
 ## 怎么打开
 
@@ -42,7 +42,7 @@ python3 -m http.server 4471 --bind 127.0.0.1 --directory docs/design/sessions-so
 
 ## 第四块：项目 AI 读取（已定 A）
 
-需求来源：[原需求 §8](../../../specs/sessions-rebuild/spec.md#8-决策记录) 2026-11-06「读取权与归属分开」、[合同设计稿](../../../specs/sessions-rebuild/contract-design.md)第 6.5、7.4 节。一项目一个，默认关，开一次长期有效，只有本人能改，归在读取范围这件事里，团队项目先不开放。用户看样后定 A，并确认保留关掉时那句「已经写进回答的内容不会收回」。B、C 留在原型里作对照，不再实施。
+需求来源：[原需求 §8](../../../../specs/sessions-rebuild/spec.md#8-决策记录) 2026-11-06「读取权与归属分开」、[合同设计稿](../../../../specs/sessions-rebuild/contract-design.md)第 6.5、7.4 节。一项目一个，默认关，开一次长期有效，只有本人能改，归在读取范围这件事里，团队项目先不开放。用户看样后定 A，并确认保留关掉时那句「已经写进回答的内容不会收回」。B、C 留在原型里作对照，不再实施。
 
 | 方案 | 开关放哪、怎样认项目、怎样看全部 | 取舍 |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ python3 -m http.server 4471 --bind 127.0.0.1 --directory docs/design/sessions-so
 
 下面写的三个方案都一样：
 
-- **第一次碰到。** AI 要读被挡时，对话里在那一步下面出一张 `info` 提示，写明是默认关着、不是出错、不开也能接着做；两个按钮分量相当（「看看这个开关」「这次不用」），不用主按钮。场景页的卡片写「未就绪」，其他卡片不受影响。`next_step: open_project_ai_read` 带到开关：这个项目那一行染上 `--accent-soft`，焦点落在开关上。开了之后按钮变成「回到对话」，回去后可以「让它再试一次」；选了「这次不用」，这一轮不再提。缺工具和缺许可分开显示（[设计稿第 6.5 节](../../../specs/sessions-rebuild/contract-design.md#65-第-20-批怎样用)），先过工具这一关才出现许可这一关。
+- **第一次碰到。** AI 要读被挡时，对话里在那一步下面出一张 `info` 提示，写明是默认关着、不是出错、不开也能接着做；两个按钮分量相当（「看看这个开关」「这次不用」），不用主按钮。场景页的卡片写「未就绪」，其他卡片不受影响。`next_step: open_project_ai_read` 带到开关：这个项目那一行染上 `--accent-soft`，焦点落在开关上。开了之后按钮变成「回到对话」，回去后可以「让它再试一次」；选了「这次不用」，这一轮不再提。缺工具和缺许可分开显示（[设计稿第 6.5 节](../../../../specs/sessions-rebuild/contract-design.md#65-第-20-批怎样用)），先过工具这一关才出现许可这一关。
 - **开之前看得到后果。** 每行写「N 个会话归到这里」，碰到的那一行多一个「看是哪些」。
 - **开和关的回执写在这一行。** 开：「已开」和一直有效、随时能关。关：之前读到的不再给 AI，在跑的读取也会停下，已经写进回答的不会收回，自己照常能看。回执留到 Sheet 关上，不用一闪而过的 Toast。行不跟着跳组，下次打开才归到新组。
 - **不诱导。** 默认全关，没有推荐标、没有红点、没有「开启后更好」，「这次不用」之后不再追问。
@@ -73,7 +73,7 @@ python3 -m http.server 4471 --bind 127.0.0.1 --directory docs/design/sessions-so
 
 动效都取令牌：回执 `--dur-move` 升起，失败多一次轻推，场景卡片错开 60ms 到达，Sheet 从边上滑入，页签切换 `--dur-hover` 淡入；减少动态效果时全部去掉，靠文字和底色说明。键盘：开 Sheet 焦点在标题（被挡时在开关上），Tab 依次走关闭、页签、搜索、开关，左右键换页签，Esc 关闭，焦点回到打开它的按钮。
 
-**方案 A 怎样接合同**（[设计稿第 7.4 节](../../../specs/sessions-rebuild/contract-design.md#74-项目的-ai-读取许可)）：
+**方案 A 怎样接合同**（[设计稿第 7.4 节](../../../../specs/sessions-rebuild/contract-design.md#74-项目的-ai-读取许可)）：
 
 | 件事 | 怎样做 |
 | --- | --- |
@@ -118,7 +118,7 @@ python3 -m http.server 4471 --bind 127.0.0.1 --directory docs/design/sessions-so
 
 ## 这一版改的三处文案
 
-- **读取范围 Sheet：** 「只读项目连着的目录」下写明含子目录和这些项目的 git worktree；已删或认不出的 worktree 要选「所有目录」才看得到。没有目录的云端会话和工具带进项目的目录下的会话同样不在范围内（[设计稿第 7.1 节](../../../specs/sessions-rebuild/contract-design.md#71-归谁)），一起写了。
+- **读取范围 Sheet：** 「只读项目连着的目录」下写明含子目录和这些项目的 git worktree；已删或认不出的 worktree 要选「所有目录」才看得到。没有目录的云端会话和工具带进项目的目录下的会话同样不在范围内（[设计稿第 7.1 节](../../../../specs/sessions-rebuild/contract-design.md#71-归谁)），一起写了。
 - **待归类：** 写明标题、目录和开头几句，连同你的项目名和项目目录，会发给你配置的模型（设计稿第 8.4 节），并按第 7.4 节写明这和项目 AI 能不能读是两件事。加了「卡片先到，建议随后到」的状态。
 - **改归属 Dialog：** 加了「它连着的工具调用仍落在旧项目」（设计稿第 8.2 节第 4 行）。
 
@@ -138,7 +138,7 @@ python3 -m http.server 4471 --bind 127.0.0.1 --directory docs/design/sessions-so
 
 ## 放在哪里
 
-外壳用组件板「栏与内容框」（`.mw-layout-primitives` 下的插件栏、目录栏与内容框），列表是 Directory Panel，详情是 Frame。左边插件栏里的「外部会话」只占位：入口放在工作台的哪里随[第 03 批](../../../specs/post-anticorruption-roadmap/reference/batches/03.md)的工作台定样，不在本批定。
+外壳用组件板「栏与内容框」（`.mw-layout-primitives` 下的插件栏、目录栏与内容框），列表是 Directory Panel，详情是 Frame。左边插件栏里的「外部会话」只占位：入口放在工作台的哪里随[第 03 批](../../../../specs/post-anticorruption-roadmap/reference/batches/03.md)的工作台定样，不在本批定。
 
 ## 样式从哪来
 
@@ -194,4 +194,4 @@ python3 -m http.server 4471 --bind 127.0.0.1 --directory docs/design/sessions-so
 
 第 22 批外部会话定样：发现会话、归属建议、查看历史三块，各两到三个方案，含读取中、来源没读成、没有会话、模型不可用、改选后来了新建议、读到一半断了、这一版读不了、已停止读取；按组件板实件做
 
-用户已定（2026-11-04：B 按时间排加来源条、B 待归类集中处理、A 原文对话，记在 [Sessions 需求 §8](../../../specs/sessions-rebuild/spec.md#8-决策记录)）；产品未实现；里面是示例数据
+用户已定（2026-11-04：B 按时间排加来源条、B 待归类集中处理、A 原文对话，记在 [Sessions 需求 §8](../../../../specs/sessions-rebuild/spec.md#8-决策记录)）；产品未实现；里面是示例数据

@@ -3,7 +3,7 @@ import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./ar
 import { withRound } from "./rounds.js";
 import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
 import { codingOutputs } from "./outputs.js";
-import { COMMIT_DRAFT_ROUNDS, COMMIT_DRAFT_OUTPUT, commitDraftMaterial, composeCommitMessage, type CommitMessageDraft } from "./commit-draft.js";
+import { COMMIT_DRAFT_OUTPUT, commitDraftMaterial, composeCommitMessage, type CommitMessageDraft } from "./commit-draft.js";
 import { codingDraft } from "./drafts.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
@@ -170,7 +170,7 @@ const ROUTES: RouteMaker[] = [
       const integrations = await integrationResults(a, beforeWrite);
       // A session can move between repositories. Only the selected round's execution directory contributes to its commit.
       let directory: string | undefined;
-      for (let index = at; index >= 0 && rounds.length < COMMIT_DRAFT_ROUNDS; index--) {
+      for (let index = at; index >= 0; index--) {
         const ref = snapshot.runs[index]!, view = await agents.invoke(agent.readRun, [session, ref]);
         const place = view.frozen.directories?.execution;
         const path = place?.kind === "worktree" ? `worktree:${place.worktree_id}` : view.frozen.directory?.canonical_path;
@@ -188,7 +188,7 @@ const ROUTES: RouteMaker[] = [
       const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });
       const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: "coding.commit-draft", output: COMMIT_DRAFT_OUTPUT,
         material: input.material, ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
-      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
+      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), ...(draft.json_invalid ? { json_invalid: true } : {}), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
     });
   },
   (a) => [reportRoute(a, false), reportRoute(a, true), reportOutput(a, false), reportOutput(a, true)],

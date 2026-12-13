@@ -1,3 +1,6 @@
+// The composer inserts a complete path, quoting names outside the plain @path grammar.
+const mention = (path: string) => "@" + (/^[\p{L}\p{M}\p{N}_.\-/]*[\p{L}\p{M}\p{N}_-]$/u.test(path) ? path : JSON.stringify(path));
+
 import type { WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { matches } from "./matching.js";
@@ -48,14 +51,14 @@ export function codingMentions({ translate: readText, workspace, files, symbols 
       });
       return list.filter(symbol => matches(word, symbol.name))
         .sort((a, b) => Number(!a.name.toLowerCase().startsWith(word)) - Number(!b.name.toLowerCase().startsWith(word)) || a.range.start.line - b.range.start.line)
-        .map(symbol => ({ title: symbol.name, hint: readText("coding.palette.symbol-line", { line: symbol.range.start.line + 1 }), insert: "@" + file + "#" + symbol.token }));
+        .map(symbol => ({ title: symbol.name, hint: readText("coding.palette.symbol-line", { line: symbol.range.start.line + 1 }), insert: mention(file) + "#" + symbol.token }));
     }
     const word = query.toLowerCase(), list = await once(fileLists, at, () => files(at, signal).then(value => value.files));
     return list.filter(path => matches(word, path))
       .sort((a, b) => Number(!baseName(a).startsWith(word)) - Number(!baseName(b).startsWith(word)) || a.length - b.length).slice(0, LIMIT)
       .map(path => {
         const slash = path.lastIndexOf("/");
-        return { title: path.slice(slash + 1), ...(slash > 0 ? { hint: path.slice(0, slash) } : {}), insert: "@" + path };
+        return { title: path.slice(slash + 1), ...(slash > 0 ? { hint: path.slice(0, slash) } : {}), insert: mention(path) };
       });
   };
 }

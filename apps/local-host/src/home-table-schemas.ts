@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS assistant_undos (
   undo_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS assistant_usage (
-  run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER, output INTEGER, cached INTEGER, complete INTEGER NOT NULL
+  run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER, output INTEGER, cached INTEGER,
+  input_source TEXT NOT NULL, output_source TEXT NOT NULL, cached_source TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_usage_by_day ON assistant_usage(actor_id, ended_at);
 CREATE TABLE IF NOT EXISTS assistant_unsettled (

@@ -1,5 +1,5 @@
 import { installCapture } from "./capture.js";
-import { installDetail, reportUnreadable, returnToSavedIssue } from "./detail.js";
+import { installDetail, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
 import { composerKey } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { installImages } from "./images.js";
@@ -90,6 +90,7 @@ function listenToKeys(page: IssuesPage) {
       page.fit(el.desc);
       page.ready();
     }
+    if (target === el.detailInput || target === el.titleInput) retainDraft(page);
     if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
   });
 }

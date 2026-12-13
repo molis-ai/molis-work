@@ -18,7 +18,7 @@ export const runtimeSettingsActions = defineSettingsActions({
 });
 export const projectRuntimeDeclaration: SettingsDeclaration = {
   entries: [{ key: PROJECT_RUNTIME_KEY, title: { key: "workbench.project-settings-folds.agent-runtime" },
-    layers: ["project"], schema: { type: "string", minLength: 1, maxLength: 200 }, consequence: ["reach"] }],
+    layers: ["project"], schema: { type: "string", minLength: 1 }, consequence: ["reach"] }],
   read: { capability_id: runtimeSettingsActions.read.capability_id },
   write: { capability_id: runtimeSettingsActions.write.capability_id },
 };

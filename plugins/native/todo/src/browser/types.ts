@@ -24,6 +24,7 @@ export interface DetailPayload {
   readonly item: TodoItem;
   readonly history: Page<TodoChange>;
   readonly backlinks: Backlink[];
+  readonly related: Pick<TodoItem, "id" | "status">[];
 }
 export interface Backlink { readonly item_id: string; readonly title: string; readonly relation: string | null }
 export interface ReminderEntry { readonly item: TodoItem; readonly late: boolean }
@@ -105,6 +106,7 @@ export interface TodoState {
   history: Page<TodoChange>;
   backlinks: Backlink[];
   linkPool: TodoRow[];
+  related: DetailPayload["related"];
   picked: Set<string>;
   undo: UndoTarget | null;
   noteView: NoteView | null;

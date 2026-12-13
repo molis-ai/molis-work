@@ -33,7 +33,7 @@ export interface FeedConnectorSyncPorts {
   createListener(source: FeedSourceRecord, afterAccepted: (
     item: IntegrationProviderItem,
     signal: Pick<SignalRecord, "signal_id" | "revision">,
-    occurredAt: string,
+    occurredAt: string | null,
   ) => void | Promise<void>, commit?: <T>(operation: () => T) => Promise<T>): Promise<FeedConnectorListener>;
   transaction<T>(operation: () => T): T;
   appendEvent(projectId: string, sourceId: string, type: string, reason: string, payload: Record<string, unknown>): void;

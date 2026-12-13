@@ -41,7 +41,7 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
       const { spark } = await invoke(lingguangActions.get, { id: item_id }, caller);
       return { title: spark.title, body: spark.body, source: "灵光" };
     },
-    create: async ({ title }, caller) => ref((await invoke(lingguangActions.create, { title, body: "" }, caller)).spark),
+    create: async ({ title, request_id }, caller) => ref((await invoke(lingguangActions.create, { title, body: "", ...(request_id ? { request_id } : {}) }, caller)).spark),
     // One delivery is one spark: a retried handoff returns the spark it created the first time.
     receive: async ({ title, body, request_id }, caller) => ref((await invoke(lingguangActions.create, { title, body, request_id }, caller)).spark),
   });

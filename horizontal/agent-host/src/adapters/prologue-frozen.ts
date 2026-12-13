@@ -95,6 +95,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     role_id: role.role_id,
     execution: role.execution,
     ...(callId ? { call_id: callId } : {}),
+    ...(request.model_selection ? { provider_id: request.model_selection.provider_id } : {}),
     model_id: model.model,
     ...(role.compaction ? { compaction: { prompt_id: role.compaction.prompt.prompt_id, hash: role.compaction.prompt.hash, above_tokens: compactionAboveTokens! } } : {}),
     ...(role.ending_review ? { ending_review: { prompt_id: role.ending_review.prompt.prompt_id, hash: role.ending_review.prompt.hash,

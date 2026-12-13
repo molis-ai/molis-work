@@ -35,7 +35,7 @@ function exportMenu(say: Say, id: string, withPrompts = true): NowMenu {
 
 export function nowBlockSection(say: Say): string {
   const manage = renderButton({ label: say("workbench.kit.manage-plugin"), variant: "ghost", size: "sm", icon: "arrow" });
-  return section("now-block", say("workbench.catalog-kit.state-and-next-steps"), `<div class="mw-catalog__specimens">
+  return section("now-block", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.needs-a-look-each-item-named-the"), renderNowBlock({ status: statusLine(hold(say("workbench.catalog-kit.sample-1-needs-a-look")), say("workbench.catalog-kit.schedule-meetings-unavailable-for-now")), actions: manage, menu: exportMenu(say, "now-export-a") }))}
     ${specimen(say("workbench.catalog-kit.in-use-one-sentence"), renderNowBlock({ status: statusLine(inUse(say("workbench.appearance-picker.use")), say("workbench.kit.all-available")), actions: manage, menu: exportMenu(say, "now-export-b", false) }))}
     ${specimen(say("workbench.catalog-kit.plugin-off-the-way-on-is-turning"), renderNowBlock({ status: statusLine(renderStatusMark({ label: say("workbench.characters.disabled"), tone: "quiet", state: "paused" }), say("workbench.kit.disabled-description")),
@@ -57,7 +57,7 @@ export function itemGroupSection(say: Say): string {
     children: [promptRow(say, "workbench.catalog-kit.outline-rules", "workbench.catalog-kit.writing-tools-no-role-of-its-own", "workbench.settings-prompts.default")], empty: say("workbench.kit.no-own-prompts") });
   const none = renderItemGroup({ glyph: "user", name: say("workbench.catalog-kit.reviewer"), description: say("workbench.catalog-kit.checks-changes-without-writing"), where: say("workbench.kit.unused-now"), end: renderStatusMark({ label: say("workbench.characters.disabled"), tone: "quiet", state: "paused" }), label: say("workbench.kit.its-prompts"),
     children: [], empty: say("workbench.kit.no-own-prompts") });
-  return section("item-group", say("workbench.catalog-kit.item-group"), `<div class="mw-catalog__specimens">
+  return section("item-group", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.the-parent-row-can-be-chosen-its"), `<ul class="mw-item-groups">${editor}</ul>`)}
     ${specimen(say("workbench.catalog-kit.a-reference-row-and-one-with-no"), `<ul class="mw-item-groups">${reference}${none}</ul>`)}
   </div>`);
@@ -73,7 +73,7 @@ function tools(say: Say, current = ""): string {
 }
 
 export function cellGridSection(say: Say): string {
-  return section("cell-grid", say("workbench.catalog-kit.compact-cells"), `<div class="mw-catalog__specimens">
+  return section("cell-grid", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.the-whole-cell-is-a-button-name"), tools(say, "run_command"))}
     ${specimen(say("workbench.catalog-kit.two-columns-where-narrow-a-long-name"), `<div style="width: min(340px, 100%)">${tools(say)}</div>`)}
   </div>`);
@@ -81,7 +81,7 @@ export function cellGridSection(say: Say): string {
 
 export function detailTrailSection(say: Say): string {
   const head = (title: string, body: string) => `<header><h3 tabindex="-1">${escapeHtml(say(title))}</h3><p>${escapeHtml(say(body))}</p></header>`;
-  return section("detail-trail", say("workbench.catalog-kit.third-level-trail"), `<div class="mw-catalog__specimens">
+  return section("detail-trail", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.kit-role-this-entry"), `<div class="mw-list-detail__detail">${renderDetailTrail({ up: say("workbench.kit.back-to-kit", { p: say("workbench.catalog-kit.writing-tools") }), path: [say("workbench.catalog-kit.writing-tools"), say("workbench.catalog-kit.writing-editor"), say("workbench.catalog-kit.writing-editors-brief")], label: say("workbench.kit.location") })}${head("workbench.catalog-kit.writing-editors-brief", "workbench.catalog-kit.what-the-writing-editor-reads-before-every")}</div>`)}
     ${specimen(say("workbench.catalog-kit.a-long-path-wraps-instead-of-being"), `<div class="mw-list-detail__detail">${renderDetailTrail({ up: say("workbench.kit.back-to-kit", { p: say("workbench.catalog-kit.imported-here-claude-code") }), path: [say("workbench.catalog-kit.imported-here-claude-code"), say("workbench.catalog-kit.turn-a-meeting-recording-into-minutes-with")], label: say("workbench.kit.location") })}${head("workbench.catalog-kit.turn-a-meeting-recording-into-minutes-with", "workbench.catalog-skill-packs.after-a-meeting-turns-the-transcript-into-minutes")}</div>`)}
   </div>`);
@@ -101,7 +101,7 @@ function packRow(say: Say, name: string, counts: Parameters<typeof packCounts>[1
 }
 
 export function iconCountsSection(say: Say): string {
-  return section("icon-counts", say("workbench.catalog-kit.icon-counts"), `<div class="mw-catalog__specimens">
+  return section("icon-counts", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.in-a-list-row-one-glyph-one"), `<ul class="mw-items">${packRow(say, say("workbench.catalog-kit.writing-tools"), { role: 2, prompt: 3, skill: 3, mcp: 0, tool: 3 }, hold(say("workbench.catalog-kit.sample-1-needs-a-look")))}${
       packRow(say, "Coding", { role: 2, prompt: 2, skill: 0, mcp: "—", tool: 6 }, hold(say("workbench.kit.incomplete")))}${packRow(say, "Feed", { role: 0, prompt: 2, skill: 0, mcp: 0, tool: 1 }, inUse(say("workbench.appearance-picker.use")))}</ul>`)}
     ${specimen(say("workbench.catalog-kit.on-its-own-what-couldnt-be-read"), packCounts(say, { role: 2, prompt: 2, skill: 0, mcp: "—", tool: 6 }))}
@@ -117,14 +117,14 @@ function mcpRows(say: Say, broken = false): string {
 }
 
 export function stateRowsSection(say: Say): string {
-  return section("state-rows", say("workbench.catalog-kit.state-rows"), `<div class="mw-catalog__specimens">
+  return section("state-rows", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.three-on-s-one-row-each"), mcpRows(say))}
     ${specimen(say("workbench.catalog-kit.narrow-the-way-there-moves-to-the"), `<div style="width: min(300px, 100%)">${mcpRows(say, true)}</div>`)}
   </div>`);
 }
 
 export function usageSection(say: Say): string {
-  return section("usage-figure", say("workbench.catalog-kit.usage"), `<div class="mw-catalog__specimens">
+  return section("usage-figure", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.recent-uses-the-number-the-last-use"), renderUsage({ figure: 12, head: say("workbench.catalog-kit.n-recent-n-use-uses", { n: 12 }), last: say("workbench.catalog-kit.last-used-yesterday-17-40-assistant"), scope: say("workbench.catalog-kit.each-prompt-keeps-its-last-200-uses") }))}
     ${specimen(say("workbench.catalog-kit.last-use-only-no-number"), renderUsage({ head: say("workbench.kit.last-use"), last: say("workbench.catalog-kit.last-used-3-days-ago-coding"), scope: say("workbench.catalog-kit.for-tools-only-the-time-of-the") }))}
     ${specimen(say("workbench.kit.unused-records"), renderUsage({ head: say("workbench.kit.unused-records") }))}
@@ -135,7 +135,7 @@ export function usageSection(say: Say): string {
 export function textCountSection(say: Say): string {
   const field = (over: boolean) => `<div class="mw-field"><textarea class="mw-textarea" data-slot="textarea" rows="3" aria-label="${escapeHtml(say("workbench.skill-authoring.body"))}"${over ? ' aria-invalid="true"' : ""}>${escapeHtml(say("workbench.catalog-kit.sample-skill-body"))}</textarea>${
     renderTextCount({ hint: say("workbench.skill-authoring.body-hint"), count: say("workbench.skill-authoring.count", over ? { l: 512, c: 20480, mc: 20000 } : { l: 14, c: 186, mc: 20000 }), over })}</div>`;
-  return section("text-count", say("workbench.catalog-kit.text-count"), `<div class="mw-catalog__specimens">
+  return section("text-count", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.within-the-limit"), field(false))}
     ${specimen(say("workbench.catalog-kit.over-the-limit"), field(true))}
   </div>`);
@@ -144,7 +144,7 @@ export function textCountSection(say: Say): string {
 export function leaveBarSection(say: Say): string {
   const actions = renderButton({ label: say("workbench.skill-authoring.leave-save"), variant: "primary", size: "sm" }) + renderButton({ label: say("workbench.skill-authoring.discard"), variant: "secondary", size: "sm" })
     + renderButton({ label: say("workbench.skill-authoring.leave-stay"), variant: "ghost", size: "sm" });
-  return section("leave-bar", say("workbench.catalog-kit.leave-bar"), `<div class="mw-catalog__specimens">
+  return section("leave-bar", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.asked-once-above-the-form"), renderLeaveBar({ text: say("workbench.skill-authoring.leave-title", { n: say("workbench.catalog-skill-packs.write-the-weekly-review") }), actions }))}
   </div>`);
 }
@@ -154,7 +154,7 @@ export function leaveBarSection(say: Say): string {
 export function saveBarSection(say: Say): string {
   const cancel = renderButton({ label: say("common.control.cancel"), variant: "ghost", size: "sm" });
   const save = renderButton({ label: say("workbench.skill-improve.save"), variant: "primary", size: "sm", icon: "check" });
-  return section("save-bar", say("workbench.catalog-kit.save-bar"), `<div class="mw-catalog__specimens">
+  return section("save-bar", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.ready-to-save"), renderSaveBar({ primary: save, actions: cancel, status: say("workbench.skill-improve.unsaved") }))}
     ${specimen(say("workbench.catalog-kit.saving-a-change"), renderSaveBar({ primary: save, actions: cancel, status: say("workbench.skill-improve.saving"), state: "saving" }))}
     ${specimen(say("workbench.catalog-kit.nothing-changed"), renderSaveBar({ primary: save, actions: cancel, status: say("workbench.skill-improve.unchanged") }))}
@@ -174,7 +174,7 @@ export function replayGridSection(say: Say): string {
     { entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, current, "differs", [grouped]), verdictCell(say, editing, "match")] },
     { entry: say("workbench.catalog-kit.sample-plugin-scene"), icon: "package", cells: [verdictCell(say, current, "unknown"), verdictCell(say, editing, "match")] } ] });
   const fresh = renderReplayGrid({ label: say("workbench.skill-improve.replay-results"), columns: [editing], rows: [{ entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, editing, "differs", [grouped])] }] });
-  return section("replay-grid", say("workbench.catalog-kit.replay-grid"), `<div class="mw-catalog__specimens">
+  return section("replay-grid", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.two-entries-two-versions"), both)}
     ${specimen(say("workbench.catalog-kit.a-new-skill-only-the-form"), fresh)}
   </div>`);
@@ -185,7 +185,7 @@ export function askRowSection(say: Say): string {
     value: state === "idle" ? "" : say("workbench.catalog-kit.sample-ask"), go: renderButton({ label: say("workbench.skill-improve.ask-go"), size: "sm", type: "submit" }),
     ...(state === "busy" ? { busy: renderStatusMark({ label: say("workbench.skill-improve.ask-busy"), tone: "progress", state: "running" }) } : {}),
     ...(state === "changed" ? { after: renderBadge({ label: say("workbench.skill-improve.ask-changed", { n: 2 }), tone: "info" }) + renderButton({ label: say("workbench.skill-improve.see-change"), variant: "link", size: "sm" }) } : {}) });
-  return section("ask-row", say("workbench.catalog-kit.ask-row"), `<div class="mw-catalog__specimens">
+  return section("ask-row", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.waiting-for-a-sentence"), row("board-ask-idle", "idle"))}
     ${specimen(say("workbench.catalog-kit.the-assistant-is-changing-it"), row("board-ask-busy", "busy"))}
     ${specimen(say("workbench.catalog-kit.changed"), row("board-ask-changed", "changed"))}
@@ -199,7 +199,7 @@ export function placeholderListSection(say: Say): string {
     rows: [{ placeholder: tracker, label: say("workbench.skill-improve.placeholder-name", { p: tracker }), value: left > 1 ? "" : "Linear", hint: say("workbench.skill-improve.placeholder-hint") },
       { placeholder: chat, label: say("workbench.skill-improve.placeholder-name", { p: chat }), value: left ? "" : "Slack", hint: say("workbench.skill-improve.placeholder-hint") }],
     ...(left ? {} : { after: renderCheckbox({ label: say("workbench.skill-improve.turn-off-source"), checked: true }) }) });
-  return section("placeholder-list", say("workbench.catalog-kit.placeholder-list"), `<div class="mw-catalog__specimens">
+  return section("placeholder-list", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.some-left"), list("board-placeholders-left", 2))}
     ${specimen(say("workbench.catalog-kit.all-replaced-and-the-original"), list("board-placeholders-done", 0))}
   </div>`);
@@ -258,7 +258,7 @@ export function stickyDetailSection(say: Say): string {
     more.map(([key, name, , counts, state]) => packRow(say, name, counts, state === "off" ? offMark() : inUse(say("workbench.appearance-picker.use")), false, { "data-list-pick": `${id}-${key}` })).join("")}</ul>`;
   const split = `<div class="mw-list-detail" data-list-detail data-sticky-detail><div class="mw-list-detail__body"><div class="mw-list-detail__list" role="region" aria-label="${escapeHtml(say("workbench.catalog-kit.ai-kit-list"))}">${list}</div>${
     detailOf(`${id}-writing`, say("workbench.catalog-kit.writing-tools"), say("workbench.catalog-kit.everything-for-drafting-editing-and-scheduling-together"), packBody, true, back)}${others}${items}</div></div>`;
-  return section("sticky-detail", say("workbench.catalog-kit.sticky-detail"), `<div class="mw-catalog__specimens">
+  return section("sticky-detail", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.only-where-a-page-asks-the-detail"), `<div data-sticky-frame style="--settings-view-h: 400px"><p>${escapeHtml(say("workbench.catalog-kit.this-frame-stands-in-for-the-settings"))}</p>${split}</div>`)}
   </div>`);
 }

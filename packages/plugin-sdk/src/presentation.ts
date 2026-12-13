@@ -154,9 +154,14 @@ const UNAVAILABLE: OwnedTextRef = { owner: PLATFORM_TEXT_OWNER, key: "common.tex
 const staleMark = (at: string): OwnedTextRef =>
   ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "以下是之前读到的值" });
 
-function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => string): string | null {
+function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => string, locale: string | null): string | null {
   if (role === "activity") return value === undefined || value === null ? null : words(value);
-  if (role === "judgment") return isRecord(value) ? `${words(value.label)}${value.reason === undefined ? "" : `（${words(value.reason)}）`}` : null;
+  if (role === "judgment") {
+    if (!isRecord(value)) return null;
+    const reason = value.reason === undefined ? "" : say.text({ owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.in-parens",
+      args: [{ name: "value", kind: "text", text: words(value.reason) }] }, { locale });
+    return words(value.label) + reason;
+  }
   if (typeof value === "string") return value;
   return typeof value === "number" || typeof value === "boolean" ? String(value) : null;
 }
@@ -175,9 +180,9 @@ export function presentationText(object: OwnedPresentationObject, item: Presenta
   const words = (ref: unknown) => say.text((isRecord(ref) && owner !== null ? tryOwnedTextRef(ref as TextRef, owner) : null) ?? UNAVAILABLE, { locale });
   const lines = (object.text?.lines ?? []).flatMap(key => {
     const field = object.fields.find(entry => entry.key === key);
-    const shown = field ? valueText(field.role, item.values?.[key], words) : null;
+    const shown = field ? valueText(field.role, item.values?.[key], words, locale) : null;
     if (!field || shown === null) return [];
-    return [field.label ? `${words(field.label)}：${shown}` : shown];
+    return [field.label ? words(field.label) + say.text({ owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.label-separator" }, { locale }) + shown : shown];
   });
   return [...(item.state === "stale" && item.read_at ? [say.text(staleMark(item.read_at), { locale })] : []), ...lines].join("\n");
 }

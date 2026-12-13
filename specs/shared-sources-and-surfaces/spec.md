@@ -175,7 +175,7 @@ interface RecentMaterial {
 | `outputs/` 里别的位置（子目录、`outputs` 本身） | 没有行 | 拒绝，`projects.directory_duplicate` | 只绑会话，不写目录行 |
 
 - `repair` 修到 `outputs/` 里（后两行）一律拒绝，`projects.directory_duplicate`，否则下面那道守卫不写表，动作却报成功。
-- 文件夹没建时路径核实不了，第二行走不到；要用默认位置，给 `default_output: true`。
+- 项目的默认位置可以先关联，文件夹尚未创建时标为 `not_created`。设回本项目的默认位置使用 `default_output: true`。普通目录仍要求能核实真实路径。
 - 运行上下文绑定不能拒绝，否则终端开不了：`directory.path` 可以让工作目录落在子目录。这种会话靠会话绑定，新会话按路径解析不到项目，和用户自己选的目录的子目录一样。
 - `upsertWorkspace` 是写这张表的唯一一处，这里再守一次：路径落在 `outputs/` 里就不写这张表，只写关联。它的 `ON CONFLICT` 会更新 `canonical_path`，读出来的绝对路径再传回来就写回库了。
 - 首次使用页选的文件夹加进项目时就是**输出**（输出也能读），Agent 和 Coding 在那里干活，建项目时写下的默认输出目录那一行随之去掉（文件夹从没建过）；没选文件夹的照旧用默认输出目录。和升级段「只关联一个的设成输出」同一条思路（用户 2026-11-08 定）。`addWorkspaceProject` 只剩写手目录以外的可信入口，加为输入。
@@ -735,14 +735,14 @@ SDK 以唯一校验／派生入口生成完整贡献声明：id 沿 `sandboxUiCo
 | SSC-12 | 「最近用过」由引用发生处在提交成功后调 `materials.recent.record@1` 记，插件与平台同一个动作，读不了的引用不记；`materials.recent@1` 按调用方和项目读，最多 5 份显示，出处现读；给 plugin 受众时无权或不在的项连 `subject` 都不返回；被拒或取消的调用不记；每个调用方每个项目只留 20 份；没有授权的 plugin 调 `materials.recent@1` 时文件没有被打开；`record` 一次 10 个也不读内容 | WMD-01、WMD-05 |
 | SSC-13 | 主人读不到时 `PresentationValues` 给 `stale` 和 `read_at`，界面写「x 分钟前的值」，不当成当前值 | IUI-10 |
 | SSC-14 | 不经组合服务，按声明和 `PresentationValues` 单独画出「行」（MLN-23），与组合服务画出的同一形态一致 | MLN-23、IUI-03；随 `renderPresentationForm` 移到[第 15 批第 2 项](../post-anticorruption-roadmap/reference/batches/15.md#batch-15-item-2)（统筹 11-08 定） |
-| SSC-15 | Agent 在可读写且已授权的目录或所属临时工作树内工作。只读目录禁止写入、启动进程。执行前按当前授权重新核对，见[行为回归](../../tests/security-invariants-directory-read-only.test.ts#L193) | WMD-09、D-10 |
+| SSC-15 | Agent 在可读写且已授权的目录或所属临时工作树内工作。只读目录禁止写入、启动进程。执行前按当前授权重新核对，见[行为回归](../../tests/security-invariants-directory-read-only.test.ts#L193)。在两个项目给同一目录设置不同权限，验证实际允许与拒绝结果 | WMD-09、D-10、`tests/workspace-project-actions.test.ts` |
 | SSC-16 | `repair` 只在文件夹失效时允许，以后 id 不变，关联它的每个项目的旧 `MaterialRef` 照样能读；修到已有的另一行时被拒；realpath 核实不了的路径 `add`、`repair` 都被拒；不再有从路径推 id 的读法 | WMD-04、#1805 第 2 条 |
 | SSC-17 | 未指定 `workspace_id` 的读、写和执行使用默认工作目录。显式选用项目内其他目录时须核对当前 `access` 和调用授权 | WMD-07、D-10 |
 | SSC-18 | 插件级概况的动作 schema 与平台定的一字不差，否则安装被拒；声明的 `start` 只能是本 Manifest 自己的动作，动作返回的 `start` 只能是声明的子集 | #1798 第 12 节第 1 条；schema、安装时、运行时三半都在 C-2 |
 | SSC-19 | 只换了授权、别的不变时，`surfaces.compose` 的 revision 也变 | #1798 评审；由第 15 批 S-1 证明（SCS-01），合同不加算 revision 的函数 |
 | SSC-20 | 默认输出目录：目录库里没有路径；Home 拷到别处后读到新位置，原 Home 的文件不变；文件夹没建时 `state` 是 `not_created`（不是 `missing`）；升级段不拿 Home、不碰文件，回收站里的项目也有，同一个库两次跑出的 id 相同，两台设备上同一个项目的 id 不同（整份 Home 拷过去的除外）；`project_id` 含 `:` 时引用照样切得对 | WMD-03、S-102 |
 | SSC-21 | 这些都被拒（`catalog.project_storage_invalid`），Home 外没有新东西，有断言拒绝本身的测试和安全不变量一行（S-102 的延伸）：项目 id 是 `../../x`；`canonical_path` 手改成 `project-output:../../x`；这一行手工关联到别的项目；`outputs` 或 `outputs/<id>` 是符号链接（读、建各一条，终端和 Git 也拒绝）。选了删时 `outputs` 是符号链接：不删，Home 外的文件还在，这一步留着重试 | S-102 |
-| SSC-22 | 新项目改到自己的目录再用 `default_output: true` 设回默认，文件夹没建也成功，id 不变；路径到行：`add`、`set_default` 显式关联本项目或另一项目的默认位置时认回同一行，`outputs/` 里别的位置被拒；`repair` 修到 `outputs/` 里被拒；大小写不同的路径也认得出来；在默认输出目录开终端以后，目录库里还是一行、没有绝对路径；工作目录在这里的会话能解析到所属项目；工作目录在子目录时终端能开，只绑会话，不写目录行；读出来的路径再传给 `upsertWorkspace`，这一行不变 | WMD-02、S-102 |
+| SSC-22 | 新项目改到自己的目录再用 `default_output: true` 设回默认，文件夹没建也成功，id 不变；路径到行：`add`、`set_default` 显式关联本项目或另一项目的默认位置时认回同一行，拒绝直接指定未关联的外项目目录 ID，`outputs/` 里别的位置被拒；`repair` 修到 `outputs/` 里被拒；大小写不同的路径也认得出来；在默认输出目录开终端以后，目录库里还是一行、没有绝对路径；工作目录在这里的会话能解析到所属项目；工作目录在子目录时终端能开，只绑会话，不写目录行；读出来的路径再传给 `upsertWorkspace`，这一行不变 | WMD-02、S-102 |
 | SSC-23 | Home 快照不含 `outputs/`，里面有符号链接和 `.sqlite` 也不影响快照，恢复不动它；回收站里文件不动。永久删除：空的不问，非空时只有设置页问；选了留文件还在，结果里有路径；选了删文件没了，失败留着重试，里面的符号链接不跟过去；同一个键换选择被拒；还有任务时选了删被拒。MCP 请求带 `output_files: "delete"`、CLI 和卸载都留着（断言拒绝本身）；示例项目重建不动这些文件；purge 清掉留下的 | 第 3 节，用户 2026-11-07 定 |
 | SSC-24 | 文件夹没建时：新项目第一个终端能开，Character 能启动，Git 面板显示「不是仓库」，平台资料服务列目录读到空 | 第 3 节 |
 | SSC-25 | 另一台设备的引用，指定之前（目录行是脱钩之后建的，旧行见 SSC-29）：默认输出目录和用户自己选的目录都是 `unmapped`；这台设备同路径有同名文件时也不读，没有指纹的引用同样；plugin、agent 的读取被拒，`materials.recent` 给 plugin 时不返回，`record` 不记；本机有这个 id 的行但这个项目没关联时也是 `unmapped`，可以指定，读取仍被拒。同一台设备：默认输出目录换走后旧引用是 `unmapped`，写「这个项目原来的默认输出目录」，用 `default_output` 接回来，id 不变 | 第 3 节，用户 2026-11-07 定 |

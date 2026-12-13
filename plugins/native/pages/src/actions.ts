@@ -8,7 +8,7 @@ import { type KeptVersionReader, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
-import { assertPagesBodySize, MAX_BODY_CHARS } from "./document.js";
+import { assertPagesBodySize } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
@@ -144,7 +144,7 @@ export const pagesActions = {
     createInput, object({ document: page, creation_token: creationToken }, ["document"]), write),
     { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } }),
   // Taking a document back requires the one-time creation_token returned by pages.create and removes the document only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "撤回刚新建的文档：必须携带本次新建返回的一次性 creation_token，且只在新建后没被改过时删除；改过、凭据无效或已使用就不删并说明", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
+  discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "撤回刚新建的文档：必须携带本次新建返回的一次性 creation_token，且只在新建后未改动也没有评论时删除；改过、凭据无效或已使用就不删并说明", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
   update: withAction(define<{ document: PagesRecord; change_id?: string | null }>()("update", "修改文档", "修改文档，落在文档此刻的内容上；助理或流程的修改可用 pages.revert 撤回；正文可用 markdown 给出，由 Pages 转换。改正文时带上读取时的 version（read_version），并在 edited_blocks 列出你改过或新加的顶层段落的 attrs.id：读过之后别处也改了正文时按段落合并，只一边改的段落取那一边，别处新加的段落留下；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那一段（attrs.copy_of 标出它复制自哪一段）。不带 edited_blocks 时凡和此刻不同的段落都算你改的。不带 read_version 视为有意整篇替换，照写不合并。标题照给出的写", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
@@ -376,8 +376,6 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.generations, input => ports.read(store => store.generations(input))),
     bind(pagesActions.generation, (input) => ports.read(store => ({ record: store.generation(input.request_id) }))),
     bind(pagesActions.generate, (input, caller) => {
-      // The new document keeps every material whole under the model's text, so materials one document cannot hold are refused before the paid call.
-      if (input.inputs.reduce((sum, item) => sum + item.body.length, 0) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
       const record: PagesGenerationRecord = { ...input, project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
     }, () => ports.modelAvailability()),

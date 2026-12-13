@@ -459,11 +459,20 @@ test("TSA-01 inventory includes every root runner input and distinguishes packag
   const character = rows.find(([file]) => file === "tests/characters-replication.test.ts");
   assert.ok(character?.[4].split(",").includes("modules/characters"));
   assert.equal(routes.get("tests/live-product-integration.e2e.test.ts"), "Live (opt-in)");
-  assert.equal(routes.get("apps/sync-worker/test.mjs"), "Worker WASM + D1/R2");
-  const server = rows.filter(([, , suite]) => suite === "pnpm test:server");
+  assert.equal(routes.get("apps/sync-worker/test.mjs"), "Worker WASM + D1/R2 (Miniflare)");
+  const server = rows.filter(([, , suite]) => suite.split(",").includes("pnpm test:server"));
   assert.deepEqual(server.map(([file]) => file), readdirSync(path.join(repo, "server/tests"))
     .filter(file => file.endsWith(".test.mjs")).sort().map(file => "server/tests/" + file));
-  assert.ok(server.every(([, entry]) => entry === "Server (manual)"));
+  assert.deepEqual(server.filter(([, , suites]) => suites.split(",").includes("Full")).map(([file]) => file), ["server/tests/sync.test.mjs"]);
+  assert.equal(routes.get("server/tests/sync.test.mjs"), "Server WASM + D1/R2 doubles (SQLite/Map)");
+  assert.ok(server.filter(([file]) => file !== "server/tests/sync.test.mjs").every(([, entry]) => entry === "Server (manual)"));
+  const desktop = rows.find(([file]) => file === "examples/personal-sync-tools/desktop-im.test.mjs");
+  assert.deepEqual(desktop?.slice(1, 4), ["Worker WASM + browser", "Full,personal-sync-tools:test:desktop-im", "browser"]);
+  const dir = "tooling/roadmap-panorama/";
+  const roadmap = rows.filter(([, , suite]) => suite === "roadmap-board-sync");
+  const python = readdirSync(path.join(repo, dir)).filter(file => /^test_.*\.py$/.test(file)).map(file => dir + file);
+  assert.deepEqual(roadmap.filter(([, entry]) => entry === "Python unittest").map(([file]) => file), python.sort());
+  assert.deepEqual(roadmap.filter(([, entry]) => entry === "Node + rendered roadmap").map(([file]) => file), [dir + "status.test.cjs"]);
   assert.equal(routes.get("tests/npm-distribution-smoke.mjs"), "npm install");
   assert.equal(routes.get("packages/test-kit/tests/boundaries.test.mjs"), "boundary:test");
 });

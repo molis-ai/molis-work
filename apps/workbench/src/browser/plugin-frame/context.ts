@@ -27,8 +27,10 @@ function focusInParent(value: Record<string, unknown>, frame: HTMLIFrameElement)
   const box = frame.getBoundingClientRect();
   const number = (key: string, max: number) => typeof rect[key] === "number" && Number.isFinite(rect[key]) ? Math.max(0, Math.min(max, rect[key])) : 0;
   const left = box.left + number("left", box.width), top = box.top + number("top", box.height);
-  const width = Math.min(number("width", box.width), box.right - left), height = Math.min(number("height", box.height), box.bottom - top);
-  value.screen = { rect: { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height }, placement: screen?.placement };
+  // SurfaceScreenAnchor carries four edges. A text selection need not include DOMRect's width or height.
+  const right = Math.max(left, box.left + number("right", box.width));
+  const bottom = Math.max(top, box.top + number("bottom", box.height));
+  value.screen = { rect: { left, top, right, bottom }, placement: screen?.placement };
 }
 
 /** The real toolbar offers a closure, not an endpoint. Each choice belongs to exactly this mounted page and runs once. */

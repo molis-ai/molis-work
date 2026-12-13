@@ -1,6 +1,6 @@
 # 「这条规则在别处改过」定样（第 05 批 N14）
 
-状态：用户已定（2026-11-06）：方案 A「就地接住」。决定、理由和否掉的 B、C 记在[第 05 批的定样决定](../../../specs/post-anticorruption-roadmap/reference/batches/05.md#batch-05-n14-sample)。产品已实现：N14 两段随第 05 批合入，判断规则编辑器与 Feed 的规则页在提交碰到别处的改动时显示提示与「载入最新版」（`apps/workbench/src/judgment-rules/`、`plugins/native/feed/src/browser/rule-authoring.ts`）。
+状态：用户已定（2026-11-06）：方案 A「就地接住」。决定、理由和否掉的 B、C 记在[第 05 批的定样决定](../../../../specs/post-anticorruption-roadmap/reference/batches/05.md#batch-05-n14-sample)。产品已实现：N14 两段随第 05 批合入，判断规则编辑器与 Feed 的规则页在提交碰到别处的改动时显示提示与「载入最新版」（`apps/workbench/src/judgment-rules/`、`plugins/native/feed/src/browser/rule-authoring.ts`）。
 
 **原型里的数值是初稿。** `proto.css` 的字段到达光还写着 `--accent-soft` 55%，产品与 `DESIGN.md:402` 已定为 `--accent` 10%（`#1913` 合审时按浅色对比度改的）；以 `DESIGN.md` 和组件板为准，原型不改。
 
@@ -22,7 +22,7 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 **直接试一遍：** 状态选「正常编辑」，在「判断说明」里打几个字。280 毫秒后自动保存碰到别处的改动，光标不动，底部出现提示。点「载入最新版」，再点「放回」。
 
-- **画面是什么做的：** 控件和令牌取自组件板实件 [`../kit/`](../kit/README.md)；编辑器和 Feed 的标记由产品自己的 `renderFunctionsWorkbench`、`renderFeedWorkbench` 生成，样式是产品样式表，英文来自产品词典。Feed 上方的标签条省略了，与这件事无关。
+- **画面是什么做的：** 控件和令牌取自组件板实件 [`../kit/`](../../kit/README.md)；编辑器和 Feed 的标记由产品自己的 `renderFunctionsWorkbench`、`renderFeedWorkbench` 生成，样式是产品样式表，英文来自产品词典。Feed 上方的标签条省略了，与这件事无关。
 - **什么是模拟的：** 规则内容、别处的改动、保存、断网和时长。不连任何服务，不碰任何 Home。
 
 ## 这一屏要回答什么
@@ -129,4 +129,4 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 第 05 批 N14「这条规则在别处改过」的可点定样：判断规则编辑器和 Feed 规则页两种宿主，十种状态（冲突、未保存内容还在、已载入、断网、已删除、连续第二次、没有未保存内容、别处改了又改回、已在别处发布），用真实的产品标记和 kit 画
 
-用户已定（2026-11-06：A 就地接住，记在[第 05 批](../../../specs/post-anticorruption-roadmap/reference/batches/05.md#batch-05-n14-sample)）；产品未实现；规则与别处的改动都是模拟的
+用户已定（2026-11-06：A 就地接住，记在[第 05 批](../../../../specs/post-anticorruption-roadmap/reference/batches/05.md#batch-05-n14-sample)）；产品未实现；规则与别处的改动都是模拟的

@@ -5,7 +5,8 @@
 // 3. Once the page has drawn, the board's own client script starts (press give, segmented thumb, ring motion, theme).
 (() => {
   // ?lang=en&theme=dark (for review screenshots) is written into this prototype's saved state before app.js reads it.
-  const q = new URLSearchParams(location.search), dir = location.pathname.split("/").filter(Boolean).pop();
+  const q = new URLSearchParams(location.search);
+  const dir = location.pathname.replace(/\/index\.html$/, "/").split("/").filter(Boolean).pop();
   if (q.has("lang") || q.has("theme")) {
     try {
       const key = `molis-proto.${dir}.v1`, saved = JSON.parse(localStorage.getItem(key) || "{}");

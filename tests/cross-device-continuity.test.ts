@@ -51,6 +51,10 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
   let storage=openServerDatabase(join(directory,'server'));
   let identity=new Identity(storage.db),events=new ServerEvents(storage.db),service=new ContinuityService(storage.db,identity,events,factory);
   const owner=identity.createMember('桌面用户');
+  const manyRefs=Array.from({length:101},()=>({version_uuid:crypto.randomUUID()}));
+  service.registerProject({id:'catalog-only',title:'共享资料',item_ids:[],artifacts:manyRefs},owner.id);
+  const catalog=storage.db.prepare('SELECT scope_json FROM mw_projects WHERE id=?').get('catalog-only');
+  assert.deepEqual(JSON.parse(String(catalog?.scope_json)).artifacts,manyRefs);
   service.registerProject({id:projectId,title:'设备接续',item_ids:[],artifacts:[{version_uuid:artifact.version_uuid}]},owner.id);
   let running=await startServer({identity,events,continuity:service,port:0});
   const desktop=new Client(()=>running.origin),phone=new Client(()=>running.origin),member=new Client(()=>running.origin),viewer=new Client(()=>running.origin);

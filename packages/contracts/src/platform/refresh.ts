@@ -133,7 +133,7 @@ export function collectPagesSync<T>(
   for (;;) {
     options?.signal?.throwIfAborted();
     const page = read(cursor);
-    items.push(...page.items);
+    for (const item of page.items) items.push(item);
     if (page.next_cursor === null) return items;
     if (typeof page.next_cursor !== "string" || !page.next_cursor || seen.has(page.next_cursor)) {
       throw new ActionError("actions.output_invalid", "next_cursor");

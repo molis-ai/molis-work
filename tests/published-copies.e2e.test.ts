@@ -11,7 +11,8 @@ const chrome = sharedGoalChrome();
 // Use the same copy writers as the continue actions. Open the result in its actual editor and read the saved project record back.
 async function editor(t: TestContext, plugin: string) {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: [plugin] });
-  if (!browser?.projectId) return;
+  if (!browser) return;
+  assert.ok(browser.projectId);
   const uuid = builtinPluginUuid(plugin);
   const frame = await pluginFrameBrowser(t, browser, uuid);
   const open = async (id: string) => {
@@ -23,9 +24,11 @@ async function editor(t: TestContext, plugin: string) {
     await frame.click(row);
   };
   const edit = async (field: string, value: string) => {
-    await frame.waitFor(`document.querySelector('${field}')?.getClientRects().length`);
+    const target = `document.querySelector('${field}')`;
+    // Opening a document can display its fields while the workspace is still inert.
+    await frame.waitFor(`${target}?.getClientRects().length && !${target}.closest('[inert]')`);
     await frame.evaluate(`(() => {
-      const input = document.querySelector('${field}');
+      const input = ${target};
       input.value = ${JSON.stringify(value)};
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);

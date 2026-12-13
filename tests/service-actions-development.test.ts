@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import test, { type TestContext } from "node:test";
+import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -17,15 +17,14 @@ test("development and task actions reach the provider through the selected accou
     assert.ok(row, id);
     return row;
   }
-  const calls: { method: string; url: string; body?: unknown }[] = [];
-  const replies: unknown[] = [];
-  oauthNetwork(t, (url, init) => {
-    calls.push({ method: init.method, url, ...(init.body && { body: JSON.parse(init.body) }) });
-    return Response.json(replies.shift());
-  });
-
-  function connect(serviceId: string, origin: string, token = "private-test-key-" + serviceId) {
-    const account = withConnectorConnections(home, store => store.createToken({ serviceId, displayName: serviceId, token }).connection_id);
+  function connect(context: TestContext, serviceId: string, origin: string, token = "private-test-key-" + serviceId) {
+    const calls: { method: string; url: string; body?: unknown }[] = [];
+    const replies: unknown[] = [];
+    oauthNetwork(context, (url, init) => {
+      calls.push({ method: init.method, url, ...(init.body && { body: JSON.parse(init.body) }) });
+      return Response.json(replies.shift());
+    });
+    const account = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: serviceId, token } }).connection_id;
     const cli = withConnectorConnections(home, store => store.saveCli({ serviceId, displayName: "CLI", externalId: serviceId, accountLabel: "CLI" }));
     const invoke = (id: string, fields: object, selected = account) => client.invoke(person,
       { capability_id: id, provider_id: action(id).provider.provider_id }, { account: selected, ...fields });
@@ -33,7 +32,7 @@ test("development and task actions reach the provider through the selected accou
       withConnectorProtocols(home, store => store.save({ connectionId: account, serviceId, protocol: "token", grantedScopes }));
     }
     return {
-      invoke,
+      invoke, calls, replies,
       async invalid(id: string, fields: object) {
         await assert.rejects(invoke(id, fields), { code: "actions.input_invalid" });
         assert.deepEqual(calls, []);
@@ -69,8 +68,8 @@ test("development and task actions reach the provider through the selected accou
     };
   }
 
-  await t.test("GitHub reads a pull conversation and posts the full comment", async () => {
-    const github = connect("github", "https://api.github.com");
+  await t.test("GitHub reads a pull conversation and posts the full comment", async context => {
+    const github = connect(context, "github", "https://api.github.com");
     const issue = { number: 9, title: "Fix", state: "open", html_url: "https://github.com/a/b/pull/9", node_id: "PR_9",
       repository_url: "https://api.github.com/repos/a/b", body: null };
     const comment = { body: "Ship it", html_url: issue.html_url + "#comment-1" };
@@ -81,8 +80,8 @@ test("development and task actions reach the provider through the selected accou
       { data: { result: { record: { id: "PR_9" } } } }, { id: "PR_9" }, "addComment");
   });
 
-  await t.test("GitLab encodes nested file paths and reopens a merge request", async () => {
-    const gitlab = connect("gitlab", "https://gitlab.com");
+  await t.test("GitLab encodes nested file paths and reopens a merge request", async context => {
+    const gitlab = connect(context, "gitlab", "https://gitlab.com");
     const file = { file_path: "src/a b", blob_id: "abc", content: "YQ==", encoding: "base64" };
     await gitlab.read("gitlab.file.read", { project: "19", path: file.file_path, ref: "a/b" }, ["read_api"],
       [["/api/v4/projects/19/repository/files/src%2Fa%20b?ref=a%2Fb", { ...file, size: 1 }]], file);
@@ -90,8 +89,8 @@ test("development and task actions reach the provider through the selected accou
       { data: { result: { errors: [], record: { id: "mr4" } } } }, { id: "mr4" }, "mergeRequestUpdate");
   });
 
-  await t.test("Vercel combines build events with a deployment and redeploys it", async () => {
-    const vercel = connect("vercel", "https://api.vercel.com");
+  await t.test("Vercel combines build events with a deployment and redeploys it", async context => {
+    const vercel = connect(context, "vercel", "https://api.vercel.com");
     const deployment = { uid: "dpl_1", name: "site", url: "site.example.org", state: "READY" };
     await vercel.read("vercel.deployment.list", { projectId: "prj_1" }, [], [
       ["/v7/deployments?projectId=prj_1", { deployments: [deployment], pagination: { next: null } }],
@@ -106,8 +105,8 @@ test("development and task actions reach the provider through the selected accou
       { name: "site", deploymentId: "dpl_1" }, { ...next, projectSettings: {} }, next);
   });
 
-  await t.test("Cloudflare lists Workers under the specified account", async () => {
-    const cloudflare = connect("cloudflare", "https://api.cloudflare.com");
+  await t.test("Cloudflare lists Workers under the specified account", async context => {
+    const cloudflare = connect(context, "cloudflare", "https://api.cloudflare.com");
     const zone = { id: "z1", name: "example.org" };
     await cloudflare.read("cloudflare.zone.list", { accountId: "tenant" }, [], [
       ["/client/v4/zones?account.id=tenant&page=1", { success: true, result: [zone], result_info: { page: 1, total_pages: 1 } }],
@@ -118,8 +117,8 @@ test("development and task actions reach the provider through the selected accou
     ], { items: [worker], next_cursor: null });
   });
 
-  await t.test("Sentry returns stack locations without local variables", async () => {
-    const sentry = connect("sentry", "https://sentry.io");
+  await t.test("Sentry returns stack locations without local variables", async context => {
+    const sentry = connect(context, "sentry", "https://sentry.io");
     const issue = { id: "7", title: "Crash", status: "unresolved", permalink: "https://sentry.io/issues/7" };
     const frame = { filename: "main.ts", function: "main", lineNo: 17 };
     const stacktrace = { frames: [{ ...frame, vars: { local: "private" } }] };
@@ -129,8 +128,8 @@ test("development and task actions reach the provider through the selected accou
     ], { ...issue, eventID: "e", stacks: [[frame]] });
   });
 
-  await t.test("Supabase reads table definitions without running SQL", async () => {
-    const supabase = connect("supabase", "https://api.supabase.com");
+  await t.test("Supabase reads table definitions without running SQL", async context => {
+    const supabase = connect(context, "supabase", "https://api.supabase.com");
     const project = { ref: "abcdefghijklmnopqrst", name: "Demo", status: "ACTIVE_HEALTHY", region: "us-east-1" };
     await supabase.read("supabase.project.list", { organization: "work" }, ["projects:read"], [
       ["/v1/organizations/work/projects?offset=0", { projects: [project], pagination: { offset: 0, count: 1 } }],
@@ -140,21 +139,21 @@ test("development and task actions reach the provider through the selected accou
       [["/v1/projects/abcdefghijklmnopqrst/database/openapi?schema=team", { definitions, paths: {} }]], { definitions });
   });
 
-  await t.test("Hugging Face reads a dataset card", async () => {
-    const hub = connect("huggingface", "https://huggingface.co");
+  await t.test("Hugging Face reads a dataset card", async context => {
+    const hub = connect(context, "huggingface", "https://huggingface.co");
     const card = { id: "team/docs", cardData: { license: "mit" }, description: "Line one\n  line two" };
     await hub.read("huggingface.card.read", { kind: "datasets", owner: "team", name: "docs" }, [],
       [["/api/datasets/team/docs?expand=cardData&expand=description", card]], card);
   });
 
-  await t.test("Linear changes the selected task fields", async () => {
-    const linear = connect("linear", "https://api.linear.app");
+  await t.test("Linear changes the selected task fields", async context => {
+    const linear = connect(context, "linear", "https://api.linear.app");
     await linear.send("linear.task.update", "/graphql", "issues:create", { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } },
       { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
   });
 
-  await t.test("Jira pins JQL and creation to the connected site", async () => {
-    const jira = connect("jira", "https://work.atlassian.net", "work.atlassian.net|user@example.org|private-test-jira-key");
+  await t.test("Jira pins JQL and creation to the connected site", async context => {
+    const jira = connect(context, "jira", "https://work.atlassian.net", "work.atlassian.net|user@example.org|private-test-jira-key");
     await jira.read("jira.task.search", { jql: "project = DEMO" }, ["read:jira-work"], [
       ["/rest/api/3/search/jql?jql=project+%3D+DEMO&fields=summary%2Cstatus",
         { issues: [{ key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
@@ -174,8 +173,8 @@ test("development and task actions reach the provider through the selected accou
       { bulkTransitionInputs: [transition], sendBulkNotification: false }, { taskId: "101" }, { taskId: "101" });
   });
 
-  await t.test("Asana excludes system stories and creates a workspace task", async () => {
-    const asana = connect("asana", "https://app.asana.com");
+  await t.test("Asana excludes system stories and creates a workspace task", async context => {
+    const asana = connect(context, "asana", "https://app.asana.com");
     const task = { gid: "1", name: "Doc", completed: false, notes: "Notes" };
     await asana.read("asana.task.read", { task: "1" }, ["tasks:read", "stories:read"], [
       ["/api/1.0/tasks/1?opt_fields=name,completed,notes", { data: task }],
@@ -194,27 +193,27 @@ test("development and task actions reach the provider through the selected accou
     await asana.invalid("asana.task.comment", { data: { actions: [{ ...comment, relative_path: "/projects/2" }] } });
     await asana.send("asana.task.comment", "/api/1.0/batch", "stories:write", { data: { actions: [comment] } },
       { data: [{ status_code: 201, body: { data: { gid: "3" } } }] }, { gid: "3" });
-    replies.push({ data: [{ status_code: 403, body: { errors: [{ message: "Access denied" }] } }] });
+    asana.replies.push({ data: [{ status_code: 403, body: { errors: [{ message: "Access denied" }] } }] });
     await assert.rejects(asana.invoke("asana.task.comment", { data: { actions: [comment] } }), { code: "service.forbidden" });
-    assert.equal(calls.splice(0).length, 1);
+    assert.deepEqual(asana.calls, [{ method: "POST", url: "https://app.asana.com/api/1.0/batch", body: { data: { actions: [comment] } } }]);
   });
 
-  await t.test("ClickUp forwards a tag filter", async () => {
-    const clickup = connect("clickup", "https://api.clickup.com");
+  await t.test("ClickUp forwards a tag filter", async context => {
+    const clickup = connect(context, "clickup", "https://api.clickup.com");
     const task = { id: "one", name: "One", url: "https://app.clickup.com/t/one" };
     await clickup.read("clickup.task.search", { workspace: "7", tag: "a & b" }, [], [
       ["/api/v2/team/7/task?page=0&include_closed=true&tags%5B%5D=a+%26+b", { tasks: [{ ...task, status: { status: "open" } }], last_page: true }],
     ], { items: [{ ...task, status: "open" }], next_cursor: null });
   });
 
-  await t.test("monday posts an update to the selected item", async () => {
-    const monday = connect("monday", "https://api.monday.com");
+  await t.test("monday posts an update to the selected item", async context => {
+    const monday = connect(context, "monday", "https://api.monday.com");
     await monday.send("monday.task.comment", "/v2", "updates:write", { item: "43", body: "Check this" },
       { data: { result: { id: "5" } } }, { id: "5" }, "create_update");
   });
 
-  await t.test("Airtable reads record fields from a named table", async () => {
-    const airtable = connect("airtable", "https://api.airtable.com");
+  await t.test("Airtable reads record fields from a named table", async context => {
+    const airtable = connect(context, "airtable", "https://api.airtable.com");
     const record = { id: "rec1", createdTime: "2026-12-11T00:00:00Z", fields: { "Due date": "2026-12-12", Done: true } };
     await airtable.read("airtable.record.read", { base: "app1", table: "Notes & tasks", id: "rec1" }, ["data.records:read"],
       [["/v0/app1/Notes%20%26%20tasks/rec1", record]], record);

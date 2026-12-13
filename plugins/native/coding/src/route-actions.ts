@@ -7,6 +7,7 @@ import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE }
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { PluginRouteMethod, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingRunControlInput, controlInput } from "./run-inputs.js";
+import { codingFailure } from "./words.js";
 
 /**
  * Coding takes the person's code folder from onboarding (batch12-design §7.4, decision 43②): the platform finds it by
@@ -169,7 +170,12 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       ["coding.action.runs-start.title", "coding.action.runs-start.description"], "local_write",
       open({ ...session, task: { type: "string" }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
+      // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt or choose queue entries.
+      const start = without(input, "session_id");
+      if (start.resume_answer !== undefined || start.queued !== undefined) throw codingFailure("coding.server.no-run-record");
+      return { method: "POST", params: params(input), query: {}, body: start };
+    } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
   "coding.attachments": entry(define<unknown>()("images.keep", "存下一张图片", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
       ["coding.action.images-keep.title", "coding.action.images-keep.description"], "local_write",

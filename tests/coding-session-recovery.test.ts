@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,6 +10,7 @@ import { projectDirectories } from "./fixtures/plugin-actions.js";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { codingFixtureRoutes as codingRoutes } from "./fixtures/coding-surface.js";
 import { codingGoalTitles } from "../plugins/native/coding/dist/goal-titles.js";
+import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { codingInputPatch } from "../plugins/native/coding/dist/inputs.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
@@ -197,29 +199,56 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
   // The parked round was started by someone else; what is saved of it names them.
   const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
-  const started:Array<{actor_id?:string;resume_answer?: unknown}>=[];
+  type Start = Pick<AgentStartRequest, "queued" | "resume_answer"> & { actor_id?: string };
+  const started: Start[] = [];
   const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string},args:unknown[])=>{
-      if(definition.capability_id===agent.readSession.capability_id)return parkedSession();
+      if (definition.capability_id === agent.readSession.capability_id) {
+        const snapshot = parkedSession();
+        return { ...snapshot, queued_inputs: [...snapshot.queued_inputs, { input_id: "extra", source: "person", text: "Also check the schedule." }] };
+      }
+      if (definition.capability_id === agentCollaborationActions.read.capability_id) return { sessions: [] };
       if(definition.capability_id===agent.readRun.capability_id)return view;
       if(definition.capability_id===agent.controlRun.capability_id)return;
       if(definition.capability_id===projectDirectoryActions.get.capability_id)return projectDirectories('board',[{workspace_id:'w',canonical_path:'/tmp/parked-answer'}]);
-      if(definition.capability_id===agent.availableRoles.capability_id)return [{role_id:'reader',available:true}];
+      if(definition.capability_id===agent.availableRoles.capability_id)return [{role_id:'reader',available:true},{role_id:'builder',available:true}];
       if(definition.capability_id===agent.listActions.capability_id)return [];
       // The start itself: what it was asked as is all this needs, so it stops here.
-      if(definition.capability_id===agent.startRun.capability_id){started.push((args as [string,{actor_id?:string}])[1]);throw new Error('不再往下');}
+      if(definition.capability_id===agent.startRun.capability_id){started.push(args[1] as Start);throw new Error('不再往下');}
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
   (context as {actor_id?:string}).actor_id='who-answered';
-  const route=codingRoutes(context,sessions,[{provider_id:'p',model_id:'m',label:'M'}]).find(item=>item.route_id==='coding.control-run')!;
+  const routes = codingRoutes(context,sessions,[{provider_id:'p',model_id:'m',label:'M'}]);
+  const route = routes.find(item => item.route_id === "coding.control-run")!;
   try {
     const answered=await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest);
     assert.equal(started.length,1,`the next round was asked for: ${JSON.stringify(answered.body)}`);
     // Who starts it is the answering call's caller, as the Host knows it (R8 batch 3): the input names no one, least of all who started the parked round.
-    assert.deepEqual(started[0]!.resume_answer, {run_id:"parked",pending_id:"asked",queued_input_id:"queued-answer"});
+    const resume_answer = { run_id: "parked", pending_id: "asked", queued_input_id: "queued-answer" };
+    assert.deepEqual(started[0]!.resume_answer, resume_answer);
+    assert.equal(started[0]!.queued, "carry", "the ordinary session takes the answer and other queued inputs");
     assert.equal(started[0]!.actor_id,undefined,'the start names no actor of its own');
     assert.doesNotMatch(JSON.stringify(started[0]),/who-started/,'nothing of the parked round\'s starter is carried over');
+
+    // A delegated Work has a separate request to take up exactly the answer it accepted.
+    const start = (resume?: typeof resume_answer) => context.services!.actions!.invoke(codingExecutorActions["run.start"],
+      { session_id: "app", task: "Continue this work.", ...(resume ? { resume_answer: resume } : {}) });
+    await assert.rejects(start(resume_answer), { message: "不再往下" });
+    assert.deepEqual(started[1]!.resume_answer, resume_answer);
+    assert.deepEqual(started[1]!.queued, [resume_answer.queued_input_id], "the child receives no unrelated supplements");
+    await assert.rejects(start(), { message: "不再往下" });
+    assert.equal(started[2]!.resume_answer, undefined);
+    assert.equal(started[2]!.queued, "carry");
+
+    const pageStart = routes.find(item => item.route_id === "coding.start-run")!;
+    for (const claim of [{ resume_answer }, { queued: ["extra"] }, { resumes: "parked_question_answered" },
+      { resumes: "parked_question_answered", resume_answer, queued: "carry" }]) {
+      const rejected = await pageStart.handle({ method: "POST", params: { sessionId: "app" },
+        body: { intent: "discuss", provider_id: "p", model_id: "m", workspace_id: "w", task: "Continue.", ...claim } } as unknown as PluginRouteRequest);
+      assert.equal(rejected.status, 400);
+      assert.equal(started.length, 3, "the page cannot manufacture a queue handoff");
+    }
   }finally{db.close();}
 });
 

@@ -608,15 +608,29 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
     assert.equal(bodyHtml.includes("<iframe"), false, `PDF iframe must block unsafe url: ${badPdfUrl}`);
   }
 
-  // 2. Unsafe image and download URLs via openGiven are rejected.
-  for (const badImgUrl of ["javascript:alert(1)", "https://evil.example/beacon.png", "//evil.example/beacon.png", "data:image/svg+xml;base64,PHN2Zz4="]) {
+  // 2. Unsafe image and download URLs via openGiven are rejected (including WHATWG control-char scheme-relative bypasses).
+  for (const badImgUrl of [
+    "javascript:alert(1)",
+    "https://evil.example/beacon.png",
+    "//evil.example/beacon.png",
+    "/\t/evil.example/beacon.png",
+    "/\n/evil.example/beacon.png",
+    "/\r/evil.example/beacon.png",
+    "/\x00/evil.example/beacon.png",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+  ]) {
     bodyHtml = "";
     await dispatchSideShown({ tab: "files", target: { preview: { title: "img.png", media_type: "image/png", url: badImgUrl } } });
-    assert.equal(bodyHtml.includes("<img"), false, `img must block unsafe url: ${badImgUrl}`);
+    assert.equal(bodyHtml.includes("<img"), false, `img must block unsafe url: ${JSON.stringify(badImgUrl)}`);
+  }
+  for (const badDownloadUrl of ["//evil.example/phish", "/\t/evil.example/phish", "/\n/evil.example/phish"]) {
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { preview: { title: "note.txt", media_type: "text/plain", text: "hi", url: badDownloadUrl } } });
+    assert.equal(bodyHtml.includes("download"), false, `download link must reject scheme-relative/control-char URL: ${JSON.stringify(badDownloadUrl)}`);
   }
   bodyHtml = "";
-  await dispatchSideShown({ tab: "files", target: { preview: { title: "note.txt", media_type: "text/plain", text: "hi", url: "//evil.example/phish" } } });
-  assert.equal(bodyHtml.includes("download"), false, "download link must reject scheme-relative // URLs");
+  await dispatchSideShown({ tab: "files", target: { preview: { title: "note.txt", media_type: "text/plain", text: "hi", url: "/api/assistant/works/w1/materials/m1/original" } } });
+  assert.match(bodyHtml, /download href="\/api\/assistant\/works\/w1\/materials\/m1\/original"/u, "legitimate same-origin download URL still renders");
 
   // 3. Valid inline image data URL still renders.
   bodyHtml = "";

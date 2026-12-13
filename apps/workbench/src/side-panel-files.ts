@@ -302,8 +302,22 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     handlersBox.innerHTML=buttons.join('');
     handlersBox.hidden=!buttons.length;
   };
-  // Only same-origin relative paths and raster inline images: a preview never loads another site, a script scheme, or a script-bearing data URL (C-05/C-10).
-  const safeUrl=(url)=>typeof url==='string'&&(/^\/(?![\/\\])/.test(url)||/^data:image\/(png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/=\s]+$/.test(url))?url:'';
+  // Only same-origin relative paths and raster inline images: a preview never loads another site, a script scheme, control-char scheme-relative bypasses, or a script-bearing data URL (C-05/C-10).
+  const safeUrl=(url)=>{
+    if(typeof url!=='string'||!url)return '';
+    for(let i=0;i<url.length;i++){const c=url.charCodeAt(i);if(c<=0x1f||c===0x7f)return '';}
+    if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/= ]+$/.test(url))return url;
+    if(!/^\/(?![\/\\])/.test(url))return '';
+    if(typeof URL==='function'){
+      try{
+        const base=globalThis.location?.origin&&globalThis.location.origin!=='null'?globalThis.location.origin:'http://127.0.0.1';
+        const parsed=new URL(url,base);
+        if(parsed.origin!==base||!parsed.pathname.startsWith('/'))return '';
+        return parsed.pathname+parsed.search+parsed.hash;
+      }catch{return '';}
+    }
+    return url;
+  };
   // PDF iframe is un-sandboxed so the built-in PDF viewer can render; restrict strictly to same-origin /api/side/files/raw?... (C-05/C-10).
   const safePdfUrl=(url)=>{
     const checked=safeUrl(url);
@@ -316,7 +330,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     if(!/^(?:\/projects\/[^\/?#]+)?\/api\/side\/files\/raw$/.test(pathname))return '';
     if(typeof URL==='function'){
       try{
-        const base=globalThis.location?.origin||'http://127.0.0.1';
+        const base=globalThis.location?.origin&&globalThis.location.origin!=='null'?globalThis.location.origin:'http://127.0.0.1';
         const parsed=new URL(pathname+search,base);
         if(parsed.origin!==base||!/^(?:\/projects\/[^\/]+)?\/api\/side\/files\/raw$/.test(parsed.pathname)||parsed.search.length<=1)return '';
         return parsed.pathname+parsed.search;

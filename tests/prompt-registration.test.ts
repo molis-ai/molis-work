@@ -541,8 +541,6 @@ const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
 };
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
-  "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
-  "plugins/native/inbox/src/pages.ts · createInboxPagesHandlers · instructions": "127-2b(pages) after 91-0c",
 };
 
 test("Host, modules and plugins carry no undeclared text at indirect instruction entry points", () => {

@@ -153,7 +153,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     });
     // The arrival bar's workspace switcher says the same kind, with what that kind means for storage and sync.
     const workspaceIcon = expired ? "alert" : space === 'team' ? "globe" : space === 'account' ? "cloud" : "home";
-    const workspaceSub = expired ? "workbench.account-menu.login-expired"
+    const workspaceSub = expired ? "workbench.account.sign-in-again"
       : space === 'team' ? "workbench.chooser.workspace-team-sub"
         : space === 'account' ? "workbench.chooser.workspace-cloud-sub"
           : identity ? "workbench.chooser.workspace-local-signed-sub" : "workbench.chooser.workspace-local-sub";

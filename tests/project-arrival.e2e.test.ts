@@ -469,6 +469,29 @@ test("everything on the chooser can be reached with the Tab key, in the order it
   assert.equal(await evaluate("getComputedStyle(document.getElementById('chooser-q')).boxShadow"), "none", "and the field inside it adds no second one");
 });
 
+test("at a desktop width the chooser's bar lines up with the directory and the sheet", { timeout: 60_000 }, async t => {
+  const chooser = await openChooser(t);
+  if (!chooser) return;
+  const { evaluate, view, open, settled } = chooser;
+  await view(1440);
+  await open("/");
+  await settled();
+  const geometry = await evaluate<{ centerLeft: number; sheetLeft: number; startLeft: number; searchLeft: number; labelOverflow: number }>(`(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const label = document.querySelector('.mw-workspace-switcher strong');
+    return {
+      centerLeft: box('.arrival-bar .bar-center').left,
+      sheetLeft: box('.stage-sheet').left,
+      startLeft: box('.arrival-bar .bar-start').left,
+      searchLeft: box('.chooser-search').left,
+      labelOverflow: label.scrollWidth - label.clientWidth,
+    };
+  })()`);
+  assert.ok(geometry.centerLeft >= geometry.sheetLeft - 0.5, `the Assistant starts at the sheet's edge (${geometry.centerLeft} < ${geometry.sheetLeft})`);
+  assert.ok(Math.abs(geometry.startLeft - geometry.searchLeft) <= 1, `the switcher starts at the search box's edge (${geometry.startLeft} vs ${geometry.searchLeft})`);
+  assert.ok(geometry.labelOverflow <= 0, `the workspace name is not cut off (${geometry.labelOverflow}px over)`);
+});
+
 test("the personal space opens from the chooser without a project in view", { timeout: 60_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;

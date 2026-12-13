@@ -88,9 +88,25 @@ export const ARRIVAL_STYLES = String.raw`
     .mw-workspace-switcher__copy small { display: none; }
   }
   @media (max-width: 560px) { .mw-workspace-switcher__caret { display: none; } }
+  /* The chooser's bar shares the stage's left column: switcher edges on the directory's search box, the Assistant's left edge on the sheet's. */
+  @media (min-width: 901px) {
+    html body.immersive-workbench.arrival-page .arrival[data-screen="chooser"] .arrival-bar[data-bar="chooser"] {
+      padding: 0 var(--sheet-inset, 14px) 0 14px;
+      column-gap: 8px;
+      grid-template-columns: calc(var(--side-w) - 14px - 8px) minmax(0, 1fr) auto;
+    }
+    /* One surface, not the Dock's tray around another box: the switcher is the bar's own control here. */
+    html body.immersive-workbench.arrival-page .arrival[data-screen="chooser"] .arrival-bar[data-bar="chooser"] .bar-start {
+      justify-self: stretch; width: 100%; min-width: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none;
+    }
+    html body.immersive-workbench.arrival-page .arrival[data-screen="chooser"] .arrival-bar[data-bar="chooser"] .mw-workspace-switcher {
+      width: 100%; max-width: none; justify-content: space-between; padding: 6px 10px; background: var(--paper); border: 1px solid var(--control-border);
+    }
+    html body.immersive-workbench.arrival-page .arrival[data-screen="chooser"] .arrival-bar[data-bar="chooser"] .mw-workspace-switcher:hover { background: var(--control-fill); }
+  }
 
   /* ───────── Chooser: the directory on the desk, the brief on the sheet ───────── */
-  .chooser { --side-w: clamp(296px, 24vw, 344px); }
+  .arrival[data-screen="chooser"] { --side-w: clamp(296px, 24vw, 344px); }
   .chooser-list { display: flex; flex-direction: column; gap: 12px; padding: 4px 8px 6px 14px; }
   .chooser-head { padding: 2px 8px 0; }
   /* What was missed while Molis Work was not running (resident-runtime-design §4): above the directory, each with 现在做 and 跳过. */
@@ -114,6 +130,14 @@ export const ARRIVAL_STYLES = String.raw`
   .chooser-personal-search { width: 100%; justify-content: flex-start; margin-top: -4px; }
   .chooser-dir { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; margin: 0 -8px; padding: 0 8px 8px; }
   .chooser-dir > [data-slot="directory-heading"] { padding: 10px 8px 4px; }
+  /* A project section with nothing in it still names itself and offers the way to start one. */
+  .chooser-dir > .chooser-section { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chooser-section .mw-dir__heading { padding: 0; }
+  .chooser-section__new { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 12px; line-height: 16px; text-decoration: none; }
+  .chooser-section__new:hover { color: var(--ink); }
+  .chooser-section__new svg { width: 14px; height: 14px; }
+  .chooser-empty-slot { margin: 2px 0 0; padding: 18px 12px; border: 1px dashed var(--control-border); border-radius: var(--r-row, 10px); color: var(--muted); font-size: 12px; text-align: center; }
+  .chooser-empty-slot[hidden] { display: none; }
   .chooser-dir .mw-dir-row--meta { height: auto; min-height: 40px; padding-block: 6px; border-radius: var(--r-row, 10px); }
   .chooser-none { padding: 20px 8px; color: var(--muted); font-size: 13px; }
   .chooser-none[hidden] { display: none; }

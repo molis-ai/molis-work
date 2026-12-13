@@ -79,6 +79,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
       const on = entry.project_id === selected;
       return renderDirectoryRow({
         title: entry.display_name, caption, density: "meta", selected: on,
+        icon: entry.project_id === PERSONAL ? "inbox" : "folder",
         attrs: {
           id: `row-${entry.project_id}`, role: "option", "aria-selected": String(on), tabindex: on ? "0" : "-1",
           "data-id": entry.project_id, "data-name": entry.display_name, "data-mark": mark(entry), "data-href": entryPath(entry.project_id), "data-opened-at": arrival.opened[entry.project_id] ?? null,
@@ -91,9 +92,13 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
       return row(project, caption);
     }).join("");
     const failed = `<div class="mw-empty mw-empty--error chooser-error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><h2>${uiText("workbench.chooser.can-t-read-project-list-right-now")}</h2><p>${uiText("workbench.chooser.project-directory-computer-didn-t-answer-personal-space")}</p>${renderButton({ variant: "secondary", size: "md", icon: "refresh", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</div>`;
+    const kind = arrival.space_kind ?? "local";
+    // An empty project section still names the space's projects and offers the way to start one.
+    const projectHeading = kind === "team" ? "workbench.chooser.projects-team" : kind === "personal" ? "workbench.chooser.projects-cloud" : "workbench.chooser.projects-local";
+    const emptyProjects = `<div class="chooser-section" data-slot="directory-heading"><h2 class="mw-dir__heading">${uiText(projectHeading)}</h2><a class="chooser-section__new" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.chooser.new")}</span></a></div><p class="chooser-empty-slot" data-chooser-empty>${uiText("workbench.chooser.no-projects-yet")}</p>`;
     const rows = team
-      ? `${arrival.load_error ? failed : projectRows ? `${renderDirectoryHeading(uiText.text("workbench.chooser.projects-most-recently-opened-first"))}${projectRows}` : ""}`
-      : `${renderDirectoryHeading(uiText.text("workbench.chooser.personal"))}${row(personal, uiText.text("workbench.chooser.materials-work-that-belong-no-project"))}${arrival.load_error ? failed : projectRows ? `${renderDirectoryHeading(uiText.text("workbench.chooser.projects-most-recently-opened-first"))}${projectRows}` : ""}`;
+      ? `${arrival.load_error ? failed : projectRows ? `${renderDirectoryHeading(uiText.text("workbench.chooser.projects-most-recently-opened-first"))}${projectRows}` : emptyProjects}`
+      : `${renderDirectoryHeading(uiText.text("workbench.chooser.personal"))}${row(personal, uiText.text("workbench.chooser.materials-work-that-belong-no-project"))}${arrival.load_error ? failed : projectRows ? `${renderDirectoryHeading(uiText.text("workbench.chooser.projects-most-recently-opened-first"))}${projectRows}` : emptyProjects}`;
 
     const entry = last ?? personal;
     const subtitle = last && arrival.opened[last.project_id]
@@ -120,8 +125,11 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     </div></main>`;
 
     const personalSelected = selected === PERSONAL;
-    // The bar's left block is the workspace switcher: the account client fills in the current kind, its storage words and icon.
-    const switcher = `<button type="button" class="mw-workspace-switcher" data-workspace-switcher data-personal-action="spaces" aria-label="${uiText("workbench.spaces.switch")}"><span class="mw-workspace-switcher__icon" data-workspace-icon aria-hidden="true">${icon("home")}</span><span class="mw-workspace-switcher__copy"><strong data-personal-status>${uiText("workbench.settings-directory.local-space")}</strong><small data-workspace-sub>${uiText("workbench.chooser.workspace-local-sub")}</small></span><span class="mw-workspace-switcher__caret" aria-hidden="true">${icon("switch")}</span></button>`;
+    // The bar's left block is the workspace switcher: the first paint already names this space's kind, before the account client answers.
+    const switcherIcon = kind === "team" ? "globe" : kind === "personal" ? "cloud" : "home";
+    const switcherTitle = kind === "team" ? "workbench.spaces.team" : kind === "personal" ? "workbench.account-menu.personal-space" : "workbench.settings-directory.local-space";
+    const switcherSub = kind === "team" ? "workbench.chooser.workspace-team-sub" : kind === "personal" ? "workbench.chooser.workspace-cloud-sub" : "workbench.chooser.workspace-local-sub";
+    const switcher = `<button type="button" class="mw-workspace-switcher" data-workspace-switcher data-personal-action="spaces" aria-label="${uiText("workbench.spaces.switch")}"><span class="mw-workspace-switcher__icon" data-workspace-icon aria-hidden="true">${icon(switcherIcon)}</span><span class="mw-workspace-switcher__copy"><strong data-personal-status>${uiText(switcherTitle)}</strong><small data-workspace-sub>${uiText(switcherSub)}</small></span><span class="mw-workspace-switcher__caret" aria-hidden="true">${icon("switch")}</span></button>`;
     const enter = `<a class="mw-btn mw-btn--primary mw-btn--lg" data-slot="button" data-act="enter"${selected ? ` href="${entryPath(selected)}"` : ' aria-disabled="true"'} aria-keyshortcuts="Enter"><span data-slot="button-label">${personalSelected ? uiText("workbench.chooser.open-personal-space") : uiText("workbench.chooser.open-project")}</span><kbd class="mw-btn__key" aria-hidden="true">↵</kbd></a>`;
     const create = `<a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" data-act="new" aria-label="${uiText("workbench.chooser.new-project")}" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a>`;
     const bar = shell.bar({ kind: "chooser", start: switcher, center: renderAssistantDock({ readText, icon }), end: `${create}${enter}` });

@@ -206,6 +206,7 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
       while (next && next.getAttribute('data-slot') !== 'directory-heading') { if (!next.hidden) shown = true; next = next.nextElementSibling; }
       heading.hidden = !shown;
     });
+    $$('[data-chooser-empty]', list).forEach((slot) => { slot.hidden = Boolean(query); });
     none.hidden = any || !query;
     const visible = visibleRows();
     if (!visible.length) {

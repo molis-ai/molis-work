@@ -61,9 +61,9 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);
   const opening: MaterialText = planned && body.continue_plan_of === undefined ? planned
-    : activity ? joinMaterialText("rerun_checks\n\n", codingData("previous_check", {
-        run: continued_from, call_id: activity.call_id, tool: activity.name, target_summary: activity.target,
-      }))
+    : activity ? codingData("previous_check", {
+        operation: "rerun_checks", run: continued_from, call_id: activity.call_id, tool: activity.name, target_summary: activity.target,
+      })
     : repeat ? stored?.replay?.opening ?? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
     : continued_from && previous && typeof body.nudge_reply === "string"

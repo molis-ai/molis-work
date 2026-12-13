@@ -85,7 +85,7 @@ test("Skill redo replays the requested check after restarting, never the origina
   const receipt = await host.readCommandOutput({ runtime_id: "prologue", session_id: initial.ref.session_id },
     { run_id: initial.ref.run_id, call_id: activity.call_id });
   assert.equal(receipt.exit_code, 0);
-  const previousCheck = { run: initial.ref, call_id: receipt.ref.call_id, tool: "run-command", target_summary: activity.target };
+  const previousCheck = { operation: "rerun_checks", run: initial.ref, call_id: receipt.ref.call_id, tool: "run-command", target_summary: activity.target };
   assert.ok(activity.target.includes("node") && activity.target.includes("parser.ts"), activity.target);
   await writeFile(source, "edited-after-check");
   const rerun = { intent: "execute", continued_from: initial.ref, continuation_line: "重新检查", rerun_check: activity.call_id };
@@ -99,7 +99,7 @@ test("Skill redo replays the requested check after restarting, never the origina
   assert.equal(f.requests.length, count, "the page cannot substitute a different command");
   const checked = await completed(f, await start(f, id, undefined, rerun));
   const check = checked.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
-  assert.ok(check.startsWith("rerun_checks\n\n"));
+  assert.ok(check.startsWith(MATERIALS_NOTICE.body + "\n"));
   assert.deepEqual(requestData(check, "previous_check"), previousCheck);
   const after = f.requests.length;
   assert.notEqual((await start(f, id, undefined, { ...rerun, continued_from: checked.ref })).status, 200);

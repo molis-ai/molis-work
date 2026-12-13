@@ -6,7 +6,6 @@ import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materia
 import { workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MENTIONS_MARKER } from "./continuation.js";
 
 /**
  * Naming files with @, as in Claude Code or Cursor. The picker lists the workspace's files; when the round starts,
@@ -127,5 +126,5 @@ export async function attachMentions(read: ReadFile, workspaceId: string, task: 
   }
   signal?.throwIfAborted();
   if (!parts.length) return { ...taskFields(base), attached: [] };
-  return { ...taskFields(joinMaterialText(base, MENTIONS_MARKER, codingData("workspace_mentions", parts))), attached };
+  return { ...taskFields(joinMaterialText(base, "\n\n", codingData("workspace_mentions", parts))), attached };
 }

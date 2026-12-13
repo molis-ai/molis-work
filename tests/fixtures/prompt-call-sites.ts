@@ -471,7 +471,9 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
           for (const key of ["note", "unchecked"]) check("receipt." + key, fieldValue(receipt, key));
         }
       }
-      if (name === "composePrompt" || name === "joinMaterialText") for (const part of node.arguments) check(name, part);
+      if (name === "composePrompt" || name === "joinMaterialText") {
+        node.arguments.forEach((part, index) => check(`${name}[${index}]`, part));
+      }
       if (name === "stageTextResource") check(name, node.arguments[1]);
       if (name === "hostNote" || name === "textResource" || name === "steer" || name === "childInstructions") {
         for (const arg of node.arguments.slice(0, name === "steer" && node.arguments.length === 2 ? 2 : 1)) {

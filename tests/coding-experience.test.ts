@@ -2,7 +2,7 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mentionedPaths, attachMentions, workspaceFileIndex, MENTIONS_MARKER } from "@molis-ai/molis-work-plugin-coding";
+import { mentionedPaths, attachMentions, workspaceFileIndex } from "@molis-ai/molis-work-plugin-coding";
 import { codeTokens, codeLanguage, diffRowTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 
 const kinds = (text: string, language: string) => codeTokens(text, language).filter(([kind]) => kind).map(([kind, value]) => `${kind}:${value}`);
@@ -28,7 +28,7 @@ test("AC-16 @ 提到的文件：只认词首的路径，不认邮箱；发送时
     return query.path.join("/") === "src/streaks.ts" ? { outcome: "text" as const, text: "export const a = 1;\n", fingerprint: "f" } : { outcome: "missing" as const }; };
   const { task, attached } = await attachMentions(read as never, "w", "看看 @src/streaks.ts 和 @docs/gone.md", unexpectedSymbols);
   assert.deepEqual(attached, ["src/streaks.ts"]); assert.deepEqual(reads, ["text:src/streaks.ts", "text:docs/gone.md", "directory:docs/gone.md"], "a path that is not a readable file is tried as a folder once");
-  assert.ok(task.startsWith("看看 @src/streaks.ts 和 @docs/gone.md" + MENTIONS_MARKER));
+  assert.ok(task.startsWith("看看 @src/streaks.ts 和 @docs/gone.md" + "\n\n"));
   assert.deepEqual(requestData(task, "workspace_mentions")[0], { path: "src/streaks.ts", text: "export const a = 1;\n", omitted: 0, total_lines: 2 });
   assert.deepEqual(requestData(task, "workspace_mentions").at(-1), { path: "docs/gone.md", unavailable: "missing" });
   const big = await attachMentions((async () => ({ outcome: "text", text: "x\n".repeat(20_000), fingerprint: "f" })) as never, "w", "@big.txt", unexpectedSymbols);
@@ -62,7 +62,7 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
     assert.deepEqual(attached, ["Makefile"]);
     assert.deepEqual(reads, ["Makefile"]);
     assert.equal(requestData(task, "workspace_mentions")[0].text, "all:\n\ttrue\n");
-    assert.ok(task.startsWith("看一下 @Makefile" + MENTIONS_MARKER));
+    assert.ok(task.startsWith("看一下 @Makefile" + "\n\n"));
   }
   // (c) @Makefile 歧义（工作区里同名多份）→ 默默丢弃，不附、不写说明
   {
@@ -142,13 +142,13 @@ test("a symbol mention uses the service range in the same file revision and keep
   const attach = (fingerprint: string) => attachMentions(read, "w", input, async () => ({ outcome: "symbols", fingerprint, symbols: [symbol] }));
   const result = await attach("current");
   assert.deepEqual(result.attached, ["src/実験.custom#定義"]);
-  assert.ok(result.task.startsWith(input + MENTIONS_MARKER));
+  assert.ok(result.task.startsWith(input + "\n\n"));
   assert.ok(result.task.includes("定義の本文"));
   assert.ok(!result.task.includes("ignored"));
   assert.deepEqual((await attach("stale")).attached, []);
   const refused = await attachMentions(read, "w", input, async () => { throw new Error("Permission revoked"); });
   assert.deepEqual(refused.attached, []);
-  assert.ok(refused.task.startsWith(input + MENTIONS_MARKER));
+  assert.ok(refused.task.startsWith(input + "\n\n"));
 });
 
 test("after folder attachments use the available space, a long symbol remains a reference", async () => {
@@ -178,7 +178,7 @@ test("only the request may name workspace files, and a missing mention still car
   assert.deepEqual(seen, ["absent.ts", "absent.ts"], "file and directory checks stay on the named workspace path");
   assert.deepEqual(result.attached, []);
   assert.deepEqual(requestData(result.task, "workspace_mentions"), [{ path: "absent.ts", unavailable: "missing" }]);
-  const prefix = combined.text + MENTIONS_MARKER;
+  const prefix = combined.text + "\n\n";
   assert.equal(result.task.slice(0, prefix.length), prefix);
   assert.deepEqual(result.material_notice_offsets, [words.length + 1, prefix.length]);
   assert.equal(result.task.slice(prefix.length).split("\n")[0], MATERIALS_NOTICE.body);

@@ -2,7 +2,7 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { writeHistoryDigest } from "../plugins/native/coding/dist/history-digest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
+import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, type CodingRunView,
   codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -102,8 +102,8 @@ test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的�
   assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER, "g")) ?? []).length, 1, "a digest never nests another digest");
   assert.match(inDigest, /第 2 轮（已完成）\n- 要求：修好 f3/);
   const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as CodingRunView, reviews: [], commands: [] });
-  assert.ok(continued.task.startsWith(CONTINUATION_MARKER));
-  assert.ok(continued.task.startsWith(CONTINUATION_MARKER + "修好 f3\n\n"), "the original request is resumed independently of its digest");
+  assert.deepEqual(continued.material_notice_offsets, ["修好 f3\n\n".length]);
+  assert.ok(continued.task.startsWith("修好 f3\n\n"), "the original request is resumed independently of its digest");
 });
 
 test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {

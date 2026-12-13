@@ -551,6 +551,13 @@ test("tool hints, parameter examples and denied receipts count even when their t
 // Decision 84 R-03. These *specific* deliveries were outside the old indirect scan.
 // A second delivery in the same file or the removal of one of these sites must fail the inventory match.
 const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
+  // 115-2A removes the old session digest as a whole. Track each remaining literal by call and argument.
+  "plugins/native/coding/src/history-digest.ts · sections · joinMaterialText[0]": "115-2A",
+  "plugins/native/coding/src/history-digest.ts · round · joinMaterialText[0]": "115-2A",
+  "plugins/native/coding/src/history-digest.ts · round · joinMaterialText[1]": "115-2A",
+  "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[0]": "115-2A",
+  "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[2]": "115-2A",
+  "plugins/native/coding/src/history-digest.ts · latest · joinMaterialText[0]": "115-2A",
   "apps/local-host/src/character-native-execution.ts · writeCharacterBundle · prompt": "117-10",
   "plugins/native/schedule/src/runtime-wakeups.ts · result · task from composeScheduledTaskPrompt": "125-4",
 };

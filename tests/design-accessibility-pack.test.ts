@@ -85,15 +85,19 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
   } finally { await rm(out, { recursive: true, force: true }); }
 });
 
-test("08-10 BL-165 the signed pack carries only its own matching Chinese and English display words", async () => {
+test("08-10 BL-165 the signed pack carries only its own matching Chinese, English and Japanese display words", async () => {
   const out = await temporary();
   try {
     const { bundle } = await packBundledContent(PACK, out);
     const { manifest, locale_files: files } = parseContentPackage(bundle.payload);
     assert.deepEqual(Object.keys(files ?? {}).sort(), ["locales/en.json", "locales/ja.json", "locales/zh.json"]);
-    const expected = new Map([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
-    for (const method of manifest.methods ?? []) for (const field of ["description", "when_to_use", "when_not_to_use"] as const) {
-      expected.set(`design-accessibility.skill.${method.skill_id}.${field.replaceAll("_", "-")}`, method[field]);
+    const expected = new Map<string, string | null | undefined>([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
+    for (const method of manifest.methods ?? []) {
+      // The manifest name is the skill id. Only the dictionaries hold the display name.
+      expected.set(`design-accessibility.skill.${method.skill_id}.name`, null);
+      for (const field of ["description", "when_to_use", "when_not_to_use"] as const) {
+        expected.set(`design-accessibility.skill.${method.skill_id}.${field.replaceAll("_", "-")}`, method[field]);
+      }
     }
     for (const locale of ["zh", "en", "ja"]) {
       const result = parseLocalePack(files![`locales/${locale}.json`]!, { contentPack: true, owner: pluginTextOwner(manifest) });
@@ -101,11 +105,10 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese and Eng
       assert.equal(result.value.owner, PLUGIN_ID);
       assert.deepEqual(Object.keys(result.value.messages).sort(), [...expected.keys()].sort());
       for (const [key, original] of expected) {
-        const text: unknown = result.value.messages[key];
-        assert.equal(typeof text, "string", key);
-        if (locale === "zh") assert.equal(text, original, key);
-        else if (locale === "en") assert.doesNotMatch(String(text), /\p{Script=Han}/u, key);
-        else assert.ok(String(text).trim().length > 0, key);
+        const text = result.value.messages[key];
+        assert.ok(typeof text === "string" && text.trim().length > 0, key);
+        if (locale === "zh" && original !== null) assert.equal(text, original, key);
+        if (locale === "en") assert.doesNotMatch(text, /\p{Script=Han}/u, key);
       }
     }
   } finally { await rm(out, { recursive: true, force: true }); }

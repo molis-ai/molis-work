@@ -4,7 +4,7 @@ import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { attentionChanged } from "./attention-changes.js";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
-import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -29,7 +29,7 @@ export { PROJECT_WORKSPACE_PROVIDER_ID };
 /** The Home catalog owner the platform injected at startup; project folders are kept there. */
 export type ProjectCatalogOwner = () => { home: string; run: LocalWebCatalogRunner } | undefined;
 type WithCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => Promise<Result>;
-const catalogUnavailable = { available: false, code: "actions.service_unavailable", reason: "项目目录服务尚未装配" } as const;
+const catalogUnavailable = platformActionUnavailable("actions.service_unavailable", "项目目录服务尚未装配");
 const workspaceProvider = { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", title_text: { owner: "workbench", key: "workbench.provider.project-workspaces" }, kind: "system" } as const;
 
 function withProjectCatalog<Result>(owner: ProjectCatalogOwner, operation: (catalog: MolisWorkProjectCatalog) => Result | Promise<Result>): Promise<Result> {

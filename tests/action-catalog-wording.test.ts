@@ -44,6 +44,47 @@ function mcpRegistrations(actions: readonly ActionView[]) {
   return { registrations, listed };
 }
 
+async function discoverForModel(views: readonly ActionView[]) {
+  const { prologueActionGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-action-gateway.js");
+  const gateway = prologueActionGateway({ operate: true, client: {
+    discover: async () => [...views], invoke: async () => assert.fail("discovery must not execute a capability"),
+  } });
+  const find = gateway.executors["find-capabilities"]!;
+  const remaining = new Map(views.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id]), view]));
+  const rows: unknown[] = [], candidates: unknown[] = [];
+  let cursor: string | undefined;
+  do {
+    const result = await find({ args: cursor ? { cursor } : {} } as Parameters<typeof find>[0]);
+    const page = JSON.parse(String(result));
+    assert.equal(page.found, views.length);
+    assert.ok(page.capabilities.length || !views.length);
+    for (const row of page.capabilities) {
+      const id = JSON.stringify([row.provider_id, row.capability_id]);
+      const view = remaining.get(id);
+      assert.ok(view, id);
+      remaining.delete(id);
+      if (view.availability.available) {
+        assert.equal(row.description, view.action.description);
+        assert.ok(row.input_schema, id);
+      } else {
+        assert.equal(row.available, false);
+        assert.equal(row.reason, view.availability.code, id);
+        assert.ok(!("input_schema" in row), id);
+      }
+      // This Home contains only shipped providers. Their names are author data, their summaries are tool descriptions.
+      assert.doesNotMatch(JSON.stringify(row), displayScripts, id);
+      rows.push(row);
+    }
+    for (const group of page.candidates) {
+      assert.doesNotMatch(group.summary ?? "", displayScripts, group.provider_id);
+      candidates.push(group);
+    }
+    cursor = page.next_cursor;
+  } while (cursor);
+  assert.equal(remaining.size, 0);
+  return { rows, candidates };
+}
+
 test("Assistant and MCP tool definitions and access are language-independent, with distinct Assistant action titles and descriptions", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));
   const { resolveActionLibraryWords } = await import("../apps/local-host/dist/action-words.js");
@@ -93,7 +134,10 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
         for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);
         const mcp = mcpRegistrations(await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
           audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference));
-        return { tools, access, registrations, mcp, sceneWords };
+        const withPermissions = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
+          audience: "agent", principal: { kind: "assistant" }, permissions: [...new Set(tools.flatMap(view => view.action.permissions))] }, reference);
+        return { tools, access, registrations, mcp, sceneWords,
+          restricted: await discoverForModel(tools), granted: await discoverForModel(withPermissions) };
       });
       const first = await inspect("zh");
       for (const scene of scenes) {
@@ -106,6 +150,8 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
       for (const locale of ["en", "ja"] as const) {
         const current = await inspect(locale);
         words.push(current.sceneWords);
+        assert.deepEqual(current.restricted, first.restricted, "same missing grants and identities in actual search results");
+        assert.deepEqual(current.granted, first.granted, "same schemas, descriptions, availability and reasons with grants");
         assert.deepEqual(current.mcp, first.mcp, "same MCP tools, schemas, permissions and effects");
         assert.deepEqual(current.access, first.access, "same actions, permissions and effects");
         assert.equal(current.registrations.size, first.registrations.size);

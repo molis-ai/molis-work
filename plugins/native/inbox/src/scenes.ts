@@ -1,5 +1,5 @@
 import { INBOX_PLUGIN_ID } from "./identity.js";
-import { ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./scene-options.js";
@@ -52,7 +52,7 @@ export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHand
   return {
     scene_id: inboxNextScene.scene_id, version: inboxNextScene.version,
     bindings: () => { const binding = ports.binding(); return binding ? [binding] : []; },
-    targets: () => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: "Inbox 下一步",
+    targets: caller => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: modelReadsAction(caller) ? "Inbox next steps" : "Inbox 下一步",
       href: objectLink(ports.projectId, { surface: INBOX_PLUGIN_ID }), revision: binding?.revision ?? null }]; },
     bind: (caller, binding, options) => {
       if (!caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "缺少 Inbox 配置权限");

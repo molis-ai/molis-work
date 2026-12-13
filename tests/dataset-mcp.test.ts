@@ -61,7 +61,9 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
     ["list", "get", "create", "update", "delete", "columns.add", "columns.ai", "import", "export", "versions", "snapshot", "rollback", "promote", "artifacts.pin", "search.entries", "subject.read",
       // The shared workflow content station (other work hands CSV in, reads the table out).
       "content.list", "content.read", "content.receive", "content.create"].map(name => tool(name)).sort());
-  assert.equal((await call(reader, "list")).ai_available, false);
+  const restricted = await call(reader, "list");
+  assert.equal(restricted.ai_available, false);
+  assert.equal(restricted.ai_unavailable_reason, "actions.forbidden");
   let { dataset } = await call(writer, "create", { title: "外部数据表" });
   assert.equal((await call(reader, "get", { id: dataset.id })).dataset.title, dataset.title);
   assert.deepEqual((await call(other(), "list")).items, []);

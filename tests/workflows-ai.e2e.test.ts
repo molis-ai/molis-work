@@ -146,9 +146,9 @@ test("Workflows example uses a registered preset until its instructions are edit
   const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
-  const source = createLocalFeedSourceService(browser.store.db, projectId!).register({
-    kind: "research_library", repository: "molis-ai/research-library", research_source: "workflow-example",
-  }).source;
+  const { source } = await createLocalFeedSourceService(browser.store.db, projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "workflow-example" },
+  });
   const feed = createLocalFeedApplication(browser.store.db);
   const { item } = feed.ingestItem({ source, externalId: "brief-example", title: "PRIVATE_MESSAGE", summary: "Summary",
     body: "PRIVATE_BODY", url: "https://example.test/item", occurredAt: new Date().toISOString(), attention: false });

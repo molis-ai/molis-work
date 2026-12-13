@@ -5,7 +5,7 @@ import { pageFields } from "./pagination.js";
 import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
 import { columnFields, createInput, id, rowFields, text, updateInput, version } from "./action-schema.js";
 import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
@@ -111,8 +111,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       const page = store.listPage(input);
       const versions = fixed?.latest("dataset", page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
-      return { ...page, items, ai_available: ai.available && permitted,
-        ai_unavailable_reason: !permitted ? "当前调用方未获 AI 加列权限" : !ai.available ? ai.reason : null };
+      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", "当前调用方未获 AI 加列权限");
+      return { ...page, items, ai_available: access.available, ai_unavailable_reason: actionAvailabilityReason(caller, access) };
     })),
     bindActionHandler(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
     bindActionHandler(datasetActions.create, (input, caller) => write(caller, store => ({ dataset: store.create(input) }))),

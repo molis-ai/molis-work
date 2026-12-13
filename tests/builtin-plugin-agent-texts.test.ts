@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
 import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
@@ -19,11 +20,14 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
   // A platform part the runtime hosts (`system.*`, Shelf since 44B) ships a definition too, but is no catalog entry.
   const listed = BUILTIN_DEFINITIONS.map(definition => definition.manifest.plugin_uuid)
     .filter(id => !id.startsWith("system.")).sort();
-  assert.deepEqual(listed, BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and the Host ship the same plugins");
+  const catalog = projectRuntimeDeclarations();
+  assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
+  assert.deepEqual(catalog.filter(entry => entry.workbench).map(entry => entry.manifest.plugin_uuid).sort(),
+    BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every surface");
 });
 
 test("RAC-192 every built-in Agent declaration's definition ships a body for each prompt and method it names", () => {
-  const roles = BUILTIN_PLUGIN_CATALOG.filter(row => row.manifest.agent).map(row => row.manifest.plugin_uuid).sort();
+  const roles = projectRuntimeDeclarations().filter(row => row.manifest.agent).map(row => row.manifest.plugin_uuid).sort();
   assert.deepEqual(BUILTIN_DEFINITIONS.filter(row => row.manifest.agent && !row.manifest.plugin_uuid.startsWith("system."))
     .map(row => row.manifest.plugin_uuid).sort(), roles);
   const declaring = BUILTIN_DEFINITIONS.filter(definition => definition.manifest.prompts?.length || definition.manifest.agent);

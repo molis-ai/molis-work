@@ -5,7 +5,7 @@ import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityReason, platformActionUnavailable, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
@@ -152,8 +152,8 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const page = ports.read(store => store.listPage(input));
       const versions = fixed?.latest(PPT_SUBJECT_KIND, page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
-      return { ...page, items, ai_available: ai.available && permitted,
-        ai_unavailable_reason: !permitted ? t.text("ppt.actions.model-unavailable-permission") : ai.available ? null : ai.reason ?? t.text("ppt.actions.configure-model-first") };
+      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", t.text("ppt.actions.model-unavailable-permission"));
+      return { ...page, items, ai_available: access.available, ai_unavailable_reason: actionAvailabilityReason(caller, access) };
     }),
     withAuthority(pptActions.get, ({ id }) => ({ presentation: ports.read(store => store.get(id)),
       fixed_ordinal: fixed?.latest(PPT_SUBJECT_KIND, [id]).get(id)?.ordinal ?? 0 })),

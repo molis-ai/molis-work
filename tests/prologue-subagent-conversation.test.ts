@@ -4,6 +4,7 @@ import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/taskboard-prompt
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { PROJECT_GUIDANCE } from "@molis-ai/molis-work-module-projects";
 import { declaredPrompts, agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DatabaseSync } from "node:sqlite";
 import { PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
@@ -75,7 +76,7 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
   db.exec(PROMPT_TABLES_SQL);
   const register = new PromptRegister(db, { words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
   const prefix = "Original parent document. ".repeat(5_000), tail = "PARENT_ONLY_LAST_PAGE";
-  const prompts = [agentPrompt("parent", prefix + tail), agentPrompt("worker", "Check the facts.")];
+  const prompts = [agentPrompt("parent", prefix + tail), agentPrompt("worker", "Check the facts.", cancel ? { layer: "project" } : {})];
   for (const builtin of builtinRegistrations()) register.register(builtin);
   register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Test", state: "enabled" }, prompts });
   const uses = (id: string) => register.uses(`${owner.plugin_id}/${id}`);
@@ -88,6 +89,7 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
   const f = await fixture(async body => {
     if (userTexts(body).some(text => text.startsWith("Verify one finding."))) {
       assert.ok(!JSON.stringify(body).includes(tail));
+      assert.ok(JSON.stringify(body.system).includes("Check the facts."));
       child = true;
       await release.promise;
       return reply(undefined, "Verified.");
@@ -120,6 +122,9 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
     await f.until(async () => ["completed", "failed", "cancelled"].includes((await f.adapter.read(parent.ref)).phase));
     assert.equal((await f.adapter.read(parent.ref)).phase, cancel ? "cancelled" : "completed");
     assert.deepEqual(f.errors, []);
+    const [sent] = uses("worker");
+    assert.equal(sent?.hash, promptHash("Check the facts."));
+    assert.ok(sent?.call_id && sent.call_id !== uses("parent")[0]?.call_id);
     assert.equal(pending, 0, "the parent's page did not reach the child's request");
     assert.deepEqual([parents, uses("parent").length, uses("worker").length], cancel ? [1, 0, 1] : [2, 1, 1]);
   } finally { release.resolve(); await f.close(); }
@@ -185,7 +190,7 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     const place = business ? { workspace: "business" as const, role_id: "parent" } : { directory: { canonical_path: directory, realpath_verified: true as const } };
     const session = await f.adapter.createSession({ ...owner, ...place, title: "Count prompts" });
     const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice.", ...(business ? { action_gateway: true } : {}) },
-      { manifest, prompts: [...prompts, appendix], project_prompts: [resolvedPrompt("project", "Project rule.")], reply_language: { locale: "en", name: "English" },
+      { manifest, prompts: [...prompts, appendix], project_prompts: [resolvedPrompt(PROJECT_GUIDANCE.prompt_id, "Project rule.", { owner_id: PROJECT_GUIDANCE.owner_id })], reply_language: { locale: "en", name: "English" },
         authorizedDirectories: business ? [] : [directory], actions: async () => client });
     const list = () => f.adapter.subagents!.list(parent.ref);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
@@ -267,7 +272,9 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     assert.deepEqual([...snapshots, countsAfterChildren, afterContinue, afterRetry], [
       [1, 1, 0, 0], [2, 1, 1, 0], [3, 1, 2, 0], [3, 1, 2, 0], [4, 1, 3, 0], [5, 1, 4, 0],
     ], "base, parent, worker and offered-only role");
-    assert.deepEqual(register.uses(key("project")), []);
+    assert.deepEqual(register.uses(key(PROJECT_GUIDANCE.prompt_id)), [], "the project guidance does not belong to the plugin");
+    assert.deepEqual(register.uses(`${PROJECT_GUIDANCE.owner_id}/${PROJECT_GUIDANCE.prompt_id}`).map(use => use.call_id),
+      register.uses(key("base")).map(use => use.call_id), "the Host wrapper follows every dispatched parent and child");
     assert.deepEqual(register.uses(key("reply-language")), []);
     assert.deepEqual(register.uses(key("worker")).map(use => [use.hash, use.user_revision, use.caller]),
       Array(4).fill([promptHash("Check the facts."), 1, `agent:${owner.plugin_id}`]));

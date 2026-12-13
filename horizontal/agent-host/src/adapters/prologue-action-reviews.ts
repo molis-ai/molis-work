@@ -82,7 +82,7 @@ export class PrologueActionReviews {
       const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       if (!original.accountSelection?.delivery || !original.reviewedAccount ||
         !this.#refusedQueries.delete(reviewProposalVersion([reference, input, original.accountSelection.account]))) {
-        throw new ActionError("actions.gateway_mismatch", "Only a query refused with service.review_required can be submitted for review. Call the read tool first.");
+        throw new ActionError("actions.gateway_mismatch", "actions.gateway_mismatch");
       }
     }
     const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.delegation?.permission.assertCurrent(); };

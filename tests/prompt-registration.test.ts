@@ -13,7 +13,7 @@ import { PLATFORM_PROMPTS } from "../apps/local-host/dist/agent-definitions/buil
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
-import { shippedIntegrationManifests } from "../apps/local-host/dist/shipped-integrations.js";
+import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
 import { homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
@@ -200,9 +200,12 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
 });
 
 test("a bundled integration declaring model text also needs a registered definition with its packaged bodies", () => {
-  for (const manifest of shippedIntegrationManifests()) {
+  for (const { manifest } of projectRuntimeDeclarations()) {
     if (!manifest.prompts?.length && !manifest.agent && !manifest.methods?.length) continue;
-    assert.ok(SHIPPED_PARTS.some(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid), manifest.plugin_uuid);
+    const part = SHIPPED_PARTS.find(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid);
+    assert.ok(part, manifest.plugin_uuid);
+    assert.deepEqual(part.definition.manifest.prompts, manifest.prompts);
+    for (const prompt of manifest.prompts ?? []) assert.ok(part.definition.prompt_bodies?.[prompt.prompt_id]?.trim(), prompt.prompt_id);
   }
 });
 

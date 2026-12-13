@@ -6,7 +6,7 @@ import { inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirecto
 import { discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import {
-  ActionError, actionErrorFromAvailability, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
+  ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort, type ActionSchema,
   type ActionSceneMismatch, type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
@@ -1316,7 +1316,6 @@ function rowCaller(context: ActionCallContext): ActionCallContext {
 function assertAvailable(value: ActionAvailability): void {
   if (!value.available) throw actionErrorFromAvailability(value);
 }
-function unavailable(code: string, reason: string): ActionAvailability { return { available: false, code, reason }; }
 function sceneKey(v: { scene_id: string; version: number }): string { return `${v.scene_id}@${v.version}`; }
 function scopedSceneKey(v: { scene_id: string; version: number }, projectId?: string): string { return JSON.stringify([v.scene_id, v.version, projectId ?? null]); }
 function exactBindings<D, H>(definitions: readonly D[], handlers: readonly H[], key: (v: D | H) => string, label: string): Map<string, H> {

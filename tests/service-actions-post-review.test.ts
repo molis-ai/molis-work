@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { feedbackFor } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -47,7 +49,9 @@ test("a refused account query reaches the person through change-capability and s
     observations.push(JSON.stringify(request.messages.at(-1)));
     return reply(script.shift()?.(request.tools.map((tool: { name: string }) => tool.name)));
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), runner = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const usage: string[] = [];
+  const runner = new AgentHost({ reviews: queue, prompts: { ...declaredPrompts, recordUse: use => { usage.push(use.key); } } });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.test.query", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
@@ -70,18 +74,24 @@ test("a refused account query reaches the person through change-capability and s
         invoke: (action, fields, signal, _, review) => client.invoke({ ...agent, signal, reviewed_account: review?.reviewedAccount }, action, fields) }),
     };
     observations.length = 0;
+    usage.length = 0;
     script = [tools => fixed ? { name: tools.find(name => name.startsWith("molis-action-"))!, input }
       : { name: "read-capability", input: { ...ref, input } }];
     if (retry !== "none") script.push(tools => ({ name: tools.find(name => name === "change-capability")!,
       input: { ...ref, input: retry === "same" ? input : { query: "different" } } }));
     const run = await runner.start("prologue", { ...owner, ...workspace, session, task: "Query",
       ...fixed ? { action_tools: [ref] } : { action_gateway: true } }, authority);
-    const done = async () => ["completed", "failed", "cancelled"].includes((await adapter.read(run.ref)).phase);
+    const done = async () => isTerminalAgentPhase((await adapter.read(run.ref)).phase);
     const pending = () => queue.list(project.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id);
     const finish = async () => {
       await until(done);
       assert.equal((await adapter.read(run.ref)).phase, "completed", JSON.stringify(observations));
       assert.equal(pending(), undefined);
+      const accountReplies = usage.filter(key => key.startsWith("system:agent-host/tool.feedback.account-"));
+      assert.deepEqual(accountReplies, retry === "none" ? [] : [
+        "system:agent-host/tool.feedback.account-review",
+        ...(retry === "changed" ? ["system:agent-host/tool.feedback.account-read-first"] : []),
+      ], "the SDK continuation used only the applicable account instructions");
     };
     if (retry !== "same") { await finish(); return; }
     const review = await until(async () => {
@@ -92,7 +102,7 @@ test("a refused account query reaches the person through change-capability and s
     for (const value of ["service.review_required", "change-capability", capability_id, ref.provider_id]) {
       assert.ok(observations[1]?.includes(value), JSON.stringify(observations));
     }
-    assert.deepEqual(sent, []);
+    assert.deepEqual([...sent], []);
     if (review.document.kind !== "tool-operation") assert.fail("Expected the account review card");
     const fields = review.document.fields;
     const site = fields.find(field => field.key === "site")!.value;
@@ -119,14 +129,15 @@ test("a refused account query reaches the person through change-capability and s
     } }, view, input, { control, view, tool: "change-capability", args: JSON.stringify(input),
       assertChoiceCurrent() {}, automatic: () => undefined, keepLateResult() { kept = true; } });
     return "";
-  });
+  }, feedbackFor());
   await assert.rejects(cancelled, { code: "CANCELLED" });
   assert.ok(reviewed);
   assert.equal(kept, false);
   grant(["insert_content"]);
   await start(search, input, "changed");
   assert.ok(observations.at(-1)?.includes("actions.gateway_mismatch"), JSON.stringify(observations));
-  assert.deepEqual(sent, []);
+  assert.ok(observations.at(-1)?.includes("service.review_required"));
+  assert.deepEqual([...sent], []);
 
   const file = { path: "/note.txt" }, download = "https://content.dropboxapi.com/2/files/download";
   const fixedCard = await start("dropbox.file.read", file, "same", true);

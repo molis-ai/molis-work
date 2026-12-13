@@ -25,7 +25,7 @@ export const pagesManifest: PluginManifest = {
   realtime: { rooms: true },
   presentation: pagesPresentation,
   name: "Pages", name_text: { key: "pages.directory.name" },
-  summary: "写文档，可导出 Markdown / PDF。", summary_text: { key: "pages.directory.summary" },
+  summary: "Write documents and export them to Markdown or PDF.", summary_text: { key: "pages.directory.summary" },
   // Offered to other Agents for business work; bodies in ./skills.ts.
   methods: pagesSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   publisher: { publisher_id: "molis" },

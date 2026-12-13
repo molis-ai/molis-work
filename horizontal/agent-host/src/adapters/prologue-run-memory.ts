@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryControl, MemoryRecallReference } from "@prologue/sdk";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentFrozenRole, AgentRecalledMemory, AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PROVIDER_ID, memoryActions, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryScope, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologuePhaseOf } from "./prologue-stream.js";
 import type { RunRecord } from "./prologue-run-store.js";
 
@@ -60,6 +60,13 @@ export class RunMemoryBinding {
   client(client: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient {
     return { ...client,
       invoke: async (reference, input, signal, memorySelection, review, holdRead) => {
+        if (reference.provider_id === MEMORY_PROVIDER_ID && reference.capability_id === memoryActions.write.capability_id) {
+          // The service validates the full receipt. The model needs the decision and identity, never UI explanations or a second copy of the text.
+          const { outcome, memory, candidate, change_id } = await client.invoke(reference, input, signal, memorySelection, review, holdRead) as MemoryWriteResult;
+          return { outcome, change_id,
+            memory: memory && { memory_id: memory.memory_id, scope: memory.scope, version: memory.version },
+            candidate: candidate && { candidate_id: candidate.candidate_id, scope: candidate.scope, version: candidate.version, basis: candidate.basis } };
+        }
         const definition = reference.provider_id === MEMORY_PROVIDER_ID
           ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id) : undefined;
         if (!definition) return client.invoke(reference, input, signal, memorySelection, review, holdRead);

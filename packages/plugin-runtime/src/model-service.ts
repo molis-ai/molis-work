@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPromptCall, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelRetry, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginActionScope, type PluginInstance } from "./action-scope.js";
@@ -172,8 +172,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       return port.choices().map(row => ({ ...row }));
     },
     availability(selection?: PluginModelSelection): PluginModelAvailability {
-      try { gate.assertActive(); } catch { return { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" }; }
-      try { requireRead(); } catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" }; }
+      try { gate.assertActive(); } catch { return platformActionUnavailable("actions.provider_stopped", "此插件实例已停止"); }
+      try { requireRead(); } catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少模型授权"); }
       return port.availability(selectedModel(selection));
     },
     async complete(prompt: PromptCall, request: PluginModelRequest = {}): Promise<PluginModelResult> {

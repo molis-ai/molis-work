@@ -1,4 +1,4 @@
-import { DOCUMENT_GENERATION_MODE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, DOCUMENT_GENERATION_MODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindActionHandler, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -204,18 +204,19 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { entries, subjects, ...(partial ? { partial: true } : {}), ...(state?.summary ? { judgment: state.summary } : {}), judgments };
     }, !!ports.stageSubjects && !!ports.readJudgment && !!ports.recommendations),
     bindActionHandler(inboxActions.offers, async (input, caller) => {
-      if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "此查询只接受 Inbox 事项");
+      if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "此查询只接受 Inbox 事项", { text_key: "common.error.invalid" });
       const entry = ports.entry(input.subject.id);
-      if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox 事项已不存在");
+      if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox 事项已不存在", { text_key: "common.error.not-found" });
       if (entry.status !== "open" && entry.status !== "in_progress") return { offers: [] };
-      const offers: SubjectActionOffer[] = ([['done', '做完了'], ['dismissed', '忽略']] as const).map(([status, title]) => ({
+      const model = modelReadsAction(caller);
+      const offers: SubjectActionOffer[] = ([["done", model ? "Mark done" : "做完了"], ["dismissed", model ? "Dismiss" : "忽略"]] as const).map(([status, title]) => ({
         offer_id: status === "done" ? "inbox.done" : "inbox.dismiss", title,
         action: { capability_id: inboxActions.setStatus.capability_id },
         input: { entry_key: entry.entry_key, status },
       }));
       if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
         const pages = await ports.preparePages(input, caller);
-        if (pages) offers.push({ offer_id: "inbox.pages", title: "整理成文稿",
+        if (pages) offers.push({ offer_id: "inbox.pages", title: model ? "Compose a document" : "整理成文稿",
           action: { capability_id: inboxActions.generatePages.capability_id }, input: pages });
       }
       return { offers };

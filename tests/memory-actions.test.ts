@@ -107,6 +107,40 @@ test("the production learning Host queues original identities only, and respects
   assert.deepEqual((await memory.service.changes({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: owner.project_id, consumer: "ui", person: true })), []);
 });
 
+test("an agent sees the real pending memory decision while the person's page keeps the words and explanation", async t => {
+  const { RunMemoryBinding } = await import("../horizontal/agent-host/dist/adapters/prologue-run-memory.js");
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const home = await mkdtemp(join(tmpdir(), "molis-memory-receipt-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const client = host.homeActionClient(), caller = await agentFor(host, home);
+  const asPerson = bindActionClient(client, () => person);
+  const ref = { provider_id: MEMORY_PROVIDER_ID, capability_id: memoryActions.write.capability_id };
+  const view = (await client.discover(caller)).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
+  assert.ok(view?.availability.available);
+  const binding = new RunMemoryBinding(undefined);
+  t.after(() => binding.close());
+  const tools = prologueActionTools({ tools: [view], client: binding.client({
+    discover: async () => client.discover(caller),
+    invoke: (reference, input, signal) => {
+      assert.deepEqual(reference, ref);
+      return client.invoke({ ...caller, signal }, memoryActions.write, input as MemoryWriteRequest);
+    },
+  }) });
+  const text = "Please remember that I prefer short paragraphs.";
+  const run = tools.executors[tools.pack.tools![0]!.registration.name]!;
+  const args = { scope: "personal", text, said: text };
+  const receipt = JSON.parse(String(await run({ callId: "memory-proposal", args, registration: tools.pack.tools![0]!.registration } as Parameters<typeof run>[0])));
+  const { candidates } = await asPerson.invoke(memoryActions.candidates, { scope: "personal" });
+  assert.equal(candidates.length, 1);
+  const candidate = candidates[0]!;
+  assert.equal(candidate.text, text);
+  assert.ok(candidate.why);
+  assert.deepEqual(receipt, { outcome: "candidate", change_id: null, memory: null,
+    candidate: { candidate_id: candidate.candidate_id, version: candidate.version, scope: "personal", basis: "inferred" } });
+  assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items, []);
+});
+
 test("memory is one system.memory provider in the shared directory: the person manages it, agents read and write by the gate, the local person owns what agents keep", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-actions-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

@@ -34,7 +34,9 @@ test("Inbox restores an unedited preset in the current language and preserves an
     await writeFile(`${process.env.BL_SCREENSHOT_DIR}/${name}.png`, Buffer.from(shot.data, "base64"));
   };
   const feed = createLocalFeedApplication(store.db);
-  const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "example-news" }).source;
+  const { source } = await createLocalFeedSourceService(store.db, projectId).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
   const title = "行业简报称新产品销量翻倍";
   const { item } = feed.ingestItem({ source, externalId: "example-news", title, summary: "报道没有列出销量基数和统计口径。",
     body: "报道只引述了厂商的说法，原始销售数据尚未公开。", occurredAt: new Date().toISOString(), attention: false });

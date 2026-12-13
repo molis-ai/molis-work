@@ -78,8 +78,17 @@
 
 - `1a4a24dd6f` 的 [CI](https://github.com/molis-ai/molis-work/actions/runs/49144896276) 通过。[Full 第 8 片](https://github.com/molis-ai/molis-work/actions/runs/49144888441/job/151179552976) 报 5 份超时，其他 13 片通过。搜索撤权、打包隔离、写前校验、工作流交接和连接恢复按文件复验。不得把复验结果回填为该次 Full 通过。
 
+### 与 129-1 同步后的核对
+
+- 主线 `521d2322d2` 将集成插件并入打包目录。`projectRuntimeDeclarations()` 读取实际清单，测试按包加载登记，按 UUID 找到唯一工厂，并核对定义、打包 Manifest 和正文。此次有 65 个项目插件，其中 20 个有工作台界面，另核验宿主直接装配的 Shelf。数量只作这次盘点记录。`builtin-plugin-agent-texts` 与 `prompt-registration` 包括没有界面的集成插件。
+- `action-catalog-wording` 从隔离 Home 取项目与个人空间的授权视图，逐页执行 `find-capabilities`，分别在无额外授权和赋予目录声明权限时比较中英日完整结果。拒绝时核对来源、原因码和未给出输入结构。用户能看到翻译，作者提供的名称和业务数据保留原文。另用 `assistant-business-gateway` 验证第三方自写说明。Feed、Pages、Shelf 的简介以及表单、数据表、PPT、Cognia 的可用性回执也在这条链路内。
+- `blueprints` 和 `agent.delegations` 的 15 项公开定义均有英文默认名称与含义。Agent 获准时可读取和保存场景草稿、准备工作权限候选。采用、撤销和最终授予仍由人操作。`blueprints.packs.save` 仍由[场景合同](../scene-and-page-contract/spec.md)和 `blueprint-adoption-contract` 约定，未给它增加运行入口。
+- `service-actions-post-review` 走真实 SDK 回环。需要复核的查询首次没有向服务发送数据，`tool.feedback.account-review` 随下一次模型请求记账。只有在同一账号、参数和复核仍有效时才发送。换参数时 `tool.feedback.account-read-first` 说明如何重新开始，不发送，已授权直读不记这两段。固定工具与可搜索工具使用同一段 `tool.change`。`service-actions` 另验账号提权、发送复核和不自动重放。
+- 子任务的插件项目层正文随实际发送计入插件，宿主包装归 `system:projects/project-guidance`。可见但未调用的角色不记账。`prologue-subagent-conversation` 同时检查长文按需读取、工具续轮、失败、重试和拒绝。
+
 ### 助理记忆回执
 
+- 逐项工具 `system.memory/memory.write` 通过 `RunMemoryBinding.client` 调用原服务，服务先核验完整回执，模型只收到结果和必要的身份、版本与范围。`memory-actions` 经实际工具编码验证候选编号匹配，人的原文、原因和确认入口仍在，未经本人确认没有正式记忆。
 - 助理使用当前轮获准的专用工具。`assistant-memory-tools.ts` 交给记忆服务判定写入、重复、候选、停用、抹除和拒绝。`AgentMemoryTools.note` 传固定结果键。`prologue-action-gateway.ts` 只从 `system:agent-host/tool.feedback.memory-*` 选出这次的适用范围和结果说明，等 SDK 发出续轮再计入使用。正文和本人输入原样传递，界面诊断不进模型。服务的拒绝码和用户撤权仍有效。只读列表不会增加记忆使用记录。
 - `assistant-memory` 用回环模型改动本人输入的一个数字，核对只能成为候选，给模型的回执指向本人审批。下一次原文直接保存，不再选中候选回执。`assistant-business-gateway` 核对停用与过期的区别、抹除成功但未记入变更记录的情况和拒绝，`prompt-registration` 检查宿主回调藏入未登记正文也会报错。记忆的旧匹配逻辑仍归 116-2。
 - 外部 MCP 客户端在获准后只可调用 `memory.recall`。全部或部分范围关闭时，`reason` 返回已有的 `memory.off` 和范围标识，全部可读时为空。保存的来源说明属于历史数据，随原文保留。`memory-mcp` 通过实际 MCP 请求检查客户端、项目和个人开关，以及单独撤销动作的效果。

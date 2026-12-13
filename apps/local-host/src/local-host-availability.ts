@@ -1,7 +1,7 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { actionDirectoryLookup, callerSees, inDirectoryPassAsync, judgmentRecommendationKeys, sampleRetainedActionDirectoryAsync, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
 import type { ActionAvailabilityPolicy, DiscoveryPass, LocalHostOptions } from "./local-host-types.js";
@@ -89,7 +89,7 @@ export class HostAvailability {
   ): Promise<ActionAvailability> {
     if (!view.availability.available) return view.availability;
     const key = JSON.stringify([view.capability_id, view.provider.provider_id]);
-    if (ancestors.has(key)) return { available: false, code: "actions.dependency_cycle", reason: "能力或用途存在循环依赖，请修正配置" };
+    if (ancestors.has(key)) return platformActionUnavailable("actions.dependency_cycle", "能力或用途存在循环依赖，请修正配置");
     const path = new Set(ancestors).add(key);
     const state = await policy?.(caller, view) ?? view.availability;
     if (!state.available) return state;
@@ -111,12 +111,12 @@ export class HostAvailability {
         dependency = await firstAction(reference);
       } catch (error) {
         // Named without its provider where several hold it: this row is unavailable, the directory still answers (W1-f).
-        if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
+        if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return platformActionUnavailable(error.code, error.message);
         throw error;
       }
-      if (!dependency) return { available: false, code: "actions.dependency_missing", reason: "所需能力不存在或不可访问" };
+      if (!dependency) return platformActionUnavailable("actions.dependency_missing", "所需能力不存在或不可访问");
       if (reference.provider_id && dependency.provider.provider_id !== reference.provider_id) {
-        return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化，原引用不能自动替换" };
+        return platformActionUnavailable("actions.provider_changed", "所需能力的提供方已变化，原引用不能自动替换");
       }
       const dependencyState = await this.resolve(caller, dependency, path, policy, dependencies, collector);
       if (!dependencyState.available) return dependencyState;
@@ -150,22 +150,22 @@ export class HostAvailability {
         }
         firstFailure ??= providerFailure;
       }
-      if (!satisfied) return firstFailure ?? { available: false, code: "actions.dependency_missing", reason: "所需能力协议不存在或不可访问" };
+      if (!satisfied) return firstFailure ?? platformActionUnavailable("actions.dependency_missing", "所需能力协议不存在或不可访问");
     }
     if (!view.action.required_scene) return state;
     // The requiring provider's own scene when it registers one of this identity; else the only one in scope, or an ambiguity said as one.
     const named = this.actionService.requiredScene(caller, view.provider.provider_id, view.action.required_scene);
     let scene: ActionSceneView | undefined;
     try { scene = await dependencies.scene(named); } catch (error) {
-      if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
+      if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return platformActionUnavailable(error.code, error.message);
       throw error;
     }
-    if (!scene) return { available: false, code: "actions.scene_missing", reason: "所选用途不存在或不可访问" };
+    if (!scene) return platformActionUnavailable("actions.scene_missing", "所选用途不存在或不可访问");
     const required = { scene_id: scene.definition.scene_id, version: scene.definition.version, provider_id: scene.provider.provider_id };
     const sceneState = scene.availability.available ? await this.options.sceneAvailability?.(caller, scene) ?? scene.availability : scene.availability;
     if (!sceneState.available) return sceneState;
     const bindings = await dependencies.bindings(required);
-    if (!bindings.length) return { available: false, code: "actions.binding_required", reason: "请先为此场景选择并启用判断规则" };
+    if (!bindings.length) return platformActionUnavailable("actions.binding_required", "请先为此场景选择并启用判断规则");
     const bindingCollectors = collector
       ? bindings.map(() => ({ actions: new Map<HostCapabilityDescriptor, VerifiedActionNode>(), scenes: [] as VerifiedSceneNode[] }))
       : undefined;
@@ -183,7 +183,7 @@ export class HostAvailability {
         for (const choice of choices) for (const reference of [choice.source, choice.action]) {
           // The offer pins its exact provider, so this finds that provider's row or none.
           const dependency = await firstAction(reference);
-          if (!dependency || dependency.provider.provider_id !== reference.provider_id) return { available: false as const, code: "actions.binding_invalid", reason: "推荐动作已不可访问" };
+          if (!dependency || dependency.provider.provider_id !== reference.provider_id) return platformActionUnavailable("actions.binding_invalid", "推荐动作已不可访问");
           const available = await this.resolve(caller, dependency, path, policy, dependencies, subCollector);
           if (!available.available) return available;
         }

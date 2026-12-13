@@ -362,9 +362,9 @@ export class AgentHost implements AgentHostApi {
       dispatch.select(TASKBOARD_PROMPT);
       for (const { owner_id, prompt_id, layer, hash, user_revision, position } of role.prompts) {
         if (position === "round_tail") { dispatch.select(REPLY_LANGUAGE); continue; }
-        // The project text is a user document, never a registered prompt owned by the calling plugin.
-        if (layer === "project") {
-          if (owner_id) dispatch.add(register.inForce(owner_id, prompt_id).use);
+        // Only the separately owned project document uses a wrapper. A plugin can declare its own project layer.
+        if (layer === "project" && owner_id) {
+          dispatch.add(register.inForce(owner_id, prompt_id).use);
           continue;
         }
         dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });

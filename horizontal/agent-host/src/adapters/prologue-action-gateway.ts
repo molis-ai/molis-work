@@ -761,6 +761,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
   catch (cause) {
+    if (cause instanceof ActionError && cause.code === "actions.gateway_mismatch" && accountPostQuery(view))
+      return refusal(cause.code, feedback("accountReadFirst"));
     const error = actionClientFailure(view, cause);
     if (error instanceof ActionError && error.code !== "actions.input_invalid") {
       if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");

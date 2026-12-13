@@ -3,7 +3,8 @@ import { modelActionFailure, roundReadResults } from "./prologue-action-invocati
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
-import { gatewayProblem, GATEWAY_TOOLS, prologueActionGateway } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
 import { accountPostQuery } from "./prologue-gateway-declared.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
@@ -95,7 +96,7 @@ export function roundGateway(
   const execution = input.provenance?.frozen.execution;
   const queries = input.actions?.tools.filter(accountPostQuery);
   const queryGateway = input.actions && queries?.length && (execution === "workspace-write" || execution === "operate")
-    ? { operate: true, client: { ...input.actions.client, discover: async () => queries } } : undefined;
+    ? { operate: true, feedback, client: { ...input.actions.client, discover: async () => queries } } : undefined;
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).

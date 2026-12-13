@@ -1,10 +1,9 @@
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
-import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
@@ -32,10 +31,6 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
   return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => pluginPrompts(definition)), gate));
 }
 
-/** Either builds the service: `model:read` for the list and availability, `model:invoke` for those and requests. */
-
-const unavailable = (reason: string): ActionAvailability => ({ available: false, code: "actions.connection_required", reason });
-
 /**
  * The Host's model for one Home. What the Host was built with decides first, read when a call needs it and never kept: a function
  * stands in for the model (tests), `null` says there is none; otherwise the Home's own configuration, as for every other caller.
@@ -54,7 +49,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
       const team = teamPluginModelHome(home.directory);
       const injected = team ? undefined : home.completeText();
       // A model the Host was given for a test is handed images as they are.
-      if (injected !== undefined) return injected === null ? unavailable(textModelMissing()) : { available: true, vision: true };
+      if (injected !== undefined) return injected === null ? platformActionUnavailable("actions.connection_required", textModelMissing()) : { available: true, vision: true };
       // Every model action of every plugin asks this within one directory: read the settings once per Home and selection there.
       return rememberInDirectoryPass(createPluginModelPort, JSON.stringify([home.directory, selection ?? null]), () => {
         let label: string | undefined, vision: boolean | undefined;
@@ -70,6 +65,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
           } finally { catalog?.storage.close(); }
         });
         // What the person marked, as it is: absent when unmarked (decision 51 ③), as `choices()` gives it.
+        if (!state.available && state.code === "actions.connection_required") return platformActionUnavailable(state.code, state.reason);
         return state.available && label ? { ...state, runtime_label: label, ...(vision === undefined ? {} : { vision }) } : state;
       });
     },

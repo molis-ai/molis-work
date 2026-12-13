@@ -1,7 +1,7 @@
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { createHash } from "node:crypto";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, objectLink, type ActionCallContext, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, ActionError, objectLink, type ActionCallContext, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_OPEN_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "./scene-options.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
@@ -75,7 +75,7 @@ export function createFeedCaptureSceneHandler(ports: FeedCaptureScenePorts): Act
     targets: caller => ports.rules().map(rule => ({ binding_id: feedSceneBindingId(rule.rule_id), title: rule.name,
       href: objectLink(ports.projectId, { surface: FEED_PLUGIN_ID, params: { feedRule: rule.rule_id } }), revision: rule.revision ?? null,
       ...(rule.admission === "inbox" ? { activation_permissions: ["inbox:write"],
-        ...(!caller.permissions.includes("inbox:write") ? { activation_availability: { available: false as const, code: "actions.forbidden", reason: "启用自动入箱需要 Inbox 写入权限" } } : {}) } : {}) })),
+        ...(!caller.permissions.includes("inbox:write") ? { activation_availability: { available: false as const, code: "actions.forbidden", reason: modelReadsAction(caller) ? "actions.forbidden" : "启用自动入箱需要 Inbox 写入权限" } } : {}) } : {}) })),
     bind: (caller, binding, options) => {
       if (!caller.permissions.includes("feed:write")) throw new ActionError("actions.forbidden", "缺少 Feed 规则配置权限");
       const rule = ports.rules().find(rule => feedSceneBindingId(rule.rule_id) === binding.binding_id);

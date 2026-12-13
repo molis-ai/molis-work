@@ -67,7 +67,9 @@ test("Form standard MCP preserves submissions and publications across tool proce
   assert.deepEqual((tools!.result as { tools: Array<{ name: string }> }).tools.map(item => item.name).filter(name => name.startsWith("form.")).sort(),
     ["list","get","create","update","publish","close","promote","artifacts.pin","delete","questions.add","questions.draft","submit","results","results.csv","answers.import","fillpage","search.entries","subject.read",
       "content.list","content.read","content.receive","content.create"].map(tool).sort());
-  assert.equal((await call(reader,"list")).ai_available, false);
+  const restricted = await call(reader, "list");
+  assert.equal(restricted.ai_available, false);
+  assert.equal(restricted.ai_unavailable_reason, "actions.forbidden");
   let {form} = await call(writer,"create",{title:"MCP 问卷"}); const id = form.id;
   form = (await call(writer,"questions.add",{id,prompt:"原始题目"})).form;
   assert.equal((await call(reader,"get",{id})).form.questions[0].title,"原始题目");

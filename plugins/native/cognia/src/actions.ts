@@ -2,7 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { cogniaPublications, publicationHandlers } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { generateCogniaDraft, type CogniaAiPorts } from "./ai.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
@@ -65,14 +65,16 @@ export interface CogniaActionPorts extends CogniaStores {
 }
 export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHandlerBinding[] {
   const model = () => { try { return ports.model(); } catch { return {}; } };
-  const available = (): ActionAvailability => { const ai = model(); return ai.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" }; };
+  const availability = (ai: ReturnType<typeof model>): ActionAvailability => ai.complete ? { available: true }
+    : platformActionUnavailable("actions.connection_required", ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接");
+  const available = () => availability(model());
   const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),
-    bindActionHandler(cogniaActions.workspace, input => ports.read(store => {
+    bindActionHandler(cogniaActions.workspace, (input, caller) => ports.read(store => {
       const ai = model(), page = store.workspacePage(input, input);
       return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: !!ai.complete,
-        ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: ai.unavailableReason ?? null, limits: COGNIA_LIMITS };
+        ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: actionAvailabilityReason(caller, availability(ai)), limits: COGNIA_LIMITS };
     })),
     bindActionHandler(cogniaActions.search, input => ports.read(store => {
       const page = store.materialPage(input, input);

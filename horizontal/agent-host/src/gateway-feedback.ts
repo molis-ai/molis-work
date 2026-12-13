@@ -57,6 +57,8 @@ export const GATEWAY_FEEDBACK = {
   ...DELEGATION_REFUSALS,
   deliveryRecorded: internalPrompt("system:agent-host", "tool.feedback.delivery-recorded",
     "Checks recorded: {{recorded}}. Submitted checks skipped because their requirements were unchanged: {{skipped}}. See the returned version and item statuses. The person reviews each item. Hand back your result in one or two sentences without declaring it accepted."),
+  accountReadFirst: internalPrompt("system:agent-host", "tool.feedback.account-read-first",
+    "Only a query refused with service.review_required can be submitted for review. Run the original read tool first, then retry with exactly the same input."),
   accountReview: internalPrompt("system:agent-host", "tool.feedback.account-review",
     "service.review_required: Nothing was sent. Call change-capability with the same input and identity {{reference}} for the person's approval."),
   readOnly: internalPrompt("system:agent-host", "tool.feedback.read-only",

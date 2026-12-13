@@ -10,7 +10,7 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -636,6 +636,22 @@ export interface ActionView extends ActionReference {
   readonly action: ActionMetadata;
   readonly provider: ActionProvider;
   readonly availability: ActionAvailability;
+}
+
+/** This concerns the result's wording only. Access still depends on the caller's permissions. */
+export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): boolean {
+  return caller.audience === "agent" || caller.audience === "mcp";
+}
+
+/** Query results carrying an optional action's availability keep the same decision for both audiences. */
+export function actionAvailabilityReason(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability): string | null {
+  if (availability.available) return null;
+  return modelReadsAction(caller) ? availability.code : availability.reason;
+}
+
+/** A platform refusal can concern a plugin. Keep its diagnostic for the person and its code for the model. */
+export function platformActionUnavailable(code: keyof typeof ACTION_ERROR_KINDS, reason: string) {
+  return { available: false, code, reason, text_key: ACTION_ERROR_TEXT_KEYS[ACTION_ERROR_KINDS[code]] } as const;
 }
 
 /** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.

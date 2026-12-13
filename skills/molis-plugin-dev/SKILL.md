@@ -24,7 +24,7 @@ For a view, start with [ui.md](ui.md). Identify what the person is doing before 
 
 ## Non-Mechanical Plugin Craft Rules
 
-**Action text.** Keep `action.description`, parameter semantics and the authored `agent_scenario.title` and `instructions` stable across UI languages. Use English for official actions. Preserve third-party wording. Localize the visible action, provider and review labels separately. Check the actual model directory and the review UI. Keep authorization tied to the registered provider and capability ids.
+**Action text.** Keep `action.description`, parameter semantics and the authored `agent_scenario.title` and `instructions` stable across UI languages. Use English for official actions. Preserve third-party wording. Localize the visible action, provider and review labels separately. Check the actual search result, tool return and review UI. For official providers keep `manifest.summary` in English and localize `summary_text`. Use `actionAvailabilityReason(caller, availability)` for optional capabilities in query results. The audience affects wording only. Keep authorization tied to the registered provider and capability ids.
 
 **Configurable scenes.** Declare `action_scenes[].title_text` for the name shown in generated configuration actions. The Host supplies the operation words. Use `default_rule.name_text` and `default_rule.description_text` to label an unchanged default judgment. All three are optional, single-line `TextRef` values without arguments. Check the installed directory and verify that personal edits still appear verbatim.
 

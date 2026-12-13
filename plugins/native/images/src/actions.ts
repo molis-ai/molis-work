@@ -1,6 +1,6 @@
 import { connectionInput, format, generateInput, id, text } from "./action-schema.js";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -74,7 +74,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
     bindActionHandler(imagesActions.start,async (input,caller)=>({job:await ports.service().start(callerProject(caller),input,caller)}), {availability:(caller:ActionCallContext):ActionAvailability=> {
       if(caller.audience === "user")return {available:true};
       return ports.service().canStartOrReplay(caller.project_id) ? {available:true} :
-        {available:false,code:"actions.connection_required",reason:"还没有可用的生图服务：请先在图片页添加。"};
+        platformActionUnavailable("actions.connection_required", "还没有可用的生图服务：请先在图片页添加。");
     }}),
     bindActionHandler(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(callerProject(caller),input.id,caller)})),
     bindActionHandler(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(callerProject(caller),input.id,caller);return {deleted:true as const};}),

@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
-import { requestData } from "./coding-request-data.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { installHostUiText, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingInteractionHtml, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
@@ -19,7 +18,6 @@ test("A Coding pick and the run details follow the exact installation's current 
   assert.ok(words);
   const folder = await mkdtemp(join(tmpdir(), "coding-pick-names-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  // The browser creates the material boundary with Web Crypto, available on a trusted local origin.
   const server = await serveNativeHttp(async (_request, response) => {
     response.writeHead(200, { "content-type": "text/html" }); response.end("<body data-coding-test></body>"); return true;
   });
@@ -47,7 +45,7 @@ test("A Coding pick and the run details follow the exact installation's current 
           const op = document.createElement("button"), node = document.createElement("section");
           op.dataset.codingRerunChecks = "first";
           const first = { ref: { session_id: "sdk", run_id: "first" }, frozen: { role_id: "builder" },
-            activity: [{ name: "run-command", target: "pnpm check @test.ts" }] };
+            activity: [{ call_id: "original-check", name: "run-command", state: "completed", target: "pnpm check @test.ts" }] };
           const check = { ...first, ref: { ...first.ref, run_id: "check" }, round: { request: t.text("coding.round.card.rerun-check") } };
           const sent = [], s = { allRuns: [first, check], current: "app", intent: "discuss", workspaceId: "w" };
           for (const name of ["methodSelections", "mcpSelections", "mcpSourceSelections", "actionSelections", "materialSelections",
@@ -121,8 +119,9 @@ test("A Coding pick and the run details follow the exact installation's current 
         locale, ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), ref])})`);
       assert.deepEqual(sent[0]!.continued_from, { session_id: "sdk", run_id: "first" });
       assert.equal(sent[0]!.rerun_check, true);
-      assert.deepEqual(requestData(sent[0]!.task as string, "previous_check"), { command: "pnpm check @test.ts" });
-      assert.deepEqual(sent[0]!.material_notice_offsets, ["rerun_checks\n\n".length]);
+      assert.equal(sent[0]!.intent, "execute");
+      assert.ok(!("task" in sent[0]!) && !("material_notice_offsets" in sent[0]!));
+      assert.ok(!JSON.stringify(sent[0]).includes("pnpm check @test.ts"), "only the source run can supply the command");
       assert.equal(sent[1]!.repeat_run_id, "check");
       assert.equal(sent[1]!.intent, "execute");
       assert.deepEqual(sent[1]!.named_skills, [ref]);

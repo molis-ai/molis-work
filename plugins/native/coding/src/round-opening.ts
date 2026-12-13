@@ -6,7 +6,7 @@ import { codingMaterialKey, materialSelection, savedMaterials } from "./material
 import { codingData, noticeFields, requestWords } from "./model-data.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./reask.js";
-import { type CodingRound, readRound, roundTaskText } from "./rounds.js";
+import { type CodingRound, completedCommand, readRound, roundTaskText } from "./rounds.js";
 import { filled, roundImages, text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
 import { codingFailure, codingText } from "./words.js";
@@ -29,14 +29,15 @@ function continuedOriginal(body: Record<string, unknown>, sessionId: string | nu
 export async function roundOpening(context: PluginStartContext, actions: PluginActionClient, record: CodingSessionRecord,
   body: Record<string, unknown>, plan: CodingFixedPlan | null, drafts: Readonly<Record<string, unknown>>) {
   const continued_from = continuedOriginal(body, record.runtime_session_id);
+  const check = !!continued_from && body.rerun_check === true;
   const repeat = body.repeat_run_id !== undefined;
   const priorId = repeat ? body.repeat_run_id : body.resumes ? body.origin_run_id : undefined;
   const prior = continued_from ?? (priorId !== undefined && record.runtime_session_id
     ? { session_id: record.runtime_session_id, run_id: text(priorId, "coding.field.continued-run") } : undefined);
   const stored = prior && readRound(context.services?.storage, prior);
-  const source = prior && !body.resumes && (repeat || !stored)
+  const source = prior && !body.resumes && (repeat || check || !stored)
     ? await actions.invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: prior.session_id }, prior]) : undefined;
-  if (repeat && (!prior || source?.ref.session_id !== prior.session_id || source.ref.run_id !== prior.run_id))
+  if ((repeat || check) && (!prior || source?.ref.session_id !== prior.session_id || source.ref.run_id !== prior.run_id))
     throw codingFailure("coding.turn.request-unavailable");
   // The Host original on a continuation belongs to its parent. Without our receipt it cannot recreate the operation.
   if (repeat && (stored?.replay?.unavailable || !stored && (source?.frozen.continued_from || source?.frozen.execution_plan
@@ -53,11 +54,16 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const temporary = [...selected].filter(key => !held.has(key));
 
   const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
-  const check = !!continued_from && body.rerun_check === true;
+  // A check comes from the source run's Host activity. The page supplies the reference only.
+  const activity = check ? source?.activity.filter(completedCommand).at(-1) : undefined;
+  if (check && (!activity?.target || !activity.call_id)) throw codingFailure("coding.turn.redo-unavailable");
   const rerun = check || !planned && stored?.replay?.rerun_check;
   const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);
   const opening: MaterialText = planned && body.continue_plan_of === undefined ? planned
+    : activity ? joinMaterialText("rerun_checks\n\n", codingData("previous_check", {
+        run: continued_from, call_id: activity.call_id, tool: activity.name, target_summary: activity.target,
+      }))
     : repeat ? stored?.replay?.opening ?? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
     : continued_from && previous && typeof body.nudge_reply === "string"

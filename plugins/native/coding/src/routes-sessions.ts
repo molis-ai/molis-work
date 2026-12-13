@@ -281,7 +281,9 @@ const ROUTES: RouteMaker[] = [
         if (body.resumes !== undefined)
           throw codingFailure("coding.server.no-run-record");
         if (body.rerun_check !== undefined && (body.rerun_check !== true || !body.continued_from || body.nudge_reply !== undefined
-          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined))
+          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
+          || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
+          || body.executor_material !== undefined || body.resume_answer !== undefined))
           throw codingFailure("coding.server.no-run-record");
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",

@@ -1,6 +1,4 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData } from "../../model-data.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
@@ -52,14 +50,12 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
   if (!run || run.light) return;
-  const lastCmd = [...run.activity].reverse().find(item => (item.name === "run-command" || item.name === "start-command") && item.target);
-  if (!lastCmd) return;
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent;
   const id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, joinMaterialText("rerun_checks\n\n", codingData("previous_check", { command: lastCmd.target })), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: true, continuation_line: uiText.text("coding.round.card.rerun-check") });
+    await startRound(page, id, undefined, intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: true, continuation_line: uiText.text("coding.round.card.rerun-check") });
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);

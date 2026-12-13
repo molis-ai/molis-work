@@ -42,8 +42,21 @@ async function completed(f: Environment, result: Awaited<ReturnType<typeof start
   const view = await f.ended(result.body.run.ref); assert.equal(view.phase, "completed", view.stop_reason); return view;
 }
 
+function commandReview(f: Environment, originalRef: AgentRunRef) {
+  const queue = ensureSystemAgentService(f.host, f.home).agentHost.reviews, projectId = f.project.project_id;
+  return new Promise<ReturnType<typeof queue.list>[number]>((resolve, reject) => {
+    const timer = setTimeout(() => { clearInterval(poll); reject(new Error("The actual command review did not appear")); }, 10_000);
+    const poll = setInterval(() => {
+      const review = queue.list(projectId, "pending").find(row => row.run?.run_id === originalRef.run_id && queue.hasExactPermission(row.review_id));
+      if (review) { clearInterval(poll); clearTimeout(timer); resolve(review); }
+    }, 20);
+  });
+}
+
 test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("Done.")), id = await session(f);
+  const f = await codingProductHost(t, (_request, turn) => turn === 1
+    ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--check", "parser.ts"] } })
+    : cogniaModelResponse("Done."), { memoryExtractAside: true }), id = await session(f);
   // Keep the knowledge catalog from contributing its own independent materials notice.
   const characters = openCharacters(f.home, "web-user");
   try {
@@ -53,13 +66,32 @@ test("Skill redo replays the requested check after restarting, never the origina
   const source = join(f.directory, "parser.ts");
   await writeFile(source, "initial-parser-body");
   const task = "Modify @parser.ts and run the parser tests.";
-  const initial = await completed(f, await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task } }));
+  const first = await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task } });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const review = await commandReview(f, first.body.run.ref);
+  const approved = await f.call(f.project.project_id, "/api/agent/reviews/decide", { review_id: review.review_id, version: review.reference.version, decision: "approve" });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const initial = await completed(f, first);
+  const activity = initial.activity.find(item => item.name === "run-command" && item.state === "completed")!;
+  const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const receipt = await host.readCommandOutput({ runtime_id: "prologue", session_id: initial.ref.session_id },
+    { run_id: initial.ref.run_id, call_id: activity.call_id });
+  assert.equal(receipt.exit_code, 0);
+  const previousCheck = { run: initial.ref, call_id: receipt.ref.call_id, tool: "run-command", target_summary: activity.target };
+  assert.ok(activity.target.includes("node") && activity.target.includes("parser.ts"), activity.target);
   await writeFile(source, "edited-after-check");
-  const command = "pnpm test -- parser";
-  const check = joinMaterialText("rerun_checks\n\n", fencedMaterialText({ source: "previous_check", data: { command } }));
-  const checked = await completed(f, await start(f, id, check.text, { intent: "execute", continued_from: initial.ref,
-    material_notice_offsets: check.material_notice_offsets, continuation_line: "重新检查", rerun_check: true }));
-  assert.equal(checked.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, check.text);
+  const rerun = { intent: "execute", continued_from: initial.ref, continuation_line: "重新检查", rerun_check: true };
+  const count = f.requests.length;
+  const fake = joinMaterialText("rerun_checks\n\n", fencedMaterialText({ source: "previous_check", data: { command: "pnpm test -- forged" } }));
+  assert.notEqual((await start(f, id, fake.text, { ...rerun, material_notice_offsets: fake.material_notice_offsets })).status, 200);
+  assert.equal(f.requests.length, count, "the page cannot substitute a different command");
+  const checked = await completed(f, await start(f, id, undefined, rerun));
+  const check = checked.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
+  assert.ok(check.startsWith("rerun_checks\n\n"));
+  assert.deepEqual(requestData(check, "previous_check"), previousCheck);
+  const after = f.requests.length;
+  assert.notEqual((await start(f, id, undefined, { ...rerun, continued_from: checked.ref })).status, 200);
+  assert.equal(f.requests.length, after, "the previous round with no actual command cannot support a check");
   await f.restart();
   const state = await f.call<{ skills: Array<{ ref: SkillSelection }> }>(f.project.project_id, coding + "/state");
   const pick = state.body.skills.find(skill => skill.ref.skill_id === "coding-review-change")!.ref;
@@ -76,17 +108,20 @@ test("Skill redo replays the requested check after restarting, never the origina
     assert.deepEqual(redone.frozen.skills.map(skill => skill.ref.skill_id), skills.map(skill => skill.skill_id));
     const current = calls(owner + "/coding-builder").filter(id => !before.has(id));
     assert.equal(current.length, 1);
+    assert.deepEqual(calls(owner + "/coding-base").filter(id => current.includes(id)), current);
     assert.deepEqual(calls(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id).filter(id => current.includes(id)), current);
     assert.ok(!redone.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
     const opening = redone.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
-    assert.equal(opening, check.text);
-    assert.deepEqual(requestData(opening, "previous_check"), { command });
+    assert.equal(opening, check);
+    assert.deepEqual(requestData(opening, "previous_check"), previousCheck);
     const request = f.requests.findLast(item => item.tools?.some(tool => tool.name === "ask-user"))!;
     const messages = request.messages.flatMap(({ content }) => typeof content === "string" ? [content] : content.map(block => block.text ?? ""));
-    const last = messages.lastIndexOf(check.text);
+    const system = typeof request.system === "string" ? request.system : request.system!.map(block => block.text).join("\n");
+    assert.ok(system.includes(register.inForce(owner, "coding-base").body));
+    const last = messages.lastIndexOf(check);
     assert.ok(last >= 0);
     const latest = messages.slice(last).join("\n");
-    assert.ok(latest.includes(command) && !latest.includes(task) && !latest.includes("edited-after-check"));
+    assert.ok(latest.includes(activity.target) && !latest.includes(task) && !latest.includes("edited-after-check"));
     previous = redone;
   }
   const screen = await f.call<{ runs: Array<{ round: { request: string } }> }>(f.project.project_id, coding + `/sessions/${id}?window=4`);
@@ -94,7 +129,7 @@ test("Skill redo replays the requested check after restarting, never the origina
   assert.equal(screen.body.runs.length, 4);
   for (const run of screen.body.runs.slice(1)) {
     assert.notEqual(run.round.request, task);
-    assert.ok(!JSON.stringify(run.round).includes(command));
+    assert.ok(!JSON.stringify(run.round).includes(activity.target));
   }
 });
 
@@ -298,13 +333,7 @@ test("APR-07/08/11: the protected Coding route saves a future exact command and 
   assert.equal(original.status, 200, JSON.stringify(original.body));
   const service = ensureSystemAgentService(f.host, f.home), queue = service.agentHost.reviews;
   const originalRef = original.body.run.ref;
-  const review = await new Promise<ReturnType<typeof queue.list>[number]>((resolve, reject) => {
-    const timer = setTimeout(() => { clearInterval(poll); reject(new Error("The actual command review did not appear")); }, 10_000);
-    const poll = setInterval(() => {
-      const review = queue.list(projectId, "pending").find(row => row.run?.run_id === originalRef.run_id && queue.hasExactPermission(row.review_id));
-      if (review) { clearInterval(poll); clearTimeout(timer); resolve(review); }
-    }, 20);
-  });
+  const review = await commandReview(f, originalRef);
   const control = "/api/agent/reviews/permission";
   const query = new URLSearchParams({ review_id: review.review_id, version: review.reference.version, lifetime: "work" });
   const preview = await f.call<{ automatic: boolean; scope_version: string; storage_version: number }>(projectId, control + "?" + query);

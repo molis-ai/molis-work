@@ -39,6 +39,10 @@ export interface CodingRound {
   readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
 }
 
+/** Use the same completed activity for the report card and the subsequent check. */
+export const completedCommand = (item: { readonly name: string; readonly state: string }) =>
+  item.state === "completed" && (item.name === "run-command" || item.name === "start-command");
+
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
 export type CodingRunView = AgentRunView & { readonly round?: CodingRound };
 

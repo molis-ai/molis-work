@@ -1,3 +1,4 @@
+import { newCallId } from "@molis-ai/molis-work-kernel";
 import { promptDispatch } from "../horizontal/agent-host/dist/model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../horizontal/agent-host/dist/tool-prompts.js";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -226,8 +227,10 @@ test("a paged task keeps exact attribution when the next run first reads its not
   const directory = { canonical_path: home, realpath_verified: true };
   const session = await runtime.adapter.createSession({ ...owner, directory, title: "Read from an earlier task" });
   const start = async ({ text, ...marks }: typeof request) => {
+    const call_id = newCallId();
     const run = await runtime.host.start("prologue", { ...owner, directory, session, role_id: "reader", task: text, ...marks },
-      { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+      { call_id, authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+    assert.equal(run.frozen.call_id, call_id);
     const view = await new Promise<AgentRunView>(resolve => {
       const off = runtime.adapter.observe(run.ref, value => {
         if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }

@@ -549,8 +549,15 @@ test("B112-01 editing a recurring series from an exception only propagates field
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
   const view = {
+    // The form becomes visible only when the client installs the template fragment.
+    ownerDocument: {
+      createElement(tag: string) {
+        assert.equal(tag, "template");
+        return { innerHTML: "", get content() { return { markup: this.innerHTML }; } };
+      },
+    },
     get innerHTML() { return html; },
-    set innerHTML(next: string) { html = next; parseFormFields(next); },
+    replaceChildren(fragment: { markup: string }) { html = fragment.markup; parseFormFields(html); },
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
     querySelector: (selector: string) => {

@@ -158,6 +158,13 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
       assert.deepEqual(registrySnapshot(), registryBefore, "a failed read never creates or changes the registry");
     }
 
+    for (const form of [{ api_format: ["anthropic-messages"] }, { api_format: "openai-images" },
+      { api_format: "openai-chat-completions", auth_mode: ["key"] }]) {
+      assert.equal((await ask({ base_url: serviceA, api_key: secret, ...form })).status, 400);
+      assert.equal(seen.length, 0, "invalid form values never reach the service");
+      assert.deepEqual(registrySnapshot(), registryBefore);
+    }
+
     // A typed key goes to the address on the form, in the format's own header.
     let response = await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret });
     assert.equal(response.status, 200);

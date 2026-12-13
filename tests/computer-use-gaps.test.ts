@@ -542,6 +542,15 @@ test("RAC-910 RAC-911: the Host puts a record on the Shelf only through Shelf's 
     assert.deepEqual(await post(wordsOnly.id, { title: "只有文字", text: "想了想" }), { status: 200, body: { item_id: "item-1", shot: false } });
     assert.equal(admitted.length, 1);
 
+    reset();
+    const full = { title: "长标题".repeat(80), text: "t".repeat(200_001) + "完整结尾🌿" };
+    assert.equal((await post(wordsOnly.id, full)).status, 200);
+    assert.deepEqual(admitted, [full]);
+    reset();
+    const oversized = await post(wordsOnly.id, { title: "太大", text: "字".repeat(100_001) });
+    assert.equal(oversized.status, 413);
+    assert.deepEqual(admitted, []);
+
     // The screenshot's admit fails: the text copy is taken back, and the person is told it did not go on the Shelf.
     reset({ admit: async (_input, n) => { if (n === 2) throw new Error("Shelf 写不进"); return { item: { item_id: "shelf-1" } }; } });
     const shotFailed = await post(withShot.id, { title: "算一笔", text: "目标：算一笔" });

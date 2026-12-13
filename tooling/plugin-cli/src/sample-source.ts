@@ -8,14 +8,15 @@ export function sampleArtifactType(pluginId: string): { artifact_type_id: string
   return { artifact_type_id: `${pluginId}.result`, schema_version: 1, title: "Sample result", preview: { capability_id: `${pluginId}.results.preview` } };
 }
 
-/** Permissions declared by the generated local sample, each with a localized `reason_text` key. */
-export function samplePluginPermissions(owner: string): PluginPermissionDeclaration[] {
-  return [
-    { permission: "storage:private", reason: "Save private counter data for this sample plugin", reason_text: { key: `${owner}.permission.storage-private.reason` } },
-    { permission: "artifact:write", reason: "Save sample results into the artifact library", reason_text: { key: `${owner}.permission.artifact-write.reason` } },
-    { permission: "artifact:read", reason: "Read previously saved versions of sample results", reason_text: { key: `${owner}.permission.artifact-read.reason` } },
-    { permission: "ui:register", reason: "Show the sample plugin page in the workbench", reason_text: { key: `${owner}.permission.ui-register.reason` } },
+/** The generated Manifest reads the same keys as its language files. */
+export function sampleManifestWords() {
+  const permissions: PluginPermissionDeclaration[] = [
+    { permission: "storage:private", reason: "Save private counter data for this sample plugin", reason_text: { key: "notes.permission.storage-private.reason" } },
+    { permission: "artifact:write", reason: "Save sample results into the artifact library", reason_text: { key: "notes.permission.artifact-write.reason" } },
+    { permission: "artifact:read", reason: "Read previously saved versions of sample results", reason_text: { key: "notes.permission.artifact-read.reason" } },
+    { permission: "ui:register", reason: "Show the sample plugin page in the workbench", reason_text: { key: "notes.permission.ui-register.reason" } },
   ];
+  return { name: { key: "notes.main.title" }, helper: { key: "notes.agent-prompt.helper.title" }, permissions };
 }
 
 /** Serialized once into the generated manifest; handlers read these same definitions. */

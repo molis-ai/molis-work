@@ -53,7 +53,7 @@ AP2 保证一个 Local Host 实例内，每个 Project storage key 只有一份 
 - 同一 storage key 如果被错误映射为另一个 `project_id`，Host 拒绝连接。
 - Capability ID + version 重复注册或未注册调用会给出明确错误。
 - 关闭 Project Runtime 会等待当前使用者退出，再关闭 Store。
-- **多语言作用域与出口统一错误转译**：请求作用域语言由 `web-locale.ts` 按 `languages.json`（`zh` / `en` / `ja` 及后续 N 语种）提供，禁止在后端服务中新增二元 `zh`/`en` 分支、固定 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")`、硬编码中文顿号 `.join("、")` 或固定 `accept-language: zh-CN`。HTTP / SSE / WS 出口（`web-http.ts` 及各直出路由）与助理/Prologue 边界统一将结构化 `ActionError(code, kind, details)` 及账号/上游失败按请求语言转译为 `common.error.*` 温和文案，保留 `details` 与可复制的诊断编号（`call_id`），绝不向前端透传异语言报错、原始 `PrologueErrorCode`、AJV 路径或本机路径（动作输入不合合同时，内核在失败上带共用句 `common.input-mismatch.<rule>` 与字段名、上下限，出口按当前语言说清是哪一项、为什么）（同时严守不改动 `horizontal/account/src/upstream/` 上游快照）。
+- **多语言作用域与出口统一错误转译**：请求作用域语言由 `web-locale.ts` 按 `languages.json`（`zh` / `en` / `ja` 及后续 N 语种）提供，禁止在后端服务中新增二元 `zh`/`en` 分支、固定 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")`、硬编码中文顿号 `.join("、")` 或固定 `accept-language: zh-CN`。HTTP / SSE / WS 出口（`web-http.ts` 及各直出路由）与助理/Prologue 边界按请求语言给出人看的话：先用报错带的词条，再按错误码找 `common.error.*`，最后是通用句（[界面文字归属](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)；`104-2` 补完词条之前，没有词条的旧报错仍可能原样显示），保留 `details` 与可复制的诊断编号（`call_id`），不向前端透传原始 `PrologueErrorCode`、AJV 路径或本机路径（动作输入不合合同时，内核在失败上带共用句 `common.input-mismatch.<rule>` 与字段名、上下限，出口按当前语言说清是哪一项、为什么）（同时严守不改动 `horizontal/account/src/upstream/` 上游快照）。
 
 ## 串行队列与并发声明
 

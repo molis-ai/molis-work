@@ -4,12 +4,12 @@
  * `control.account.request(...)`, keeping credentials strictly in the Host (C-02) and requests confined to Manifest origins (C-04, C-10).
  */
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { accountFetch, authExtras, catalogAccounts } from "./accounts.js";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { accountFetch, authExtras, catalogAccounts } from "./accounts.js";
 import { catalogDocuments } from "./document-import.js";
 import { services } from "./service-actions.js";
 import { catalogWebSearchReaders } from "./web-search-read.js";
-import { catalogConnectorIds } from "./catalog.js";
+import { catalogConnectorIds, getCatalogSpec } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { catalogAccountPresentation, createCatalogProvider } from "./provider.js";
 import { createGithubIntegrationPlugin, githubIntegrationManifest, createGithubProvider } from "./services/github/index.js";
@@ -47,7 +47,8 @@ export function createPlugin(manifest: PluginManifest): PluginDefinition {
 
   const connectorId = UUID_TO_CATALOG_ID.get(pluginUuid);
   if (!connectorId) throw new Error(`Unknown official integration UUID: ${pluginUuid}`);
-  return definePlugin({ manifest, async start() {
+  const spec = getCatalogSpec(connectorId);
+  return definePlugin({ manifest, async start(context) {
     const source = manifest.integrations?.find(entry => entry.kind === "source");
     const web_search = catalogWebSearchReaders(connectorId);
     return {
@@ -58,6 +59,8 @@ export function createPlugin(manifest: PluginManifest): PluginDefinition {
       ...(source ? { sources: { [source.integration_id]: pollingSource({
         manifest,
         createProvider(binding) {
+          for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
+          context.requireGrant(`secret:${connectorId}`);
           return createCatalogProvider({
             connectorId,
             resolveToken: (_forceRefresh, control) => (binding.has_account && control.account ? "host-account" : null),

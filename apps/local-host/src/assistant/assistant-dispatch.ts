@@ -42,8 +42,10 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
 
-/** An accepted answer belongs to the ended run that asked for it. Never steer another run with that event. */
+/** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
+  if (intent?.schedule_label && latest && !isTerminalAgentPhase(latest.phase))
+    throw assistantErrors.busy(uiText.text("workbench.assistant-followup.busy"));
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !isTerminalAgentPhase(latest.phase)))
     throw assistantErrors.stale("原问题的答案已由另一轮接手");
@@ -192,7 +194,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("当前环境不能从这里使用执行方插件");
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("这项工作不由执行方插件承担");
-    const handed = dispatch?.original || dispatch?.skills?.length ? { original: dispatch.original, skills: dispatch.skills } : undefined;
+    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled
+      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -229,6 +232,7 @@ export class AssistantDispatch {
       handoff?.assertCurrent();
     };
     const executor = await this.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+      ...(intent?.schedule_label ? { scheduled: true as const } : {}),
       control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
         assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
     if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");

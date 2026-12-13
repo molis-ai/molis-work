@@ -191,6 +191,12 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
+// The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
+// wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
+function objectTitlePrefix(partition: PartitionId, id: string) {
+  return "object-title:" + Buffer.from(JSON.stringify([partition, id])).toString("base64url") + ":";
+}
+
 export class AssistantStore {
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
   readonly relations: AssistantRelations;
@@ -423,12 +429,17 @@ export class AssistantStore {
     return this.preferences.get(actorId, key);
   }
 
-  /** The title last seen for an object with this identifier, whatever its kind (titles are kept as `object-title:<kind>:<id>`). */
-  objectTitleById(actorId: string, id: string): string | null {
-    if (!id || id.length > 200) return null;
-    const escaped = id.replace(/[\\%_]/g, character => `\\${character}`);
-    const row = this.db.prepare("SELECT value FROM assistant_settings WHERE actor_id=? AND key LIKE ? ESCAPE '\\' LIMIT 1").get(actorId, `object-title:%:${escaped}`);
-    return row ? String(row.value) : null;
+  rememberObjectTitle(actorId: string, partition: PartitionId, object: { kind: string; id: string }, title: string): void {
+    const key = objectTitlePrefix(partition, object.id) + object.kind;
+    if (title && this.setting(actorId, key) !== title) this.setSetting(actorId, key, title);
+  }
+
+  /** An approval field can contain an id alone. Keep it verbatim if the kind is ambiguous. */
+  objectTitle(actorId: string, partition: PartitionId, object: { kind?: string; id: string }): string | null {
+    const prefix = objectTitlePrefix(partition, object.id);
+    if (object.kind !== undefined) return this.setting(actorId, prefix + object.kind);
+    const rows = this.db.prepare("SELECT value FROM assistant_settings WHERE actor_id=? AND key GLOB ? LIMIT 2").all(actorId, prefix + "*");
+    return rows.length === 1 ? String(rows[0]!.value) : null;
   }
 
   setSetting(actorId: string, key: string, value: string): void {

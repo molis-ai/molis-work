@@ -40,7 +40,7 @@ import { stepReview } from "./assistant-step-gate.js";
 const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
   plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 
-export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles" | "rememberTitle" | "rememberedTitle"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -51,7 +51,7 @@ const WORK_VIEW_PAGE = 30;
  * collaborators come through `link`.
  */
 export class AssistantWorkReads {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitleById" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
   /** A failing state read is logged once per failing spell of each work. */
   private readonly stateReads = repeatingFailure("assistant", "state_unreadable");
 
@@ -146,7 +146,7 @@ export class AssistantWorkReads {
       const object = round.context?.object;
       if (object?.title) named.set(`${object.kind}:${object.id}`, object.title);
     }
-    const nameOf = (object: { kind: string; id: string }) => named.get(`${object.kind}:${object.id}`) || this.link.rememberedTitle(object) || object.id;
+    const nameOf = (object: { kind: string; id: string }) => named.get(`${object.kind}:${object.id}`) || this.store.objectTitle(this.actorId, workPartition(work), object) || object.id;
     let actions: PersonActions | null = null;
     let views: readonly ActionView[] = [];
     try {
@@ -160,7 +160,7 @@ export class AssistantWorkReads {
       const context = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
       if (context && typeof context !== "string") {
         const changed = relation.object.revision !== null && context.revision !== relation.object.revision;
-        if (context.title) this.link.rememberTitle(relation.object, context.title);
+        if (context.title) this.store.rememberObjectTitle(this.actorId, workPartition(work), relation.object, context.title);
         const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
           ...(context.open ? { open: context.open } : {}) };
         capture?.set(item, context);
@@ -334,14 +334,26 @@ export class AssistantWorkReads {
     const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
     if (!pending.length) return [];
     // A field that is just the identifier of an object this work knows reads as that object's name (seen: “对象 = 6d3502b1-…”).
-    const titles = new Map<string, string>();
-    for (const row of this.store.relations.forWork(identity(work))) {
-      const title = this.link.rememberedTitle(row.object);
-      if (title) titles.set(row.object.id, title);
+    const titles = new Map<string, { kind: string; title?: string } | null>();
+    const remember = (object: { id: string; kind: string }, title?: string | null) => {
+      const previous = titles.get(object.id);
+      if (previous === null || previous && previous.kind !== object.kind) titles.set(object.id, null);
+      else titles.set(object.id, { kind: object.kind, title: title || previous?.title });
+    };
+    const partition = workPartition(work);
+    for (const { object } of this.store.relations.forWork(identity(work))) {
+      remember(object, this.store.objectTitle(this.actorId, partition, object));
     }
-    for (const round of this.store.rounds(work.work_id)) if (round.context?.object?.title) titles.set(round.context.object.id, round.context.object.title);
-    // Also an object another work made or a page named (titles are kept per person): a delete of one is the usual case.
-    const titleOf = (value: string) => titles.get(value) ?? (/^[\w.:-]{8,200}$/.test(value) && /\d/.test(value) ? this.store.objectTitleById(this.actorId, value) : null);
+    for (const round of this.store.rounds(work.work_id)) {
+      const object = round.context?.object;
+      if (object) remember(object, object.title);
+    }
+    // A review can also refer to an object from another work in this same partition.
+    const titleOf = (value: string) => {
+      if (titles.has(value)) return titles.get(value)?.title ?? null;
+      // Only untyped identifier-shaped fields from the plugin are eligible for the existing exact lookup.
+      return /^[\w.:-]{8,200}$/.test(value) && /\d/.test(value) ? this.store.objectTitle(this.actorId, partition, { id: value }) : null;
+    };
     const rows = await host.reviews.readMany(pending.map(review => review.review_id));
     return rows.flatMap(row => {
       if (row.receipt?.status !== "pending") return [];

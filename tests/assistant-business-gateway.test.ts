@@ -2153,13 +2153,22 @@ test("a change held for review names an object another work made by the title th
     () => reply(undefined, "好的。"),
   ]);
   try {
-    f.store.setSetting("web-user", "object-title:todo_item:8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894", "约设计评审（本人）");
+    const todo = { kind: "todo_item", id: "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894" };
+    f.store.rememberObjectTitle("web-user", f.project.project_id, todo, "约设计评审（本人）");
+    f.store.rememberObjectTitle("web-user", "other", todo, "Other project only");
+    f.store.rememberObjectTitle("other-user", f.project.project_id, todo, "Other person only");
     const sent = await f.service.send({ text: "删掉那条待办", request_id: "req-00000095" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     // The record keeps the identifier it saw; the title another work kept is put on the drawn review.
     assert.ok(held.reviews[0]!.fields.some(field => field.value === "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894"), JSON.stringify(held.reviews[0]!.fields));
     inAssistantPage("zh", () => drawAssistantReply(held, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
     assert.match((held.reviews[0] as { html?: string }).html ?? "", /「约设计评审（本人）」/u, "the review names the object by the title the Host last saw");
+    assert.doesNotMatch(JSON.stringify(held.reviews), /Other project only|Other person only/);
+    f.store.rememberObjectTitle("web-user", f.project.project_id, { kind: "note", id: todo.id }, "Another kind");
+    const ambiguous = await f.service.read(sent.work.work_id);
+    inAssistantPage("zh", () => drawAssistantReply(ambiguous, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
+    const html = (ambiguous.reviews[0] as { html?: string }).html ?? "";
+    assert.ok(html.includes(todo.id) && !html.includes("约设计评审") && !html.includes("Another kind"));
   } finally { await f.close(); }
 });
 

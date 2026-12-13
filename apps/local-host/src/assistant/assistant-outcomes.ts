@@ -36,7 +36,7 @@ export interface AssistantAnswerExecution {
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "setSetting" | "setting" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
@@ -173,17 +173,7 @@ export class AssistantOutcomes {
     this.store.relations.link(identity(work), "result", { kind: result.subject.kind, id: result.subject.id, revision: result.revision },
       `${view.provider.title} · ${view.action.title}`);
     const title = titleIn(output, result.subject.id);
-    if (title) this.rememberTitle(result.subject, title);
-  }
-
-  /** The name an object last had, kept so it can still be named once it is gone (undone, deleted) or unreadable. */
-  rememberTitle(object: { kind: string; id: string }, title: string): void {
-    const key = `object-title:${object.kind}:${object.id}`, value = cutHead(title, 200);
-    if (value && this.store.setting(this.actorId, key) !== value) this.store.setSetting(this.actorId, key, value);
-  }
-
-  rememberedTitle(object: { kind: string; id: string }): string | null {
-    return this.store.setting(this.actorId, `object-title:${object.kind}:${object.id}`);
+    if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
   }
 
   /**

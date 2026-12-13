@@ -521,6 +521,37 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(shown, "按文档实现");
 });
 
+test("a handover cannot reuse a title from the same object id in another partition", async () => {
+  const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
+  const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation,
+    provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
+    action: reader.action, availability: { available: true } };
+  const subject = { kind: "pages_document", id: "same-document-42" };
+  const seen = "B-only title " + "図".repeat(240) + " end";
+  let readable = true;
+  const { store, service, plugin, caller, exec } = fixture(undefined, {
+    scopeActions: async work => ({
+      discover: async () => readable && work.project_ref.project_id === "other" ? [view] : [],
+      invoke: async () => ({ subject, revision: "1", title: seen, content: "B-only body" }),
+    }),
+  });
+  const create = (project_ref: typeof PROJECT_REF) => {
+    const work = store.create({ actor_id: "web-user", title: "Working", scope: project_ref.project_id, origin: null, project_ref });
+    store.relations.link({ work_id: work.work_id, project_id: project_ref.project_id }, "result", { ...subject, revision: "1" }, "Created");
+    return work;
+  };
+  const a = create(PROJECT_REF), b = create({ project_id: "other", storage_key: "memory:other" });
+  assert.equal((await service.reads.workObjects(b))[0]?.title, seen);
+  readable = false;
+  await service.dispatcher.handover(a.work_id, { to: plugin });
+  await service.send({ work_id: a.work_id, text: "check", request_id: randomUUID() }, caller);
+  const start = exec.calls.find(call => call.role === "run.start")!.input;
+  const handover = executorData((start.material as { text: string }).text, "work-handover");
+  assert.ok(!JSON.stringify(start).includes("B-only"));
+  assert.equal(handover.objects.find((item: { relation: string }) => item.relation === "result")?.title, subject.id);
+  assert.equal((await service.reads.workObjects(b))[0]?.title, seen, "the title last seen in this partition remains whole");
+});
+
 test("revocation while reading the handover is a known refusal and leaves the request id free", async () => {
   const { store, service, exec, plugin, caller } = fixture();
   const work = store.create({ actor_id: "web-user", title: "Before receipt", scope: "project", origin: null, ...caller });

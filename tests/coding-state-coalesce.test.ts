@@ -6,13 +6,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, existingPartitionPluginHost, closeHomeExtensionHost, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+
+// These tests drive the plugin HTTP edge without a Host, so they end the Home's plugin runtimes themselves, as Host.close() does:
+// a plugin the partition host started keeps the Home's ExtensionHost relay alive, and the test process would never exit.
+const closeHomeRuntimes = async (home: string) => { await existingPartitionPluginHost(home)?.close(); await closeHomeExtensionHost(home); };
 
 test("however many pages poll the Coding directory at once, one read runs and at most one waits; a request mid-read gets the next read", { timeout: 30_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-"));
@@ -100,7 +104,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
     await state();
     assert.equal(reads, 3);
     assert.equal(sessions.stepsOf("a"), null, "polling never persists the projected steps");
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, projectId); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, projectId); store.close(); await closeHomeRuntimes(root); rmSync(root, { recursive: true, force: true }); }
 });
 
 // PG-054 (specs/archive/repository-anti-corruption/privileges.md): Coding names no Runtime. A new session, and the methods and MCP servers the
@@ -160,7 +164,7 @@ async function harness(initial: Entry[]) {
   };
   // The arguments of each call to a capability, as the list the Host takes (a single input is a list of one).
   const made = (capability: { capability_id: string }): unknown[][] => calls.filter(([id]) => id === capability.capability_id).map(([, args]) => Array.isArray(args) ? args : [args]);
-  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
+  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); await closeHomeRuntimes(root); rmSync(root, { recursive: true, force: true }); };
   return { call, calls, made, sessions, world, close, root };
 }
 

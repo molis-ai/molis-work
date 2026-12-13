@@ -50,5 +50,40 @@ const chatMessages = serviceAction("teams.chat.messages", {
   input: objectSchema({ chat_id: str, cursor }, ["chat_id"]), output: messages,
 }, ({ chat_id }, call) => list(`/v1.0/chats/${encodeURIComponent(chat_id)}/messages`, message, call));
 
-export default { actions: [channels, chats, channelMessages, chatMessages],
-  additional_scopes: ["ChannelMessage.Read.All"], scope_upgrade: "incremental" } satisfies ServiceActions;
+const writer = { ...account, methods: ["oauth", "token"] } as const;
+const body = { ...objectSchema({ content: str }), additionalProperties: false } as const;
+const receipt = objectSchema({ id: str });
+const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
+const sendChat = { method: "POST", path: "/v1.0/chats/{chat_id}/messages", definite_failures } as const;
+const sendChannel = { method: "POST", path: "/v1.0/teams/{team_id}/channels/{channel_id}/messages", definite_failures } as const;
+const replyChannel = { ...sendChannel, path: sendChannel.path + "/{message_id}/replies" };
+
+async function send(path: string, body: unknown, { request }: ServiceCall) {
+  const { data } = await request(path, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ body }), response: receipt });
+  return { id: data.id };
+}
+
+const chatPost = serviceAction("teams.chat.send", {
+  title: "Send a Teams chat message", description: "Send a text message to an existing Teams chat.",
+  title_text: { key: "teams.chat.send" }, description_text: { key: "teams.chat.send.help" },
+  account: { ...writer, scopes: ["ChatMessage.Send"], send: sendChat }, effect: "external_send",
+  input: objectSchema({ chat_id: str, body }), output: receipt,
+}, ({ body }, call) => send(sendChat.path, body, call));
+
+const channelPost = serviceAction("teams.channel.send", {
+  title: "Post to a Teams channel", description: "Start a conversation in a Teams channel with a text message.",
+  title_text: { key: "teams.channel.send" }, description_text: { key: "teams.channel.send.help" },
+  account: { ...writer, scopes: ["ChannelMessage.Send"], send: sendChannel }, effect: "external_send",
+  input: objectSchema({ team_id: str, channel_id: str, body }), output: receipt,
+}, ({ body }, call) => send(sendChannel.path, body, call));
+
+const reply = serviceAction("teams.channel.reply", {
+  title: "Reply in a Teams channel", description: "Send a text reply to a specific Teams channel post.",
+  title_text: { key: "teams.channel.reply" }, description_text: { key: "teams.channel.reply.help" },
+  account: { ...writer, scopes: ["ChannelMessage.Send"], send: replyChannel }, effect: "external_send",
+  input: objectSchema({ team_id: str, channel_id: str, message_id: str, body }), output: receipt,
+}, ({ body }, call) => send(replyChannel.path, body, call));
+
+export default { actions: [channels, chats, channelMessages, chatMessages, chatPost, channelPost, reply],
+  additional_scopes: ["ChannelMessage.Read.All", "ChatMessage.Send", "ChannelMessage.Send"], scope_upgrade: "incremental" } satisfies ServiceActions;

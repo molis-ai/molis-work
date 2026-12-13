@@ -16,6 +16,8 @@
     "canva.design.search": "Find Canva designs",
     "canva.design.search.description": "Find Canva designs by keyword or list accessible designs.",
     "canva.design.read": "Read Canva design details",
-    "canva.design.read.description": "Read the title, timestamps and available page count for a Canva design."
+    "canva.design.read.description": "Read the title, timestamps and available page count for a Canva design.",
+    "canva.comment.create": "Comment on a Canva design",
+    "canva.comment.create.help": "Start a comment thread with a plain text message on the selected Canva design."
   }
 }

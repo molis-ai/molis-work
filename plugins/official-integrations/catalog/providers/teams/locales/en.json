@@ -26,6 +26,12 @@
     "teams.channel.messages": "Read Teams channel messages",
     "teams.channel.messages.description": "Read top-level messages in a Teams channel.",
     "teams.chat.messages": "Read Teams chat messages",
-    "teams.chat.messages.description": "Read messages in a Teams chat."
+    "teams.chat.messages.description": "Read messages in a Teams chat.",
+    "teams.chat.send": "Send a Teams chat message",
+    "teams.chat.send.help": "Send a text message to an existing Teams chat.",
+    "teams.channel.send": "Post to a Teams channel",
+    "teams.channel.send.help": "Start a conversation in a Teams channel with a text message.",
+    "teams.channel.reply": "Reply in a Teams channel",
+    "teams.channel.reply.help": "Send a text reply to a specific Teams channel post."
   }
 }

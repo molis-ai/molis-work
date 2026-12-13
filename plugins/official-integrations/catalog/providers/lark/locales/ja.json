@@ -17,6 +17,18 @@
     "lark.guide.token-note": "国際版 Lark のカスタムアプリは app_id:app_secret 形式で入力してください。",
     "lark.setup.open-lark-open-platform": "Lark オープンプラットフォームを開く",
     "lark.permission.network.reason": "Lark のアカウント情報と最新の更新を読み取ります",
-    "lark.permission.secret.reason": "安全に保存された Lark の接続資格情報を使用します"
+    "lark.permission.secret.reason": "安全に保存された Lark の接続資格情報を使用します",
+    "lark.chat.list": "Lark のグループを一覧表示",
+    "lark.chat.list.help": "im:chat:readonly 権限で Lark ボットが参加中のグループを取得します。",
+    "lark.chat.messages": "Lark のグループメッセージを読む",
+    "lark.chat.messages.help": "im:message.history:readonly 権限で Lark ボットが閲覧できるメッセージを取得します。",
+    "lark.document.read": "Lark のドキュメントを読む",
+    "lark.document.read.help": "docx:document:readonly 権限で共有された Lark ドキュメントの本文を取得します。",
+    "lark.message.send": "Lark にメッセージを送信",
+    "lark.message.send.help": "Lark のグループにテキストを送信します。content に text フィールドを含む JSON 文字列を指定します。",
+    "lark.message.reply": "Lark のメッセージに返信",
+    "lark.message.reply.help": "Lark のメッセージに返信します。content に text フィールドを含む JSON 文字列を指定します。",
+    "lark.document.create": "Lark のドキュメントを作成",
+    "lark.document.create.help": "タイトルを指定して空の Lark ドキュメントを作成します。保存先のフォルダも指定できます。"
   }
 }

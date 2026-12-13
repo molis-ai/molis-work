@@ -26,6 +26,12 @@
     "teams.channel.messages": "Teams のチャンネルの投稿を読む",
     "teams.channel.messages.description": "Teams チャンネルの投稿を返信を除いて取得します。",
     "teams.chat.messages": "Teams のチャットのメッセージを読む",
-    "teams.chat.messages.description": "指定した Teams チャットのメッセージを取得します。"
+    "teams.chat.messages.description": "指定した Teams チャットのメッセージを取得します。",
+    "teams.chat.send": "Teams チャットに送信",
+    "teams.chat.send.help": "既存の Teams チャットにテキストメッセージを送信します。",
+    "teams.channel.send": "Teams チャンネルに投稿",
+    "teams.channel.send.help": "指定した Teams チャンネルでテキストの投稿から会話を始めます。",
+    "teams.channel.reply": "Teams チャンネルで返信",
+    "teams.channel.reply.help": "指定した Teams チャンネルの投稿にテキストで返信します。"
   }
 }

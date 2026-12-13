@@ -17,6 +17,18 @@
     "lark.guide.token-note": "For a custom Lark app, use app_id:app_secret.",
     "lark.setup.open-lark-open-platform": "Open Lark Open Platform",
     "lark.permission.network.reason": "Read your Lark account info and latest updates",
-    "lark.permission.secret.reason": "Use your securely stored Lark connection credentials"
+    "lark.permission.secret.reason": "Use your securely stored Lark connection credentials",
+    "lark.chat.list": "List Lark group chats",
+    "lark.chat.list.help": "List groups the Lark bot belongs to with im:chat:readonly.",
+    "lark.chat.messages": "Read Lark group messages",
+    "lark.chat.messages.help": "Read messages visible to the Lark bot with im:message.history:readonly.",
+    "lark.document.read": "Read a Lark document",
+    "lark.document.read.help": "Read the plain text of a shared Lark document with docx:document:readonly.",
+    "lark.message.send": "Send a Lark message",
+    "lark.message.send.help": "Send text to a Lark group chat. Set content to a JSON string with a text field.",
+    "lark.message.reply": "Reply to a Lark message",
+    "lark.message.reply.help": "Reply to a Lark message. Set content to a JSON string with a text field.",
+    "lark.document.create": "Create a Lark document",
+    "lark.document.create.help": "Create a blank Lark document with a title and an optional folder."
   }
 }

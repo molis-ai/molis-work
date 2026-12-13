@@ -30,4 +30,22 @@ const history = serviceAction("discord.channel.messages", {
     next_cursor: data.length === limit ? cursor.next(data.at(-1)!.id) : null };
 });
 
-export default { actions: [channels, history] } satisfies ServiceActions;
+const send = { method: "POST", path: "/api/v10/channels/{channel_id}/messages",
+  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
+const receipt = objectSchema({ id: str, channel_id: str });
+const scopes = ["SEND_MESSAGES"];
+const post = serviceAction("discord.message.send", {
+  title: "Send a Discord message", description: "Post text to a channel. Set message_reference.message_id to reply with the bot's message history permission.",
+  title_text: { key: "discord.message.send" }, description_text: { key: "discord.message.send.help" },
+  account: { ...account, scopes, send }, effect: "external_send",
+  // Discord accepts up to 2,000 characters in a bot message.
+  input: objectSchema({ channel_id: str, content: { ...str, maxLength: 2000 },
+    message_reference: { ...objectSchema({ message_id: str }), additionalProperties: false } }, ["channel_id", "content"]), output: receipt,
+}, async ({ channel_id, ...input }, { request, refuse }) => {
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(input), response: receipt });
+  if (data.channel_id !== channel_id) return refuse();
+  return { id: data.id, channel_id };
+});
+
+export default { actions: [channels, history, post], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

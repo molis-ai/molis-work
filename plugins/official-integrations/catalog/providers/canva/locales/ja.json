@@ -16,6 +16,8 @@
     "canva.design.search": "Canva のデザインを探す",
     "canva.design.search.description": "キーワードで Canva のデザインを検索します。空欄の場合は閲覧できるデザインを表示します。",
     "canva.design.read": "Canva のデザインの詳細を読む",
-    "canva.design.read.description": "Canva デザインのタイトル、作成日時、更新日時と、取得できる場合はページ数を表示します。"
+    "canva.design.read.description": "Canva デザインのタイトル、作成日時、更新日時と、取得できる場合はページ数を表示します。",
+    "canva.comment.create": "Canva デザインにコメント",
+    "canva.comment.create.help": "選択した Canva デザインにプレーンテキストでコメントを投稿します。"
   }
 }

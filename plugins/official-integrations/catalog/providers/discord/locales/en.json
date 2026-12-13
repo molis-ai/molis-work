@@ -17,6 +17,8 @@
     "discord.channel.list": "List Discord channels",
     "discord.channel.list.description": "List the channels in a Discord server using a bot account.",
     "discord.channel.messages": "Read Discord channel messages",
-    "discord.channel.messages.description": "Read Discord channel history. The bot needs message history permission and the Message Content intent for text."
+    "discord.channel.messages.description": "Read Discord channel history. The bot needs message history permission and the Message Content intent for text.",
+    "discord.message.send": "Send a Discord message",
+    "discord.message.send.help": "Post text to a channel. Set message_reference.message_id to reply with the bot's message history permission."
   }
 }

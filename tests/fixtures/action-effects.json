@@ -24,16 +24,21 @@
     "account.tenant.update",
     "confluence.page.comment",
     "confluence.page.create",
+    "dropbox.file.rename",
+    "google-calendar.event.create",
     "hubspot.company.create",
     "hubspot.company.update",
     "hubspot.contact.create",
     "hubspot.contact.update",
     "hubspot.deal.create",
     "hubspot.deal.update",
+    "outlook.draft.create",
+    "outlook.event.create",
     "salesforce.record.create",
     "salesforce.record.update",
     "slack.message.send",
-    "x.post.publish"
+    "x.post.publish",
+    "zoom.meeting.create"
   ],
   "destructive": [
     "characters.members.state",

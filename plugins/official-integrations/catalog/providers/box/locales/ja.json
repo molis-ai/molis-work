@@ -3,6 +3,8 @@
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
   "locale": "ja",
   "messages": {
+    "box.file.search": "Box のファイルを検索",
+    "box.file.search.description": "選択した Box アカウントで閲覧できるファイルを検索します。",
     "box.cli.app-client-id": "アプリのClient ID",
     "box.cli.app-client-secret": "アプリのClient Secret",
     "box.connection.auth-help": "Box 開発者トークンまたは OAuth アクセストークンを入力してください。",

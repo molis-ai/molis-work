@@ -1,0 +1,37 @@
+import { arraySchema, objectSchema, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+
+const str = { type: "string", minLength: 1 } as const;
+const cursor = { type: ["string", "null"] } as const;
+
+// Graph returns an absolute nextLink. Carry only its paging parameter into the same request.
+export function graphQuery(call: ServiceCall, fields: Record<string, string>) {
+  const params = new URLSearchParams(fields);
+  const page = call.cursor.read();
+  if (page) for (const [key, value] of new URLSearchParams(page)) params.set(key, value);
+  return params;
+}
+
+export function graphNext(call: ServiceCall, link?: string) {
+  if (!link) return null;
+  if (!URL.canParse(link)) return call.refuse("upstream");
+  for (const [key, value] of new URL(link).searchParams) {
+    if (value && ["$skip", "$skiptoken"].includes(key.toLowerCase())) {
+      return call.cursor.next(new URLSearchParams({ [key]: value }).toString());
+    }
+  }
+  return call.refuse("upstream");
+}
+
+const file = objectSchema({ id: str, name: str, webUrl: str });
+const item = objectSchema({ ...file.properties, file: objectSchema({}) }, file.required);
+const response = objectSchema({ value: arraySchema(item), "@odata.nextLink": str }, ["value"]);
+export const filePage = objectSchema({ items: arraySchema(file), next_cursor: cursor });
+
+export async function searchDrive(call: ServiceCall, drive: string, query: string) {
+  // In an OData string literal a single quote is doubled.
+  const term = encodeURIComponent(query.replaceAll("'", "''")).replaceAll("'", "%27");
+  const params = graphQuery(call, { $select: "id,name,webUrl,file" });
+  const { data } = await call.request(`/v1.0/${drive}/root/search(q='${term}')?${params}`, { response });
+  return { items: data.value.filter(row => row.file).map(({ id, name, webUrl }) => ({ id, name, webUrl })),
+    next_cursor: graphNext(call, data["@odata.nextLink"]) };
+}

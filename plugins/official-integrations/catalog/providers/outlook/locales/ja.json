@@ -3,6 +3,16 @@
   "owner": "a688945d-0ae3-4b58-8461-6c3c31b7ffae",
   "locale": "ja",
   "messages": {
+    "outlook.message.search": "Outlook のメールを検索",
+    "outlook.message.search.description": "Outlook を検索し、メール ID と会話 ID を取得します。Microsoft が返す結果は最大 1,000 件です。",
+    "outlook.thread.read": "Outlook の会話を読む",
+    "outlook.thread.read.description": "会話 ID を指定して Outlook の本文を読みます。添付ファイルは含みません。",
+    "outlook.event.list": "Outlook の予定を確認",
+    "outlook.event.list.description": "Outlook の既定のカレンダーで指定した期間の予定を確認します。開始と終了の日時には時差を含めてください。",
+    "outlook.draft.create": "Outlook の下書きを保存",
+    "outlook.draft.create.description": "プレーンテキストのメールを送信せずに Outlook の下書きに保存します。",
+    "outlook.event.create": "Outlook の予定を作成",
+    "outlook.event.create.description": "開始と終了の日時、タイムゾーンを指定して Outlook の既定のカレンダーに予定を追加します。",
     "outlook.cli.powershell": "PowerShellとMicrosoft.Graph.Authenticationを導入してください。ローカルCLIのログインを再利用します。",
     "outlook.connection.auth-help": "Mail.Read 権限を持つ Microsoft Graph 委任トークンを入力してください。必要な scope が含まれていれば Outlook・OneDrive・Teams・SharePoint で同じ Graph トークンを共有できます。",
     "outlook.connection.inbound": "Feed でメールを取得",
@@ -17,7 +27,7 @@
     "outlook.oauth.tenant": "テナント ID（個人アカウントやマルチテナントアプリでは空欄可）",
     "outlook.setup.get-a-token-in-graph-explorer": "Graph Explorer でトークンを取得",
     "outlook.setup.register-azure-app": "Azure アプリを登録",
-    "outlook.permission.network.reason": "Outlook のアカウント情報と最新の更新を読み取ります",
+    "outlook.permission.network.reason": "Outlook のメールと予定を読み取り、許可を得て下書きの保存と予定の作成を行います",
     "outlook.permission.secret.reason": "安全に保存された Outlook の接続資格情報を使用します"
   }
 }

@@ -3,6 +3,8 @@
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
   "locale": "en",
   "messages": {
+    "box.file.search": "Search Box files",
+    "box.file.search.description": "Search files visible to the selected Box account.",
     "box.cli.app-client-id": "App Client ID",
     "box.cli.app-client-secret": "App Client Secret",
     "box.connection.auth-help": "Use a Box developer token or OAuth access token.",

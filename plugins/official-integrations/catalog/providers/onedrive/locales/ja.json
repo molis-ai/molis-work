@@ -3,6 +3,8 @@
   "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
   "locale": "ja",
   "messages": {
+    "onedrive.file.search": "OneDrive のファイルを検索",
+    "onedrive.file.search.description": "選択したアカウントの OneDrive でファイルを検索します。",
     "onedrive.cli.powershell": "PowerShellとMicrosoft.Graph.Authenticationを導入してください。ローカルCLIのログインを再利用します。",
     "onedrive.connection.auth-help": "Files.Read 権限を持つ Microsoft Graph トークンを入力してください。",
     "onedrive.connection.inbound": "プロジェクト資料から OneDrive ファイルを読み取り",

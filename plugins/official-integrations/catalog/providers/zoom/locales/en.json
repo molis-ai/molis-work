@@ -3,6 +3,12 @@
   "owner": "86b6be7a-3a16-4fa8-8acb-534015d67351",
   "locale": "en",
   "messages": {
+    "zoom.meeting.list": "List Zoom meetings",
+    "zoom.meeting.list.description": "List meetings scheduled by the selected Zoom account.",
+    "zoom.recording.list": "List Zoom recordings and captions",
+    "zoom.recording.list.description": "Check recording, transcript and caption files for a Zoom meeting without downloading them.",
+    "zoom.meeting.create": "Schedule a Zoom meeting",
+    "zoom.meeting.create.description": "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
     "zoom.connection.auth-help": "Use a Zoom OAuth user access token. The identity check calls /v2/users/me. Server-to-Server account tokens can’t access /users/me and fail the live check, so use a token with user context.",
     "zoom.connection.inbound": "Feed retrieves meetings and recordings",
     "zoom.connection.summary": "Meetings and recordings.",
@@ -10,9 +16,9 @@
     "zoom.guide.mcp-link": "View the official Zoom MCP",
     "zoom.guide.oauth-link": "View Zoom OAuth app",
     "zoom.guide.token-note": "Use a Zoom OAuth user access token and replace it when it expires.",
-    "zoom.oauth.note": "Enable read access to users, meetings and recordings in the Zoom app.",
+    "zoom.oauth.note": "Enable user, meeting and recording read access in the Zoom app. To schedule meetings, enable meeting creation and reconnect.",
     "zoom.setup.open-zoom-app-marketplace": "Open Zoom App Marketplace",
-    "zoom.permission.network.reason": "Read your Zoom account info and latest updates",
+    "zoom.permission.network.reason": "Read Zoom meetings and recordings and, with permission, schedule meetings",
     "zoom.permission.secret.reason": "Use your securely stored Zoom connection credentials"
   }
 }

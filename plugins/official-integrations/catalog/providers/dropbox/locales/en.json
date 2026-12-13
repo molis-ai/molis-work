@@ -3,6 +3,8 @@
   "owner": "2f165fab-7877-43f1-8028-2516e71e3bff",
   "locale": "en",
   "messages": {
+    "dropbox.file.rename": "Rename a Dropbox file",
+    "dropbox.file.rename.description": "Rename an item in the same Dropbox folder using its full old and new paths.",
     "dropbox.connection.auth-help": "Use an access token from a Dropbox app. The integration lists the root folder without modifying it.",
     "dropbox.connection.inbound": "Project sources can read Dropbox files",
     "dropbox.connection.summary": "Cloud files.",
@@ -13,7 +15,7 @@
     "dropbox.guide.oauth-link": "View Dropbox OAuth guide",
     "dropbox.guide.token-note": "Create an app in the Dropbox App Console and paste its access token here.",
     "dropbox.setup.open-dropbox-app-console": "Open Dropbox App Console",
-    "dropbox.permission.network.reason": "Read your Dropbox account info and latest updates",
+    "dropbox.permission.network.reason": "Read Dropbox files and, with permission, rename them in the same folder",
     "dropbox.permission.secret.reason": "Use your securely stored Dropbox connection credentials"
   }
 }

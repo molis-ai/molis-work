@@ -3,6 +3,12 @@
   "owner": "abf9b8c3-3160-4938-ba0a-ee81c0d1180b",
   "locale": "ja",
   "messages": {
+    "google-calendar.event.list": "Google カレンダーの予定を確認",
+    "google-calendar.event.list.description": "Google のメインカレンダーで指定した期間の予定を確認します。開始と終了の日時には時差を含めてください。",
+    "google-calendar.event.read": "Google カレンダーの予定の詳細を確認",
+    "google-calendar.event.read.description": "予定 ID を指定して Google のメインカレンダーで詳細を確認します。",
+    "google-calendar.event.create": "Google カレンダーの予定を作成",
+    "google-calendar.event.create.description": "Google のメインカレンダーに予定を追加します。開始と終了の日時には UTC オフセットを含めてください。",
     "google-calendar.connection.auth-help": "calendar.readonly 権限を持つ Google アクセストークンを入力してください。カレンダーの scope を含めれば Gmail と同じ OAuth クライアントを使えます。",
     "google-calendar.connection.inbound": "Feed で予定と会議を取得",
     "google-calendar.connection.summary": "予定と会議。",
@@ -15,7 +21,7 @@
     "google-calendar.setup.create-oauth-client": "OAuth クライアントを作成",
     "google-calendar.setup.enable-calendar-api": "Calendar API を有効化",
     "google-calendar.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
-    "google-calendar.permission.network.reason": "Google Calendar のアカウント情報と最新の更新を読み取ります",
+    "google-calendar.permission.network.reason": "Google カレンダーの予定を読み取り、許可を得て予定を追加します",
     "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します"
   }
 }

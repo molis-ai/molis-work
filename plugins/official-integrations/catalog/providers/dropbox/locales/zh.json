@@ -3,6 +3,8 @@
   "owner": "2f165fab-7877-43f1-8028-2516e71e3bff",
   "locale": "zh",
   "messages": {
+    "dropbox.file.rename": "重命名 Dropbox 文件",
+    "dropbox.file.rename.description": "输入改名前后的完整路径，在同一个 Dropbox 文件夹内改名。",
     "dropbox.connection.auth-help": "Dropbox App 生成的 access token。只读列出根目录。",
     "dropbox.connection.inbound": "项目资料可读 Dropbox 文件",
     "dropbox.connection.summary": "云盘文件。",
@@ -13,7 +15,7 @@
     "dropbox.guide.oauth-link": "查看 Dropbox OAuth 指南",
     "dropbox.guide.token-note": "在 Dropbox App Console 创建应用并取得访问令牌后可粘贴。",
     "dropbox.setup.open-dropbox-app-console": "打开 Dropbox App Console",
-    "dropbox.permission.network.reason": "读取 Dropbox 账号信息与最新动态",
+    "dropbox.permission.network.reason": "查看 Dropbox 文件，经授权在原文件夹内改名",
     "dropbox.permission.secret.reason": "使用已安全保存的 Dropbox 连接凭据"
   }
 }

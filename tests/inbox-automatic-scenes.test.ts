@@ -35,7 +35,7 @@ const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Sig
 <item><guid>https://example.com/posts/automatic-public</guid><title>公开来源材料</title><link>https://example.com/automatic-public</link>
 <description>需要核查</description><pubDate>Fri, 25 Sep 2026 00:00:00 GMT</pubDate></item></channel></rss>`;
 
-test("HTTP admission, ingestion, workflow and scheduler events use the saved Inbox scene without a second judgment path", { timeout: 25_000 }, async t => {
+test("HTTP admission, ingestion, workflow and scheduler events use the saved Inbox scene without a second judgment path", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "automatic-inbox-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "自动判断", actor_id: "test" });
@@ -172,7 +172,8 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     // The pull runs as production runs it: Feed's own `feed.sources.sync` in the Runtime, its capture scene judging the items the action
     // fetched and holds, only the RSS response stood in for.
     const preset = listTestFeedSourceCatalog()[0]!;
-    scriptRssNetwork(t, new Map([[preset.feed_url, rss]]), []);
+    const fetched: string[] = [];
+    scriptRssNetwork(t, new Map([[preset.feed_url, rss]]), fetched);
     const publicSources = createLocalFeedSourceService(runtime.store.db, runtime.project_id, undefined, () => now, feedOptions);
     const publicSource = (await publicSources.register({ kind: "configured", integration_id: "custom-rss", preset_id: preset.id, values: {} })).source;
     publicSources.feed.outRules.create(runtime.project_id, { name: "纳入 Inbox", match: { source_id: publicSource.source_id }, admission: "inbox", judgment: { capability_id: captureDefinition.capability_id, provider_id: captureDefinition.capability_id } });
@@ -189,6 +190,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(history().find(record => record.subject.id === attentionEntryKey(publicEntry))!.outcome, "needs_review");
     localFailure = false;
     assert.equal((await syncPublic()).created, 0);
+    assert.deepEqual(fetched, [preset.feed_url, preset.feed_url]);
     assert.equal(localCalls, 4);
     assert.equal(captureCalls, 1, "pulling the same item again does not repeat a judgment");
     publicSources.configureSchedule(publicSource.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });

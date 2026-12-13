@@ -3,6 +3,9 @@
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "en",
   "messages": {
+    "x.cli.note": "On first sign-in, enter your X developer app’s Client ID and Client Secret and register http://localhost:8080/callback. Leave blank if already configured. xurl stores and refreshes authorization locally.",
+    "x.cli.app-client-id": "App Client ID",
+    "x.cli.app-client-secret": "App Client Secret",
     "x.connection.auth-help": "Don’t paste an App-Only Bearer from the developer dashboard: /users/me returns 403. Use an OAuth 2.0 User Access Token (PKCE) or another user-context token with tweet.read and users.read. The public API charges by plan and your developer account needs the appropriate API access.",
     "x.connection.inbound": "Feed retrieves posts and accounts",
     "x.connection.summary": "Posts and accounts.",

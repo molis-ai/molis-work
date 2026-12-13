@@ -1,8 +1,6 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type {
-  AccountDriver,
-  CliDriver,
   DocumentDriver,
   IntegrationDrivers,
   IntegrationHostPorts,
@@ -13,7 +11,7 @@ import type {
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import type { PublicFeedDriver } from "./public-feed-driver.js";
 
-export type { CliApiBridge, CliDriver, RepositoryGit as ResearchGit } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+export type { RepositoryGit as ResearchGit } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 
 function once<T>(make: () => T): () => T {
   let made: { value: T } | undefined;
@@ -21,14 +19,6 @@ function once<T>(make: () => T): () => T {
     made ??= { value: make() };
     return made.value;
   };
-}
-
-/** A PowerShell module name goes into the commands the Host runs and the one a person copies, so only a plain name registers. */
-const POWERSHELL_MODULE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-function checkedCli(drivers: Readonly<Record<string, CliDriver>>): Readonly<Record<string, CliDriver>> {
-  for (const [service, driver] of Object.entries(drivers))
-    if (driver.powershell_module !== undefined && !POWERSHELL_MODULE.test(driver.powershell_module)) throw new Error(`the CLI of ${service} declares a PowerShell module that is not a plain module name`);
-  return drivers;
 }
 
 /**
@@ -89,8 +79,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
       },
     };
   }
-  const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account");
-  const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
+  const publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
   const documents = collectDocuments();
   const materialSites = Object.values(merged<MaterialSiteDriver>(drivers => drivers.material_sites, "material site reader"));
   const mailboxes = (() => {
@@ -110,15 +99,11 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     };
   })();
   return {
-    /** How an account is read, by service. */
-    accounts,
     documents: documents.single,
     materialSiteFor: (url: URL) => materialSites.find(driver => driver.matches(url)),
     /** How an external document is read, by declared `document_source`. */
     documentDriver: (source: string): DocumentDriver | undefined => Object.hasOwn(documents.bySource, source) ? documents.bySource[source] : documents.fallback,
     documentsBySource: documents.bySource,
-    /** The official CLI drivers, by service: the Host runs only their fixed commands. */
-    cli: () => cli,
     /** The public-feed driver: the platform's source pull asks it, never a package. Its transport and routes are the search layer's types. */
     publicFeed: once((): PublicFeedDriver => publicFeed()() as PublicFeedDriver),
     /** The repository driver: reads one source of a published research library at a pinned revision (`services.sourcePull.repository`). */
@@ -150,12 +135,7 @@ const loadDirectory = once(() => {
 
 export const materialSiteFor = (url: URL): MaterialSiteDriver | undefined => loadDirectory().materialSiteFor(url);
 export const builtinDocumentDriverFor = (source: string): DocumentDriver | undefined => loadDirectory().documentDriver(source);
-export const builtinCliDrivers = (): Readonly<Record<string, CliDriver>> => loadDirectory().cli();
 export const builtinPublicFeedDriver = (): PublicFeedDriver => loadDirectory().publicFeed();
 export const builtinRepositoryReader = (): RepositoryDriver["read"] => loadDirectory().repository().read;
 export const builtinMailboxDrivers = (): readonly MailboxDriver[] => loadDirectory().mailboxes();
 export const mailboxDriver = (service: string): MailboxDriver | undefined => loadDirectory().mailboxDriver(service);
-
-const own = <T>(table: Readonly<Record<string, T>>, service: string): T | undefined => Object.hasOwn(table, service) ? table[service] : undefined;
-/** How a service's account is read, if an integration declares it. */
-export const accountDriver = (service: string): AccountDriver | undefined => own(loadDirectory().accounts, service);

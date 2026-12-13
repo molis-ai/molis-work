@@ -68,8 +68,8 @@ row("linkedin", "https://www.linkedin.com/oauth/v2/authorization", "https://www.
 /** Every OAuth method the built-in plugins declare: the catalog's, GitHub's web flow and Gmail's generic flow. */
 const DECLARED: Readonly<Record<string, PluginOAuthMethodDeclaration>> = {
   ...CATALOG_OAUTH_METHODS,
-  github: githubIntegrationManifest.connection_services[0].auth.methods[0] as PluginOAuthMethodDeclaration,
-  gmail: gmailIntegrationManifest.connection_services[0].auth.methods[0] as PluginOAuthMethodDeclaration,
+  github: githubIntegrationManifest.connection_services[0].auth.methods.find(method => method.kind === "oauth" && method.grant === "authorization_code")!,
+  gmail: gmailIntegrationManifest.connection_services[0].auth.methods.find(method => method.kind === "oauth" && method.grant === "authorization_code")!,
 };
 
 test("contract cases cover each declared OAuth method", () => {

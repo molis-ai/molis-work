@@ -216,6 +216,27 @@ export class IntegrationRegistry {
     };
   }
 
+  /** Only the instance that brought this service may interpret its identity or CLI output. */
+  accountReader(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
+    const service = this.connectionService(serviceId);
+    if (!service) throw pluginErrors.integration_unavailable("Account service is unavailable");
+    const { owner, generation } = service;
+    const instance = this.registrations.get(owner)?.instances.get(partitionId);
+    const captured = this.capture(owner, partitionId);
+    const current = () => {
+      const reader = captured().accounts?.[serviceId];
+      if (!reader || this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account reader is unavailable");
+      return reader;
+    };
+    return { service, reader: current(), current, granted: (permission: string) => { current(); return instance!.granted(permission); } };
+  }
+
+  /** A service preview uses the source brought by its owner, never a different consumer of that service. */
+  accountSource(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
+    const owner = this.connectionService(serviceId)?.owner;
+    return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === owner && entry.declaration.service_id === serviceId)?.declaration;
+  }
+
   webSearchProviders(partitionId = PERSONAL_SPACE_PROJECT_ID): RegisteredWebSearch[] {
     const providers: RegisteredWebSearch[] = [anonymousWebSearch];
     for (const { declaration, plugin_id } of this.listIntegrations("web_search")) {

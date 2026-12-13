@@ -2,7 +2,7 @@ import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
@@ -396,14 +396,10 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
 });
 
 test("44C-2 PSD-08 the Host does not start on two integrations that declare the same service's driver or two of a single driver", () => {
-  const cli: CliDriver = { binary: "one", login: ["login"], identity: ["whoami"], install: "https://example.com/install" };
-  const account: AccountDriver = { check: "identity" };
   const documents: DocumentDriver = { read: async () => { throw new Error("not read"); }, refused: () => false };
   const mailbox: MailboxDriver = { service: "mail-a", title: "Mail", account_title: "Mail account", origin: "https://mail.example.com/", readRecent: async () => [] };
   const feed = () => { throw new Error("made at start"); };
   const declared: ReadonlyArray<readonly [IntegrationDrivers, RegExp]> = [
-    [{ cli: { "service-a": cli } }, /two integrations declare the CLI of service-a/u],
-    [{ accounts: { "service-a": account } }, /two integrations declare the account of service-a/u],
     [{ documents }, /two integrations declare the document driver/u],
     [{ mailbox }, /two integrations declare the mailbox driver/u],
     [{ public_feed: feed }, /two integrations declare the public-feed driver/u],
@@ -413,8 +409,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
     assert.doesNotThrow(() => integrationDriverDirectory([{ ...driver }, {}]), "one declaration is taken as it is");
     assert.throws(() => integrationDriverDirectory([{ ...driver }, { ...driver }]), refused);
   }
-  const other = integrationDriverDirectory([{ cli: { "service-a": cli } }, { cli: { "service-b": cli } }]);
-  assert.deepEqual(Object.keys(other.cli()), ["service-a", "service-b"], "different services stand side by side");
+  const other = integrationDriverDirectory([]);
   assert.throws(() => other.mailbox(), /no integration declares a mailbox driver/u);
   // Disjoint document_source drivers coexist and resolve by source; a duplicate document_source throws.
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({

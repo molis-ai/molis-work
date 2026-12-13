@@ -24,7 +24,7 @@ import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
-import { disjoint, drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import ts from "typescript";
 
 // D5-07 (user decision 100: only the Manifest in code is kept): GitHub, Gmail and RSS came into the catalog's package with the plugin
@@ -38,10 +38,13 @@ test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own 
   assert.equal(new Set(uuids).size, uuids.length, "no two integrations share an identity");
 });
 
-test("D5-07 a service named twice inside the one package stops the Host as it starts, whichever kind declares it", () => {
-  assert.deepEqual(disjoint("account", { github: 1 }, { gmail: 2 }), { github: 1, gmail: 2 });
-  assert.throws(() => disjoint("account", { github: 1 }, { gmail: 2 }, { github: 3 }), /declare the account of github twice/);
-  assert.ok(Object.isFrozen(drivers.accounts));
+test("only the service owner contributes the declared account reader at startup", async () => {
+  const id = "eb877d5d-6764-43f0-b607-f3d968597d97";
+  const manifest = manifestOf(id, [service("lookup", { origins: ["https://api.example.com"], account_reader: {} })], []);
+  const reader = { identity: async () => ({ ok: true as const, login: "Alice" }) };
+  for (const accounts of [{}, { lookup: reader, other: reader }, { lookup: { cli: () => ({ refused: true as const }) } }]) {
+    await assert.rejects(startFixture(new IntegrationRegistry(), { manifest, async start() { return { accounts }; } }), /account reader/u);
+  }
 });
 
 // GitHub, Gmail and RSS keep their own plugin identities inside the one package, so one service does not import another's code
@@ -271,6 +274,18 @@ test("start requires the exact source and search implementations declared by thi
   const empty = manifestOf(id, [], []);
   await assert.rejects(start(empty, { sources: { stray() { throw new Error("unused"); } } }), { code: "plugin.contribution_unredeemed", message: /stray/u });
   await assert.rejects(start(empty, { web_search: { stray: { async search() { throw new Error("unused"); } } } }), { code: "plugin.contribution_unredeemed", message: /stray/u });
+});
+
+test("only the plugin declaring the service can supply its account reader", async () => {
+  const registry = new IntegrationRegistry();
+  const owner = "76d60c68-eeeb-495c-82a6-1897a1e1532a", other = "1f3cf3e8-ff31-4d04-80cd-bbe328f9657c";
+  const manifest = manifestOf(owner, [service("example", { origins: ["https://api.example.com"], account_reader: {} })], []);
+  const reader = { async identity() { return { ok: true as const, login: "Ada" }; } };
+  await assert.rejects(startFixture(registry, definePlugin({ manifest, async start() { return {}; } })), { code: "plugin.contribution_unredeemed" });
+  await startFixture(registry, definePlugin({ manifest, async start() { return { accounts: { example: reader } }; } }));
+  await assert.rejects(startFixture(registry, definePlugin({ manifest: manifestOf(other, [], []),
+    async start() { return { accounts: { example: reader } }; } })), { code: "plugin.contribution_unredeemed" });
+  assert.equal(registry.accountReader("example").service.owner, owner);
 });
 
 test("RAC-489 one start per plugin, one provider per bound source, and a source's failure stays that source's", async () => {
@@ -544,7 +559,7 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
   }
   assert.throws(() => parsePluginManifest(base({ integration_id: "methods", kind: "source", service_id: "methods", connection_methods: ["token"] })),
     { code: "plugin.declaration_invalid", message: /只有文档导入才写 connection_methods/u });
-  assert.ok(parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), "a client is the Host's fixed table, so cli needs no declared method");
+  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), { code: "plugin.declaration_invalid", message: /没声明的接入方式：cli/u });
 });
 
 test("BL-690 a document import reads only with ways its service declares", () => {

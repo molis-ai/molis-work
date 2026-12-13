@@ -23,6 +23,18 @@ export function viewContributionId(manifest: PluginManifest, viewId: string): st
 
 function integrationProblems(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
+  const expectedAccounts = new Set<string>();
+  for (const service of manifest.connection_services ?? []) {
+    const id = service.service_id, cli = service.auth.methods.some(method => method.kind === "cli");
+    if (!service.account_reader && !cli) continue;
+    expectedAccounts.add(id);
+    const reader = contribution.accounts && Object.hasOwn(contribution.accounts, id) ? contribution.accounts[id] : undefined;
+    if (Boolean(service.account_reader) !== (typeof reader?.identity === "function")
+      || cli !== (typeof reader?.cli === "function")) problems.push(`Missing or undeclared account reader for ${id}`);
+  }
+  for (const id of Object.keys(contribution.accounts ?? {})) {
+    if (!expectedAccounts.has(id)) problems.push(`Undeclared account reader for ${id}`);
+  }
   for (const kind of ["source", "web_search"] as const) {
     const expected = new Set(manifest.integrations?.filter(entry => entry.kind === kind).map(entry => entry.integration_id));
     const delivered = kind === "source" ? contribution.sources : contribution.web_search;

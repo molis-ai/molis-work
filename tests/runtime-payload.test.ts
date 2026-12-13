@@ -415,7 +415,7 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
   try {
     // Only resolve this executable; no CLI login process should be spawned.
     await writeFile(join(home, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    await exec(process.execPath, ["--input-type=module", "-e", `
+    await exec(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { registerHooks } from "node:module";
       let loaded = 0;
@@ -447,6 +447,8 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       assert.equal(loaded, 1);
 
       const { ConnectorCliError, startCliLogin } = await import("./apps/local-host/dist/connectors/cli.js");
+      const { startService } = await import("./tests/fixtures/integration-plugins.ts");
+      await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
         assert.match(error.message, /缺少终端原生组件.*交互式 CLI 登录/);

@@ -282,6 +282,7 @@ export class PluginInstallService {
     const preview_id = randomUUID();
     const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
     const serviceDestinations = (service: NonNullable<PluginManifest['connection_services']>[number]): readonly string[] => {
+      if (service.account_reader?.origin) return [service.account_reader.origin];
       if (service.origins?.length) return service.origins;
       if (service.tenant) {
         const list = [`https://*.${service.tenant.domain}`];
@@ -304,7 +305,8 @@ export class PluginInstallService {
     const auth_pins = installedAuthPins(manifest).map(({ service_id, method, addresses }) => {
       const prior = previousPins?.find(pin => pin.service_id === service_id && pin.method === method);
       const added = previousPins && addresses.filter(address => !prior?.addresses.includes(address));
-      const label = method === "stdio" ? readWorkbenchText("workbench.connector-methods.mcp-run-program")
+      const label = method === "cli" ? readWorkbenchText("workbench.connector-methods.cli-run-program")
+        : method === "stdio" ? readWorkbenchText("workbench.connector-methods.mcp-run-program")
         : method === "loopback" ? readWorkbenchText("workbench.connector-methods.mcp-desktop") : method;
       return { title: serviceTitles.get(service_id) ?? service_id, method: label, addresses, ...(added?.length ? { added } : {}) };
     });

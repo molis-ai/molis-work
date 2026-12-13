@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +17,7 @@ test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real prov
     store.createToken({ serviceId: "adobe", displayName: "Identity only", token: "fixture-adobe-records" }),
   ]);
   const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  oauthNetwork(t, async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input); urls.push(url);
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture-work-records");
     if (url === "https://api.github.com/user") return reply({ id: 23, login: "work-account" });
@@ -54,7 +55,7 @@ test("ASC-16 ASC-25: stopping a connection aborts its pending record read even i
   const selected = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-abort-records" }));
   const entered = Promise.withResolvers<void>();
   let aborted = false;
-  t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => {
+  oauthNetwork(t, (input: string | URL | Request, init?: RequestInit) => {
     if (String(input) === "https://api.github.com/user") return Promise.resolve(reply({ id: 23, login: "work-account" }));
     assert.equal(new URL(String(input)).pathname, "/notifications");
     return new Promise<Response>((_resolve, reject) => {

@@ -3,6 +3,7 @@
   "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
   "locale": "zh",
   "messages": {
+    "onedrive.cli.powershell": "先安装 PowerShell 与 Microsoft.Graph.Authentication；连接复用本机 CLI 当前登录。",
     "onedrive.connection.auth-help": "使用 Microsoft Graph 令牌，需要 Files.Read。",
     "onedrive.connection.inbound": "项目资料可读 OneDrive 文件",
     "onedrive.connection.summary": "个人与共享文件。",

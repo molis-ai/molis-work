@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -110,13 +111,9 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     if (turn === 5 || turn === 8) return read(beta.record.connection_id);
     return "已整理 Team B 的事项。";
   }, undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
-  const fetchOriginal = globalThis.fetch, actualReads: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.hostname !== "api.linear.app") {
-      assert.match(url.hostname, /^(127\.0\.0\.1|localhost)$/u, "only the loopback model and fake Linear are used");
-      return fetchOriginal(input, init);
-    }
+  const actualReads: string[] = [];
+  oauthNetwork(t, (input, init) => {
+    assert.equal(new URL(input).hostname, "api.linear.app");
     actualReads.push(new Headers(init?.headers).get("authorization") ?? "");
     return Response.json({ data: { viewer: { id: "team-b", name: "Beta" }, issues: { nodes: [{ id: "b1", identifier: "B-1", title: "Fixture schedule" }] } } });
   });

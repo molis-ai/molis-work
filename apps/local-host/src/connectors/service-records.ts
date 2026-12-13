@@ -25,7 +25,7 @@ function stable(value: unknown): string {
 function facts(service: Service): string {
   const { origins, account_origins, tenant, request_credential, refresh, card, auth } = service;
   const credential = request_credential ?? { token: "bearer", oauth: "bearer" };
-  const oauth: string[] = [], mcp: string[] = [];
+  const oauth: string[] = [], mcp: string[] = [], cli: string[] = [];
   for (const method of auth.methods) {
     if (method.kind === "oauth") {
       const { grant, callback, authorize_url, token_url, refresh_url, device_authorization_url, issuer, identity, context } = method;
@@ -36,6 +36,10 @@ function facts(service: Service): string {
         method: identity.method, headers: identity.headers, query: identity.query, body: identity.body,
         settings: method.settings?.map(({ label, placeholder, ...setting }) => setting) };
       for (const [name, value] of Object.entries(options)) if (value !== undefined) oauth.push(grant + " · " + name + " = " + stable(value));
+    }
+    if (method.kind === "cli") {
+      const { note, login_environment, ...commands } = method;
+      cli.push("cli · " + stable({ ...commands, login_environment: login_environment?.map(({ name, secret }) => ({ name, secret })) }));
     }
     if (method.kind === "mcp") {
       if ("loopback" in method && method.loopback) mcp.push(method.loopback);
@@ -48,8 +52,10 @@ function facts(service: Service): string {
   return stable({ origins: [...origins ?? []].sort(), account_origins: [...account_origins ?? []].sort(),
     tenant: tenant ? [tenant.domain, ...tenant.site_keys, ...(tenant.gateway ? [tenant.gateway.origin + tenant.gateway.path] : [])] : [],
     credential: [...Object.entries(credential).sort().map(([kind, scheme]) => kind + " · " + (typeof scheme === "string" ? scheme : "header " + scheme.header)),
-      "refresh · " + (refresh ?? "none"),
-      ...(card?.credential ? [card.credential.fields.map(field => field.type).join(card.credential.separator)] : [])],
+      "refresh · " + (refresh ?? "none"), ...cli,
+      ...(service.account_reader ? [stable(service.account_reader)] : []),
+      ...(card?.credential ? [stable({ separator: card.credential.separator, fields: card.credential.fields.map(({ type, role }) => ({ type, role })),
+        exchange: card.credential.exchange })] : [])],
     oauth, mcp } satisfies ConnectorAddressFacts);
 }
 

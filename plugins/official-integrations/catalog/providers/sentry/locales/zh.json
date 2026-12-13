@@ -3,6 +3,7 @@
   "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "zh",
   "messages": {
+    "sentry.cli.note": "此入口连接 Sentry 官方云服务 sentry.io。",
     "sentry.connection.auth-help": "Sentry User/Org Auth Token，需要 event:read、org:read。",
     "sentry.connection.inbound": "Feed 读取错误列表",
     "sentry.connection.summary": "错误与性能。",

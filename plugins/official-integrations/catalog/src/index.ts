@@ -1,3 +1,4 @@
+import { catalogAccounts } from "./extension-entry.js";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import type {
   IntegrationProviderPort,
@@ -15,6 +16,7 @@ import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/service
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { getCatalogSpec } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
+import { cliMethods } from "./cli-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { catalogAccountPresentation } from "./provider.js";
 import { officialMethodsFor } from "./methods.js";
@@ -38,21 +40,24 @@ const DOCUMENT_SOURCES: Readonly<Record<string, { service: string; methods: read
 };
 
 /** The fields a credential is pasted in, each labelled by the service's own `credential.<field>` word. */
-const credential = (separator: ":" | "|", ...fields: readonly [key: string, type: "text" | "email" | "url" | "password", placeholder?: string][]): PluginConnectionCredentialDeclaration => ({
-  separator, fields: fields.map(([key, type, placeholder]) => ({ label: { key }, type, ...(placeholder ? { placeholder } : {}) })),
+const credential = (separator: ":" | "|", ...fields: readonly [role: PluginConnectionCredentialDeclaration["fields"][number]["role"], key: string, type: "text" | "email" | "url" | "password", placeholder?: string][]): PluginConnectionCredentialDeclaration => ({
+  separator, fields: fields.map(([role, key, type, placeholder]) => ({ role, label: { key }, type, ...(placeholder ? { placeholder } : {}) })),
 });
 /** What some of the services' cards say or ask beyond the shared shape. */
 const CONNECTION_CARDS: Readonly<Record<string, PluginConnectionCardDeclaration>> = {
   loom: { purpose: { key: "loom.connection.purpose" } },
   figma: { purpose: { key: "figma.connection.purpose" }, preferred_method: "mcp" },
-  feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: credential(":", ["feishu.credential.app-id", "text", "cli_…"], ["feishu.credential.app-secret", "password"]) },
-  lark: { own_app: true, credential: credential(":", ["lark.credential.app-id", "text", "cli_…"], ["lark.credential.app-secret", "password"]) },
-  wechat: { preferred_method: "token", credential: credential(":", ["wechat.credential.corp-id", "text", "ww…"], ["wechat.credential.corp-secret", "password"]) },
-  bitbucket: { credential: credential(":", ["bitbucket.credential.atlassian-email", "email"], ["bitbucket.credential.api-token", "password"]) },
-  jira: { credential: credential("|", ["jira.credential.site-domain", "text", "your-site.atlassian.net"], ["jira.credential.atlassian-email", "email"], ["jira.credential.api-token", "password"]) },
-  confluence: { credential: credential("|", ["confluence.credential.site-domain", "text", "your-site.atlassian.net"], ["confluence.credential.atlassian-email", "email"], ["confluence.credential.api-token", "password"]) },
-  salesforce: { credential: credential("|", ["salesforce.credential.instance-url", "url", "https://your.my.salesforce.com"], ["salesforce.credential.access-token", "password"]) },
-  adobe: { credential: credential("|", ["adobe.credential.client-key", "text"], ["adobe.credential.access-token", "password"]) },
+  feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: { ...credential(":", ["username", "feishu.credential.app-id", "text", "cli_…"], ["secret", "feishu.credential.app-secret", "password"]),
+    exchange: { url: "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token" } } },
+  lark: { own_app: true, credential: { ...credential(":", ["username", "lark.credential.app-id", "text", "cli_…"], ["secret", "lark.credential.app-secret", "password"]),
+    exchange: { url: "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token" } } },
+  wechat: { preferred_method: "token", credential: { ...credential(":", ["username", "wechat.credential.corp-id", "text", "ww…"], ["secret", "wechat.credential.corp-secret", "password"]),
+    exchange: { url: "https://qyapi.weixin.qq.com/cgi-bin/gettoken", username: "corpid", secret: "corpsecret", result: "access_token", as_query: "access_token" } } },
+  bitbucket: { credential: credential(":", ["username", "bitbucket.credential.atlassian-email", "email"], ["secret", "bitbucket.credential.api-token", "password"]) },
+  jira: { credential: credential("|", ["site", "jira.credential.site-domain", "text", "your-site.atlassian.net"], ["username", "jira.credential.atlassian-email", "email"], ["secret", "jira.credential.api-token", "password"]) },
+  confluence: { credential: credential("|", ["site", "confluence.credential.site-domain", "text", "your-site.atlassian.net"], ["username", "confluence.credential.atlassian-email", "email"], ["secret", "confluence.credential.api-token", "password"]) },
+  salesforce: { credential: credential("|", ["site", "salesforce.credential.instance-url", "url", "https://your.my.salesforce.com"], ["secret", "salesforce.credential.access-token", "password"]) },
+  adobe: { credential: credential("|", [{ header: "x-api-key", query: "client_id" }, "adobe.credential.client-key", "text"], ["secret", "adobe.credential.access-token", "password"]) },
 };
 
 /** The service this connector is, and the card shown for it where a person connects accounts. */
@@ -62,6 +67,8 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const oauth = catalogOAuthMethod(connectorId);
   const mcp = catalogMcpMethod(connectorId);
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
+  const origin = !profile?.origins && !profile?.tenant ? profile?.account_origins?.[0] : undefined;
+  const read_methods = CATALOG_SOURCE_READ_METHODS[connectorId];
   return {
     service_id: connectorId,
     ...(!spec.web_search ? { mark: { svg_path: `assets/marks/${connectorId === "lark" ? "feishu" : connectorId}.svg` } } : {}),
@@ -71,7 +78,8 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     guides: officialMethodsFor(connectorId),
     auth_kind: connectorId === "loom" ? "none" : connectorId === "notion" ? "oauth" : "token",
     // A connector with no token to paste (Loom) is reached through MCP only. A service that connects by OAuth declares its flow as data.
-    auth: { methods: [...spec.token_label ? [{ kind: "token" as const, label: spec.token_label, placeholder: spec.token_placeholder }] : [],
+    ...(spec.token_label ? { account_reader: { ...(origin ? { origin } : {}), ...(read_methods ? { read_methods } : {}) } } : {}),
+    auth: { methods: [...cliMethods(connectorId), ...spec.token_label ? [{ kind: "token" as const, label: spec.token_label, placeholder: spec.token_placeholder }] : [],
       ...oauth ? [oauth] : [], ...mcp ? [mcp] : []] },
     auth_help: spec.auth_help,
     capabilities: [
@@ -171,7 +179,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
         reason_text: { key: reasons.secret },
       },
-      ...(spec.source_available !== false || spec.web_search ? [{
+      ...(spec.token_label ? [{
         permission: "connections:use",
         reason: `通过本人选好的 ${spec.title} 账号读取来源动态`,
       }] : []),
@@ -200,6 +208,7 @@ export function createCatalogIntegrationPlugin(input: {
       const source = manifest.integrations?.find(entry => entry.kind === "source");
       const web_search = catalogWebSearchDrivers(input.connectorId);
       return {
+        accounts: catalogAccounts(input.connectorId, manifest),
         ...(web_search ? { web_search } : {}),
         ...(source ? { sources: { [source.integration_id]: pollingSource({
           manifest, now: input.now,

@@ -4,7 +4,6 @@ import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { publicAddress } from "../public-https.js";
 import type { ConnectorRequestCredential, ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { accountDriver } from "../builtin-drivers.js";
 import { connectionChanged } from "../connection-change-events.js";
 import type { McpConfiguration, McpServerConfiguration, McpSourceSnapshot, StartMcpConnectionInput } from "./mcp-transport.js";
 import { CUSTOM_MCP_SERVICE, type ConnectorConnectionStore } from "./store.js";
@@ -2012,25 +2011,32 @@ export { apiOAuthConnectionId } from "./store.js";
 // connection was checked on, pinned when it was made (BL-595). A token connection's secret is saved as the catalog's connect form wrote it
 // (`instance|token`, `site|email|token`), so it is read back with the same parser.
 
-/** The parts of a saved token connection's secret: the token and what was saved with it (an email, a site, an instance). */
-function tokenParts(service_id: string, secret: string): { token: string; extra: Record<string, string> } {
-  const parse = accountDriver(service_id)?.token;
-  if (!parse) return { token: secret, extra: {} };
-  const parsed = parse(secret);
-  return { token: parsed.accessToken, extra: parsed.extra };
+/** Split only at declared field boundaries: a secret may itself contain the separator. */
+export function tokenParts(serviceId: string, secret: string, home?: string) {
+  const form = (home ? syncIntegrationRegistry(home) : builtinIntegrationDeclarations())?.connectionService(serviceId)?.declaration.card?.credential;
+  const parts: { token: string; site?: string; username?: string; header?: { header: string; query: string; value: string } } = { token: secret };
+  if (!form) return parts;
+  for (const { role } of form.fields) {
+    const index = role === "secret" ? secret.length : secret.indexOf(form.separator);
+    const value = secret.slice(0, index).trim();
+    if (index < 0 || !value) throw connectorErrors["connector.connection.invalid"]("请按服务所需的格式填写密钥");
+    if (role === "secret") parts.token = value;
+    else if (typeof role === "object") parts.header = { ...role, value };
+    else parts[role] = value;
+    secret = secret.slice(index + form.separator.length);
+  }
+  return parts;
 }
 
-/** The header that carries the credential; throws when a saved token lacks what its scheme needs (a `basic` token without its email). */
-export function credentialHeader(scheme: ConnectorRequestCredential, service_id: string, auth_method: string, secret: string): Record<string, string> {
-  const { token, extra } = auth_method === "token" ? tokenParts(service_id, secret) : { token: secret, extra: {} as Record<string, string> };
+export function credentialHeader(scheme: ConnectorRequestCredential, { token, username }: ReturnType<typeof tokenParts>): Record<string, string> {
   if (typeof scheme === "object") return { [scheme.header]: token };
   switch (scheme) {
     case "bearer": return { authorization: `Bearer ${token}` };
     case "bot": return { authorization: token.startsWith("Bot ") ? token : `Bot ${token}` };
     case "bare": return { authorization: token.replace(/^Bearer\s+/iu, "") };
     case "basic":
-      if (!extra.email) throw new Error("连接没有保存邮箱");
-      return { authorization: `Basic ${Buffer.from(`${extra.email}:${token}`).toString("base64")}` };
+      if (!username) throw new Error("连接没有保存邮箱");
+      return { authorization: `Basic ${Buffer.from(`${username}:${token}`).toString("base64")}` };
   }
 }
 
@@ -2048,8 +2054,8 @@ export function connectionTenantOrigin(service_id: string, connection: { token: 
   const tenant = serviceTenant(service_id, home);
   if (!tenant) return null;
   try {
-    const extra = "token" in connection ? tokenParts(service_id, connection.token).extra : connection.context ?? {};
-    const named = tenant.site_keys.map(key => extra[key]).find(value => value !== undefined);
+    const named = "token" in connection ? tokenParts(service_id, connection.token, home).site
+      : tenant.site_keys.map(key => connection.context?.[key]).find(value => value !== undefined);
     if (!named) return null;
     const origin = oauthTenantSiteOrigin(tenant.domain, named);
     if (!origin) throw new Error("site outside the service's domain");

@@ -1,3 +1,4 @@
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { preparedCliRequest, connectPreparedCli } from "./connectors/cli.js";
@@ -52,7 +53,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, signal: control?.signal }));
     else if (url.pathname === `${ROOT}/device/poll`) json(response, 200, await pollDeviceOAuth(home, { origin, state: str("state"), ...(control?.signal ? { signal: control.signal } : {}) }));
     // Reading what this computer has runs nothing; only the person's check runs the client.
-    else if (url.pathname === `${ROOT}/cli/status`) json(response, 200, cliAvailability(str("service_id")));
+    else if (url.pathname === `${ROOT}/cli/status`) json(response, 200, cliAvailability((await homeIntegrationRegistry(home)).connectionService(str("service_id"))));
     else if (url.pathname === `${ROOT}/cli/check`) {
       control?.assertCurrent?.();
       const call_id = currentCallId(), signal = control?.signal;

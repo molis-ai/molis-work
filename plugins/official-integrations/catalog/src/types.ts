@@ -40,8 +40,6 @@ export interface CatalogConnectorSpec {
   readonly permission_host: string;
   readonly additional_permission_hosts?: readonly string[];
   readonly source_available?: boolean;
-  parseToken?(raw: string): CatalogAuthContext;
-  prepare?(ctx: CatalogAuthContext, http: CatalogHttp): Promise<CatalogAuthContext>;
   /** The categories the service declares (§13.7): a skill's `connector_categories` resolve to it. */
   readonly categories?: readonly string[];
   /** What in a project says the person works with it, for the project's automation suggestions. */

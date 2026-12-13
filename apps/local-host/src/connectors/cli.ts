@@ -7,9 +7,10 @@ import { bindActionHandler, type ActionCallContext, type ActionDefinition, type 
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathNow, loadNodePty, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
-import { type CliDriver, builtinCliDrivers } from "../builtin-drivers.js";
+import { homeIntegrationRegistry } from "../integration-registry.js";
+import type { RegisteredConnectionService } from "../integration-declarations.js";
 import { hostLog } from "../host-log.js";
 import { liveObservation } from "../observation-live.js";
 import { authorizationInput, localSetupInput } from "./action-schema.js";
@@ -24,22 +25,20 @@ import { type ConnectorActivation, activateConnectorConnection } from "./oauth.j
 // ---------------------------------------------------------------------------
 
 const execute = promisify(execFile);
-/**
- * The official CLIs a connection may sign in through: the drivers the built-in integrations register (D3 A, M11). Each driver gives
- * its fixed commands, where its client comes from and how its account is read; this file runs only those commands and names no service.
- */
-export const CONNECTOR_CLIS: Readonly<Record<string, CliDriver>> = builtinCliDrivers();
 interface CliConfiguration extends ConnectorProtocolConfiguration { protocol: "cli"; fingerprint: string; binary: string }
 export class ConnectorCliError extends Error {}
-/** The driver registered for a service, by its own key only: an inherited name (`toString`, `__proto__`) is no service (BL-983). */
-export function connectorCli(service: string): CliDriver | undefined {
-  return Object.hasOwn(CONNECTOR_CLIS, service) ? CONNECTOR_CLIS[service] : undefined;
+export function connectorCli(service: RegisteredConnectionService | undefined) {
+  return service?.declaration.auth.methods.find(method => method.kind === "cli");
 }
-function definition(service: string): CliDriver {
-  const value = connectorCli(service);
-  if (!value) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
-  return value;
+
+export async function cliCall(home: string, service: string) {
+  const registry = await homeIntegrationRegistry(home);
+  if (!connectorCli(registry.connectionService(service))) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
+  const scope = registry.accountReader(service);
+  return { ...scope, spec: connectorCli(scope.service)! };
 }
+type CliCall = Awaited<ReturnType<typeof cliCall>>;
+
 function clean(raw: string): string {
   const plain = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, "");
   return redactSecrets(plain).replace(/\b(?:sk|rk)_test_[A-Za-z0-9_-]+/gu, "[REDACTED TOKEN]").slice(-32_768);
@@ -49,29 +48,32 @@ function safeValue(value: unknown): unknown {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !/(?:token|secret|password|credential|authorization|api.?key)/iu.test(key)).map(([key, val]) => [key, safeValue(val)]));
   return typeof value === "string" ? clean(value) : value;
 }
-function parse(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
+export function parseCliOutput(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
 /**
  * The client on the Host's search path gets the Host's inheritable environment (C-06: no `launch`-group start-up variable, `*_SECRET`, relative `PATH`
  * entry or the Host's own `MOLIS_WORK_*` settings, its encryption key among them; the person's `redirect` settings are kept). It runs in
  * the person's home directory, as from their own terminal, never in the Home, so nothing there (its `.env`, its keys) is a
  * working-directory file the client might load.
  */
-function cliEnvironment(service: string): NodeJS.ProcessEnv {
+function cliEnvironment(spec: PluginCliMethodDeclaration): NodeJS.ProcessEnv {
   const inherited = inheritableEnvironment(process.env, LOCAL_SEARCH_PATH_SYNTAX);
-  return { ...inherited, NO_COLOR: "1", ...definition(service).environment };
+  return { ...inherited, NO_COLOR: "1", ...spec.environment };
 }
 /** The client's program on the Host's search path: waiting for the login environment's read before running it, not for a status read. */
-const program = async (spec: CliDriver) => resolveLocalExecutable(spec.binary, await hostSearchPath());
-const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: say.text({ owner: "workbench", key: field.label }) })), note: spec.note === undefined ? undefined : say.text({ owner: "workbench", key: spec.note }) });
+const program = async (spec: PluginCliMethodDeclaration) => resolveLocalExecutable(spec.binary, await hostSearchPath());
 /**
  * What this machine has for the service's client, without running it: the program on the Host's search path or not. Pages and status calls read only
  * this; a client that needs a PowerShell module stays `unchecked` until the person asks for {@link checkCli}. The Host never installs
- * anything: a person installs the client from the driver's `install` page, or the module with `module_command`.
+ * anything: a person installs the client from the method's `install` page, or the module with `module_command`.
  */
-export function cliAvailability(service: string): CliAvailability {
-  const spec = definition(service), found = Boolean(resolveLocalExecutable(spec.binary, hostSearchPathNow()));
+export function cliAvailability(service: RegisteredConnectionService | undefined): CliAvailability {
+  const spec = connectorCli(service);
+  if (!spec || !service) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
+  const found = Boolean(resolveLocalExecutable(spec.binary, hostSearchPathNow()));
   return { state: !found ? "missing_program" : spec.powershell_module ? "unchecked" : "ready", binary: spec.binary, install_url: spec.install,
-    ...(spec.powershell_module ? { powershell_module: spec.powershell_module } : {}), ...fields(spec) };
+    ...(spec.powershell_module ? { powershell_module: spec.powershell_module } : {}), setup_available: Boolean(spec.setup),
+    environment_fields: spec.login_environment?.map(field => ({ ...field, label: service.word(field.label) })),
+    note: spec.note === undefined ? undefined : service.word(spec.note) };
 }
 export interface CliAvailability {
   state: NonNullable<ConnectorMethodOption["cli"]>["state"]; binary: string; install_url: string; powershell_module?: string; module_command?: string; version?: string;
@@ -79,24 +81,18 @@ export interface CliAvailability {
 }
 /** The exit code of the module check when PowerShell has no such module: only that answer means the module is missing. */
 const MODULE_MISSING = 3;
-/** How the client's version is read: the driver's command, or for a PowerShell module (a plain name, checked at registration) the platform's. */
-function versionCommand(spec: CliDriver): readonly string[] {
-  const module = spec.powershell_module;
-  return module ? ["-NoProfile", "-NonInteractive", "-Command",
-    `if (-not (Get-Module -ListAvailable -Name '${module}')) { exit ${MODULE_MISSING} }; Import-Module '${module}' -ErrorAction Stop; (Get-Module '${module}').Version.ToString()`]
-    : spec.version ?? ["--version"];
-}
 /**
  * {@link cliAvailability} after running the client's version command, only from the person's check ({@link checkCli}; signing in never runs it): the
  * client's version, and whether its PowerShell module loads. Only PowerShell's own "no such module" answer is `missing_module`; a crash,
  * a failed probe or a blocked script is `check_failed`, with no install command. A plain client whose version command fails stays `ready`.
  */
-export async function probeCli(service: string, signal?: AbortSignal): Promise<CliAvailability> {
-  const spec = definition(service), binary = await program(spec), base = cliAvailability(service);
+async function probeCli({ service, spec, current }: CliCall, signal: AbortSignal): Promise<CliAvailability> {
+  const binary = await program(spec), base = cliAvailability(service);
+  current(); signal.throwIfAborted();
   if (!binary) return base;
   try {
     // R8 L5-16: execFile buffers the third-party version command’s output in host memory.
-    const output = clean((await execute(binary, [...versionCommand(spec)], { signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(service) })).stdout);
+    const output = clean((await execute(binary, [...spec.version], { signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(spec) })).stdout);
     const version = output.split(/\r?\n/u).map(line => line.trim()).find(Boolean)?.slice(0, 80);
     return { ...base, state: "ready", ...(version ? { version } : {}) };
   } catch (error) {
@@ -118,10 +114,12 @@ const cliChecks = new Map<string, CliCheck>();
  */
 export async function checkCli(home: string, service: string, caller: ActionCallContext): Promise<CliAvailability> {
   caller.signal?.throwIfAborted();
-  const key = JSON.stringify([resolve(home), service]);
+  const call = await cliCall(home, service);
+  caller.signal?.throwIfAborted();
+  const key = JSON.stringify([resolve(home), service, call.service.generation]);
   let check = cliChecks.get(key);
   if (!check) {
-    const controller = new AbortController(), started: CliCheck = { result: probeCli(service, controller.signal), controller, waiting: 0, settled: false };
+    const controller = new AbortController(), started: CliCheck = { result: probeCli(call, controller.signal).then(value => { call.current(); return value; }), controller, waiting: 0, settled: false };
     started.result.then(result => { if (!controller.signal.aborted) recordCliCheck(home, service, caller, result); }, () => undefined)
       .finally(() => { started.settled = true; if (cliChecks.get(key) === started) cliChecks.delete(key); });
     cliChecks.set(key, started);
@@ -152,86 +150,101 @@ function recordCliCheck(home: string, service: string, caller: ActionCallContext
       subjects: [{ kind: "service", id: service }], detail: { state: result.state } });
   } catch (error) { hostLog.warn("observation", "connector_cli_check_record_failed", error); }
 }
-async function run(service: string, args: readonly string[], signal?: AbortSignal): Promise<unknown> {
-  const spec = definition(service), binary = await program(spec);
+async function run({ spec, current }: CliCall, args: readonly string[], signal?: AbortSignal): Promise<unknown> {
+  const binary = await program(spec);
+  current(); signal?.throwIfAborted();
   if (!binary) throw new ConnectorCliError(`尚未安装 ${spec.binary}；请按官方安装入口完成安装后重试`);
   try {
     // R8 L5-16: execFile buffers this account read in host memory.
-    const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(service) });
-    return parse(result.stdout);
+    const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(spec) });
+    current(); signal?.throwIfAborted();
+    return parseCliOutput(result.stdout);
   } catch { signal?.throwIfAborted(); throw new ConnectorCliError(`${spec.binary} 读取失败，请完成登录并检查当前账号权限`); }
 }
 /**
- * The service's HTTP API read through its official client (the driver's `api`): only its declared read-only paths, and the
+ * The service's HTTP API read through its official client (the method's `api`): only its declared read-only paths, and the
  * user's token never leaves the client.
  */
-export function cliApiFetch(service: string): typeof fetch {
-  const spec = definition(service), api = spec.api;
+function cliApiFetch({ spec, current }: CliCall): typeof fetch {
+  const api = spec.api;
   if (!api) throw new ConnectorCliError("此 CLI 连接请通过连接设置中的只读操作使用");
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.origin !== api.origin || !api.paths.some(path => path.test(url.pathname)) || (init?.method && init.method !== "GET")) throw new ConnectorCliError(`${spec.binary} 只允许当前连接的只读接口`);
+    if (url.origin !== api.origin || url.username || url.password || url.hash || !api.paths.some(path => new RegExp(`^(?:${path})$`, "u").test(url.pathname))
+      || (init?.method ?? (input instanceof Request ? input.method : "GET")) !== "GET") throw new ConnectorCliError(`${spec.binary} 只允许当前连接的只读接口`);
+    const args = api.args.map(arg => arg === "{path}" ? url.pathname : arg);
+    if (url.search) args.push(api.params, JSON.stringify(Object.fromEntries(url.searchParams)));
     let output: unknown;
     try {
       const binary = await program(spec);
       // R8 L5-16: execFile buffers the third-party API response before JSON parsing.
-      if (binary) output = JSON.parse((await execute(binary, api.args(url), { signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(service) })).stdout);
+      current();
+      if (binary) output = JSON.parse((await execute(binary, args, { signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(spec) })).stdout);
     } catch { init?.signal?.throwIfAborted(); }
-    const { status, body } = api.response(output);
+    current();
+    const result = record(output), data = record(result.data);
+    const ok = result.ok === true && (typeof data.code !== "number" || data.code === 0);
+    const status = ok ? 200 : 401, body = !ok ? {} : data.code === 0 ? data : { code: 0, data };
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   };
 }
 
 /** A CLI connection's API reads: the client's account is checked to still be this connection's before and after each one. */
-export function cliConnectionApi(home: string, id: string, service: string): { token: string; fetchImpl: typeof fetch } {
-  const read = cliApiFetch(service);
-  return { token: definition(service).binary, fetchImpl: async (input, init) => {
-    await inspectCliConnection(home, id);
+export async function cliConnectionApi(home: string, id: string, service: string) {
+  const call = await cliCall(home, service), read = cliApiFetch(call);
+  const fetchImpl: typeof fetch = async (input, init) => {
+    await inspectCliConnection(home, id, false, init?.signal ?? undefined);
     const result = await read(input, init);
-    await inspectCliConnection(home, id);
+    await inspectCliConnection(home, id, false, init?.signal ?? undefined);
     return result;
-  } };
+  };
+  return { token: call.spec.binary, fetchImpl };
 }
+
 function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
-const refuse = (message: string): never => { throw new ConnectorCliError(message); };
-function identity(service: string, value: unknown): { label: string; fingerprint: string } {
-  const obj = record(value), data = record(obj.data ?? obj), driver = definition(service);
-  let label: unknown, stable: unknown;
-  // The driver reads its own client's account; otherwise the common shapes: one line naming the user, or the usual fields.
-  if (driver.account) ({ label, stable } = driver.account(value, refuse));
-  else if (typeof value === "string") {
-    const lines = clean(value).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-    const userLines = lines.filter(line => /^(?:username|user|email|logged in as)\s*:/iu.test(line));
-    // Official CLIs without an account driver may return only text. Refuse ambiguous identities.
-    const userLine = userLines.length === 1 ? userLines[0] : undefined;
-    const candidate = userLine ? userLine.replace(/^(?:username|user|email|logged in as)\s*:\s*/iu, "") : lines.length === 1 ? lines[0] : "";
-    label = candidate; stable = candidate;
-  } else {
-    label = data.login || data.username || data.email || data.name || data.id;
-    stable = data.id || data.user_id || data.login || data.username || data.email;
+
+/** Only the name of a declared follow-up crosses back. The program and every argument stay in the Host. */
+export async function readCliIdentity(call: CliCall, signal?: AbortSignal, beforeRead?: () => void | Promise<void>,
+  executeCommand: (args: readonly string[]) => Promise<unknown> = args => run(call, args, signal)) {
+  const { spec, reader, service, current } = call;
+  const check = () => { signal?.throwIfAborted(); current(); };
+  const interpret = async (output: unknown, extra?: unknown) => {
+    check();
+    try { return await reader.cli!(output, extra); }
+    catch { throw new ConnectorCliError("CLI 未返回可确认的账号身份"); }
+  };
+  check();
+  const result = await executeCommand(spec.identity);
+  let account = await interpret(result);
+  check();
+  if (account && typeof account === "object" && "follow_up" in account) {
+    const name = account.follow_up;
+    if (typeof name !== "string" || !spec.follow_up || !Object.hasOwn(spec.follow_up, name)) throw new ConnectorCliError("CLI 未声明这条账号查询命令");
+    await beforeRead?.(); check();
+    account = await interpret(result, await executeCommand(spec.follow_up[name]!));
+    check();
   }
-  if (!stable || !label || (typeof stable === "string" && !stable.trim())) throw new ConnectorCliError("官方 CLI 未返回可确认的账号身份；请升级 CLI、登录后重试");
-  return { label: String(label).slice(0, 120), fingerprint: createHash("sha256").update(JSON.stringify([service, stable])).digest("hex") };
+  const part = (value: unknown) => typeof value === "string" || typeof value === "number" && Number.isFinite(value);
+  if (!account || typeof account !== "object" || !("label" in account) || typeof account.label !== "string" || !account.label.trim() || !account.stable
+    || typeof account.stable === "string" && !account.stable.trim() || !(part(account.stable) || Array.isArray(account.stable) && account.stable.length && account.stable.every(part)))
+    throw new ConnectorCliError("官方 CLI 未返回可确认的账号身份；请升级 CLI、登录后重试");
+  return { result, label: account.label, fingerprint: createHash("sha256").update(JSON.stringify([service.declaration.service_id, account.stable])).digest("hex") };
 }
-async function readIdentity(service: string, signal?: AbortSignal) {
-  const driver = definition(service), result = await run(service, driver.identity, signal);
-  await driver.complete?.(record(result), args => run(service, args, signal), refuse);
-  return result;
-}
+
 export async function connectCli(home: string, input: { serviceId: string; displayName: string }, signal?: AbortSignal, beforeCommit?: () => void | Promise<void>,
   commit?: (completion: ConnectorActivation) => ReturnType<typeof submitConnectorActivation>) {
-  const spec = definition(input.serviceId);
+  const call = await cliCall(home, input.serviceId), { spec } = call;
   const expectedRevisions = withConnectorConnections(home, store => store.cliRevisions(input.serviceId), true) ?? new Map();
-  const result = await readIdentity(input.serviceId, signal);
+  const account = await readCliIdentity(call, signal, beforeCommit);
   await beforeCommit?.();
   // Status-only CLIs must also complete a genuine read before registration.
-  if (spec.verify_read && spec.read) await run(input.serviceId, spec.read, signal);
+  if (spec.verify_read && spec.read) await run(call, spec.read, signal);
   signal?.throwIfAborted();
   await beforeCommit?.();
-  const account = identity(input.serviceId, result);
+  call.current(); signal?.throwIfAborted();
   const completion: ConnectorActivation = { kind: "cli", input: { serviceId: input.serviceId, displayName: input.displayName,
     externalId: `${spec.binary}:${account.fingerprint}`, accountLabel: account.label }, revisions: [...expectedRevisions], binary: spec.binary, fingerprint: account.fingerprint };
-  return { ...(commit ? commit(completion) : { connection: activateConnectorConnection(home, completion) }), result };
+  return { ...(commit ? commit(completion) : { connection: activateConnectorConnection(home, completion) }), result: account.result };
 }
 export async function inspectCliConnection(home: string, id: string, read = false, signal?: AbortSignal, beforeRead?: () => void | Promise<void>) {
   return withConnectorRequest(home, id, signal, async activeSignal => {
@@ -239,21 +252,23 @@ export async function inspectCliConnection(home: string, id: string, read = fals
     if (!connection.enabled || connection.disconnected_at || connection.auth_method !== "cli") throw new ConnectorCliError("CLI 连接已断开");
     const config = withConnectorProtocols(home, store => store.get<CliConfiguration>(id), true);
     if (!config || config.protocol !== "cli") throw new ConnectorCliError("请重新连接此 CLI");
+    const call = await cliCall(home, connection.service_id), { spec } = call;
     const assertCurrent = () => {
-      activeSignal.throwIfAborted();
+      activeSignal.throwIfAborted(); call.current();
       const current = withConnectorConnections(home, store => store.require(id), "required");
-      if (!current.enabled || current.disconnected_at || current.updated_at !== connection.updated_at) throw new ConnectorCliError("检查期间 CLI 连接已变化，请重新检查");
+      if (!current.enabled || current.disconnected_at || current.updated_at !== connection.updated_at || spec.binary !== config.binary
+        || withConnectorConnections(home, store => store.addressChange(current), "required")) throw new ConnectorCliError("检查期间 CLI 连接已变化，请重新检查");
     };
-    const spec = definition(connection.service_id);
-    const result = await readIdentity(connection.service_id, activeSignal);
     assertCurrent();
-    if (identity(connection.service_id, result).fingerprint !== config.fingerprint) throw new ConnectorCliError("CLI 当前账号已改变，请在设置中重新连接，避免读取另一账号");
+    const account = await readCliIdentity(call, activeSignal, beforeRead);
+    assertCurrent();
+    if (account.fingerprint !== config.fingerprint) throw new ConnectorCliError("CLI 当前账号已改变，请在设置中重新连接，避免读取另一账号");
     if (read && spec.read) { await beforeRead?.(); assertCurrent(); }
-    const output = read && spec.read ? await run(connection.service_id, spec.read, activeSignal) : result;
+    const output = read && spec.read ? await run(call, spec.read, activeSignal) : account.result;
     assertCurrent();
-    if (read && spec.read && identity(connection.service_id, await readIdentity(connection.service_id, activeSignal)).fingerprint !== config.fingerprint) throw new ConnectorCliError("读取期间 CLI 账号已改变，请重新连接");
+    if (read && spec.read && (await readCliIdentity(call, activeSignal, beforeRead)).fingerprint !== config.fingerprint) throw new ConnectorCliError("读取期间 CLI 账号已改变，请重新连接");
     assertCurrent();
-    return { account: connection.account_label, verified_account: { login: identity(connection.service_id, result).label, account_id: config.fingerprint },
+    return { account: connection.account_label, verified_account: { login: account.label, account_id: config.fingerprint },
       ...(read && spec.read && Array.isArray(output) ? { record_count: output.length } : {}), result: output };
   });
 }
@@ -269,9 +284,9 @@ function cliLoginPty(): NodePty {
 
 type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: string[]; input: (value: string) => void; kill: () => void };
 const jobs = new Map<string, LoginJob>();
-/** Only fixed, official login commands run in the terminal; no submitted shell or arguments. */
+/** Only the declared login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
-  const spec = definition(service), binary = await program(spec);
+  const call = await cliCall(home, service), { spec } = call, binary = await program(spec);
   if (!binary) throw new ConnectorCliError(`请先安装 ${spec.binary}`);
   const args = request?.configure ? spec.setup : spec.login;
   if (!args) throw new ConnectorCliError("此客户端没有交互配置操作");
@@ -279,11 +294,11 @@ export async function startCliLogin(home: string, service: string, request?: { i
   if (Object.keys(environment).length && (request?.configure || Object.keys(environment).some(name => !fields.some(field => field.name === name))
     || fields.some(field => !environment[field.name] || environment[field.name]!.length > 8192 || environment[field.name]!.includes("\0")))) throw new ConnectorCliError("请完整填写该客户端要求的应用信息，或全部留空使用已有配置");
   const pty = cliLoginPty();
-  await request?.beforeEffect();
+  await request?.beforeEffect(); call.current();
   if ([...jobs.values()].some(job => job.home === resolve(home) && job.service === service && job.status === "running")) throw new ConnectorCliError("该 CLI 登录已经在进行，请完成当前登录");
   const id = randomUUID();
   const running = withConnectorRequest(home, request?.id ?? id, undefined, signal => new Promise<void>(done => {
-    const child = pty.spawn(binary, [...args], { name: "xterm-color", cols: 90, rows: 24, cwd: homedir(), env: { ...cliEnvironment(service), ...environment } });
+    const child = pty.spawn(binary, [...args], { name: "xterm-color", cols: 90, rows: 24, cwd: homedir(), env: { ...cliEnvironment(spec), ...environment } });
     let cancelled = false, killTimer: ReturnType<typeof setTimeout> | undefined;
     const kill = (signal?: string) => { try { child.kill(signal); } catch { /* The PTY may have exited before its exit notification arrives. */ } };
     const stop = () => {
@@ -302,7 +317,7 @@ export async function startCliLogin(home: string, service: string, request?: { i
       void (async () => {
         try {
           if (exitCode !== 0 || cancelled || signal.aborted) { job.status = "failed"; return; }
-          await request?.complete?.(signal); signal.throwIfAborted(); job.status = "succeeded";
+          call.current(); await request?.complete?.(signal); signal.throwIfAborted(); job.status = "succeeded";
         } catch { job.status = "failed"; job.output = clean(job.output + "\n客户端操作已结束，但接入尚未完成。请检查当前请求和账号权限后重试。"); }
         finally { setTimeout(() => jobs.delete(id), 10 * 60_000).unref(); done(); }
       })();
@@ -344,8 +359,8 @@ const cliActionText = { type: "string", minLength: 1, maxLength: 4096 } as const
 const cliSetupInput = { type: "object", properties: { service_id: cliActionText, display_name: { type: "string", minLength: 1 } }, required: ["service_id", "display_name"] } as const;
 export type CliSetupInput = InferActionInput<typeof cliSetupInput>;
 /** A request to connect through the client already on this machine: the person installs it themselves; the Host never does. */
-export function cliSetupPlan(input: CliSetupInput): ConnectorSetupPlan {
-  if (!connectorCli(input.service_id)) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
+async function cliSetupPlan(home: string, input: CliSetupInput): Promise<ConnectorSetupPlan> {
+  if (!connectorCli((await homeIntegrationRegistry(home)).connectionService(input.service_id))) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
   if (!input.display_name.trim()) throw connectorErrors["connector.connection.invalid"]("请填写连接名称");
   return { service_id: input.service_id, display_name: input.display_name.trim(), method: "cli" };
 }
@@ -393,7 +408,7 @@ export const connectorCliActions: {
 export function connectorCliHandlers(home: string): ActionHandlerBinding[] {
   return [
     bindActionHandler(connectorCliActions.prepare, async (input, caller) => {
-      const setup = cliSetupPlan(input); await caller.beforeEffect();
+      const setup = await cliSetupPlan(home, input); await caller.beforeEffect();
       const prepared = prepareConnectorAuthorization(home, setup, { actor_id: caller.actor_id, project_id: caller.project_id, ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}) });
       return { authorization_id: prepared.id, setup, status: prepared.status, url: `/settings/connections?setup=${prepared.id}` };
     }),

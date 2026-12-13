@@ -3,6 +3,7 @@
   "owner": "8d3fc347-81d8-4ab7-9450-f9c9429af131",
   "locale": "ja",
   "messages": {
+    "sharepoint.cli.powershell": "PowerShellとMicrosoft.Graph.Authenticationを導入してください。ローカルCLIのログインを再利用します。",
     "sharepoint.connection.auth-help": "Microsoft Graph トークンを入力してください。フォロー中のサイトを優先して取得するため、フォローしているサイトがない場合は空になることがあります。",
     "sharepoint.connection.inbound": "プロジェクト資料からサイトドキュメントを読み取り",
     "sharepoint.connection.summary": "サイトとドキュメントライブラリ。",

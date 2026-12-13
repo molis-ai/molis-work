@@ -45,6 +45,10 @@ export function installedAuthPins(manifest: PluginManifest) {
         ...(method.grant === "authorization_code" ? [callback(registered?.path ?? OAUTH_CALLBACK, registered?.host)] : [])])];
       return [{ service_id, method: `OAuth · ${method.grant}`, addresses }];
     }
+    if (method.kind === "cli") {
+      const commands = [method.login, method.setup, method.version, method.identity, method.read, ...Object.values(method.follow_up ?? {}), method.api?.args];
+      return [{ service_id, method: "cli", addresses: commands.flatMap(args => args ? [[method.binary, ...args].join(" ")] : []) }];
+    }
     if (method.kind !== "mcp") return [];
     if ("stdio" in method) {
       // C-06: a pinned package alone cannot authorize a different entry, arguments, destination or child environment.

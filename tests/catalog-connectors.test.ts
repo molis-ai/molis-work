@@ -1,3 +1,7 @@
+import { openTestHome } from "./fixtures/test-home.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -80,22 +84,28 @@ test("Notion search poll uses the official versioned API", async () => {
   ]);
 });
 
-test("Jira uses site|email|token basic auth against the Cloud REST API", async () => {
-  const result = await catalogWhoami({
-    connectorId: "jira",
-    token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD",
-    fetchImpl: async (input, init) => {
-      assert.equal(String(input), "https://acme.atlassian.net/rest/api/3/myself");
-      const headers = init?.headers as Record<string, string>;
-      assert.match(headers.Authorization, /^Basic /);
-      return new Response(JSON.stringify({ displayName: "Ada", emailAddress: "ada@example.com" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
+test("Jira uses site|email|token basic auth against the Cloud REST API", async t => {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://acme.atlassian.net/rest/api/3/myself");
+    assert.equal(init.headers.authorization, "Basic " + Buffer.from("ada@example.com:ATATT3x00000ABCD").toString("base64"));
+    return Response.json({ displayName: "Ada", emailAddress: "ada@example.com" });
   });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "Ada");
+  const result = await checkCandidateKey(home.home, { serviceId: "jira", token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD" });
+  assert.equal(result?.account?.login, "Ada");
+});
+
+test("Adobe receives the client key beside the bearer and the secret keeps its separator", async t => {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://ims-na1.adobelogin.com/ims/userinfo/v2?client_id=client-fixture");
+    assert.equal(init.headers["x-api-key"], "client-fixture");
+    assert.equal(init.headers.authorization, "Bearer opaque|part");
+    return Response.json({ name: "Ada" });
+  });
+  assert.equal((await checkCandidateKey(home.home, { serviceId: "adobe", token: "client-fixture|opaque|part" }))?.account?.login, "Ada");
 });
 
 test("Cloudflare identity uses the official API token verifier not /user", async () => {
@@ -120,7 +130,7 @@ test("Jira issue poll uses search/jql after the legacy search sunset", async () 
   const urls: string[] = [];
   const provider = createCatalogProvider({
     connectorId: "jira",
-    token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD",
+    token: "host-account", authExtras: { site: "https://acme.atlassian.net" },
     fetchImpl: async (input) => {
       const url = String(input);
       urls.push(url);
@@ -232,34 +242,37 @@ test("Google Drive file list encodes the orderBy space", async () => {
   assert.equal(synced.items[0]?.title, "规格.docx");
 });
 
-test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async () => {
-  const urls: string[] = [];
-  const fetchImpl = async (input: RequestInfo | URL) => {
-    const url = String(input);
-    urls.push(url);
-    if (url.includes("/cgi-bin/gettoken")) {
-      return new Response(JSON.stringify({ errcode: 0, access_token: "wecom-access" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    assert.match(url, /access_token=wecom-access/);
-    return new Response(JSON.stringify({ errcode: 0, ip_list: ["1.1.1.1"] }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  };
-  const whoami = await catalogWhoami({
-    connectorId: "wechat",
-    token: "wwcorpid:corpsecret",
-    fetchImpl,
+test("the application identity is read without returning the temporary token", async t => {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  const requests = oauthNetwork(t, (url, init) => {
+    assert.equal(new URL(url).pathname, "/open-apis/auth/v3/tenant_access_token/internal");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), { app_id: "cli_demo", app_secret: "private:part" });
+    return Response.json({ code: 0, tenant_access_token: "private-token" });
   });
-  assert.equal(whoami.ok, true);
-  if (whoami.ok) assert.equal(whoami.login, "wwcorpid");
-  assert.equal(urls.filter((url) => url.includes("/cgi-bin/gettoken")).length, 1);
-  const synced = await createCatalogProvider({ connectorId: "wechat", token: "wwcorpid:corpsecret", fetchImpl }).sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, false);
-  if (!synced.ok) assert.equal(synced.failure, "configuration");
+  const checked = await checkCandidateKey(home.home, { serviceId: "feishu", token: "cli_demo:private:part" });
+  assert.equal(checked?.account?.login, "cli_demo");
+  assert.doesNotMatch(JSON.stringify(checked), /private/);
+  assert.deepEqual(requests, ["https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"]);
+});
+
+test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async t => {
+  const home = await openTestHome(t);
+  const registry = await homeIntegrationRegistry(home.home);
+  const urls = oauthNetwork(t, url => {
+    if (url.includes("/cgi-bin/gettoken")) {
+      assert.equal(new URL(url).searchParams.get("corpsecret"), "corpsecret");
+      return Response.json({ errcode: 0, access_token: "wecom-access" });
+    }
+    assert.equal(url, "https://qyapi.weixin.qq.com/cgi-bin/get_api_domain_ip?access_token=wecom-access");
+    return Response.json({ errcode: 0, ip_list: ["1.1.1.1"] });
+  });
+  const checked = await checkCandidateKey(home.home, { serviceId: "wechat", token: "wwcorpid:corpsecret" });
+  assert.equal(checked?.account?.login, "wwcorpid");
+  assert.equal(urls.filter(url => url.includes("/cgi-bin/gettoken")).length, 1);
+  assert.equal(registry.accountSource("wechat"), undefined);
+  assert.doesNotMatch(JSON.stringify(checked), /corpsecret|wecom-access/u);
 });
 
 test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async () => {

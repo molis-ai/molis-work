@@ -540,6 +540,31 @@ export default definePlugin({
 
 需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID。停用或撤权后该使用方下一次请求即被拒绝，已保存的连接与 Feed 来源保留。
 
+### 账号检查和预览
+
+在 `connection_services[]` 声明自己带来的服务。需要检查粘贴的密钥时，声明 `account_reader: {}` 和 `connections:use`，在启动时按服务 ID 交出 `accounts`。OAuth 方法已声明 `identity` 的，宿主按声明读取授权身份。仅有身份接口的服务可把固定的 HTTPS 源站写进 `account_reader.origin`，该地址不开放给连接槽或来源。普通服务复用 `origins` 或 `tenant`，默认只读 GET、HEAD。只读查询确需 POST 时，在相应的 `read_methods` 里声明。
+
+```ts
+const accounts = {
+  example: {
+    async identity(control) {
+      const reply = await control.account!.request({ url: "https://api.example.org/me" });
+      if (reply.status !== 200) return { ok: false, failure: "provider", http_status: reply.status, message: "Identity unavailable" };
+      const user = JSON.parse(reply.body);
+      return { ok: true, login: user.name, account_id: String(user.id) };
+    },
+  },
+} satisfies Record<string, PluginAccountReader>;
+```
+
+每次调用只用这一次的 `control.account`。本人刚填的密钥、已存连接和预览各有独立的调用期限，插件不能选连接、填凭据头或留用句柄。需要知道站点时调用 `describe()`。宿主核对用户确认的地址和凭据格式，在发出前挂上凭据。拒绝、取消或授权变化后丢弃本次结果。设置预览和 `connectors.records.read` 取本插件对应服务的 `source` 第一页，传入空游标，逐条返回事件的 `payload`。不提供来源时没有记录预览。
+
+有多项输入的密钥在 `card.credential` 声明分隔符 `separator` 和每一项的 `role`。站点是 `site`，用户名是 `username`，最后的 `secret` 保留其中的分隔符。额外的客户端键使用 `{ header: "x-api-key", query: "client_id" }`。应用凭据的 `exchange` 用 `url`、`username`、`secret` 和 `result` 指明交换地址、两个参数名和令牌字段名。指定 `as_query` 时，宿主用临时令牌做一次查询。插件只收到核实的应用标识。声明的地址和凭据格式变化后，已有账号需本人重新确认。
+
+命令行登录在 `auth.methods` 声明 `kind: "cli"`、`binary`、安装页 `install` 和固定参数数组 `login`、`identity`、`version`，按需写 `setup`、`read`、`follow_up`、`environment`、`login_environment` 和 `note`。安装时展示将在本机执行的程序。插件的 `accounts[id].cli(output, followUp?)` 读取去除凭据后的输出，返回 `{ label, stable }`、`{ refused: true }` 或一次 `{ follow_up: "已声明的名称" }`。用稳定账号和组织标识组成 `stable`。只读 API 桥的 `api` 限定源站 `origin`、整条路径的模式 `paths`、含 `GET` 与 `{path}` 的参数数组 `args` 和查询参数名 `params`。
+
+### 服务标识和接入方式
+
 服务标识和接入方式都写在同一个 `connection_services[]` 条目里，由宿主读取。
 
 - `mark: { svg_path: "assets/brand.svg" }` 指向包内 SVG，沿用插件图标的路径、打包与清洗规则。设置页用独立的 `<img>` 展示。省略时显示服务类型图标或服务 ID 的前两个字符。

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { createCatalogProvider, catalogWhoami, readExternalDocument } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { cliApiFetch } from "../apps/local-host/dist/connectors/cli.js";
+import { startService } from "./fixtures/integration-plugins.js";
+import { readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
+import { cliConnectionApi, connectCli } from "../apps/local-host/dist/connectors/cli.js";
 import { listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -58,7 +60,8 @@ test("Feishu CLI mode reads identity and document through the driver's read-only
   const executable = join(directory, "lark-cli");
   await writeFile(executable, `#!/usr/bin/env node
 const args = process.argv.slice(2);
-if (args[0] === "auth" && args[1] === "status") console.log(JSON.stringify({ok:true,identity:"user",identities:{user:{available:true,name:"Ada"}}}));
+if (args[0] === "auth" && args[1] === "status") console.log(JSON.stringify({ok:true,brand:"feishu",appId:"fixture",identities:{user:{available:true,verified:true,openId:"user",userName:"Ada"}}}));
+else if (args[0] === "calendar") console.log("[]");
 else if (args[0] === "api" && args[1] === "GET") {
  const path = args[2];
  if (path.endsWith("/wiki/v2/spaces/get_node")) { console.log(JSON.stringify({ok:true,data:{code:99991672,msg:"permission denied"}})); process.exit(0); }
@@ -68,7 +71,10 @@ else if (args[0] === "api" && args[1] === "GET") {
 `);
   await chmod(executable, 0o755);
   process.env.PATH = `${directory}:${process.env.PATH ?? ""}`;
-  const feishuCliFetch = cliApiFetch("feishu");
+  await startService(directory, "feishu");
+  const { connection } = await connectCli(directory, { serviceId: "feishu", displayName: "Ada" });
+  assert.equal((await readConnectorAccount(directory, connection.connection_id, connectorControl())).login, "Ada");
+  const { fetchImpl: feishuCliFetch } = await cliConnectionApi(directory, connection.connection_id, "feishu");
   const whoami = await catalogWhoami({ connectorId: "feishu", token: "lark-cli", fetchImpl: feishuCliFetch });
   assert.deepEqual(whoami, { ok: true, login: "Ada" });
   const provider = createCatalogProvider({ connectorId: "feishu", token: "lark-cli", fetchImpl: feishuCliFetch });

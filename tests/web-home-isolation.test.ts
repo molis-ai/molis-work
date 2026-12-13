@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { tokenCard } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -25,14 +26,16 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
   const envHome = join(root, "configured");
   const defaultHome = join(root, "default-user");
   const originalEnv = { ...process.env };
-  t.mock.method(os, "homedir", () => defaultHome);
   Object.assign(process.env, { MOLIS_WORK_HOME: envHome, MOLIS_WORK_SECRET_BACKEND: "file", NODE_ENV: "test" });
   delete process.env.MOLIS_WORK_GITHUB_TOKEN;
   delete process.env.MOLIS_WORK_GMAIL_ACCESS_TOKEN;
   // The key is checked with GitHub before it is saved (§13.6 ④d): a stand-in GitHub accepts it, and nothing leaves the machine.
-  const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://api.github.com/user"
-    ? Response.json({ login: "fixture-octocat", id: 7 }) : realFetch(input, init));
+  oauthNetwork(t, url => {
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json({ login: "fixture-octocat", id: 7 });
+  });
+  // The HTTPS fixture synchronizes built-in named exports. Keep this default-store probe local to os.homedir.
+  const homedir = t.mock.method(os, "homedir", () => defaultHome);
   let server: Server | undefined;
   try {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: envHome });
@@ -72,6 +75,7 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
     assert.equal(existsSync(defaultHome), false, "No service resource may fall back to the default user Home");
   } finally {
     if (server?.listening) await new Promise<void>(resolve => server!.close(() => resolve()));
+    homedir.mock.restore();
     resetSecretStoreCache();
     for (const key of Object.keys(process.env)) if (!(key in originalEnv)) delete process.env[key];
     Object.assign(process.env, originalEnv);

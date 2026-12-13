@@ -3,6 +3,7 @@
   "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "ja",
   "messages": {
+    "sentry.cli.note": "この接続先はSentry公式クラウドサービス（sentry.io）に接続します。",
     "sentry.connection.auth-help": "event:read と org:read 権限を持つ Sentry User/Org Auth Token を入力してください。",
     "sentry.connection.inbound": "Feed でエラー一覧を取得",
     "sentry.connection.summary": "エラーとパフォーマンス。",

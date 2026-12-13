@@ -172,6 +172,12 @@
 - 已定（决定 9 / 决定 70）并已全部落地：构建随附的插件均按分区接入 Plugin Runtime（含个人空间 `projects/personal/`），其中 Pages、PPT、Form、Dataset、灵光、Workflows 已于第 107 批改用分区独立库（`databases.partition`）；Shelf 已收归平台模块 `modules/shelf`、插件创作台已收归 `horizontal/plugin-studio`（两者经 `HostSurfaceRegistration` 托管于 Home，并非 Home 级插件），成果库归平台模块 `modules/artifacts`，旧 Sessions 已下线（新外部会话只读服务为 `horizontal/sessions`，控制与交接重做见 BL-177）。业务库不搬入 Runtime。
 - 已做（决定 26，CHR-1，2026-10-22）：Characters 不再是插件，没有 Manifest、`registration` 和监督器条目。动作声明、处理器与归属绑定在 `modules/characters`，宿主为每个项目注册它的动作提供方（`apps/local-host/src/characters-host.ts`），页面的地址由宿主的 `apps/local-host/src/characters-http.ts` 接，界面是「设置 › 角色」这一节（`apps/workbench/src/settings-sections.ts` 的 `HOST_SECTIONS`），不再是上表的任何一种。项目库里可能还留着旧的安装记录 `system.characters`：监督器只启动自己的条目，不会碰它；清掉它是维护项，见 `docs/releases/CHECKLIST.md`。
 
+### 服务连接的账号检查、预览和命令行登录
+
+1. 保存或替换密钥时，`web-connector-connections.ts` 先调用 `checkCandidateKey`。已存账号的设置检查和 `connectors.account.read` 使用指定连接。OAuth 身份按声明读取，插件身份由 `IntegrationRegistry.accountReader` 找到个人空间中提供该服务的实例，调用 `accounts[id].identity`。
+2. `connectors/access.ts` 的 `withAccount` 只把本次 `control.account` 交给扩展进程。宿主按 `service-records.ts` 的 `facts` 核对确认内容，按字段角色拆密钥，核对源站、租户和权限，经 `sendPublicHttps` 发送。调用结束即关闭句柄。换密钥、停用插件或取消后，过期结果不能写入检查记录。
+3. 设置预览与 `connectors.records.read` 经 `inspectApiConnection` → `previewRead` → 同一插件的 `source` → `poll({ cursor: null })`，返回首批事件内容。CLI 的实际读取用声明的 `read`。宿主在 `connectors/cli.ts` 执行固定参数，将去除凭据的身份输出交给 `accounts[id].cli`，只按声明执行一次后续命令，读取前后核对同一账号。
+
 ## 6. 链 5：后台——调度与监听 → Feed → Inbox → 提醒与通知
 
 后台没有一个统一的调度器。触发者有三处：Web 服务的 30 秒定时器（Feed 的到期拉取和 Schedule 的唤醒）、助理自己的定时器（到期提醒每分钟、新资料每 5 分钟；定时跟进由 Prologue 的持久队列保存）、人手动点「立即拉取」。下表按一次「到点拉取新消息」走一遍，再列另外两条入箱路径和通知。

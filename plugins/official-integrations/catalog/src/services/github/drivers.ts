@@ -1,18 +1,9 @@
 import type { IntegrationDrivers } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { createGithubIntegrationPlugin } from "./index.js";
-import { createGithubProvider, githubWhoami } from "./provider.js";
 import { readResearchRepository } from "./repository-read.js";
 
-/** What GitHub asks of the Host, within the catalog's declaration (D3 A): its notifications source, reading its account, and a published research library at a pinned revision. */
+/** What GitHub asks of the Host, within the catalog's declaration (D3 A): its notifications source, and a published research library at a pinned revision. */
 export const githubDrivers = {
   integrations: ({ provider, now }) => [createGithubIntegrationPlugin({ now, providerFor: provider("github") })],
-  accounts: { github: {
-    check: "source",
-    identity: async ({ token, fetch }) => {
-      const result = await githubWhoami({ token, fetchImpl: fetch });
-      return result.ok || result.failure !== "needs_auth" ? result : { ...result, message: "这个账号需要重新授权" };
-    },
-    source: ({ token, fetch }) => createGithubProvider({ token, fetchImpl: fetch, allowFixture: false }),
-  } },
   repository: { read: readResearchRepository },
 } satisfies IntegrationDrivers;

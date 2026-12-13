@@ -1,3 +1,4 @@
+import { gmailAccountReader } from "../../extension-entry.js";
 import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
@@ -42,6 +43,7 @@ export const gmailIntegrationManifest = {
   connection_services: [{
     guides: connectionGuide,
     service_id: "gmail",
+    account_reader: {},
     mark: { svg_path: "assets/marks/gmail.svg" },
     title: "Gmail",
     group_id: "mail",
@@ -82,6 +84,7 @@ export function createGmailIntegrationPlugin(input: {
     manifest,
     async start(context) {
       return {
+        accounts: { gmail: gmailAccountReader },
         presentSource: gmailSourcePresentation,
         sources: { gmail: pollingSource({
           manifest, now: input.now,

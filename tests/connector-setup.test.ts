@@ -70,9 +70,10 @@ test("ASC-03 ASC-07 ASC-08 ASC-19 ASC-37: prepare before any project, reuse this
   const home = await openTestHome(t);
   const card = await tokenCard(home.home, "github");
   // The key is checked with GitHub before it is saved (§13.6 ④d): a stand-in GitHub accepts it, and nothing leaves the machine.
-  const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://api.github.com/user"
-    ? Response.json({ login: "fixture-octocat", id: 7 }) : realFetch(input, init));
+  oauthNetwork(t, url => {
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json({ login: "fixture-octocat", id: 7 });
+  });
   const existing = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-personal-setup" }));
   const [first, repeated] = await Promise.all([prepare(home), prepare(home)]);
   assert.equal(first.authorization_id, repeated.authorization_id);

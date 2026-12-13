@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -545,9 +546,10 @@ test("a saved connection does not invent Agent capabilities absent from the acti
   });
 });
 
-test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the catalog", async () => {
+test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the catalog", async t => {
   await withIsolatedHome(async (homeDirectory) => {
     const githubCalls: string[] = [];
+    oauthNetwork(t, (url, init) => globalThis.fetch(url, init));
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const url = String(input);

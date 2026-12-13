@@ -3,6 +3,7 @@
   "owner": "a8bdf260-16a6-4356-abdb-39646f4a5e3a",
   "locale": "en",
   "messages": {
+    "teams.cli.powershell": "Install PowerShell and Microsoft.Graph.Authentication first. The connection uses your current local CLI sign-in.",
     "teams.connection.auth-help": "Use a Microsoft Graph token with Chat.Read.",
     "teams.connection.inbound": "Feed reads the chat list",
     "teams.connection.summary": "Messages, channels and chats.",

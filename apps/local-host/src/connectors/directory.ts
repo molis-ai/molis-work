@@ -4,10 +4,9 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { accountDriver } from "../builtin-drivers.js";
 import { connectorMethodsOf } from "../host-connector-methods.js";
 import { PLATFORM_OWNER } from "../integration-declarations.js";
-import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
+import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry, integrationRegistryFor } from "../integration-registry.js";
 import { runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import { activeLocale } from "../web-locale.js";
@@ -25,14 +24,9 @@ import { type ConnectorWordReader, connectorLinks, projectConnectorStatus, withC
 export const CONNECTOR_RECORDS_READ_CAPABILITY_ID = "connectors.records.read";
 
 /** Capability projection and execution use the same existing read adapter declaration. */
-export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">): boolean =>
-  connection.auth_method === "cli" ? Boolean(connectorCli(connection.service_id)?.read)
-    : ["token", "oauth"].includes(connection.auth_method) && accountDriver(connection.service_id)?.source !== undefined;
-
-/** Whether some account of the service can be read by `connectors.records.read@1`: the same readers `supportsConnectorRecords` takes. */
-export const serviceHasRecordReader = (serviceId: string): boolean =>
-  Boolean(connectorCli(serviceId)?.read)
-    || supportsConnectorRecords({ auth_method: "token", service_id: serviceId }) || supportsConnectorRecords({ auth_method: "oauth", service_id: serviceId });
+export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">, registry: IntegrationRegistry): boolean =>
+  connection.auth_method === "cli" ? Boolean(connectorCli(registry.connectionService(connection.service_id))?.read)
+    : ["token", "oauth"].includes(connection.auth_method) && Boolean(registry.accountSource(connection.service_id));
 
 /** Where a card comes from: the plugin that declared the service and the name its Manifest gives it; null for the platform's own. */
 export interface ConnectorDeclaredBy {
@@ -81,7 +75,7 @@ function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declarat
   const has: Record<ConnectorUse, boolean> = {
     source_pull: kinds?.has("source") === true && Boolean(connectorRequestServiceFrom(declaration)),
     document_import: kinds?.has("document_import") === true,
-    assistant_read: serviceHasRecordReader(declaration.service_id),
+    assistant_read: kinds?.has("source") === true || declaration.auth.methods.some(method => method.kind === "cli" && method.read),
     web_search: kinds?.has("web_search") === true,
     category: Boolean(declaration.categories?.length),
   };
@@ -93,11 +87,11 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
   installHostUiText();
   const byService = new Map<string, Set<IntegrationKind>>();
   const declaredSources = new Set<string>();
-  for (const { declaration: { service_id, kind, integration_id } } of declarations.listIntegrations()) {
+  for (const { plugin_id, declaration: { service_id, kind } } of declarations.listIntegrations()) {
     if (service_id === undefined) continue;
     if (kind === "source") {
       declaredSources.add(service_id);
-      if (integration_id !== service_id) continue;
+      if (declarations.connectionService(service_id)?.owner !== plugin_id) continue;
     }
     const kinds = byService.get(service_id) ?? new Set<IntegrationKind>();
     kinds.add(kind);
@@ -165,7 +159,7 @@ export function describeConnectorStatus(home: string, id: string, actions: reado
     observations: withConnectorObservations(home, store => store.read(id), true) ?? {}, caller,
     noAuthentication: row.auth_method === "none" || protocol?.protocol === "mcp" && protocol.mode === "none",
     actions: actions.filter(view => view.provider.provider_id === connectorMcpProviderId(id)
-      || supportsConnectorRecords(row) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
+      || supportsConnectorRecords(row, integrationRegistryFor(home)) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
   });
 }
 

@@ -3,7 +3,7 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import { createOfficialIntegration } from "../../plugins/official-integrations/catalog/dist/extension-entry.js";
-import { homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./isolated-host.js";
 
@@ -33,6 +33,7 @@ export async function tokenCard(home: string, serviceId: string) {
 }
 
 export async function startService(home: string, serviceId: string) {
+  installHostUiText();
   const registry = await homeIntegrationRegistry(home);
   const { manifest } = PLATFORM_PLUGIN_REGISTRATIONS.find(({ manifest }) =>
     manifest.connection_services?.some(service => service.service_id === serviceId))!;

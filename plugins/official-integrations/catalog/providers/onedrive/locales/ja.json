@@ -3,6 +3,7 @@
   "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
   "locale": "ja",
   "messages": {
+    "onedrive.cli.powershell": "PowerShellとMicrosoft.Graph.Authenticationを導入してください。ローカルCLIのログインを再利用します。",
     "onedrive.connection.auth-help": "Files.Read 権限を持つ Microsoft Graph トークンを入力してください。",
     "onedrive.connection.inbound": "プロジェクト資料から OneDrive ファイルを読み取り",
     "onedrive.connection.summary": "個人ファイルと共有ファイル。",

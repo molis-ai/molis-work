@@ -15,14 +15,10 @@ import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryRe
 export interface IntegrationDrivers {
   /** The integrations themselves, built over the Host's ports: what an installed package hands over from its own instance. */
   readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
-  /** Reading a service's account with its connection's credential, by service. */
-  readonly accounts?: Readonly<Record<string, AccountDriver>>;
   /** Importing one document from a connected service. */
   readonly documents?: DocumentDriver;
   /** Public site readers supplied by a trusted host-driver bundle (C-10). */
   readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
-  /** Official command-line clients, by service: the Host runs only their fixed commands. */
-  readonly cli?: Readonly<Record<string, CliDriver>>;
   /** A public-feed pull (`services.sourcePull` `public_feed`). */
   readonly public_feed?: () => PublicFeedDriver;
   /** Reads one source of a published research library at a pinned revision (`services.sourcePull.repository`). */
@@ -45,27 +41,6 @@ export type IntegrationDriverDefinition = PluginDefinition & { readonly connecti
 export interface IntegrationConnectionText {
   readonly readLocale: (path: string) => string | null;
 }
-/** A credential in hand (a check, a preview, a key not saved yet), sent only through `fetch` when the Host gives one. */
-export interface AccountAccess {
-  readonly token: string;
-  readonly context?: Record<string, string>;
-  readonly fetch?: typeof fetch;
-}
-export type AccountIdentity =
-  | { ok: true; login: string; account_id?: string; scopes?: readonly string[] }
-  | { ok: false; failure: string; message: string; http_status?: number; retryAfterAt?: string };
-/** How a service's account is read with its connection's credential. */
-export interface AccountDriver {
-  /** What a connection check asks: who the credential belongs to, or the health of its source. */
-  readonly check: "identity" | "source";
-  /** Who the credential belongs to. */
-  identity?(access: AccountAccess): Promise<AccountIdentity>;
-  /** The account's records; absent: the service has none a preview can read. */
-  source?(access: AccountAccess): IntegrationProviderPort;
-  /** The parts of a saved token (`site|email|token`): the token and what was saved with it. Absent: the secret is the token. */
-  token?(secret: string): { readonly accessToken: string; readonly extra: Record<string, string> };
-}
-
 export interface MaterialSiteResponse {
   readonly final_url: string;
   readonly status: number;
@@ -107,46 +82,6 @@ export type WebSearchDriverResult =
 
 export interface WebSearchDriver {
   search(input: { readonly query: string; readonly count: number }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<WebSearchDriverResult>;
-}
-
-export interface CliEnvironmentField { name: string; label: string; secret: boolean }
-export interface CliDriver {
-  binary: string;
-  login: readonly string[];
-  setup?: readonly string[];
-  login_environment?: readonly CliEnvironmentField[];
-  identity: readonly string[];
-  read?: readonly string[];
-  /** The official page that tells a person how to install the client: the Host never installs it. */
-  install: string;
-  /** Prints the client's version (default `--version`). Not used with `powershell_module`: the platform checks the module itself. */
-  version?: readonly string[];
-  /**
-   * The PowerShell module the client needs; `binary` is then `pwsh`, which pages call PowerShell. A plain module name
-   * (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`), or the driver is refused at registration. The platform's check looks the module up, loads it
-   * and reads its version; a person installs it with `Install-Module <module> -Scope CurrentUser`.
-   */
-  powershell_module?: string;
-  /** A workbench text key shown beside the client. */
-  note?: string;
-  /** Fixed variables the client is run with. */
-  environment?: Readonly<Record<string, string>>;
-  /** The identity command only reports status: one real read must also succeed before a connection is registered. */
-  verify_read?: true;
-  /** The account in what the identity command printed: its label and the stable parts it is known by. Absent: read the common shapes. */
-  account?(value: unknown, refuse: (message: string) => never): { label: unknown; stable: unknown };
-  /** A further read the identity needs before its account can be read (an organization token names its organization only by slug). */
-  complete?(value: Record<string, unknown>, run: (args: readonly string[]) => Promise<unknown>, refuse: (message: string) => never): Promise<void>;
-  /** The service's HTTP API read through the client: only these read-only paths cross the process boundary, and the user's token stays in the client. */
-  api?: CliApiBridge;
-}
-/** How a service's read-only HTTP API is reached through its official client: the Host runs `args(url)` and answers with `response(output)`. */
-export interface CliApiBridge {
-  origin: string;
-  paths: readonly RegExp[];
-  args(url: URL): string[];
-  /** The HTTP answer for what the client printed (`undefined` when it failed). */
-  response(output: unknown): { status: number; body: unknown };
 }
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;

@@ -4,8 +4,6 @@ import { HOST_CONNECTIONS_OBSERVE_PERMISSION, type PluginManifest } from "@molis
 import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_CONNECTION_RECORD_KEY_MAX } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { CONNECTOR_USAGES_INPUT_SCHEMA, CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, type ConnectorCallControl, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorUsage, type ConnectorUsagesSwitchResult, defineConnectorUsagesAction, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
-import { accountDriver } from "../builtin-drivers.js";
 import "../assistant/assistant-connection-notices.js";
 import { connectionChanged } from "../connection-change-events.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
@@ -13,10 +11,10 @@ import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MAN
 import { modelConnectionUsages, modelConnectionUsagesHandler } from "../model-connection-usages.js";
 import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provider-switch.js";
 import { webSearchActions, webSearchHandlers } from "../web-search-actions.js";
-import { checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, pluginSlotScope, resolveApiConnection, targetScope, verifyEnabledConnection } from "./access.js";
+import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, pluginSlotScope, readPluginIdentity, resolveApiConnection, targetScope, verifyEnabledConnection } from "./access.js";
 import { authorizationInput } from "./action-schema.js";
 import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
-import { CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, serviceHasRecordReader, supportsConnectorRecords } from "./directory.js";
+import { CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, supportsConnectorRecords } from "./directory.js";
 import { startMcpConnection } from "./mcp-transport.js";
 import { ApiOAuthError, type ConnectorSetupPlan, apiOAuthConnectionId, cancelConnectorAuthorization, cancelConnectorAuthorizationsForConnection, connectorAccountControl, connectorAuthorizationStatus, prepareConnectorAuthorization, readApiOAuthAccount, requireConnectorInitiator } from "./oauth.js";
 import { type ConnectorMcpDirectory, type ProjectMcpManagementPort, listProjectMcpConnections, manageProjectMcp, noProjectMcp, projectMcpUsages, projectMcpUsagesHandler } from "./outbound-mcp.js";
@@ -389,7 +387,7 @@ export function connectorSetupExecuteHandler(home: string, remember: ConnectorMc
 // connector-record-actions.ts
 // ---------------------------------------------------------------------------
 
-export { CONNECTOR_RECORDS_READ, serviceHasRecordReader, supportsConnectorRecords };
+export { CONNECTOR_RECORDS_READ, supportsConnectorRecords };
 const recordActionErrors = defineErrorCodes("connector.records", { unsupported: "unavailable", changed: "conflict", unavailable: "unavailable" });
 
 const recordsInput = { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" },
@@ -414,15 +412,17 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
     return withConnectorRequest(home, id, caller.signal, async signal => {
       const connection = withConnectorConnections(home, store => store.require(id), "required");
       const service = connection.service_id;
-      if (!supportsConnectorRecords(connection)) throw recordActionErrors.unsupported("此连接没有固定记录读取适配；请使用已列出的 MCP 工具或对应插件，账号检查不能代替业务读取");
+      const registry = await homeIntegrationRegistry(home);
+      if (!supportsConnectorRecords(connection, registry)) throw recordActionErrors.unsupported("此连接没有固定记录读取适配；请使用已列出的 MCP 工具或对应插件，账号检查不能代替业务读取");
+      const provider = accountProviderGuard(registry, connection, true);
       const current = async () => {
-        await beforeEffect(); signal.throwIfAborted();
+        await beforeEffect(); signal.throwIfAborted(); provider();
         const now = withConnectorConnections(home, store => store.require(id), "required");
         if (!now.enabled || now.disconnected_at || now.updated_at !== connection.updated_at) throw recordActionErrors.changed("读取期间连接已改变，请核对所选账号后重新读取");
       };
       await current();
       let result: object;
-      try { result = await observeConnectorCall<object>(home, id, { capability_id: connectorRecordActions.read.capability_id, provider_id: "system.connectors" }, caller, dispatched => {
+      try { result = await observeConnectorCall<object>(home, id, { capability_id: connectorRecordActions.read.capability_id, provider_id: "system.connectors" }, { ...caller, beforeEffect: current }, dispatched => {
         const beforeRead = async () => { await current(); dispatched(); };
         return connection.auth_method === "cli" ? inspectCliConnection(home, id, true, signal, beforeRead) : inspectApiConnection(home, id, true, signal, beforeRead);
       }); }
@@ -720,6 +720,7 @@ export async function readConnectorAccount(home: string, connectionId: string, c
     beforeEffect: () => account.beforeEffect().catch(keep) };
   const service = access.connection.service_id;
   const identity = { connection_id: connectionId, service_id: service };
+  if (access.cliAccount) return { ...identity, ...access.cliAccount };
   // An OAuth connection of the generic flow is read by its declaration, the way its authorization read it (W5-11 §2.2).
   if (apiOAuthConnectionId(access.connection.credential_ref ?? undefined)) {
     try {
@@ -733,18 +734,8 @@ export async function readConnectorAccount(home: string, connectionId: string, c
       throw error instanceof ApiOAuthError && error.refused ? accountErrors.needs_auth(error.message) : accountErrors.unavailable(error instanceof Error ? error.message : "无法读取账号");
     }
   }
-  const whoami = accountDriver(service)?.identity;
-  if (!whoami) throw accountErrors.unknown("这条连接的服务不提供账号读取");
-  const read = () => whoami({ token: access.token, context: access.authExtras, fetch: controlledConnectorFetch(access.fetchImpl ?? globalThis.fetch, control) });
-  let result = await read();
-  await control.beforeEffect(); control.current();
-  if (!result.ok && result.failure === "needs_auth" && access.connection.auth_method === "oauth") {
-    try {
-      access = await resolveApiConnection(home, connectionId, control, service, true);
-      result = await read();
-      await control.beforeEffect(); control.current();
-    } catch { await control.beforeEffect(); control.current(); /* Keep the original account error. */ }
-  }
+  const result = await readPluginIdentity(home, service, { kind: "saved", connection: access.connection }, control);
+  if (!result) throw accountErrors.unknown("这条连接的服务不提供账号读取");
   if (!result.ok) throw failed(result.failure, result.message, "无法读取账号");
   return { ...identity, login: result.login, ...(result.scopes ? { scopes: [...result.scopes] } : {}), ...(result.account_id ? { account_id: result.account_id } : {}) };
 }
@@ -763,10 +754,11 @@ export function connectorAccountActionProvider(home: string, remember: Connector
             const row = withConnectorConnections(home, store => store.get(id), true), revision = row?.updated_at;
             // S-70: an account whose refresh was refused is not read with its old access token; the person logs in again first.
             if (row?.auth_method === "oauth" && refreshRefused(home, row)) throw accountErrors.needs_auth("这个账号的登录已失效，请重新登录");
+            const provider = row?.auth_method === "token" || row?.auth_method === "cli" ? accountProviderGuard(await homeIntegrationRegistry(home), row) : undefined;
             const current = () => {
               if (signal.aborted && !caller.signal?.aborted) throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
               signal.throwIfAborted();
-              requireSynchronous(caller.assert_authority_current?.());
+              requireSynchronous(caller.assert_authority_current?.()); provider?.();
             };
             await caller.beforeEffect();
             current();

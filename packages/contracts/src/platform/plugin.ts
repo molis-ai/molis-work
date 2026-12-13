@@ -93,8 +93,22 @@ export interface BoundSource {
   account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
 }
 
+export type AccountIdentity =
+  | { ok: true; login: string; account_id?: string; scopes?: readonly string[] }
+  | { ok: false; failure: string; message: string; http_status?: number; retryAfterAt?: string };
+
+export type CliAccount = { label: string; stable: string | number | readonly (string | number)[] }
+  | { follow_up: string } | { refused: true };
+
+export interface PluginAccountReader {
+  identity?(control: import("../services/connector-host.js").ConnectorCallControl): Promise<AccountIdentity>;
+  cli?(output: unknown, followUp?: unknown): CliAccount | Promise<CliAccount>;
+}
+
 /** Implementations delivered at start, checked against the Manifest before use. */
 export interface PluginContribution {
+  /** Keyed by the service this Manifest brings. Only the Host knows which credential backs a call. */
+  accounts?: Readonly<Record<string, PluginAccountReader>>;
   /** Binding a source may first load its worker. */
   sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */

@@ -3,6 +3,7 @@
   "owner": "a8bdf260-16a6-4356-abdb-39646f4a5e3a",
   "locale": "ja",
   "messages": {
+    "teams.cli.powershell": "PowerShellとMicrosoft.Graph.Authenticationを導入してください。ローカルCLIのログインを再利用します。",
     "teams.connection.auth-help": "Chat.Read 権限を持つ Microsoft Graph トークンを入力してください。",
     "teams.connection.inbound": "Feed でチャット一覧を取得",
     "teams.connection.summary": "メッセージ、チャンネル、チャット。",

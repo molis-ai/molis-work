@@ -32,17 +32,8 @@ function classify(error: unknown): Extract<IntegrationProviderSyncResult, { ok: 
   return integrationLiveFailure("network", "连接器网络错误", { action: "网络恢复后重试" });
 }
 
-async function resolveContext(
-  spec: CatalogConnectorSpec,
-  token: string,
-  http: CatalogHttp,
-  authExtras?: Record<string, string>,
-  locale?: string,
-): Promise<CatalogAuthContext> {
-  if (authExtras?.auth_method === "oauth") return { raw: token, accessToken: token, extra: authExtras, ...(locale ? { locale } : {}) };
-  const parsed = spec.parseToken ? spec.parseToken(token) : tokenContext(token);
-  const prepared = spec.prepare ? await spec.prepare(parsed, http) : parsed;
-  return locale ? { ...prepared, locale } : prepared;
+function context(token: string, extra?: Record<string, string>, locale?: string): CatalogAuthContext {
+  return { ...tokenContext(token, extra), ...(locale ? { locale } : {}) };
 }
 
 async function readIdentity(
@@ -88,7 +79,7 @@ export async function catalogWhoami(input: {
   const spec = getCatalogSpec(input.connectorId);
   const http = createCatalogHttp(fetchImpl, input.now ?? (() => new Date()));
   try {
-    const ctx = await resolveContext(spec, input.token, http, input.authExtras);
+    const ctx = context(input.token, input.authExtras);
     const login = await readIdentity(spec, ctx, http);
     return { ok: true, login, ...(ctx.extra.account_id ? { account_id: ctx.extra.account_id } : {}) };
   } catch (error) {
@@ -135,7 +126,7 @@ export function createCatalogProvider(opts: {
     const http = createCatalogHttp(controlledConnectorFetch(fetchImpl, control), now);
     const extras = await readExtras(control);
     try {
-      const result = await run(await resolveContext(spec, token, http, extras, opts.locale), http);
+      const result = await run(context(token, extras, opts.locale), http);
       await control.beforeEffect(); control.current();
       return result;
     } catch (error) {
@@ -143,7 +134,7 @@ export function createCatalogProvider(opts: {
       if (opts.fetchForCall || extras?.auth_method !== "oauth" || !opts.resolveToken || !(error instanceof CatalogLiveError) || error.kind !== "needs_auth" || error.status === 403) throw error;
       const renewed = await resolveToken(control, true);
       if (!renewed) throw error;
-      const result = await run(await resolveContext(spec, renewed, http, await readExtras(control), opts.locale), http);
+      const result = await run(context(renewed, await readExtras(control), opts.locale), http);
       await control.beforeEffect(); control.current();
       return result;
     }

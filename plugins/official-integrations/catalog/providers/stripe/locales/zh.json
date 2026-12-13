@@ -3,6 +3,7 @@
   "owner": "4848c7e1-507f-4622-9885-a525bdb07220",
   "locale": "zh",
   "messages": {
+    "stripe.cli.note": "CLI 使用默认测试环境；正式支付账号可用 API Key 或 OAuth。",
     "stripe.connection.auth-help": "Stripe secret key。只读 account 与 events。不要把密钥提交到 Git。",
     "stripe.connection.inbound": "Feed 读取支付事件",
     "stripe.connection.summary": "支付与客户。",

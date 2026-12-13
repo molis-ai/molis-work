@@ -3,6 +3,7 @@
   "owner": "4848c7e1-507f-4622-9885-a525bdb07220",
   "locale": "en",
   "messages": {
+    "stripe.cli.note": "The CLI uses the default test environment. For a live payments account, use an API key or OAuth.",
     "stripe.connection.auth-help": "Use a Stripe secret key. The integration only reads account and events. Don’t commit the key to Git.",
     "stripe.connection.inbound": "Feed reads payment events",
     "stripe.connection.summary": "Payments and customers.",

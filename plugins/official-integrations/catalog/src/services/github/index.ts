@@ -1,3 +1,5 @@
+import { githubAccountReader } from "../../extension-entry.js";
+import { cliMethods } from "../../cli-methods.js";
 import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
@@ -44,7 +46,8 @@ export const githubIntegrationManifest = {
     card: { purpose: { key: "github.connection.purpose" } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person
     // types a code on GitHub's page). Both read the account the same way.
-    auth: { methods: [{
+    account_reader: {},
+    auth: { methods: [...cliMethods("github"), {
       kind: "oauth", grant: "authorization_code", authorize_url: "https://github.com/login/oauth/authorize",
       token_url: "https://github.com/login/oauth/access_token", scopes: ["notifications", "read:user"], pkce: "S256",
       identity: { url: "{service}/user", account_id: [["identity:/id"]], label: ["identity:/login"] },
@@ -76,6 +79,7 @@ export function createGithubIntegrationPlugin(input: {
     manifest,
     async start(context) {
       return {
+        accounts: { github: githubAccountReader },
         sources: { github: pollingSource({
           manifest, now: input.now,
           createProvider(binding) {

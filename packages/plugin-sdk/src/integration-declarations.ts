@@ -1,3 +1,5 @@
+import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { isSafeOAuthPattern } from "./oauth-pattern.js";
 import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
@@ -27,11 +29,11 @@ const METHOD_KINDS = new Set(["oauth", "cli", "token", "mcp"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
-  "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
+  "outbound_note", "setup_links", "account_reader", "origins", "account_origins", "tenant", "request_credential", "refresh",
   "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
-const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
+const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
 const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
@@ -101,6 +103,14 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
     problems.push(`连接服务 ${id} 的 refresh 只能是 host 或 none`);
   }
   const declaredService = validDeclaredRequestService(value);
+  const reader = value.account_reader;
+  if (reader !== undefined) {
+    if (!isRecord(reader) || Object.keys(reader).some(key => key !== "origin" && key !== "read_methods")
+      || (reader.origin !== undefined) === Boolean(declaredService)
+      || reader.read_methods !== undefined && (!Array.isArray(reader.read_methods) || !reader.read_methods.length
+        || reader.read_methods.some(method => !SOURCE_READ_METHODS.has(method)))) problems.push(`Invalid account_reader for ${id}`);
+    else if (reader.origin !== undefined) problems.push(...originProblems(id, [reader.origin], "account_reader.origin"));
+  }
   const declaredAccount = Array.isArray(value.account_origins) && value.account_origins.every((entry): entry is string => typeof entry === "string")
     ? value.account_origins : [];
   problems.push(...methodProblems(id, value.auth, word, { service: declaredService, account: declaredAccount }));
@@ -127,6 +137,13 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   }
   if (value.project_hints !== undefined) problems.push(...projectHintProblems(id, value.project_hints));
   if (value.card !== undefined) problems.push(...cardProblems(id, value.card, value.auth, word));
+  const form = isRecord(value.card) && value.card.credential;
+  if (isRecord(form) && Array.isArray(form.fields) && form.fields.some(field => isRecord(field) && isRecord(field.role))
+    && (!isRecord(reader) || typeof reader.origin !== "string")) problems.push(`Extra credential header requires the identity origin of ${id}`);
+  if (isRecord(form) && form.exchange !== undefined && (!isRecord(reader) || typeof reader.origin !== "string"
+    || !isRecord(form.exchange) || typeof form.exchange.url !== "string" || !form.exchange.url.startsWith(reader.origin + "/"))) {
+    problems.push(`Credential exchange must use the identity origin of ${id}`);
+  }
   return problems;
 }
 
@@ -141,19 +158,28 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
   }
   const methods = isRecord(auth) && Array.isArray(auth.methods) ? auth.methods.flatMap(method => isRecord(method) ? [method.kind] : []) : [];
   const preferred = value.preferred_method;
-  // A client is the Host's fixed table and may stand without a declared `cli` method.
-  if (preferred !== undefined && preferred !== "cli" && (preferred !== "mcp" && preferred !== "token" || !methods.includes(preferred))) {
+  if (preferred !== undefined && (preferred !== "cli" && preferred !== "mcp" && preferred !== "token" || !methods.includes(preferred))) {
     problems.push(`连接服务 ${id} 的 card.preferred_method 必须是 cli，或本服务声明过的 mcp、token`);
   }
   if (value.own_app !== undefined && value.own_app !== true) problems.push(`连接服务 ${id} 的 card.own_app 只可写 true`);
   if (value.credential !== undefined) {
     const credential = value.credential;
     if (!methods.includes("token")) problems.push(`连接服务 ${id} 没有 token 接入方式，不能写 card.credential`);
-    if (!isRecord(credential) || Object.keys(credential).some(key => key !== "separator" && key !== "fields") || credential.separator !== ":" && credential.separator !== "|"
+    if (!isRecord(credential) || Object.keys(credential).some(key => key !== "separator" && key !== "fields" && key !== "exchange") || credential.separator !== ":" && credential.separator !== "|"
       || !Array.isArray(credential.fields) || credential.fields.length < 2 || credential.fields.length > 4) problems.push(`连接服务 ${id} 的 card.credential 必须是 { separator: ":" 或 "|", fields: 2 到 4 项 }`);
     else if (credential.fields.some(field => !isRecord(field) || Object.keys(field).some(key => !CREDENTIAL_FIELDS.has(key)) || !word(field.label)
-      || typeof field.type !== "string" || !CREDENTIAL_TYPES.has(field.type) || field.placeholder !== undefined && !text(field.placeholder))) {
+      || !validRole(field.role) || typeof field.type !== "string" || !CREDENTIAL_TYPES.has(field.type) || field.placeholder !== undefined && !text(field.placeholder))) {
       problems.push(`连接服务 ${id} 的 card.credential 每项要有 label 和 type（text、email、url、password），placeholder 是非空原文`);
+    } else {
+      const roles = credential.fields.map(field => typeof field.role === "string" ? field.role : "header");
+      if (!["site,username,secret", "site,secret", "username,secret", "header,secret"].includes(roles.join())) problems.push(`Invalid credential roles for ${id}`);
+      if (credential.exchange !== undefined) {
+        const exchange = credential.exchange;
+        if (!isRecord(exchange) || roles.join() !== "username,secret" || Object.keys(exchange).some(key => !["url", "username", "secret", "result", "as_query"].includes(key))
+          || ![exchange.username, exchange.secret, exchange.result, exchange.as_query === undefined ? "token" : exchange.as_query].every(key => typeof key === "string" && /^[a-z][a-z0-9_]*$/u.test(key))
+          || exchange.username === exchange.secret || typeof exchange.url !== "string" || !/^https:\/\/[^/]+\/[A-Za-z0-9_/-]+$/u.test(exchange.url))
+          problems.push(`Invalid credential exchange for ${id}`);
+      }
     }
   }
   return problems;
@@ -253,6 +279,11 @@ function tenantProblems(id: string, value: unknown, origins: unknown): string[] 
   return problems;
 }
 
+function validRole(role: unknown): boolean {
+  return role === "site" || role === "username" || role === "secret" || isRecord(role)
+    && Object.keys(role).length === 2 && role.header === "x-api-key" && role.query === "client_id";
+}
+
 function isValidCredentialScheme(value: unknown): value is ConnectorRequestCredential {
   if (typeof value === "string") return CREDENTIAL_SCHEMES.has(value);
   if (isRecord(value) && Object.keys(value).length === 1 && typeof value.header === "string") {
@@ -286,6 +317,42 @@ function validDeclaredRequestService(value: Record<string, unknown>): ConnectorR
   return connectorRequestServiceFrom({ origins, tenant, request_credential, refresh });
 }
 
+const CLI_FIELDS = new Set(["kind", "binary", "install", "login", "setup", "version", "identity", "read", "verify_read", "follow_up",
+  "environment", "login_environment", "powershell_module", "note", "api"]);
+
+function cliProblems(id: string, method: Record<string, unknown>, word: WordCheck): string[] {
+  const problems: string[] = [];
+  const command = (args: unknown) => Array.isArray(args) && args.length > 0 && args.every(arg => typeof arg === "string" && !arg.includes("\0"));
+  const name = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(value);
+  // C-06: module names also appear in the PowerShell command the person copies.
+  if (method.powershell_module !== undefined && !name(method.powershell_module)) problems.push(`the CLI of ${id} declares a PowerShell module that is not a plain module name`);
+  const install = typeof method.install === "string" ? URL.parse(method.install) : null;
+  if (Object.keys(method).some(key => !CLI_FIELDS.has(key)) || !name(method.binary) || install?.protocol !== "https:" || install.username || install.password
+    || !command(method.login) || !command(method.identity) || !command(method.version) || [method.read, method.setup].some(args => args !== undefined && !command(args))
+    || method.verify_read !== undefined && (method.verify_read !== true || !method.read)
+    || method.note !== undefined && !word(method.note)
+    || method.follow_up !== undefined && (!isRecord(method.follow_up) || Object.entries(method.follow_up).some(([key, args]) => !name(key) || !command(args)))) {
+    problems.push(`Invalid cli command declaration for ${id}`);
+  }
+  const variable = (key: unknown) => typeof key === "string" && /^[A-Z_][A-Z0-9_]*$/u.test(key) && !isStartupCodeVariable(key)
+    && key !== "PATH" && key !== "SHELL" && !key.startsWith("MOLIS_WORK_");
+  const fields = method.login_environment;
+  if (method.environment !== undefined && (!isRecord(method.environment) || Object.entries(method.environment).some(([key, value]) =>
+    !variable(key) || typeof value !== "string" || value.includes("\0")))
+    || fields !== undefined && (!Array.isArray(fields) || fields.some(field => !isRecord(field) || Object.keys(field).length !== 3
+      || !variable(field.name) || !word(field.label) || typeof field.secret !== "boolean")
+      || new Set(fields.map(field => field.name)).size !== fields.length)) problems.push(`Invalid cli environment for ${id}`);
+  const api = method.api;
+  if (api !== undefined) {
+    if (!isRecord(api) || Object.keys(api).length !== 4 || !Array.isArray(api.paths) || !api.paths.length
+      || !api.paths.every(path => isSafeOAuthPattern(path) && path.startsWith("/"))
+      || !Array.isArray(api.args) || !command(api.args) || !api.args.includes("GET") || !api.args.includes("{path}")
+      || typeof api.params !== "string" || !/^--[a-z-]+$/u.test(api.params)) problems.push(`Invalid cli GET bridge for ${id}`);
+    else problems.push(...originProblems(id, [api.origin], "cli.api.origin"));
+  }
+  return problems;
+}
+
 function methodProblems(
   id: string,
   auth: unknown,
@@ -306,6 +373,7 @@ function methodProblems(
     const slot = method.kind === "oauth" ? `oauth:${method.grant === "device" ? "device" : "authorization_code"}` : method.kind;
     if (kinds.has(slot)) { problems.push(`连接服务 ${id} 的接入方式重复：${slot === "oauth:device" ? "oauth（device）" : method.kind}`); continue; }
     kinds.add(slot);
+    if (method.kind === "cli") { problems.push(...cliProblems(id, method, word)); continue; }
     if (method.kind === "oauth") { problems.push(...oauthMethodProblems(id, method, word, declared)); continue; }
     if (method.kind === "mcp" && Object.keys(method).length > 1) { problems.push(...mcpMethodProblems(id, method)); continue; }
     if (method.kind !== "token") {
@@ -436,15 +504,11 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   return problems;
 }
 
-/**
- * The ways a document import reads with are ways its service declares (BL-690). A client is the Host's fixed table, so `cli` may stand
- * without a declared `cli` method, as a card's `preferred_method` may. An unknown service is reported by the `service_id` check alone.
- */
 function connectionMethodProblems(id: string, value: unknown, declared: ReadonlySet<string> | undefined): string[] {
   if (!Array.isArray(value) || value.length === 0) return [`文档导入集成 ${id} 要写 connection_methods：它能用哪几种接入方式的连接读文档`];
   if (value.some(method => typeof method !== "string" || !METHOD_KINDS.has(method))) return [`文档导入集成 ${id} 的 connection_methods 只能是 oauth、cli、token、mcp`];
   if (new Set(value).size !== value.length) return [`文档导入集成 ${id} 的 connection_methods 有重复`];
-  const undeclared = declared ? value.filter(method => method !== "cli" && !declared.has(method)) : [];
+  const undeclared = declared ? value.filter(method => !declared.has(method)) : [];
   return undeclared.length ? [`文档导入集成 ${id} 的 connection_methods 有服务没声明的接入方式：${undeclared.join("、")}`] : [];
 }
 

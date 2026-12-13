@@ -290,20 +290,20 @@ test("invalid identity payload cannot report connected and identity-only APIs ne
 });
 
 
-test("disconnect cancels an API preview already waiting on the provider", async () => {
-  const directory = await home("asana"), originalFetch = globalThis.fetch;
+test("disconnect cancels an API preview already waiting on the provider", async t => {
+  const directory = await home("asana");
   let entered!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });
   const blocked = new Promise<void>(resolve => { release = resolve; });
   try {
     const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
-    globalThis.fetch = async (_url, init) => { entered(); await blocked; assert.equal(init?.signal?.aborted, true); return json({ data: { gid: "a", name: "A" } }); };
+    oauthNetwork(t, async (_url, init) => { entered(); await blocked; assert.equal(init?.signal?.aborted, true); return json({ data: { gid: "a", name: "A" } }); });
     const pending = inspectApiConnection(directory, connection.connection_id);
     await started;
     withConnectorConnections(directory, store => store.disconnect(connection.connection_id));
     release();
     await assert.rejects(pending, /连接已改变/u);
-  } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { release?.(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 // BM-1117 C-09 (113 P co-review): the account read's guard holds the authorization the read started on. Disconnecting and connecting

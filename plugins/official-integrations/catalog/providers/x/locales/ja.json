@@ -3,6 +3,9 @@
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "ja",
   "messages": {
+    "x.cli.note": "初回は X 開発アプリの Client ID と Client Secret を入力し、コールバック http://localhost:8080/callback を登録してください（設定済みの場合は空欄のままで構いません）。xurl がローカルで認証を更新します。",
+    "x.cli.app-client-id": "アプリのClient ID",
+    "x.cli.app-client-secret": "アプリのClient Secret",
     "x.connection.auth-help": "開発者ダッシュボードの App-Only Bearer は貼り付けないでください（/users/me が 403 になります）。tweet.read と users.read 権限を持つ OAuth 2.0 User Access Token（PKCE）またはユーザーコンテキストのトークンを使ってください。API はプラン別の従量課金となり、対応する開発者プランが必要です。",
     "x.connection.inbound": "Feed でポストとアカウントを取得",
     "x.connection.summary": "ポストとアカウント。",

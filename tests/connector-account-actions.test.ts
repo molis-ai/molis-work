@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -68,7 +69,7 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
   const caller: ActionCallContext = { actor_id: "assistant-test", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
   const token = "fixture-lifecycle-private-value";
   let checks = 0;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  oauthNetwork(t, async (input: string | URL | Request) => {
     assert.equal(String(input), "https://api.github.com/user"); checks++;
     return new Response(JSON.stringify({ login: "work-account", id: 1 }), { status: 200, headers: { "content-type": "application/json" } });
   });
@@ -117,7 +118,7 @@ test("ASC-25: cancelling the common connection check reaches the API request", a
   let reached!: () => void;
   const started = new Promise<void>(resolve => { reached = resolve; });
   let requestAborted = false;
-  t.mock.method(globalThis, "fetch", (_input: unknown, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+  oauthNetwork(t, (_input: unknown, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
     init.signal!.addEventListener("abort", () => { requestAborted = true; reject(init.signal!.reason); }, { once: true });
     reached();
   }));

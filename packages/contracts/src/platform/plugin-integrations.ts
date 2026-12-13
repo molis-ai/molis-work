@@ -59,7 +59,27 @@ export type PluginAuthMethodDeclaration =
   | { readonly kind: "token"; readonly label: PluginConnectionWord; readonly placeholder?: PluginConnectionWord }
   | PluginOAuthMethodDeclaration
   | PluginMcpMethodDeclaration
-  | { readonly kind: "cli" | "mcp" };
+  | PluginCliMethodDeclaration
+  | { readonly kind: "mcp" };
+
+export interface PluginCliMethodDeclaration {
+  readonly kind: "cli";
+  readonly binary: string;
+  readonly install: string;
+  readonly login: readonly string[];
+  readonly setup?: readonly string[];
+  readonly version: readonly string[];
+  readonly powershell_module?: string;
+  readonly identity: readonly string[];
+  readonly follow_up?: Readonly<Record<string, readonly string[]>>;
+  readonly read?: readonly string[];
+  readonly verify_read?: true;
+  readonly environment?: Readonly<Record<string, string>>;
+  readonly login_environment?: readonly { name: string; label: PluginConnectionWord; secret: boolean }[];
+  readonly note?: PluginConnectionWord;
+  /** GET only. A whole argument is the path. When present, query parameters are one JSON argument. */
+  readonly api?: { origin: string; paths: readonly string[]; args: readonly string[]; params: string };
+}
 
 export function declaredMcpMethod(method: PluginAuthMethodDeclaration): method is PluginMcpMethodDeclaration {
   return method.kind === "mcp" && ("endpoint" in method || "loopback" in method);
@@ -298,6 +318,8 @@ export interface PluginConnectionServiceDeclaration {
    * `services.connections` requests (S-69, RAC-1082).
    */
   readonly account_origins?: readonly string[];
+  /** Identity checks use the service profile, or a separate exact origin for an identity-only service. */
+  readonly account_reader?: { readonly origin?: string; readonly read_methods?: readonly IntegrationSourceReadMethod[] };
   /** Per-tenant origin configuration (e.g. Salesforce, Atlassian sites & gateway); mutually exclusive with `origins`. */
   readonly tenant?: ConnectorRequestTenant;
   /** How the Host attaches saved credentials on outbound requests. Defaults to `{ token: "bearer", oauth: "bearer" }`. */
@@ -359,7 +381,9 @@ export interface PluginConnectionCardDeclaration {
 export interface PluginConnectionCredentialDeclaration {
   readonly separator: ":" | "|";
   /** In the order they are joined, 2 to 4. */
-  readonly fields: readonly { readonly label: PluginConnectionWord; readonly type: "text" | "email" | "url" | "password"; readonly placeholder?: string }[];
+  readonly exchange?: { readonly url: string; readonly username: string; readonly secret: string; readonly result: string; readonly as_query?: string };
+  readonly fields: readonly { readonly role: "site" | "username" | "secret" | { header: "x-api-key"; query: "client_id" };
+    readonly label: PluginConnectionWord; readonly type: "text" | "email" | "url" | "password"; readonly placeholder?: string }[];
 }
 
 export interface PluginServiceProjectHints {

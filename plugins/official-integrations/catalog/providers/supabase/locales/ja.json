@@ -3,6 +3,7 @@
   "owner": "74a19c1b-b3ed-4089-870a-762768491521",
   "locale": "ja",
   "messages": {
+    "supabase.cli.note": "Supabase CLI 2.118.0以降が必要です。",
     "supabase.connection.auth-help": "Supabase Management API アクセストークンを入力してください。プロジェクト一覧を取得します。",
     "supabase.connection.inbound": "Feed でプロジェクト一覧を取得",
     "supabase.connection.summary": "データベース、認証、ストレージ。",

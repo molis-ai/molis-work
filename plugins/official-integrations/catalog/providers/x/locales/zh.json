@@ -3,6 +3,9 @@
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "zh",
   "messages": {
+    "x.cli.note": "首次登录填写 X 开发应用的 Client ID 与 Client Secret，并登记回调 http://localhost:8080/callback；已配置客户端可留空。xurl 在本机保存并刷新授权。",
+    "x.cli.app-client-id": "应用 Client ID",
+    "x.cli.app-client-secret": "应用 Client Secret",
     "x.connection.auth-help": "不要贴开发者后台的 App-Only Bearer（/users/me 会 403）。需要 OAuth 2.0 User Access Token（PKCE）或用户上下文令牌，权限 tweet.read、users.read。开放接口按套餐计费，需要开发者账号具备相应 API 访问资格。",
     "x.connection.inbound": "Feed 拉帖子与账号",
     "x.connection.summary": "帖子与账号。",

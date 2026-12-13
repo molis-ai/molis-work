@@ -3,6 +3,7 @@
   "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "en",
   "messages": {
+    "sentry.cli.note": "This connects to the official Sentry cloud service at sentry.io.",
     "sentry.connection.auth-help": "Use a Sentry user or organization auth token with event:read and org:read.",
     "sentry.connection.inbound": "Feed reads the error list",
     "sentry.connection.summary": "Errors and performance.",

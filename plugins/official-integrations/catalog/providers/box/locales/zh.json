@@ -3,6 +3,8 @@
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
   "locale": "zh",
   "messages": {
+    "box.cli.app-client-id": "应用 Client ID",
+    "box.cli.app-client-secret": "应用 Client Secret",
     "box.connection.auth-help": "Box 开发者令牌或 OAuth access token。",
     "box.connection.inbound": "项目资料可读 Box 文件",
     "box.connection.summary": "云盘文件。",

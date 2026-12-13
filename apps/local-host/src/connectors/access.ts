@@ -465,12 +465,34 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
         if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
-        const state = connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
-        const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
-        return { bound: true, display_name: connection.display_name, state, ...(origin ? { origin } : {}) };
+        const matchesService = connection.service_id === call.service_id;
+        const state = matchesService ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
+        const origin = matchesService && service?.tenant ? store.targetOrigin(connection.connection_id) : null;
+        const isOAuth = matchesService && connection.auth_method === "oauth";
+        const rawOAuthContext = isOAuth ? apiOAuthContext(home, connection.connection_id) : undefined;
+        const safeContext = rawOAuthContext ? safePublicOAuthContext(rawOAuthContext) : undefined;
+        return {
+          bound: true, display_name: connection.display_name, state,
+          ...(origin ? { origin } : {}),
+          ...(isOAuth ? { auth_method: "oauth" as const } : {}),
+          ...(safeContext ? { auth_context: safeContext } : {}),
+        };
       }, true) ?? { bound: true, state: "disconnected" };
     },
   };
+}
+
+// 词表：守 C-02；仅作为单向过滤剔除敏感键名，从不放行凭据。
+const SENSITIVE_OAUTH_CONTEXT_KEY = /(?:token|secret|password|passwd|credential|authorization|cookie|private[_-]?key|api[_-]?key)/iu;
+
+/** Keep only non-secret OAuth routing metadata (e.g. `team_id`, `org`, `cloud_id`, `workspace_id`) for `control.account.describe()`. */
+function safePublicOAuthContext(raw: Readonly<Record<string, string>>): Record<string, string> | undefined {
+  const safe: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "auth_method" || typeof value !== "string" || !value || SENSITIVE_OAUTH_CONTEXT_KEY.test(key)) continue;
+    safe[key] = value;
+  }
+  return Object.keys(safe).length > 0 ? safe : undefined;
 }
 
 /** The request's origin when the service may reach it; a tenant's service any of its own sites, the account's pinned one checked later. */
@@ -1020,9 +1042,16 @@ function createDeclaredSourceAccountClient(
     },
     async describe(): Promise<PluginConnectionDescription> {
       current();
-      const { bound, display_name, state, origin } = port.describe();
+      const { bound, display_name, state, origin, auth_method, auth_context } = port.describe();
       return bound
-        ? { bound, ...(display_name === undefined ? {} : { display_name }), ...(state === undefined ? {} : { state }), ...(includeOrigin && origin ? { origin } : {}) }
+        ? {
+            bound,
+            ...(display_name === undefined ? {} : { display_name }),
+            ...(state === undefined ? {} : { state }),
+            ...(includeOrigin && origin ? { origin } : {}),
+            ...(auth_method === "oauth" ? { auth_method } : {}),
+            ...(auth_context ? { auth_context } : {}),
+          }
         : { bound };
     },
   });

@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deletion-words.js";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -40,6 +40,11 @@ export function projectDeletionLabels(home: string, projectId?: string) {
     labels.push({ owner_id: id, label });
   }
   return labels;
+}
+
+/** How the settings page hears a refused or failed deletion: the answer every Host exit gives a failure, chosen by its kind (SDK `actionErrorResponse`), so a missing project is the not-found 404 and a live terminal the 409. */
+export function sendDeletionFailure(response: ServerResponse, error: unknown): void {
+  sendLocalWebRefusal(response, error);
 }
 
 /**

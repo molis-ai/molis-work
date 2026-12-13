@@ -7,7 +7,7 @@ import {
   type PluginActiveInstance, type PluginHostLifecycle, type PluginServicePermits,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
-import { copyOutTypes } from "./artifact-type-registry.js";
+import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
 import { pluginHomeFor } from "./home-side.js";
 import { SHELF_SURFACE } from "./host-surface-list.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
@@ -193,7 +193,7 @@ export class ShelfPart {
       const projects = pluginProjectsFor(authorized, homeDirectory, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
       // Shelf takes text out of projects: it reads what producers mark `copy_out`, never a list of plugin types (44B review P-07).
-      const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, () => copyOutTypes());
+      const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, () => copyOutTypes(artifactProducerSources(undefined, homeDirectory)));
       const actions = pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: actorId, assertActive, pluginCaller: caller });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: actorId,
         sync: syncActivation(homeDirectory, manifest, authorized, assertActive, SHELF_SURFACE.syncDocuments), services: Object.freeze({

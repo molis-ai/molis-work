@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
@@ -38,7 +39,11 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...line,artifact_type_id:'coding.report.v1',schema_version:1,
     producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},
     content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:'## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲'}}};
-  const original=library.artifacts.commands.registerVersion(input).artifact;
+  const seedCoding = (record: typeof input) => {
+    const release = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
+    try { return library.artifacts.commands.registerVersion(record).artifact; } finally { release(); }
+  };
+  const original = seedCoding(input);
   const reference={version_uuid:original.version_uuid};
   const shelf=openTestShelfStore(home);
   const base='/api/platform/shelf',path=base+'/project-result';
@@ -87,8 +92,8 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   assert.equal(retried.body.item.item_id,item.item_id,'host restart does not duplicate the import');
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。');
   assert.deepEqual(library.artifacts.query.getArtifactVersion(projectId,reference),original);
-  const forged=library.artifacts.commands.registerVersion({...input,artifact_id:'coding-report:forged:run-original'}).artifact;
-  const second=library.artifacts.commands.registerVersion({...input,version:2}).artifact;
+  const forged=seedCoding({...input,artifact_id:'coding-report:forged:run-original'});
+  const second=seedCoding({...input,version:2});
   // The list opens no body: every consumable version of a producer that declares a document role is offered, and one that will not read is refused when it is previewed.
   assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{version_uuid:string}})=>row.reference.version_uuid).sort(),
     [original.version_uuid,second.version_uuid,forged.version_uuid].sort());
@@ -96,10 +101,10 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   refused(await request(path+'?version_uuid='+randomUUID()),'shelf.unavailable');
   app.initializeBoard({project_id:'foreign',actor_id:'web-user',idempotency_key:'other'});
   const foreign={...input,project_id:'foreign',artifact_id:'coding-report:foreign:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'foreign'}}}};
-  const foreignVersion=library.artifacts.commands.registerVersion(foreign).artifact;
+  const foreignVersion=seedCoding(foreign);
   refused(await request(path+'?version_uuid='+foreignVersion.version_uuid),'shelf.unavailable');
   const unavailable={...input,artifact_id:'coding-report:unavailable:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'unavailable'}}}};
-  const unavailableVersion=library.artifacts.commands.registerVersion(unavailable).artifact;
+  const unavailableVersion=seedCoding(unavailable);
   const priorUnavailable=await request(path+'?version_uuid='+unavailableVersion.version_uuid);assert.equal(priorUnavailable.status,200);
   library.artifacts.commands.markUnavailable({project_id:projectId,actor_id:'web-user',version_uuid:unavailableVersion.version_uuid,reason:'原正文失效'});
   // The artifact owner refuses an unavailable version with its own code (W3-02-I25), and Shelf passes it on as the owner's.

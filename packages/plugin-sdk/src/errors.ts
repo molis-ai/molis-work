@@ -78,7 +78,8 @@ export function isCodedFailure(error: unknown): boolean {
 /**
  * What sort of failure this is: the failure's own kind, else what the platform table says its code is. A code of ours
  * (`<owner>.<reason>`) that nobody classified is a caller's mistake; anything else (no code, a system error code, a thrown string) is internal.
- * A failure of the second kind answers with the code `actions.execution_failed` and its message; its own code and details are not passed on.
+ * A failure of the second kind answers with the code `actions.execution_failed` and `common.error.internal`; its raw message, foreign code,
+ * and details are never passed on to callers (Ruling A6 / C-02).
  */
 export function actionErrorKind(error: unknown): ActionErrorKind {
   const failure = codedFailure(error);
@@ -94,15 +95,23 @@ export function actionHttpStatus(error: unknown): number {
 
 export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions = {}): ActionErrorBody {
   const failure = codedFailure(error);
-  const raw = failure?.message || (error instanceof Error && error.message) || "";
-  const code = failure?.code ?? FALLBACK_CODE;
-  // A failure of no owner with nothing to say: the generic sentence, named by its key.
-  const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(failure);
+  // Ruling A6 / C-02: never expose uncoded raw Error.message (e.g. OS paths, SQLite internals) to callers.
+  if (!failure) {
+    const message = fallbackMessage();
+    return {
+      error: options.translate ? options.translate(message) : message,
+      code: FALLBACK_CODE,
+      text_key: FALLBACK_TEXT_KEY,
+    };
+  }
+  const raw = failure.message;
+  const code = failure.code;
+  const words = !raw && code === FALLBACK_CODE && !failure.text_key ? { text_key: FALLBACK_TEXT_KEY } : textOf(failure);
   const message = !raw || (isGenericFailure(failure) && !options.translate) ? fallbackMessage() : raw;
   return {
     error: options.translate ? options.translate(message) : message,
     code,
-    ...(failure && isRecord(failure.details) ? { details: { ...failure.details } } : {}),
+    ...(isRecord(failure.details) ? { details: { ...failure.details } } : {}),
     ...words,
   };
 }

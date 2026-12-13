@@ -6,6 +6,7 @@ export {
   hostSearchPathNow,
   loadNodePty,
   localSearchPath,
+  resolveLoginShell,
   resolveNvmBinDirectory,
   type NodePty,
   type PtyHostHandlers,

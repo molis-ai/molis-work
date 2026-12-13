@@ -95,7 +95,7 @@ for (const internal of [false, true]) test(`W3-02-H-01 actual action MCP keeps t
   const result = reply!.result as { isError: boolean; content: Array<{ text: string }> };
   assert.equal(result.isError, true);
   const body = JSON.parse(result.content[0]!.text);
-  assert.deepEqual(body, internal ? { error: "forced failure", code: "actions.execution_failed" }
+  assert.deepEqual(body, internal ? { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" }
     : { error: "future catalog", code: "catalog.reader_too_old", details: { current_version: 9, fields: ["revision"], recovery: "refresh" } });
 });
 

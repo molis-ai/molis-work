@@ -50,6 +50,7 @@ export function resolveActionLibraryWords(
   actions: readonly ActionView[],
   options: {
     readonly host?: Pick<MolisWorkLocalHost, "shelf">;
+    readonly homeDirectory?: string;
     readonly projectReaders?: ReadonlyMap<string, PluginTextReader | null>;
     readonly locale?: string | null;
     readonly libraryKeyTitles?: boolean;
@@ -67,7 +68,7 @@ export function resolveActionLibraryWords(
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
-  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf);
+  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf, options.homeDirectory);
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
     const identity = JSON.stringify([kind, provider_id, plugin_id]);
@@ -82,7 +83,7 @@ export function resolveActionLibraryWords(
           : undefined;
         reader = manifest
           ? registeredBuiltinText(manifest)
-          : options.projectReaders?.get(plugin_id) ?? null;
+          : options.projectReaders?.get(plugin_id) ?? readerForOwner(plugin_id);
       }
       readers.set(identity, reader);
     }
@@ -146,7 +147,7 @@ export async function capabilitiesView(options: {
     const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, provider_id: selected.provider.provider_id } })
       .catch((error: unknown) => ({ usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable")] })) as ActionUsagesResult : undefined;
     const projectReaders = await projectActionLocaleReaders(host, reference);
-    const words = resolveActionLibraryWords(actions, { host, projectReaders });
+    const words = resolveActionLibraryWords(actions, { host, homeDirectory, projectReaders });
     return { ...model, actions, selected, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
       ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),

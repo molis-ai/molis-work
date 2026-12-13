@@ -39,10 +39,28 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
     const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
     let forwarder: NetworkForwarder | undefined;
     if (effective?.network && (process.platform === "darwin" || process.platform === "linux")) {
-      pool.forwarder ??= startNetworkForwarder({ unixSocket: process.platform === "linux" }).catch(() => {
-        pool.forwarder = undefined;
-        throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
-      });
+      if (!pool.forwarder) {
+        let startedForwarder: Promise<NetworkForwarder> | undefined;
+        const invalidateForwarder = () => {
+          if (hosts.get(home) !== pool || pool.forwarder !== startedForwarder) return;
+          pool.forwarder = undefined;
+          // Network-tier ExtensionHosts are pinned to the crashed forwarder's port/socket; evict and stop them so the next launch recovers automatically.
+          for (const [tierKey, tierPromise] of [...pool.tiers.entries()]) {
+            if (tierKey !== "network" && tierKey !== "files+network") continue;
+            pool.tiers.delete(tierKey);
+            void tierPromise.then(host => host.stop()).catch(() => undefined);
+          }
+          if (!pool.tiers.size && !pool.forwarder && hosts.get(home) === pool) hosts.delete(home);
+        };
+        startedForwarder = startNetworkForwarder({
+          unixSocket: process.platform === "linux",
+          onExit: invalidateForwarder,
+        }).catch(() => {
+          if (pool.forwarder === startedForwarder) pool.forwarder = undefined;
+          throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
+        });
+        pool.forwarder = startedForwarder;
+      }
       forwarder = await pool.forwarder;
     }
     const launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
@@ -86,11 +104,15 @@ export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: num
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
   const home = resolve(homeDirectory), pool = hosts.get(home);
   if (!pool) return;
+  const forwarderPromise = pool.forwarder;
+  const tierPromises = [...pool.tiers.values()];
+  pool.forwarder = undefined;
+  pool.tiers.clear();
   hosts.delete(home);
   // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
-  const forwarder = await pool.forwarder?.catch(() => undefined);
+  const forwarder = await forwarderPromise?.catch(() => undefined);
   forwarder?.stopIssuing();
-  await Promise.allSettled([...pool.tiers.values()].map(async started => {
+  await Promise.allSettled(tierPromises.map(async started => {
     const host = await started.catch(() => undefined);
     await host?.stop();
   }));

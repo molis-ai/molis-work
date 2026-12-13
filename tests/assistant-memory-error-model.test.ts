@@ -67,8 +67,8 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   }
 });
 
-// W3-02-G3-01: an actual SQLite read failure, not a fabricated owner error or a test-only HTTP handler.
-test("an unreadable Assistant store answers the common internal failure and retains SQLite's message", async t => {
+// W3-02-G3-01 + Ruling A6 / C-02: an actual SQLite read failure answers common.error.internal without leaking raw SQLite internals.
+test("an unreadable Assistant store answers the common internal failure without leaking SQLite's raw message", async t => {
   const home = await openTestHome(t);
   // Warm the shared catalog connection without opening `AssistantStore` so corrupting `home/home.db` hits the Assistant HTTP handler.
   assert.equal((await answer(home, "/api/memory/overview?scope=personal")).status, 200);
@@ -85,8 +85,8 @@ test("an unreadable Assistant store answers the common internal failure and reta
   await writeFile(path, badDatabase);
   try {
     const result = await answer(home, "/api/assistant/works");
-    assert.deepEqual([result.status, result.body.code], [500, "actions.execution_failed"]);
-    assert.match(String(result.body.error), /file is not a database|database disk image is malformed/u);
+    assert.deepEqual([result.status, result.body.code, result.body.error], [500, "actions.execution_failed", "这次没能完成，请稍后再试。"]);
+    assert.doesNotMatch(JSON.stringify(result.body), /file is not a database|database disk image is malformed/u, "Ruling A6 / C-02: raw SQLite error is not exposed");
     assert.deepEqual(await readFile(path), badDatabase, "a read failure does not replace the person's facts");
   } finally {
     // SLIM-05: restore unified home/home.db before openTestHome(t) closes ShelfPart and Host cleanly.
@@ -118,7 +118,9 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
       assert.ok(error instanceof ActionError);
-      assert.deepEqual([error.code, error.kind, error.message], ["actions.execution_failed", "internal", "decoder lost its resource"]);
+      assert.deepEqual([error.code, error.kind, error.message], ["actions.execution_failed", "internal", "这次没能完成，请稍后再试。"]);
+      const rootCause = error.cause instanceof Error ? error.cause.cause : undefined;
+      assert.ok(rootCause instanceof Error && rootCause.message === "decoder lost its resource", "internal cause is preserved for server diagnostics");
       return true;
     });
     const [work] = store.list(LOCAL_PERSON_ACTOR_ID); assert.ok(work); assert.equal(work.draft, input.text);

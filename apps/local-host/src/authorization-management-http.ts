@@ -10,7 +10,7 @@ import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from
 import type { WebRequestContext } from "./web-route-table.js";
 import { molisWorkHostProjectReference } from "./project-host.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";
 
 const historyPageSize = 100;

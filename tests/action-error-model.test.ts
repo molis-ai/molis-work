@@ -99,15 +99,15 @@ test("an error with no code of ours is an internal failure, and so is anything t
   assert.equal(actionErrorKind("boom"), "internal");
   assert.equal(actionErrorKind(undefined), "internal");
   assert.equal(actionErrorKind(Object.assign(new Error("no such file"), { code: "ENOENT" })), "internal", "a system error code is not one of our codes");
-  assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "boom", code: "actions.execution_failed" } });
-  // The body never carries a code that is not ours either: a system or driver code is neither the answer's code nor its details.
+  assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  // Ruling A6 / C-02: the body never leaks uncoded raw Error.message (e.g. OS paths, SQLite internals) or foreign codes/details.
   for (const foreignCode of ["ENOENT", "ERR_SQLITE_ERROR", "Todo.not_found", "todo", "todo."]) {
     const foreign = Object.assign(new Error("no such file, open /x/y"), { code: foreignCode, details: { path: "/x/y" } });
-    assert.deepEqual(actionErrorResponse(foreign), { status: 500, body: { error: "no such file, open /x/y", code: "actions.execution_failed" } }, foreignCode);
+    assert.deepEqual(actionErrorResponse(foreign), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } }, foreignCode);
   }
-  // A foreign code with a kind of its own is still not a code of ours: status, code and details agree on one answer.
+  // A foreign code with a kind of its own is still not a code of ours: status, code, message and details agree on one generic internal answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
-    { status: 500, body: { error: "no such file", code: "actions.execution_failed" } });
+    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
   assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
   assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
@@ -134,7 +134,7 @@ test("translate applies to the message only", () => {
   const response = actionErrorResponse(new ActionError("todo.invalid", "日期不对", { details: { field: "due_date" } }), { translate });
   assert.deepEqual(response, { status: 400, body: { error: "EN:日期不对", code: "todo.invalid", details: { field: "due_date" } } });
   assert.deepEqual(seen, ["日期不对"]);
-  assert.equal(actionErrorBody(new Error("boom"), { translate }).error, "EN:boom");
+  assert.equal(actionErrorBody(new Error("boom"), { translate }).error, "EN:能力执行失败");
   assert.equal(actionErrorBody("x", { translate }).error, "EN:能力执行失败");
 });
 

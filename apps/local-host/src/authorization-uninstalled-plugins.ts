@@ -48,9 +48,9 @@ async function pluginGrants(service: UnifiedPermissionService | undefined, calle
   return found;
 }
 
-function pluginTitle(uuid: string, held: readonly HeldInstall[]): string {
+function pluginTitle(home: string, uuid: string, held: readonly HeldInstall[]): string {
   const last = held.filter(entry => entry.record.plugin_id === uuid && entry.manifest).at(-1);
-  return last?.manifest ? pluginNameWords(last.manifest, directoryWordResolver(registeredInstallationText(last.record))).name : uuid;
+  return last?.manifest ? pluginNameWords(last.manifest, directoryWordResolver(registeredInstallationText(last.record, home))).name : uuid;
 }
 
 /** Every UUID installed nowhere in the Home (and not a shipped plugin or platform part) that still holds an agreement. A Home that cannot be read throws. */
@@ -71,7 +71,7 @@ async function leftAgreements(home: string, caller: ActionCallContext, only?: st
       of(uuid).grants.push(grant);
     }
   }
-  return [...byPlugin].map(([uuid, left]) => ({ uuid, title: pluginTitle(uuid, held), ...left }));
+  return [...byPlugin].map(([uuid, left]) => ({ uuid, title: pluginTitle(home, uuid, held), ...left }));
 }
 
 function entryOf(left: LeftAgreements, status: "active" | "revoked" = "active"): AuthorizationEntry {

@@ -33,7 +33,7 @@ import { currentProjectPluginState } from "../project-plugins.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
@@ -75,6 +75,7 @@ import { pageChoices } from "./assistant-pages.js";
 import { hostLog } from "../host-log.js";
 import { assistantConnectionCard } from "./assistant-connection-card.js";
 import { authorizationSettingsControl, webEffectControl } from "../authorization-settings-control.js";
+import { captureWebSessionAuthority } from "../web-sessions.js";
 import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
 import { workPermissionHttp } from "./assistant-work-permission-http.js";
 import { handleAssistantSurfaceHttp } from "./assistant-surface-http.js";
@@ -386,9 +387,12 @@ export const assistantPanelActions = {
         beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertCurrent: () => { assistantPermissionCaller(caller, entry.page).assertCurrent(); },
       }),
   })),
-  cards: panel("cards", "local_write", "放下页面准备的操作卡", ofPanel, async (entry, { body }) => {
+  cards: panel("cards", "local_write", "放下页面准备的操作卡", ofPanel, async (entry, { body }, caller) => {
     checkPageScope(body.scope);
-    return of(entry).service.offers.offerFromPage(pageBody<AssistantPageCardInput>(body), { project_ref: await pagePartition(entry) });
+    const partition = await pagePartition(entry);
+    await caller.beforeEffect();
+    caller.assert_authority_current?.();
+    return of(entry).service.offers.offerFromPage(pageBody<AssistantPageCardInput>(body), { project_ref: partition });
   }),
   attachments: panel("attachments", "local_write", "读出带来的文档", ofPanel,
     async (entry, { body }, caller) => {
@@ -452,9 +456,11 @@ export const assistantPanelActions = {
   dismissCard: panel("works.cards.dismiss", "local_write", "收起一张操作卡", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
+    const control = assistantPermissionCaller(caller, entry.page);
     const card = of(entry).service.offers.card(input.work_id, input.item);
     return of(entry).service.send({ work_id: input.work_id, request_id: randomUUID(), text: uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest",
-      { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) }, { ...entry.language(), project_ref: await pagePartition(entry) }, "page",
+      { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) },
+      { ...entry.language(), project_ref: await pagePartition(entry), beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
@@ -550,7 +556,17 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         policyControl.assertCurrent();
         return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: place.display_name })) } };
       }
-      const thread = await handleThreadHttp(parts, method, url, body, ports);
+      const sessionCurrent = captureWebSessionAuthority();
+      const retainedAssertCurrent = () => {
+        sessionCurrent();
+        requireSynchronous(accountCurrent?.());
+        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+      };
+      const thread = await handleThreadHttp(parts, method, url, body, ports, {
+        signal: responseAbortSignal(response),
+        assertCurrent: requestControl.assertCurrent,
+        retainedAssertCurrent,
+      });
       if (thread) return thread;
       if (method === "GET" && parts.length === 1 && parts[0] === "works") {
         const size = url.searchParams.get("page_size");
@@ -611,16 +627,20 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null), prefs: service.memory.memoryPrefs() } };
       }
       if (method === "POST" && parts.length === 1 && parts[0] === "memories") {
+        requestControl.assertCurrent();
         const action = body.action === "update" || body.action === "disable" || body.action === "enable" || body.action === "remove" ? body.action : null;
         if (!action) throw assistantErrors.invalid("不支持的操作");
-        const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response) });
+        const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
         const version = body.expected_version === undefined ? {} : { expected_version: body.expected_version as number };
         if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, ...version });
         else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, ...version,
           ...(body.text === undefined ? {} : { text: body.text as string }) });
         return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
       }
-      if (method === "POST" && parts.length === 1 && parts[0] === "memory-prefs") return { status: 200, body: { prefs: service.memory.saveMemoryPrefs(body as never) } };
+      if (method === "POST" && parts.length === 1 && parts[0] === "memory-prefs") {
+        requestControl.assertCurrent();
+        return { status: 200, body: { prefs: service.memory.saveMemoryPrefs(body as never) } };
+      }
       // What works suggest keeping: the person accepts (optionally reworded) or declines each.
       if (method === "GET" && parts.length === 1 && parts[0] === "memory-candidates") return { status: 200, body: { candidates: await service.memory.memoryCandidates().catch(error => {
         if (error instanceof ActionError && actionErrorKind(error) !== "internal") throw error;
@@ -628,7 +648,8 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       }) } };
       // Keeping or declining a suggestion is Memory's own action, with the version the panel saw (B9).
       if (method === "POST" && parts.length === 3 && parts[0] === "memory-candidates" && (parts[2] === "accept" || parts[2] === "discard")) {
-        return { status: 200, body: await settleMemoryCandidate(ports, parts[1]!, parts[2], body, responseAbortSignal(response)) };
+        requestControl.assertCurrent();
+        return { status: 200, body: await settleMemoryCandidate(ports, parts[1]!, parts[2], body, responseAbortSignal(response), requestControl.assertCurrent) };
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: service.followUps.rules(), pages: pageChoices(await ports.pages(), ports.homeDirectory) } };
       if (parts[0] !== "works" || !parts[1]) return null;
@@ -665,10 +686,11 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       }
       // The connection card of a result that left a connection to finish (ASC-69): read, and cancelled, as whoever prepared it.
       if (parts.length === 5 && parts[2] === "cards" && parts[4] === "connection" && (method === "GET" || method === "POST" && body.step === "cancel")) {
-        return { status: 200, body: await assistantConnectionCard(ports.localHost, ports.homeDirectory, store.get(WEB_ACTOR, workId), service.offers.card(workId, parts[3]!), method === "GET" ? "read" : "cancel", readText) };
+        if (method === "POST") requestControl.assertCurrent();
+        return { status: 200, body: await assistantConnectionCard(ports.localHost, ports.homeDirectory, store.get(WEB_ACTOR, workId), service.offers.card(workId, parts[3]!), method === "GET" ? "read" : "cancel", readText, { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent }) };
       }
       if (method !== "POST") throw assistantErrors.not_found("找不到该助理路由");
-      const threadWork = await threadWorkRoute(workId, parts, body, ports);
+      const threadWork = await threadWorkRoute(workId, parts, body, ports, { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
       if (threadWork) return threadWork;
       const written = await panelWrite(parts, body, ports, request, response, requestControl.assertCurrent);
       if (!written) throw assistantErrors.not_found("找不到该助理路由");
@@ -680,28 +702,38 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
 }
 
 /** The one caller the thread routes use; the action gateway still checks the current authority on every call. */
-const threadCaller = (host: MolisWorkLocalHost, reference: LocalHostProjectReference) =>
-  localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
+const threadCaller = (host: MolisWorkLocalHost, reference: LocalHostProjectReference, control?: { signal?: AbortSignal; assertCurrent?: () => void }) =>
+  localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {});
 
 /** Thread requests keep the page's trusted project and pass through the common action gateway. */
 async function handleThreadHttp(parts: string[], method: "GET" | "POST", url: URL, body: Record<string, unknown>,
-  ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }) {
+  ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference },
+  control?: { signal?: AbortSignal; assertCurrent?: () => void; retainedAssertCurrent?: () => void }) {
   if (parts.length !== 2 || parts[0] !== "threads" || !ports.projectRef) return null;
   const action = parts[1] === "start" ? assistantThreadActions.start : parts[1] === "status" ? assistantThreadActions.status
     : parts[1] === "retry" ? assistantThreadActions.retry : parts[1] === "stop" ? assistantThreadActions.stop : null;
   if (!action || method === "GET" && parts[1] !== "status") return null;
+  if (method === "POST") control?.assertCurrent?.();
+  // `start` and `retry` retain caller authority past the HTTP response for background thread replies:
+  // bind retained checks to session/account/host lifecycle rather than the finished HTTP response stream.
+  const retainsBackground = parts[1] === "start" || parts[1] === "retry";
+  const callerControl = retainsBackground
+    ? (control?.retainedAssertCurrent ? { assertCurrent: control.retainedAssertCurrent } : undefined)
+    : control;
   const input = method === "GET" ? { target: { provider_id: url.searchParams.get("provider_id"), subject_kind: url.searchParams.get("subject_kind"), subject_id: url.searchParams.get("subject_id"), thread_id: url.searchParams.get("thread_id") } } : body;
-  const result = await ports.localHost.actionClient(ports.projectRef).invoke(await threadCaller(ports.localHost, ports.projectRef), action, input);
+  const result = await ports.localHost.actionClient(ports.projectRef).invoke(await threadCaller(ports.localHost, ports.projectRef, callerControl), action, input);
   return { status: 200, body: parts[1] === "status" ? { status: result } : result };
 }
 
 /** Thread replies keep their original gateway authority even when stopped from the Assistant view. */
-async function threadWorkRoute(workId: string, parts: string[], body: Record<string, unknown>, ports: AssistantHttpPorts): Promise<NativePluginJsonResult | null> {
+async function threadWorkRoute(workId: string, parts: string[], body: Record<string, unknown>, ports: AssistantHttpPorts,
+  control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<NativePluginJsonResult | null> {
   const { service, store } = assistantServiceFor(ports);
   const bound = store.get(WEB_ACTOR, workId);
   if (!bound.reply_target || ["rename", "archive", "recovery"].includes(parts[2] ?? "")) return null;
   if (parts[2] !== "control" || body.kind !== "stop" || !bound.project_ref) throw assistantErrors.scope("请回到原评论继续这项回复");
-  await ports.localHost.actionClient(bound.project_ref).invoke(await threadCaller(ports.localHost, bound.project_ref), assistantThreadActions.stop, { work_id: workId });
+  control?.assertCurrent?.();
+  await ports.localHost.actionClient(bound.project_ref).invoke(await threadCaller(ports.localHost, bound.project_ref, control), assistantThreadActions.stop, { work_id: workId });
   return { status: 200, body: await service.read(workId) };
 }
 
@@ -758,8 +790,8 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
 }
 
 /** A suggestion kept (as it was, or reworded) or declined: Memory's `memory.candidates.*`, as the person, with the version the panel saw. */
-async function settleMemoryCandidate(ports: AssistantHttpPorts, candidate_id: string, decision: "accept" | "discard", body: Record<string, unknown>, signal: AbortSignal) {
-  const person = bindLocalWebActions(ports.localHost, undefined, [MEMORY_WRITE_PERMISSION], { signal });
+async function settleMemoryCandidate(ports: AssistantHttpPorts, candidate_id: string, decision: "accept" | "discard", body: Record<string, unknown>, signal: AbortSignal, assertCurrent?: () => void) {
+  const person = bindLocalWebActions(ports.localHost, undefined, [MEMORY_WRITE_PERMISSION], { signal, ...(assertCurrent ? { assertCurrent } : {}) });
   const expected_version = Number(body.expected_version);
   const settled = decision === "accept"
     ? await person.invoke(memoryActions.accept, { candidate_id, expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) })

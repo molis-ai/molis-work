@@ -13,6 +13,7 @@ import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_P
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
@@ -384,13 +385,16 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
       ({ ref: output, command: "node --test", exit_code: output.call_id === "c-pass" ? 0 : 1, stdout: "", stderr: "", truncated: false }) as never,
   } as AgentRuntimeAdapter);
   const evidenceVersion = await host.withProject(a, ({ store }) => {
-    return openProjectVersionStores(store).artifacts.commands.registerVersion({
-      project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
-      artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
-      content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
-      ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
-    }).artifact.version_uuid;
+    const release = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
+    try {
+      return openProjectVersionStores(store).artifacts.commands.registerVersion({
+        project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
+        artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
+        producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+        content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
+        ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
+      }).artifact.version_uuid;
+    } finally { release(); }
   });
 
   const worker = (extra: Partial<ActionCallContext> = {}) => agent(a.project_id, {

@@ -330,7 +330,7 @@ export class MolisWorkLocalHost {
                   payload: { judgment_id: judgment.judgment_id }, at: judgment.created_at });
               }));
             await registerProviders(this.host.actionRegistry(reference), providers);
-            bindProjectNotifications(store.db, reference.project_id, this.actionClient(reference));
+            bindProjectNotifications(store.db, reference.project_id, this.actionClient(reference), options.homeDirectory);
             this.systemFunctions?.openProject(reference.project_id, this.host.actionRegistry(reference));
             return runtime;
           } catch (error) {

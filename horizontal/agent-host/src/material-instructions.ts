@@ -1,5 +1,8 @@
-import { MATERIALS_NOTICE, isMaterialNoticeAt, type MaterialNotices, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import {
+  AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS,
+  agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentPromptResolver, AgentStartAuthority } from "./index.js";
@@ -8,15 +11,8 @@ import { agentErrors } from "./errors.js";
 
 /** Validate a supplied coordinate only. Do not search someone's text for evidence of a platform instruction. */
 export function verifiedNotices(text: string, offsets: MaterialNotices["material_notice_offsets"]): readonly number[] {
-  if (offsets === undefined) return [];
-  const invalid = () => agentErrors.capability_unavailable("资料提示位置与本次提交的文字不一致");
-  if (!Array.isArray(offsets) || typeof text !== "string") throw invalid();
-  let end = 0;
-  for (const at of offsets) {
-    if (at < end || !isMaterialNoticeAt(text, at)) throw invalid();
-    end = at + MATERIALS_NOTICE.body.length;
-  }
-  return offsets;
+  if (!validMaterialNotices(text, offsets)) throw agentErrors.capability_unavailable("资料提示位置与本次提交的文字不一致");
+  return offsets ?? [];
 }
 
 /** Keep attribution separate from the user channel. Splitting a long block changes coordinates,
@@ -31,7 +27,10 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
   for (const at of verifiedNotices(request.task, request.material_notice_offsets)) {
     dispatch.tagMaterial(null, at, at + MATERIALS_NOTICE.body.length, noticeUse());
   }
-  return (request.text_materials ?? []).flatMap(material => {
+  const materials = request.text_materials ?? [];
+  const reserved = new Set(materials.map(item => item.material_id));
+  if (reserved.size !== materials.length) throw agentErrors.capability_unavailable("文本材料选择重复");
+  return materials.flatMap(material => {
     const { instruction_prompt_id, material_notice_offsets, ...plain } = material;
     const offsets = verifiedNotices(plain.text, material_notice_offsets);
     let parts = [plain], prefix = 0;
@@ -40,7 +39,7 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
       const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
       if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
       const resolved = resolver.inForce(request.plugin_id, instruction_prompt_id, declared);
-      parts = plain.read_by_range ? [{ ...plain, text: resolved.body + "\n\n" + plain.text }] : instructionMaterials(plain, resolved.body);
+      parts = instructionMaterials(plain, resolved.body, reserved);
       let remaining = resolved.body.length;
       for (const part of parts) {
         if (remaining <= 0) break;
@@ -72,15 +71,26 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
  * `agentTextMaterialContent` writes included) they go as several, in order, cut only between whole characters, so the
  * model reads them in parts; the parts joined are the text exactly.
  */
-function instructionMaterials(material: AgentTextMaterial, body: string): AgentTextMaterial[] {
-  const text = [body, material.text].filter(part => part.length > 0).join("\n\n");
+function instructionMaterials(material: AgentTextMaterial, body: string, reserved: ReadonlySet<string>): AgentTextMaterial[] {
+  const text = material.text || material.read_by_range ? body + "\n\n" + material.text : body;
+  const whole = { ...material, text };
+  if (material.read_by_range) return [whole];
+  // Data may already be at the protocol's title or id limit. A generated label must neither invalidate
+  // a legal original nor take another source's identity. The adapter still enforces reader availability.
+  if (material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) return [planTextMaterial(whole)];
   const room = (labelled: AgentTextMaterial) => AGENT_TEXT_MATERIAL_CHARS - agentTextMaterialContent({ ...labelled, text: "" }).length;
-  if (text.length <= room(material)) return [{ ...material, text }];
+  if (text.length <= room(material)) return [whole];
   // The header grows with the part count; the last part's label is the longest, so every part fits once it does.
   for (let count = 2; ;) {
     const label = (index: number): AgentTextMaterial => ({ ...material, material_id: `${material.material_id}.${index}`, title: `${material.title} (${index}/${count})` });
-    const parts = wholeCharacterParts(text, room(label(count)));
-    if (parts.length === count) return parts.map((part, index) => ({ ...label(index + 1), text: part }));
+    const longest = label(count);
+    if (longest.material_id.length > AGENT_TEXT_MATERIAL_ID_CHARS || longest.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS)
+      return [planTextMaterial(whole)];
+    const parts = wholeCharacterParts(text, room(longest));
+    if (parts.length === count) {
+      const labelled = parts.map((part, index) => ({ ...label(index + 1), text: part }));
+      return labelled.some(part => reserved.has(part.material_id)) ? [planTextMaterial(whole)] : labelled;
+    }
     count = parts.length;
   }
 }

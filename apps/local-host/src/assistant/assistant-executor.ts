@@ -3,7 +3,6 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentInputSend, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -147,12 +146,6 @@ export class WorkExecutor {
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {
     return this.call("run.control", { session_id: sessionId, run_id: runId, ...control } as WorkExecutorRunControl);
-  }
-
-  /** A supplement through the executor's own control; its receipt says whether the round took it or it waits for the next one. */
-  async send(sessionId: string, runId: string, input: AgentInputSend): Promise<AgentSteerReceipt | undefined> {
-    const { original: _original, ...send } = input;
-    return (await this.call("run.control", { session_id: sessionId, run_id: runId, kind: "steer", ...send })).receipt;
   }
 
   /** Takes back a supplement through the executor's own control, before its model saw it. */

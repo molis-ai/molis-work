@@ -1,3 +1,5 @@
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -13,7 +15,7 @@ import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-
 import { RunMemoryBinding } from "./prologue-run-memory.js";
 import { runStreamState } from "./prologue-stream.js";
 import { promptInstruction } from "./prologue-role-materials.js";
-import { DUTIES, UNMARKED_IMAGES } from "../run-prompts.js";
+import { DUTIES, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
 export interface RunStartContext {
@@ -178,8 +180,9 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, check);
+  const paged = taskMaterialId && { id: taskMaterialId, opening: fillPrompt(TASK_POINTER.body, { reader: ROUND_TEXT_READER, id: taskMaterialId }) };
   const input = { selectPrompt: select, selectMaterial, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at }, held), ...(taskMaterialId ? { task_material_id: taskMaterialId } : {}), ...(original ? { original_input: original } : {}) };
+    { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
     requireSynchronous(execution?.handing?.(), "受理回调必须同步完成");
@@ -225,7 +228,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   };
   store.rememberRun(session, record);
   memoryBinding.bind(record, started.memory);
-  store.follow(record, { task: request.task, prompts: role.prompts, skills: role.skills ?? [], materials: textMaterials }, started.run, context.ports);
+  store.follow(record, { task: request.task, prompts: role.prompts, skills: role.skills ?? [], materials: textMaterials }, started.run, context.ports, input.provenance.paged_task?.opening);
   store.publish(ref.run_id);
   return { ref, frozen };
 }

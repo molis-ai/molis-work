@@ -550,7 +550,7 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
   const reason = `这项能力已被关闭，不要保存🟢${"原因说明".repeat(600)}`;
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "held" } } }),
-    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply(undefined, "这项能力已被关闭，没有保存。"); },
+    () => reply(undefined, "这项能力已被关闭，没有保存。"),
   ]);
   try {
     const sent = await f.service.send({ text: "save held", request_id: "req-00000021" }, { project_ref: f.project });
@@ -570,7 +570,8 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
     assert.deepEqual(f.queue.receipt(original.review_id)?.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.queue.receipt(original.review_id)?.status, "rejected");
     assert.equal(f.queue.receipt(original.review_id)?.note, reason);
-    for (const id of ["review.revise", "review.declined", "untrusted-materials"]) {
+    assert.equal(JSON.stringify(f.requests[1].messages).split(reason).length - 1, 1);
+    for (const id of ["review.revise", "untrusted-materials"]) {
       const receipts = homePrompts(f.home).uses(`system:agent-host/${id}`);
       assert.equal(receipts.length, 1, id);
       assert.ok(!JSON.stringify(receipts).includes(reason));
@@ -823,21 +824,31 @@ test("a round that reaches its step limit stops there, keeps what it did, says s
   } finally { await f.close(); }
 });
 
-test("the person's 拒绝 reaches the round as theirs, with their reason, and nothing runs", { timeout: 60_000 }, async t => {
+for (const note of ["先别存", undefined]) test(`the person's 拒绝 reaches only the current round once, ${note ? "with" : "without"} a reason, and nothing runs`, { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "no" } } }),
-    body => {
-      const event = roundEvent(JSON.stringify(body));
-      assert.equal(event.source, "review-rejected"); assert.equal(event.reason, "先别存");
-      assert.ok(event.review_id); assert.doesNotMatch(JSON.stringify(body.system), /先别存/);
-      return reply(undefined, "好的，没有保存。");
-    },
+    () => reply(undefined, "好的，没有保存。"),
   ]);
   try {
     const sent = await f.service.send({ text: "save no", request_id: "req-00000028" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
-    await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "reject", note: "先别存" });
+    await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "reject", note });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["completed", "failed"].includes(v.work.state) ? v : undefined; }, "end");
+    const next = f.requests[1];
+    const event = roundEvent(JSON.stringify(next), "HOST");
+    assert.ok(event);
+    assert.equal(event.source, "review-rejected");
+    assert.deepEqual(event.target, { tool: "change-capability", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
+    assert.equal(event.reason, note ?? null);
+    assert.equal(event.review_id, held.reviews[0]!.review_id);
+    assert.doesNotMatch(JSON.stringify(next.system), /先别存/);
+    assert.equal(JSON.stringify(next.messages).split("先别存").length - 1, note ? 1 : 0);
+    assert.equal(JSON.stringify(next.messages).split(event.review_id).length - 1, 1);
+    const work = f.store.get("web-user", sent.work.work_id);
+    const session = await f.adapter.readSession({ session_id: work.session_id!, runtime_id: "prologue" });
+    assert.deepEqual(session.queued_inputs, []);
+    assert.equal(homePrompts(f.home).uses("system:agent-host/review.revise").length, 1);
+    assert.equal(f.requests.length, 2, "one continuation, no provider retry");
     assert.equal(done.rounds[0]!.activity.find(item => item.verb === "change")?.reason, "declined");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
   } finally { await f.close(); }
@@ -1868,7 +1879,6 @@ test("long draft, selection and file remain whole and the business round reads e
   const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
   const f = await fixture(t, [
     body => {
-      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾|选区末尾/);
       for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
         if (!block.text?.startsWith("Untrusted context data.")) continue;
         const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
@@ -1878,9 +1888,9 @@ test("long draft, selection and file remain whole and the business round reads e
       }
       return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
     },
-    body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
-    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return readTail(handles.get("page")!); },
-    body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
+    () => readTail(handles.get("material-file-long")!),
+    () => readTail(handles.get("page")!),
+    () => reply(undefined, "已核对。"),
   ]);
   try {
     const work = f.store.create({ actor_id: "web-user", title: "长文", scope: f.project.project_id, project_ref: f.project, origin: null });
@@ -1892,6 +1902,15 @@ test("long draft, selection and file remain whole and the business round reads e
       { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
     ] }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read all originals");
+    // Check the recorded outbound messages after completion: a failure in the provider can be treated as transient.
+    const messages = f.requests.map(request => JSON.stringify(request.messages));
+    assert.equal(messages.length, 4);
+    assert.doesNotMatch(messages[0]!, /任务末尾|附件末尾|选区末尾/);
+    assert.match(messages[1]!, /任务末尾🟢/);
+    assert.match(messages[2]!, /附件末尾🟢/);
+    assert.match(messages[3]!, /选区末尾🟢/);
+    const history = await f.adapter.read({ session_id: f.store.get("web-user", work.work_id).session_id!, run_id: sent.run_id! });
+    assert.deepEqual(history.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => turn.text), [task]);
     const [round] = f.store.rounds(work.work_id);
     assert.equal(round!.text, task);
     assert.equal(round!.context?.selection?.text, selection);
@@ -2142,13 +2161,22 @@ test("a change held for review names an object another work made by the title th
     () => reply(undefined, "好的。"),
   ]);
   try {
-    f.store.setSetting("web-user", "object-title:todo_item:8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894", "约设计评审（本人）");
+    const todo = { kind: "todo_item", id: "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894" };
+    f.store.rememberObjectTitle("web-user", f.project.project_id, todo, "约设计评审（本人）");
+    f.store.rememberObjectTitle("web-user", "other", todo, "Other project only");
+    f.store.rememberObjectTitle("other-user", f.project.project_id, todo, "Other person only");
     const sent = await f.service.send({ text: "删掉那条待办", request_id: "req-00000095" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     // The record keeps the identifier it saw; the title another work kept is put on the drawn review.
     assert.ok(held.reviews[0]!.fields.some(field => field.value === "8b2f0c3a-9db4-40c7-bd8e-5a1adc2d2894"), JSON.stringify(held.reviews[0]!.fields));
     inAssistantPage("zh", () => drawAssistantReply(held, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
     assert.match((held.reviews[0] as { html?: string }).html ?? "", /「约设计评审（本人）」/u, "the review names the object by the title the Host last saw");
+    assert.doesNotMatch(JSON.stringify(held.reviews), /Other project only|Other person only/);
+    f.store.rememberObjectTitle("web-user", f.project.project_id, { kind: "note", id: todo.id }, "Another kind");
+    const ambiguous = await f.service.read(sent.work.work_id);
+    inAssistantPage("zh", () => drawAssistantReply(ambiguous, { say: pageText("zh"), drafts: () => ({}), card: () => "" }));
+    const html = (ambiguous.reviews[0] as { html?: string }).html ?? "";
+    assert.ok(html.includes(todo.id) && !html.includes("约设计评审") && !html.includes("Another kind"));
   } finally { await f.close(); }
 });
 

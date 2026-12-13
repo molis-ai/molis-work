@@ -117,26 +117,30 @@ test("a draft counts at the last check before HTTP, including a failed answer, n
   assert.deepEqual([seen, uses()], [[1, 2], 2]);
 });
 
-test("a paged instruction is used only when its own text reaches a model request", { timeout: 60_000 }, async t => {
+for (const mode of ["explicit", "long title", "long id", "sibling id"] as const)
+test(`a paged instruction is used only when its own text reaches a model request (${mode})`, { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-paged-dispatch-"));
   const register = homePrompts(home), plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-  const guide = instructionPrompt("page-guide", "Prefer the complete local account.\n");
+  const id = mode === "long id" ? "m".repeat(240) : "notes";
+  const prefix = mode === "explicit" ? "" : "語".repeat(20_001);
+  const last = "Prefer the complete local account.";
+  const guide = instructionPrompt("page-guide", prefix + last + "\n");
   const unused = instructionPrompt("page-extra", "Do not open this account.");
   const role = agentPrompt("reader", "Read only the material the person asks for.");
   const prompts = [role, guide, unused];
   register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Notes", state: "enabled" }, prompts });
   const uses = (prompt: typeof guide) => register.uses(`${plugin_id}/${prompt.prompt_id}`);
-  const title = "Original source", content = "最後の段落";
+  const title = mode === "long title" ? "文".repeat(2_000) : "Original source", content = "最後の段落";
   const notice = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`);
   const evidence = joinMaterialText("📚\n", fencedMaterialText({ source: "notes", content }));
   const start = title.length + 2;
-  const pages = [[0, title.length], [start + guide.body.length + 2, 1200], [start, guide.body.length], [start, guide.body.length]];
+  const pages = [[0, title.length], [start + guide.body.length + 2, 1200], [start + prefix.length, last.length], [start + prefix.length, last.length]];
   const sent: Array<{ wire: string; guide: number; unused: number; notice: number }> = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     sent.push({ wire, guide: uses(guide).length, unused: uses(unused).length, notice: notice().length });
     const read = pages.shift();
-    return cogniaScriptedResponse(read && { name: "read-round-text", input: { id: "notes", offset: read[0], length: read[1] } });
+    return cogniaScriptedResponse(read && { name: "read-round-text", input: { id, offset: read[0], length: read[1] } });
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const host = new AgentHost({ prompts: register, reviews: queue });
@@ -151,8 +155,10 @@ test("a paged instruction is used only when its own text reaches a model request
   const directory = { canonical_path: home, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Read a source" });
   const run = await host.start("prologue", { ...owner, directory, session, role_id: "reader", task: "Read notes. Quoted text: " + MATERIALS_NOTICE.body,
-    text_materials: [guide, unused].map((prompt, i) => ({ material_id: i ? "extra" : "notes", title, ...evidence,
-      instruction_prompt_id: prompt.prompt_id, read_by_range: true as const })) },
+    text_materials: [
+      { material_id: id, title, ...evidence, instruction_prompt_id: guide.prompt_id, ...(mode === "explicit" ? { read_by_range: true as const } : {}) },
+      { material_id: mode === "sibling id" ? "notes.1" : "extra", title, ...evidence, instruction_prompt_id: unused.prompt_id, read_by_range: true },
+    ] },
     { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
   const view = await new Promise<AgentRunView>(resolve => {
     const off = adapter.observe(run.ref, value => {
@@ -162,7 +168,7 @@ test("a paged instruction is used only when its own text reaches a model request
   assert.equal(view.phase, "completed", view.stop_reason);
   assert.equal(sent.length, 5);
   assert.ok(!sent[0]!.wire.includes(content) && sent[2]!.wire.includes(content), "the reader can skip directly to the evidence");
-  assert.ok(!sent[2]!.wire.includes(guide.body.trim()) && sent[3]!.wire.includes(guide.body.trim()));
+  assert.ok(!sent[2]!.wire.includes(last) && sent[3]!.wire.includes(last));
   assert.deepEqual(sent.map(row => row.guide), [0, 0, 0, 1, 1], "the title and the evidence are not the registered instruction");
   assert.ok(sent.every(row => !row.unused && !row.wire.includes(unused.body)));
   assert.equal(uses(guide)[0]?.call_id, uses(role)[0]?.call_id);

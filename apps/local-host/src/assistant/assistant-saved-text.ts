@@ -6,3 +6,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 export function assistantWords(key: `workbench.assistant-${string}`, args?: TextArgs): Extract<AssistantSavedText, { readonly key: string }> {
   return { owner: "workbench", key, ...(args ? { args: textArgs(args) } : {}) };
 }
+
+/** Resolve this with the viewer's locale. The recorded task and label are independent, verbatim inputs. */
+export const scheduledMessage = ({ label, text }: { label: string; text: string }) =>
+  assistantWords("workbench.assistant-followup.scheduled-message", { label, text });

@@ -7,7 +7,7 @@ import { contextWords } from "./assistant-context-words.js";
 import { methodKey, roleData, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PERSONAL_SPACE_PROJECT_ID, findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
@@ -24,7 +24,7 @@ import { landingMaterials } from "./assistant-landing.js";
 import { formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { belongsElsewhere, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -297,31 +297,14 @@ export class AssistantRoundMaterials {
     } catch (error) { directory.control?.dispose(); throw error; }
   }
 
-  private async readSubjectFromViews(actions: PersonActions, views: readonly ActionView[], kind: string, id: string, owner?: { plugin_id?: string; provider_id?: string }): Promise<ActionSubjectContext | "missing" | null> {
-    const lookup = findSubjectReader(views, kind, owner);
-    if (lookup.found !== "one" && lookup.found !== "ambiguous") return null;
-    const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
-    const found: ActionSubjectContext[] = [];
-    let allMissing = true;
-    for (const reader of candidates) {
-      try {
-        const context = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
-        if (context.subject.kind === kind && context.subject.id === id) found.push(context);
-      } catch (error) {
-        if (!/not_found|missing|deleted/.test((error as { code?: string }).code ?? "")) allMissing = false;
-      }
-    }
-    if (found.length === 1) return found[0]!;
-    return found.length === 0 && allMissing ? "missing" : null;
-  }
-
   /** One object as its owner has it now: its context, "missing" when the owner says it is gone, null when unreadable. */
   async readSubject(work: StoredWork, subject: { kind: string; id: string }): Promise<ActionSubjectContext | "missing" | null> {
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { return null; }
     if (!actions) return null;
     const views = await actions.discover().catch(() => [] as ActionView[]);
-    return this.readSubjectFromViews(actions, views, subject.kind, subject.id);
+    const found = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id);
+    return found === "moved" ? null : found;
   }
 
   /** One object as its owner has it now, with the Goals and other works it belongs to; null when it cannot be read. */
@@ -331,12 +314,11 @@ export class AssistantRoundMaterials {
     if (!actions) return null;
     const offered = await actions.discover().catch(() => [] as ActionView[]);
     const read = async (kind: string, id: string): Promise<ActionSubjectContext | null> => {
-      const outcome = await this.readSubjectFromViews(actions!, offered, kind, id);
-      return outcome === "missing" ? null : outcome;
+      const outcome = await readWorkSubject(workPartition(work), actions!, offered, kind, id);
+      return typeof outcome === "string" ? null : outcome;
     };
-    const found = await read(object.kind, object.id);
-    if (isExternalSessionObject(object)) return found ? JSON.stringify({ source: "external-session", content: found.content, truncated: found.truncated }) : null;
-    const context = found && belongsElsewhere(workPartition(work), found) ? null : found;
+    const context = await read(object.kind, object.id);
+    if (isExternalSessionObject(object)) return context ? JSON.stringify({ source: "external-session", content: context.content, truncated: context.truncated }) : null;
     if (!context) {
       const moved = await whereNow(work, actions, object);
       return moved ? JSON.stringify({ title: moved.title, moved_to: moved.to }) : null;
@@ -385,7 +367,11 @@ export class AssistantRoundMaterials {
       }
       const subject = opened.subject;
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
-      const readOutcome = await this.readSubjectFromViews(actions, views, subject.kind, subject.id, owner);
+      const readOutcome = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id, owner);
+      if (readOutcome === "moved") {
+        throw assistantErrors.invalid(words.text("referenceCannotCheck", { title }), undefined,
+          { key: "workbench.assistant-reference.cannot-check", args: { title } });
+      }
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
       out.push({ ...material, title: opened.title || material.title,
         object: { kind: subject.kind, id: subject.id, version: context?.revision ?? opened.revision, title: opened.title || material.title },

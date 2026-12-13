@@ -15,10 +15,13 @@ function messageText(raw: string): string[] {
     .flatMap(({ content }: { content: string | { text?: string }[] }) => typeof content === "string" ? [content] : content.flatMap(block => block.text ?? []));
 }
 
-export function roundEvent(raw: string) {
+export function roundEvent(raw: string, boundary: 'EVENT' | 'HOST' = 'EVENT') {
   for (const text of messageText(raw).reverse()) {
-    const lines = text.split("\n");
-    const begin = lines.findIndex(line => line.startsWith("BEGIN_EVENT_"));
+    // The SDK sends durable steering as an app note wrapping JSON, separate from the person's text.
+    const note = "[app note, not the person's words]\n";
+    const body: string = text.startsWith(note) ? JSON.parse(text.slice(note.length)).text : text;
+    const lines = body.split("\n");
+    const begin = lines.findIndex(line => line.startsWith(`BEGIN_${boundary}_`));
     if (begin !== -1 && lines[begin + 2] === "END_" + lines[begin]!.slice(6)) return JSON.parse(lines[begin + 1]!);
   }
 }

@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.assistant-parked-answer.resume": "已回答重启前的问题，继续原任务。",
+    "workbench.assistant-notice.report-origin": "后台任务汇报",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "查看提醒规则",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.description": "列出用户为助理设的提醒规则：在哪些插件页面不提醒、暂停到何时、哪些情况例外。",
     "workbench.capability-library.system-assistant-rules--assistant-rules-add.title": "添加提醒规则",

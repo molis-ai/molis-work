@@ -111,7 +111,9 @@ export interface PrologueStartInput {
   subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
-  provenance: { frozen: AgentRunView["frozen"]; started_at: string };
+  provenance: { frozen: AgentRunView["frozen"]; started_at: string;
+    /** Exact SDK caller slot for a task delivered by range. Its original stays in the same encrypted attempt. */
+    paged_task?: { id: string; opening: string } };
   session_id: string;
   /** Authorized root this Run may touch, already resolved by the Host. `business`: no root, the App's actions only. */
   workspace?: "required" | "none" | "business";
@@ -136,7 +138,6 @@ export interface PrologueStartInput {
   round_tail?: readonly string[];
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
   task: string;
-  task_material_id?: string;
   /** Memories the Host chose for this run; the runtime re-reads each and injects it as data. */
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory;
   text_materials?: readonly AgentTextMaterial[];
@@ -256,6 +257,7 @@ export interface PrologueRestoredSession {
     frozen: AgentRunView["frozen"];
     started_at: string;
     task: string;
+    task_opening?: string;
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<AgentRecalledMemory, "class_restrictions" | "current_scene">>;
     stop_intent?: "stopped" | "cancelled";

@@ -5,24 +5,37 @@
  */
 export interface ConflictBlock { start: number; end: number; ours: string[]; base: string[]; theirs: string[] }
 
-const hasMark = (line: string, mark: string): boolean => {
-  const clean = line.endsWith("\r") ? line.slice(0, -1) : line;
-  return clean === mark || (clean.startsWith(mark) && /\s/u.test(clean[mark.length]!));
-};
-
 /** The conflicts in a file's text: where each starts and ends, and the lines of each side. */
 export function conflictBlocks(text: string): ConflictBlock[] {
   const blocks: ConflictBlock[] = [];
-  let width = 0;
-  let block: ConflictBlock | null = null, part: "ours" | "base" | "theirs" = "ours";
-  text.split("\n").forEach((line, index) => {
-    const start = /^(<+)(?=\s|$)/u.exec(line); // Git conflict syntax, including conflict-marker-size.
-    if (start) { width = start[1]!.length; block = { start: index, end: index, ours: [], base: [], theirs: [] }; part = "ours"; return; }
+  const lines = text.split("\n");
+  // A literal marker of another width in a file must not restart the actual conflict.
+  // Keep offsets only, so an unfinished example cannot multiply the stored file contents.
+  const pending = new Map<number, { start: number; base?: number; divider?: number }>();
+  lines.forEach((line, index) => {
+    const marker = /^(?:<+|\|+|=+|>+)(?=\s|$)/u.exec(line)?.[0]; // Git marker syntax, including conflict-marker-size.
+    if (!marker) return;
+    const width = marker.length;
+    if (marker[0] === "<") {
+      pending.set(width, { start: index });
+      return;
+    }
+    const block = pending.get(width);
     if (!block) return;
-    if (part !== "theirs" && hasMark(line, "|".repeat(width))) { part = "base"; return; }
-    if (part !== "theirs" && hasMark(line, "=".repeat(width))) { part = "theirs"; return; }
-    if (part === "theirs" && hasMark(line, ">".repeat(width))) { block.end = index; blocks.push(block); block = null; return; }
-    block[part].push(line);
+    if (block.divider === undefined) {
+      if (marker[0] === "|") block.base ??= index;
+      if (marker[0] === "=") block.divider = index;
+      return;
+    }
+    if (marker[0] !== ">") return;
+    const { start, base, divider } = block;
+    blocks.push({
+      start, end: index,
+      ours: lines.slice(start + 1, base ?? divider),
+      base: base === undefined ? [] : lines.slice(base + 1, divider),
+      theirs: lines.slice(divider + 1, index),
+    });
+    pending.clear();
   });
   return blocks;
 }

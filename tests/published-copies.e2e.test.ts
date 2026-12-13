@@ -57,7 +57,14 @@ test("an independent long questionnaire keeps the other questions on rename and 
   const saved = store.get(copy.id).questions;
   assert.deepEqual(saved.map(q => q.title), [changed, ...questions.slice(1).map(q => q.title)]);
   store.update(copy.id, { questions: saved.toReversed() });
+  // The last question becomes the first. A pending title save must leave the person typing in that same field.
+  await page.frame.evaluate(`(() => {
+    const field = [...document.querySelectorAll('[data-question-title]')].at(-1);
+    field.focus();
+    field.setSelectionRange(3, 3);
+  })()`);
   await page.renameTwice();
+  assert.equal(await page.frame.evaluate("document.activeElement === document.querySelector('[data-question-title]') && document.activeElement.selectionStart === 3"), true);
   const renamed = store.get(copy.id);
   assert.equal(renamed.title, "D");
   assert.deepEqual(renamed.questions.map(q => q.id), saved.toReversed().map(q => q.id));

@@ -63,7 +63,10 @@ export const applySavedQuestions = (page: FormPage, sent: readonly Draft[], read
     }
     if (!row || (useSavedOrder && row.previousElementSibling !== previous)) {
       row ??= renderQuestion(page, question);
+      // Moving a question in the DOM blurs the field the person moved on to while the save was pending.
+      const focused = row.querySelector<HTMLElement>(":focus");
       if (previous) previous.after(row); else page.questionsEl.prepend(row);
+      focused?.focus();
     }
     previous = row;
   }

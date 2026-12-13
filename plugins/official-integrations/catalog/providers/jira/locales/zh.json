@@ -23,6 +23,7 @@
     "jira.setup.create-atlassian-api-token": "创建 Atlassian API Token",
     "jira.setup.view-jira-cloud-authentication-guide": "查看 Jira Cloud 认证说明",
     "jira.permission.network.reason": "读取 Jira 账号数据，并执行你确认的外部操作",
+    "jira.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "jira.permission.secret.reason": "使用已安全保存的 Jira 连接凭据",
     "jira.task.update": "Jira · 修改任务",
     "jira.task.update.help": "修改 Jira 任务的标题、负责人或截止日期。",

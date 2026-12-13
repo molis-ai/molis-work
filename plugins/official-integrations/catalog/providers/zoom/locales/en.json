@@ -19,6 +19,7 @@
     "zoom.oauth.note": "Enable user, meeting and recording read access in the Zoom app. To schedule meetings, enable meeting creation and reconnect.",
     "zoom.setup.open-zoom-app-marketplace": "Open Zoom App Marketplace",
     "zoom.permission.network.reason": "Read Zoom meetings and recordings and, with permission, schedule meetings",
+    "zoom.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "zoom.permission.secret.reason": "Use your securely stored Zoom connection credentials"
   }
 }

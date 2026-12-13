@@ -24,6 +24,8 @@
     "gmail.setup.enable-the-gmail-api": "Enable the Gmail API",
     "gmail.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
     "gmail.permission.network.reason": "Read Gmail messages and, with permission, save drafts, send and reply",
+    "gmail.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "Use your Gmail connection credentials stored separately per account",
     "gmail.mail.no-body": "No readable email body; attachments aren’t read.",
     "gmail.mail.no-subject": "Untitled email",

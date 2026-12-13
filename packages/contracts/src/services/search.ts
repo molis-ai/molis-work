@@ -13,10 +13,7 @@ export const SEARCH_READ_PERMISSION = "search:read";
 export const SEARCH_MANAGE_PERMISSION = "search:manage";
 export const SEARCH_PERMISSIONS = [SEARCH_READ_PERMISSION, SEARCH_MANAGE_PERMISSION] as const;
 
-/**
- * What a route resolver refuses with when its own route cannot serve this request (the provider is unavailable): the one
- * `SearchError` input the RSS integration's exact route (official-integrations/catalog/src/services/rss/exact-source-routes.ts) throws with.
- */
+/** A route resolver uses this SearchError when its provider cannot serve the request. */
 export const SEARCH_PROVIDER_UNAVAILABLE = {
   code: "provider_unavailable",
   retryable: false,

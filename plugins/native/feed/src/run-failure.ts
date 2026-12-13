@@ -15,9 +15,9 @@ export function feedRunFailure(run: Pick<FeedUiSourceRun, "phase" | "outcome" | 
   if (run.phase === "interrupted") return "kept";
   if (!run.error_code && run.outcome !== "failed" && run.outcome !== "cancelled" && run.outcome !== "reconciliation_required") return null;
   if (run.http_status === 401 || run.http_status === 403) return "refused";
-  const invalidResponse = run.error_code === "protocol_invalid" || run.error_code === "provider_protocol_invalid";
-  if (run.error_code === "feed_parse_failed" || (invalidResponse && run.http_status !== undefined && run.http_status >= 200 && run.http_status < 300)) return "not_feed";
-  if (invalidResponse) return "unusable";
+  if (run.error_code === "protocol_invalid" || run.error_code === "provider_protocol_invalid" || run.error_code === "feed_parse_failed") {
+    return run.http_status !== undefined && run.http_status >= 200 && run.http_status < 300 ? "not_feed" : "unusable";
+  }
   if (run.error_code === "provider_unavailable" || run.error_code === "feed_unavailable") return "unavailable";
   return "kept";
 }

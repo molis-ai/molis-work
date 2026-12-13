@@ -9,7 +9,6 @@ export function feedSourceUiKind(source: Pick<FeedSourceRecord, "kind"> & Partia
   return "other";
 }
 /** Explicit public presentation references; the integration owns their interpretation. */
-export function feedSourcePresentationId(source: Pick<FeedSourceRecord, "definition_id" | "sync_kind">, catalog: readonly FeedSourceCatalogView[]): string | undefined {
-  if (source.sync_kind === "gmail") return "gmail-scope";
+export function feedSourcePresentationId(source: Pick<FeedSourceRecord, "definition_id">, catalog: readonly FeedSourceCatalogView[]): string | undefined {
   return catalog.find(item => item.id === source.definition_id)?.presentation;
 }

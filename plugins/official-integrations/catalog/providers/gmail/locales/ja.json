@@ -24,6 +24,8 @@
     "gmail.setup.enable-the-gmail-api": "Gmail API を有効化",
     "gmail.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
     "gmail.permission.network.reason": "Gmail のメールを読み取り、許可を得て下書きの保存、送信、返信を行います",
+    "gmail.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "アカウントごとに分離して保存された Gmail の接続資格情報を使用します",
     "gmail.mail.no-body": "読み取れるメール本文がありません（添付ファイルは読み取られません）",
     "gmail.mail.no-subject": "件名なしのメール",

@@ -21,6 +21,7 @@
     "vercel.oauth.note": "Set a fixed callback in the Vercel REST Integration dashboard. Redeploying requires read and write access to deployments.",
     "vercel.setup.create-vercel-token": "Create Vercel token",
     "vercel.permission.network.reason": "Read Vercel account data and perform the external actions you approve",
+    "vercel.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "vercel.permission.secret.reason": "Use your securely stored Vercel connection credentials"
   }
 }

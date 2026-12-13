@@ -1,4 +1,5 @@
 import { services } from "./service-actions.js";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginConnectionCardDeclaration,
@@ -105,55 +106,56 @@ function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[
   return integrations;
 }
 
-const PERMISSION_REASONS = {
-  "google-calendar": { network: "google-calendar.permission.network.reason", secret: "google-calendar.permission.secret.reason" },
-  outlook: { network: "outlook.permission.network.reason", secret: "outlook.permission.secret.reason" },
-  "google-drive": { network: "google-drive.permission.network.reason", secret: "google-drive.permission.secret.reason" },
-  onedrive: { network: "onedrive.permission.network.reason", secret: "onedrive.permission.secret.reason" },
-  sharepoint: { network: "sharepoint.permission.network.reason", secret: "sharepoint.permission.secret.reason" },
-  dropbox: { network: "dropbox.permission.network.reason", secret: "dropbox.permission.secret.reason" },
-  box: { network: "box.permission.network.reason", secret: "box.permission.secret.reason" },
-  notion: { network: "notion.permission.network.reason", secret: "notion.permission.secret.reason" },
-  slack: { network: "slack.permission.network.reason", secret: "slack.permission.secret.reason" },
-  teams: { network: "teams.permission.network.reason", secret: "teams.permission.secret.reason" },
-  discord: { network: "discord.permission.network.reason", secret: "discord.permission.secret.reason" },
-  feishu: { network: "feishu.permission.network.reason", secret: "feishu.permission.secret.reason" },
-  lark: { network: "lark.permission.network.reason", secret: "lark.permission.secret.reason" },
-  wechat: { network: "wechat.permission.network.reason", secret: "wechat.permission.secret.reason" },
-  zoom: { network: "zoom.permission.network.reason", secret: "zoom.permission.secret.reason" },
-  gitlab: { network: "gitlab.permission.network.reason", secret: "gitlab.permission.secret.reason" },
-  bitbucket: { network: "bitbucket.permission.network.reason", secret: "bitbucket.permission.secret.reason" },
-  vercel: { network: "vercel.permission.network.reason", secret: "vercel.permission.secret.reason" },
-  cloudflare: { network: "cloudflare.permission.network.reason", secret: "cloudflare.permission.secret.reason" },
-  huggingface: { network: "huggingface.permission.network.reason", secret: "huggingface.permission.secret.reason" },
-  sentry: { network: "sentry.permission.network.reason", secret: "sentry.permission.secret.reason" },
-  supabase: { network: "supabase.permission.network.reason", secret: "supabase.permission.secret.reason" },
-  linear: { network: "linear.permission.network.reason", secret: "linear.permission.secret.reason" },
-  jira: { network: "jira.permission.network.reason", secret: "jira.permission.secret.reason" },
-  confluence: { network: "confluence.permission.network.reason", secret: "confluence.permission.secret.reason" },
-  asana: { network: "asana.permission.network.reason", secret: "asana.permission.secret.reason" },
-  clickup: { network: "clickup.permission.network.reason", secret: "clickup.permission.secret.reason" },
-  monday: { network: "monday.permission.network.reason", secret: "monday.permission.secret.reason" },
-  airtable: { network: "airtable.permission.network.reason", secret: "airtable.permission.secret.reason" },
-  loom: { network: "loom.permission.network.reason", secret: "loom.permission.secret.reason" },
-  figma: { network: "figma.permission.network.reason", secret: "figma.permission.secret.reason" },
-  canva: { network: "canva.permission.network.reason", secret: "canva.permission.secret.reason" },
-  adobe: { network: "adobe.permission.network.reason", secret: "adobe.permission.secret.reason" },
-  salesforce: { network: "salesforce.permission.network.reason", secret: "salesforce.permission.secret.reason" },
-  hubspot: { network: "hubspot.permission.network.reason", secret: "hubspot.permission.secret.reason" },
-  intercom: { network: "intercom.permission.network.reason", secret: "intercom.permission.secret.reason" },
-  stripe: { network: "stripe.permission.network.reason", secret: "stripe.permission.secret.reason" },
-  x: { network: "x.permission.network.reason", secret: "x.permission.secret.reason" },
-  linkedin: { network: "linkedin.permission.network.reason", secret: "linkedin.permission.secret.reason" },
-  "brave-search": { network: "brave-search.permission.network.reason", secret: "brave-search.permission.secret.reason" },
-  "deepseek-search": { network: "deepseek-search.permission.network.reason", secret: "deepseek-search.permission.secret.reason" },
-  tavily: { network: "tavily.permission.network.reason", secret: "tavily.permission.secret.reason" },
-} as const satisfies Record<CatalogConnectorId, { network: string; secret: string }>;
+const PERMISSION_REASONS: Readonly<Record<CatalogConnectorId, { network: TextRef; secret: TextRef; connections?: TextRef }>> = {
+  "google-calendar": { network: { key: "google-calendar.permission.network.reason" }, secret: { key: "google-calendar.permission.secret.reason" }, connections: { key: "google-calendar.permission.connections.reason" } },
+  outlook: { network: { key: "outlook.permission.network.reason" }, secret: { key: "outlook.permission.secret.reason" }, connections: { key: "outlook.permission.connections.reason" } },
+  "google-drive": { network: { key: "google-drive.permission.network.reason" }, secret: { key: "google-drive.permission.secret.reason" }, connections: { key: "google-drive.permission.connections.reason" } },
+  onedrive: { network: { key: "onedrive.permission.network.reason" }, secret: { key: "onedrive.permission.secret.reason" }, connections: { key: "onedrive.permission.connections.reason" } },
+  sharepoint: { network: { key: "sharepoint.permission.network.reason" }, secret: { key: "sharepoint.permission.secret.reason" }, connections: { key: "sharepoint.permission.connections.reason" } },
+  dropbox: { network: { key: "dropbox.permission.network.reason" }, secret: { key: "dropbox.permission.secret.reason" }, connections: { key: "dropbox.permission.connections.reason" } },
+  box: { network: { key: "box.permission.network.reason" }, secret: { key: "box.permission.secret.reason" }, connections: { key: "box.permission.connections.reason" } },
+  notion: { network: { key: "notion.permission.network.reason" }, secret: { key: "notion.permission.secret.reason" }, connections: { key: "notion.permission.connections.reason" } },
+  slack: { network: { key: "slack.permission.network.reason" }, secret: { key: "slack.permission.secret.reason" }, connections: { key: "slack.permission.connections.reason" } },
+  teams: { network: { key: "teams.permission.network.reason" }, secret: { key: "teams.permission.secret.reason" }, connections: { key: "teams.permission.connections.reason" } },
+  discord: { network: { key: "discord.permission.network.reason" }, secret: { key: "discord.permission.secret.reason" }, connections: { key: "discord.permission.connections.reason" } },
+  feishu: { network: { key: "feishu.permission.network.reason" }, secret: { key: "feishu.permission.secret.reason" }, connections: { key: "feishu.permission.connections.reason" } },
+  lark: { network: { key: "lark.permission.network.reason" }, secret: { key: "lark.permission.secret.reason" }, connections: { key: "lark.permission.connections.reason" } },
+  wechat: { network: { key: "wechat.permission.network.reason" }, secret: { key: "wechat.permission.secret.reason" }, connections: { key: "wechat.permission.connections.reason" } },
+  zoom: { network: { key: "zoom.permission.network.reason" }, secret: { key: "zoom.permission.secret.reason" }, connections: { key: "zoom.permission.connections.reason" } },
+  gitlab: { network: { key: "gitlab.permission.network.reason" }, secret: { key: "gitlab.permission.secret.reason" }, connections: { key: "gitlab.permission.connections.reason" } },
+  bitbucket: { network: { key: "bitbucket.permission.network.reason" }, secret: { key: "bitbucket.permission.secret.reason" }, connections: { key: "bitbucket.permission.connections.reason" } },
+  vercel: { network: { key: "vercel.permission.network.reason" }, secret: { key: "vercel.permission.secret.reason" }, connections: { key: "vercel.permission.connections.reason" } },
+  cloudflare: { network: { key: "cloudflare.permission.network.reason" }, secret: { key: "cloudflare.permission.secret.reason" }, connections: { key: "cloudflare.permission.connections.reason" } },
+  huggingface: { network: { key: "huggingface.permission.network.reason" }, secret: { key: "huggingface.permission.secret.reason" }, connections: { key: "huggingface.permission.connections.reason" } },
+  sentry: { network: { key: "sentry.permission.network.reason" }, secret: { key: "sentry.permission.secret.reason" }, connections: { key: "sentry.permission.connections.reason" } },
+  supabase: { network: { key: "supabase.permission.network.reason" }, secret: { key: "supabase.permission.secret.reason" }, connections: { key: "supabase.permission.connections.reason" } },
+  linear: { network: { key: "linear.permission.network.reason" }, secret: { key: "linear.permission.secret.reason" }, connections: { key: "linear.permission.connections.reason" } },
+  jira: { network: { key: "jira.permission.network.reason" }, secret: { key: "jira.permission.secret.reason" }, connections: { key: "jira.permission.connections.reason" } },
+  confluence: { network: { key: "confluence.permission.network.reason" }, secret: { key: "confluence.permission.secret.reason" }, connections: { key: "confluence.permission.connections.reason" } },
+  asana: { network: { key: "asana.permission.network.reason" }, secret: { key: "asana.permission.secret.reason" }, connections: { key: "asana.permission.connections.reason" } },
+  clickup: { network: { key: "clickup.permission.network.reason" }, secret: { key: "clickup.permission.secret.reason" }, connections: { key: "clickup.permission.connections.reason" } },
+  monday: { network: { key: "monday.permission.network.reason" }, secret: { key: "monday.permission.secret.reason" }, connections: { key: "monday.permission.connections.reason" } },
+  airtable: { network: { key: "airtable.permission.network.reason" }, secret: { key: "airtable.permission.secret.reason" }, connections: { key: "airtable.permission.connections.reason" } },
+  loom: { network: { key: "loom.permission.network.reason" }, secret: { key: "loom.permission.secret.reason" } },
+  figma: { network: { key: "figma.permission.network.reason" }, secret: { key: "figma.permission.secret.reason" }, connections: { key: "figma.permission.connections.reason" } },
+  canva: { network: { key: "canva.permission.network.reason" }, secret: { key: "canva.permission.secret.reason" }, connections: { key: "canva.permission.connections.reason" } },
+  adobe: { network: { key: "adobe.permission.network.reason" }, secret: { key: "adobe.permission.secret.reason" }, connections: { key: "adobe.permission.connections.reason" } },
+  salesforce: { network: { key: "salesforce.permission.network.reason" }, secret: { key: "salesforce.permission.secret.reason" }, connections: { key: "salesforce.permission.connections.reason" } },
+  hubspot: { network: { key: "hubspot.permission.network.reason" }, secret: { key: "hubspot.permission.secret.reason" }, connections: { key: "hubspot.permission.connections.reason" } },
+  intercom: { network: { key: "intercom.permission.network.reason" }, secret: { key: "intercom.permission.secret.reason" }, connections: { key: "intercom.permission.connections.reason" } },
+  stripe: { network: { key: "stripe.permission.network.reason" }, secret: { key: "stripe.permission.secret.reason" }, connections: { key: "stripe.permission.connections.reason" } },
+  x: { network: { key: "x.permission.network.reason" }, secret: { key: "x.permission.secret.reason" }, connections: { key: "x.permission.connections.reason" } },
+  linkedin: { network: { key: "linkedin.permission.network.reason" }, secret: { key: "linkedin.permission.secret.reason" }, connections: { key: "linkedin.permission.connections.reason" } },
+  "brave-search": { network: { key: "brave-search.permission.network.reason" }, secret: { key: "brave-search.permission.secret.reason" }, connections: { key: "brave-search.permission.connections.reason" } },
+  "deepseek-search": { network: { key: "deepseek-search.permission.network.reason" }, secret: { key: "deepseek-search.permission.secret.reason" }, connections: { key: "deepseek-search.permission.connections.reason" } },
+  tavily: { network: { key: "tavily.permission.network.reason" }, secret: { key: "tavily.permission.secret.reason" }, connections: { key: "tavily.permission.connections.reason" } },
+};
 
 export function catalogIntegrationManifest(connectorId: string): PluginManifest {
   const spec = getCatalogSpec(connectorId);
   const integrations = catalogIntegrations(connectorId);
   const reasons = PERMISSION_REASONS[spec.id];
+  const actions = services.get(connectorId)?.actions;
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
     name: spec.title,
@@ -164,17 +166,20 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     permissions: [
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
         permission: `network:${host}`,
-        reason: spec.web_search ? `使用 ${spec.title} 进行网页搜索与账号状态检查` : `读取 ${spec.title} 账号信息与最新动态`,
-        reason_text: { key: reasons.network },
+        reason: spec.web_search ? `使用 ${spec.title} 进行网页搜索与账号状态检查`
+          : actions ? `读取 ${spec.title} 账号数据，并执行你确认的外部操作` : `读取 ${spec.title} 账号信息`,
+        reason_text: reasons.network,
       })),
       {
         permission: `secret:${connectorId}`,
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
-        reason_text: { key: reasons.secret },
+        reason_text: reasons.secret,
       },
-      ...(spec.token_label || services.has(connectorId) ? [{
+      ...(spec.token_label || actions ? [{
         permission: "connections:use",
-        reason: `通过本人选好的 ${spec.title} 账号读取来源动态`,
+        reason: spec.web_search ? "使用你选择的账号搜索网页" : !actions ? "检查你选择的账号的连接状态"
+          : spec.source_available === false ? "使用你选择的账号执行你请求的操作" : "使用你选择的账号读取来源更新，并执行你请求的操作",
+        reason_text: reasons.connections,
       }] : []),
     ],
     capabilities: {
@@ -183,13 +188,12 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },
     connection_services: [catalogConnectionService(connectorId)],
-    actions: services.get(connectorId)?.actions.map(action => action.definition),
+    actions: actions?.map(action => action.definition),
     ...(integrations.length > 0 ? { integrations } : {}),
   };
 }
 
-export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec, isCatalogConnectorId } from "./catalog.js";
-export { setupLinksFor } from "./setup-links.js";
+export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec } from "./catalog.js";
 export { officialMethodsFor, OFFICIAL_CONNECTOR_METHODS } from "./methods.js";
 export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
 export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "./provider.js";

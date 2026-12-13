@@ -20,6 +20,7 @@
     "asana.oauth.note": "ユーザー、ワークスペース、タスクの読み取りを有効にします。コメントの読み書きには stories:read と stories:write、タスクの作成と編集には tasks:write が必要です。",
     "asana.setup.create-asana-personal-access-token": "Asana Personal Access Token を作成",
     "asana.permission.network.reason": "Asana のアカウントデータを読み、承認された外部操作を実行します",
+    "asana.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "asana.permission.secret.reason": "安全に保存された Asana の接続資格情報を使用します",
     "asana.task.update": "Asana · タスクを編集",
     "asana.task.update.help": "Asana タスクの名前、完了状態、担当者、期限を変更します。",

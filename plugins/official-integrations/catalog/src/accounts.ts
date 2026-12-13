@@ -1,4 +1,5 @@
-import type { PluginAccountReader, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAccountReader } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { catalogWhoami } from "./provider.js";
@@ -45,7 +46,8 @@ export function accountFetch(control: ConnectorCallControl) {
       headers,
       ...(body !== undefined ? { body } : {}),
     });
-    return new Response(response.body, { status: response.status, headers: response.headers });
+    const { status, headers: responseHeaders } = response;
+    return new Response([204, 205, 304].includes(status) ? null : response.body, { status, headers: responseHeaders });
   };
 }
 
@@ -67,11 +69,11 @@ export async function authExtras(id: string, control: ConnectorCallControl) {
   return origin ? { instance: origin, site_url: origin, site: origin } : undefined;
 }
 
-export function catalogAccounts(id: string, manifest: PluginManifest): Record<string, PluginAccountReader> {
-  const service = manifest.connection_services?.find(entry => entry.service_id === id);
-  if (!service?.account_reader) return {};
+export function catalogAccounts(service: PluginConnectionServiceDeclaration): Record<string, PluginAccountReader> {
+  if (!service.account_reader) return {};
+  const id = service.service_id;
   async function identity(control: ConnectorCallControl) {
-    const exchange = service?.card?.credential?.exchange;
+    const exchange = service.card?.credential?.exchange;
     if (exchange && !exchange.as_query) {
       const response = await accountFetch(control)(exchange.url);
       if (!response.ok) return { ok: false as const, failure: "provider", http_status: response.status, message: "无法读取账号" };

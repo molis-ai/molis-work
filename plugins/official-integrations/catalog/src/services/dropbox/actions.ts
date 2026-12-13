@@ -2,12 +2,11 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { accessFailures, cursor, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const scopes = ["files.content.write"];
 const account = { service_id: "dropbox", methods: ["oauth", "token"] } as const;
-const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 409: "invalid", 429: "rate_limited" } as const;
-const cursor = { type: ["string", "null"] } as const;
+const definite_failures = { ...accessFailures, 409: "invalid" } as const;
 const hit = objectSchema({ id: str, name: str });
 const metadata = objectSchema({ ...hit.properties, ".tag": str });
 const file = objectSchema({ id: str, name: str, path_display: str });

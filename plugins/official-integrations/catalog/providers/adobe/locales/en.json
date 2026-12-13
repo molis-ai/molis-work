@@ -15,6 +15,7 @@
     "adobe.oauth.note": "Enable User Authentication in Adobe Console. Product API permissions depend on the approved scope of the app.",
     "adobe.setup.open-adobe-developer-console": "Open Adobe Developer Console",
     "adobe.permission.network.reason": "Read your Adobe account info and latest updates",
+    "adobe.permission.connections.reason": "Check the connection status of the account you choose",
     "adobe.permission.secret.reason": "Use your securely stored Adobe connection credentials"
   }
 }

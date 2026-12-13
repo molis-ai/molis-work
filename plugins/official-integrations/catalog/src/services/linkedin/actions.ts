@@ -1,12 +1,12 @@
 import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { accessFailures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const scopes = ["w_member_social"];
 // LinkedIn Posts returns the new post URN in a header with an empty 201 response.
 const headers = { "LinkedIn-Version": "202608", "X-Restli-Protocol-Version": "2.0.0" };
 const send = { method: "POST", path: "/rest/posts",
-  definite_failures: { "400": "invalid", "401": "reauth_required", "403": "forbidden", "422": "invalid", "429": "rate_limited" } } as const;
+  definite_failures: { ...accessFailures, 422: "invalid" } } as const;
 const publish = serviceAction("linkedin.post.publish", {
   title: "Post on LinkedIn", description: "Publish a public text post as the selected LinkedIn member.",
   title_text: { key: "linkedin.post.publish" }, description_text: { key: "linkedin.post.publish.description" },

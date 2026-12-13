@@ -39,6 +39,8 @@
     "github.setup.create-a-personal-access-token": "Personal Access Token を作成",
     "github.setup.register-an-oauth-app": "OAuth App を登録",
     "github.permission.network.reason": "GitHub のアカウントデータを読み、承認された外部操作を実行します",
+    "github.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "github.source.endpoint": "api.github.com · notifications",
     "github.permission.secret.reason": "安全に保存された GitHub の接続資格情報を使用します"
   }
 }

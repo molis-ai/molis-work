@@ -34,7 +34,7 @@ export const gmailIntegrationManifest = {
   permissions: [
     { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
-    { permission: "connections:use", reason: "通过本人选好的 Gmail 账号读取邮件、保存草稿、发送和回复邮件" },
+    { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "gmail.permission.connections.reason" } },
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
@@ -75,7 +75,7 @@ export const gmailIntegrationManifest = {
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
   }],
-  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail" },
+  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail", title: { key: "gmail.source.endpoint" }, presentation: "gmail-scope" },
     { integration_id: "gmail-recent", kind: "recent_mail", service_id: "gmail" }],
 } as const satisfies PluginManifest;
 

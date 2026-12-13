@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const account = { service_id: "canva", methods: ["oauth"], scopes: ["design:meta:read"] } as const;
 const design = objectSchema({ id: str, title: { type: "string" }, created_at: { type: "integer" },
   updated_at: { type: "integer" }, page_count: { type: "integer" } }, ["id", "created_at", "updated_at"]);
@@ -35,7 +34,7 @@ const read = serviceAction("canva.design.read", {
 });
 
 const send = { method: "POST", path: "/rest/v1/designs/{design_id}/comments",
-  definite_failures: { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } } as const;
+  definite_failures } as const;
 const scopes = ["comment:write"];
 const receipt = objectSchema({ id: str });
 const comment = serviceAction("canva.comment.create", {

@@ -9,16 +9,11 @@ import { accountFetch, authExtras, catalogAccounts } from "./accounts.js";
 import { catalogDocuments } from "./document-import.js";
 import { services } from "./service-actions.js";
 import { catalogWebSearchReaders } from "./web-search-read.js";
-import { catalogConnectorIds, getCatalogSpec } from "./catalog.js";
-import { catalogPluginUuid } from "./plugin-uuids.js";
+import { getCatalogSpec } from "./catalog.js";
 import { catalogAccountPresentation, createCatalogProvider } from "./provider.js";
 import { createGithubIntegrationPlugin, githubIntegrationManifest, createGithubProvider } from "./services/github/index.js";
 import { createGmailIntegrationPlugin, gmailIntegrationManifest, createGmailProvider } from "./services/gmail/index.js";
 import { createRssIntegrationPlugin, rssIntegrationManifest } from "./services/rss/index.js";
-
-const UUID_TO_CATALOG_ID = new Map<string, string>(
-  catalogConnectorIds().map(id => [catalogPluginUuid(id), id]),
-);
 
 export function createPlugin(manifest: PluginManifest): PluginDefinition {
   const pluginUuid = manifest.plugin_uuid;
@@ -45,15 +40,16 @@ export function createPlugin(manifest: PluginManifest): PluginDefinition {
     });
   }
 
-  const connectorId = UUID_TO_CATALOG_ID.get(pluginUuid);
-  if (!connectorId) throw new Error(`Unknown official integration UUID: ${pluginUuid}`);
+  const service = manifest.connection_services?.[0];
+  if (!service) throw new Error(`Unknown official integration UUID: ${pluginUuid}`);
+  const connectorId = service.service_id;
   const spec = getCatalogSpec(connectorId);
   return definePlugin({ manifest, async start(context) {
     const source = manifest.integrations?.find(entry => entry.kind === "source");
     const web_search = catalogWebSearchReaders(connectorId);
     return {
       actions: services.get(connectorId)?.actions.map(action => action.handler),
-      accounts: catalogAccounts(connectorId, manifest),
+      accounts: catalogAccounts(service),
       documents: catalogDocuments(manifest),
       ...(web_search ? { web_search } : {}),
       ...(source ? { sources: { [source.integration_id]: pollingSource({

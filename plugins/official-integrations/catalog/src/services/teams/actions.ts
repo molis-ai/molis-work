@@ -1,23 +1,18 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { graphNext, graphQuery } from "../microsoft-graph.js";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const account = { service_id: "teams", methods: ["oauth"] } as const;
 const channel = objectSchema({ id: str, displayName: str });
 const chat = objectSchema({ id: str, chatType: str, webUrl: str });
 const message = objectSchema({ id: str, createdDateTime: str, body: objectSchema({ contentType: str, content: { type: "string" } }) });
 
-// Keep only Graph's opaque continuation token. The action owns the path on every page.
-async function list<S extends typeof channel | typeof chat | typeof message>(path: string, item: S, { cursor, request, refuse }: ServiceCall) {
-  const position = cursor.read();
-  const query = position ? "?$skiptoken=" + encodeURIComponent(position) : "";
+async function list<S extends typeof channel | typeof chat | typeof message>(path: string, item: S, call: ServiceCall) {
+  const params = graphQuery(call, {});
   const response = objectSchema({ value: arraySchema(item), "@odata.nextLink": str }, ["value"]);
-  const { data } = await request(path + query, { response });
-  const link = data["@odata.nextLink"];
-  const next = link && new URLSearchParams(link.split("?")[1]).get("$skiptoken");
-  if (link && !next) return refuse("upstream");
-  return { items: data.value, next_cursor: next ? cursor.next(next) : null };
+  const { data } = await call.request(params.size ? path + "?" + params : path, { response });
+  return { items: data.value, next_cursor: graphNext(call, data["@odata.nextLink"]) };
 }
 
 const channels = serviceAction("teams.channel.list", {
@@ -53,7 +48,6 @@ const chatMessages = serviceAction("teams.chat.messages", {
 const writer = { ...account, methods: ["oauth", "token"] } as const;
 const body = { ...objectSchema({ content: str }), additionalProperties: false } as const;
 const receipt = objectSchema({ id: str });
-const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
 const sendChat = { method: "POST", path: "/v1.0/chats/{chat_id}/messages", definite_failures } as const;
 const sendChannel = { method: "POST", path: "/v1.0/teams/{team_id}/channels/{channel_id}/messages", definite_failures } as const;
 const replyChannel = { ...sendChannel, path: sendChannel.path + "/{message_id}/replies" };

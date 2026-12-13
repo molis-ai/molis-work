@@ -146,11 +146,8 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
   const statusKind = running ? "syncing" : attention ? "attention" : source.status === "paused" ? "paused" : "active";
   const retryAfterAt = runs.find((run) => run.error_code === "connector.rate_limited")?.receipt?.retry_after_at;
   const values = (source.config.preset_id ? source.config.values : source.config.input) as Record<string, string> | undefined;
-  const configuredEndpoint = uiKind === "gmail"
-    ? "gmail.googleapis.com · gmail.readonly"
-    : uiKind === "github"
-      ? "api.github.com · notifications"
-      : String(source.config.url ?? values?.[entry?.setup.fields[0]?.key ?? ""] ?? source.config.query ?? source.account_label ?? source.kind);
+  const configuredEndpoint = entry && !entry.setup ? entry.name
+    : String(source.config.url ?? values?.[entry?.setup?.fields[0]?.key ?? ""] ?? source.config.query ?? source.account_label ?? source.kind);
   const scope = typeof source.config.scope === "string" && source.config.scope
     ? source.config.scope
     : uiKind === "github" ? uiText.text("feed.stage-ui.notifications-prs-review-requests") : uiKind === "gmail" ? uiText.text("feed.stage-ui.selected-labels-unread-mail") : uiKind === "connector" ? uiText.text("feed.stage-ui.account-inbound-updates") : uiText.text("feed.stage-ui.public-feed-updates");
@@ -176,7 +173,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     updated_at: source.updated_at,
     item_count: source.item_count,
     ui_kind: uiKind,
-    type_label: entry?.name ?? (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
+    type_label: entry?.setup ? entry.name : (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
     status_kind: statusKind,
     status_label: running ? uiText.text("feed.stage-ui.pulling") : sourceStatusLabel(source.status, readText),
     last_fetch_label: source.last_sync_at ? ui.formatDate(source.last_sync_at) : uiText.text("feed.stage-ui.not-pulled-yet"),
@@ -197,7 +194,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
       ? readText(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
       : null,
     home_url: presentation?.home_url ?? null,
-    fields: entry?.setup.fields.map(field => ({ ...field, value: values?.[field.key] ?? "", editable: Boolean(field.editable && !source.config.preset_id) })),
+    fields: entry?.setup?.fields.map(field => ({ ...field, value: values?.[field.key] ?? "", editable: Boolean(field.editable && !source.config.preset_id) })),
     messages: [...(view.data.source_messages[source.source_id] ?? [])],
     runs_next_cursor: view.data.snapshot.run_cursors[source.source_id] ?? null,
     runs: runs.map((run) => ({

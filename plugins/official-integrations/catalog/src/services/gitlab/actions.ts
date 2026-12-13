@@ -1,9 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { authAndRateFailures, cursor, deliverMutation, segment, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const cursor = { type: ["string", "null"] } as const;
-const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 const id = { type: "integer", minimum: 1 } as const;
 const account = { service_id: "gitlab", methods: ["oauth", "token"], scopes: ["read_api"] } as const;
 const item = objectSchema({ id, iid: id, title: str, state: str, web_url: str });
@@ -62,16 +60,11 @@ const readFile = serviceAction("gitlab.file.read", {
   return { file_path, content, encoding, blob_id };
 });
 
-const send = { method: "POST", path: "/api/graphql", definite_failures: { "401": "reauth_required", "429": "rate_limited" } } as const;
+const send = { method: "POST", path: "/api/graphql", definite_failures: authAndRateFailures } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt, errors: { ...arraySchema(str), maxItems: 0 } }) }) });
 
-// Only the declared mutation and its variables may be submitted for review.
-async function deliver(input: unknown, { request }: ServiceCall) {
-  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(input), response });
-  return { id: data.data.result.record.id };
-}
+const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
 
 const create = serviceAction("gitlab.issue.create", {
   title: "GitLab · Create an issue", description: "Create an issue in the specified GitLab project.",

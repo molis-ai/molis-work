@@ -39,6 +39,8 @@
     "github.setup.create-a-personal-access-token": "创建 Personal Access Token",
     "github.setup.register-an-oauth-app": "注册 OAuth App",
     "github.permission.network.reason": "读取 GitHub 账号数据，并执行你确认的外部操作",
+    "github.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
+    "github.source.endpoint": "api.github.com · notifications",
     "github.permission.secret.reason": "使用已安全保存的 GitHub 连接凭据"
   }
 }

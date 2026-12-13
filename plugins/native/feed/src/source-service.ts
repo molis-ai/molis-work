@@ -5,21 +5,11 @@ import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
 import type { AddFeedAccountSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceRegistration, UpdateFeedSourceInput } from "./action-schema.js";
 import type { FeedSourcePorts, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
+import { accountSyncKind } from "./integration-key.js";
 import { normalizeRegistration } from "./source-request.js";
 
 import { PublicSourceSync } from "./source-sync.js";
 import { journalReason } from "./journal-reason.js";
-const GMAIL_DEFAULT_SCOPE = "in:inbox is:unread";
-const GMAIL_SCOPE_PRESETS: ReadonlySet<string> = new Set([
-  "in:inbox is:unread",
-  "in:inbox",
-  "is:starred",
-  "is:important",
-]);
-function parseFeedGmailScope(value: string): string | null {
-  const normalized = value.trim().replace(/\s+/gu, " ").toLowerCase();
-  return GMAIL_SCOPE_PRESETS.has(normalized) ? normalized : null;
-}
 
 export class FeedSourceService {
   readonly feed: FeedApplication;
@@ -93,9 +83,8 @@ export class FeedSourceService {
     if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
     const now = this.now().toISOString();
     const source = this.feed.sources.upsert({
-      // R8 product preset (BL-917): only the dedicated GitHub and Gmail integrations use their own sync kinds.
       project_id: this.projectId, source_id: randomUUID(), kind: input.service, definition_id: input.integration_id,
-      sync_kind: input.service === input.integration_id && (input.service === "github" || input.service === "gmail") ? input.service : "connector",
+      sync_kind: accountSyncKind(input.service, input.integration_id),
       name, description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work", config: {}, schedule: { mode: "manual" },
       cursor: {}, credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
     });
@@ -118,16 +107,27 @@ export class FeedSourceService {
   async update(sourceId: string, input: UpdateFeedSourceInput): Promise<FeedSourceRecord> {
     const current = this.activeSource(sourceId);
     let changed: Awaited<ReturnType<typeof normalizeRegistration>> | undefined;
+    let scope = input.scope?.trim();
+    const checkScope = current.sync_kind === "gmail" && scope !== undefined;
+    const connector = this.ports.sourcePull?.connector;
+    const entry = input.values || checkScope ? (await connector?.catalog())?.find(item => item.integration_id === current.definition_id) : undefined;
     if (input.values) {
-      const connector = this.ports.sourcePull?.connector;
-      const entry = (await connector?.catalog())?.find(item => item.integration_id === current.definition_id);
       const original = current.config.input as Record<string, string>;
       if (!entry?.setup || current.config.preset_id || Object.keys(input.values).some(key => !entry.setup!.fields.some(field => field.key === key && field.editable))) {
         throw feedErrors.source_invalid_configuration("来源字段不可修改");
       }
       changed = await normalizeRegistration({ kind: "configured", integration_id: entry.integration_id, values: { ...original, ...input.values } }, connector);
     }
-    const write = () => this.updateSource(current, input, changed);
+    if (checkScope) {
+      const vocabulary = this.ports.sourcePull?.vocabulary;
+      const options = entry?.presentation ? (await vocabulary?.presentation(entry.presentation, {}))?.scope_options : undefined;
+      if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", undefined,
+        { key: "feed.stage-ui.source-presentation-unavailable" });
+      scope ||= options[0]!.value;
+      if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", undefined,
+        { key: "feed.sources.choose-scope" });
+    }
+    const write = () => this.updateSource(current, { ...input, scope }, changed);
     return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
   }
 
@@ -140,22 +140,9 @@ export class FeedSourceService {
     const description = input.description == null
       ? source.description
       : input.description.trim();
-    let scope = input.scope == null ? source.config.scope : input.scope.trim();
+    const scope = input.scope ?? source.config.scope;
     let config = { ...source.config };
     let cursor = source.cursor;
-    if (source.sync_kind === "gmail" && input.scope != null) {
-      if (!input.scope.trim()) {
-        scope = GMAIL_DEFAULT_SCOPE;
-      } else {
-        const supported = parseFeedGmailScope(input.scope);
-        if (!supported) {
-          throw feedErrors.source_invalid_configuration(
-            "Gmail 拉取范围必须选择未读收件箱、全部收件箱、星标邮件或重要邮件",
-          );
-        }
-        scope = supported;
-      }
-    }
     if (changed) {
       if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
         throw feedErrors.source_idempotency_conflict("这个来源已经存在");

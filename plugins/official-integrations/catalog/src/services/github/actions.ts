@@ -1,13 +1,11 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { authAndRateFailures, cursor, deliverMutation, segment, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const count = { type: "integer", minimum: 0 } as const;
-const cursor = { type: ["string", "null"] } as const;
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
 const results = objectSchema({ items: arraySchema(issue), total_count: count, incomplete_results: { type: "boolean" } });
 
-const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 const account = { service_id: "github", methods: ["oauth", "token"] } as const;
 const searchInput = objectSchema({ query: str, cursor }, ["query"]);
 const searchOutput = objectSchema({ items: arraySchema(issue), next_cursor: cursor, total: count, incomplete: { type: "boolean" }, omitted: count });
@@ -68,17 +66,11 @@ const readFile = serviceAction("github.file.read", {
   return { path: filename, sha, content, encoding };
 });
 
-const definite_failures = { "401": "reauth_required", "429": "rate_limited" } as const;
-const send = { method: "POST", path: "/graphql", definite_failures } as const;
+const send = { method: "POST", path: "/graphql", definite_failures: authAndRateFailures } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 
-// Only the declared mutation and its variables may be submitted for review.
-async function deliver(input: unknown, { request }: ServiceCall) {
-  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify(input), response });
-  return { id: data.data.result.record.id };
-}
+const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
 
 const create = serviceAction("github.issue.create", {
   title: "GitHub · Create an issue", description: "Create a GitHub issue in the repository identified by its node ID.",
@@ -101,7 +93,7 @@ const postComment = serviceAction("github.issue.comment", {
 }, deliver);
 
 const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
-  definite_failures: { ...definite_failures, "404": "not_found", "422": "invalid" } } as const;
+  definite_failures: { ...authAndRateFailures, "404": "not_found", "422": "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
   title: "GitHub · Close issue", description: "Close a GitHub issue by repository and issue number.",
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },

@@ -154,13 +154,20 @@ export function createCatalogProvider(opts: {
     }
   }
 
+  // Cloudflare verifies pasted tokens and OAuth identities separately at connection time.
+  // A source can check both kinds of account by reading its zones once.
+  async function sourceAccount(control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp) {
+    if (spec.id === "cloudflare") return { items: await readFeed(spec, ctx, http), login: (await control.account?.describe())?.display_name };
+    return { login: await readIdentity(spec, ctx, http) };
+  }
+
   return {
     type: spec.id,
     async health(control) {
       control.current();
       try {
-        const login = await withLiveContext(control, (ctx, http) => readIdentity(spec, ctx, http));
-        return { ok: true, status: "connected", message: `${spec.title} live as ${login}` };
+        const { login } = await withLiveContext(control, (ctx, http) => sourceAccount(control, ctx, http));
+        return { ok: true, status: "connected", message: login ? `${spec.title} live as ${login}` : spec.title };
       } catch (error) {
         await control.beforeEffect(); control.current();
         const failure = classify(error);
@@ -181,10 +188,10 @@ export function createCatalogProvider(opts: {
         return { ok: true, mode: "live", items: [], cursor: previous };
       }
       try {
-        const { login, items } = await withLiveContext(control, async (ctx, http) => ({
-          login: await readIdentity(spec, ctx, http),
-          items: await readFeed(spec, ctx, http),
-        }));
+        const { login, items } = await withLiveContext(control, async (ctx, http) => {
+          const account = await sourceAccount(control, ctx, http);
+          return { login: account.login, items: account.items ?? await readFeed(spec, ctx, http) };
+        });
         return {
           ok: true,
           mode: "live",

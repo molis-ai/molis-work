@@ -17,6 +17,7 @@
     "airtable.guide.oauth-link": "Airtable OAuth を見る",
     "airtable.setup.create-airtable-personal-access-token": "Airtable Personal Access Token を作成",
     "airtable.permission.network.reason": "Airtable のアカウントデータを読み、承認された外部操作を実行します",
+    "airtable.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "airtable.permission.secret.reason": "安全に保存された Airtable の接続資格情報を使用します",
     "airtable.record.create": "Airtable · レコードを作成",
     "airtable.record.create.help": "指定したフィールドの値で Airtable のテーブルにレコードを作成します。",

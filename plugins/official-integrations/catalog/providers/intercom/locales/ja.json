@@ -25,6 +25,7 @@
     "intercom.oauth.note": "Intercom アプリには登録済みの HTTPS コールバックが必要です。下にコールバックを入力し、認証後のリダイレクト先 URL を貼り付けてください。",
     "intercom.setup.open-intercom-developer-hub": "Intercom Developer Hub を開く",
     "intercom.permission.network.reason": "Intercom の会話と連絡先を確認し、許可を得て返信や状態の変更を行います",
+    "intercom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "intercom.permission.secret.reason": "安全に保存された Intercom の接続資格情報を使用します",
     "intercom.conversation.search": "会話を検索",
     "intercom.conversation.search.description": "件名、本文中の単語、または状態で Intercom の会話を検索します。"

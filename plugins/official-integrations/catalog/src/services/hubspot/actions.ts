@@ -1,16 +1,14 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, definite_failures, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const properties = { type: "object", additionalProperties: { type: "string" }, minProperties: 1 } as const;
 const record = objectSchema({ id: str, properties: objectSchema({}) });
 const receipt = objectSchema({ id: str });
-const cursor = { type: ["string", "null"] } as const;
 const total = { type: "integer", minimum: 0 } as const;
 const page = objectSchema({ total, results: arraySchema(record), paging: objectSchema({ next: objectSchema({ after: str }) }) },
   ["total", "results"]);
-const definite_failures = { "400": "invalid", "401": "reauth_required", "403": "forbidden",
-  "404": "not_found", "409": "invalid", "429": "rate_limited" } as const;
+const failures = { ...definite_failures, 409: "invalid" } as const;
 const update = { ...objectSchema({ id: str, properties }), additionalProperties: false };
 const batch = objectSchema({ inputs: { ...arraySchema(update), minItems: 1, maxItems: 1 } });
 const result = objectSchema({ status: str, results: arraySchema(receipt) });
@@ -48,8 +46,8 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   const scope = "crm.objects." + plural;
   const read = { ...account, scopes: [scope + ".read"] };
   const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["query", "after"], cursor_parameter: "after" };
-  const create = { method: "POST", path, definite_failures } as const;
-  const change = { method: "POST", path: path + "/batch/update", definite_failures } as const;
+  const create = { method: "POST", path, definite_failures: failures } as const;
+  const change = { method: "POST", path: path + "/batch/update", definite_failures: failures } as const;
   const write = { ...account, methods: ["oauth", "token"], scopes: [scope + ".write"] } as const;
   return [
     serviceAction(prefix + ".search", {

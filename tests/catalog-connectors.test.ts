@@ -5,6 +5,7 @@ import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js"
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   CATALOG_CONNECTORS,
@@ -43,6 +44,16 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
       assert.equal(urls.has(link.url), false, `${spec.id} duplicate ${link.url}`);
       urls.add(link.url);
     }
+  }
+});
+
+test("account consent resolves in each service's installation language", () => {
+  for (const id of ["slack", "bitbucket", "adobe", "tavily", "github", "gmail"]) {
+    const { manifest, readLocale } = connectorDefinition(id);
+    const words = pluginLocaleReader(manifest, readLocale)!;
+    const reason = manifest.permissions.find(row => row.permission === "connections:use")?.reason_text;
+    assert.ok(reason && "key" in reason, id);
+    for (const locale of ["zh", "en", "ja"] as const) assert.ok(words.pack(locale)?.messages[reason.key]?.trim(), id);
   }
 });
 

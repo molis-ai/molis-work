@@ -20,6 +20,7 @@
     "asana.oauth.note": "启用用户、工作区和任务读取权限。读写评论分别需要 stories:read 和 stories:write，新建或修改任务需要 tasks:write。",
     "asana.setup.create-asana-personal-access-token": "创建 Asana Personal Access Token",
     "asana.permission.network.reason": "读取 Asana 账号数据，并执行你确认的外部操作",
+    "asana.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "asana.permission.secret.reason": "使用已安全保存的 Asana 连接凭据",
     "asana.task.update": "Asana · 修改任务",
     "asana.task.update.help": "修改一条 Asana 任务的标题、完成状态、负责人或截止日期。",

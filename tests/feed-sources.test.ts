@@ -577,6 +577,13 @@ test("Gmail source configuration accepts only incrementally enforceable range pr
       assert.equal(gmail.config.scope, "in:inbox is:unread");
       const configured = await sourceService.update(gmail.source_id, { scope: "is:starred" });
       assert.equal(configured.config.scope, "is:starred");
+      const custom = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => ({
+        ...createTestSourcePull(),
+        vocabulary: { async presentation() { return { scope_options: [{ value: "all-mail", label: "All" }, { value: "work-mail", label: "Work" }] }; } },
+      }));
+      assert.equal((await custom.update(gmail.source_id, { scope: "work-mail" })).config.scope, "work-mail");
+      await assert.rejects(custom.update(gmail.source_id, { scope: "is:starred" }), { code: "feed.source_invalid_configuration" });
+      assert.equal((await custom.update(gmail.source_id, { scope: "" })).config.scope, "all-mail");
       await assert.rejects(
         () => sourceService.update(gmail.source_id, { scope: "from:someone@example.com" }),
         (error: unknown) => error instanceof ActionError

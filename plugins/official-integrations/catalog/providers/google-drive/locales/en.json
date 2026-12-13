@@ -24,6 +24,7 @@
     "google-drive.setup.enable-drive-api": "Enable Drive API",
     "google-drive.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
     "google-drive.permission.network.reason": "Read Google Drive files and, with permission, upload and rename files",
+    "google-drive.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "google-drive.permission.secret.reason": "Use your securely stored Google Drive connection credentials"
   }
 }

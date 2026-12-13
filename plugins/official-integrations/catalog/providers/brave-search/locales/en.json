@@ -9,6 +9,7 @@
     "brave-search.connection.token-label": "Brave Search API key",
     "brave-search.setup.open-brave-search-api-keys": "Open Brave Search API keys",
     "brave-search.permission.network.reason": "Use Brave Search for web search and account checks",
+    "brave-search.permission.connections.reason": "Use the account you choose to search the web",
     "brave-search.permission.secret.reason": "Use your securely stored Brave Search connection credentials"
   }
 }

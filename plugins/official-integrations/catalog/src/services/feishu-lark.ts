@@ -1,9 +1,8 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../service-actions.js";
+import { accessFailures, cursor, str } from "./action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const text = { type: "string" } as const;
-const cursor = { type: ["string", "null"] } as const;
 const code = { type: "integer" } as const;
 const chat = objectSchema({ chat_id: str, name: text });
 const message = objectSchema({ message_id: str, msg_type: str, body: objectSchema({ content: text }), create_time: str });
@@ -12,7 +11,7 @@ const receipt = objectSchema({ message_id: str });
 const document = objectSchema({ document_id: str });
 const fields = { msg_type: { type: "string", const: "text" }, content: str } as const;
 const headers = { "content-type": "application/json" };
-const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 429: "rate_limited", 99991672: "scope_required" } as const;
+const definite_failures = { ...accessFailures, 99991672: "scope_required" } as const;
 const send = { method: "POST", path: "/open-apis/im/v1/messages", query: { receive_id_type: "chat_id" }, definite_failures } as const;
 const reply = { method: "POST", path: "/open-apis/im/v1/messages/{message_id}/reply", definite_failures } as const;
 const create = { method: "POST", path: "/open-apis/docx/v1/documents", definite_failures } as const;

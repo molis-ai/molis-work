@@ -116,7 +116,7 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
   feishu: { origins: ["https://open.feishu.cn"], request_credential: BEARER },
   lark: { origins: ["https://open.larksuite.com"], request_credential: BEARER },
   wechat: { origins: ["https://qyapi.weixin.qq.com"], request_credential: { token: "bearer" } },
-  bitbucket: { origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" } },
+  bitbucket: { origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" }, refresh: "host" },
   adobe: { account_origins: ["https://ims-na1.adobelogin.com"] },
 };
 

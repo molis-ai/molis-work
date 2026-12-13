@@ -39,6 +39,8 @@
     "github.setup.create-a-personal-access-token": "Create a Personal Access Token",
     "github.setup.register-an-oauth-app": "Register an OAuth App",
     "github.permission.network.reason": "Read GitHub account data and perform the external actions you approve",
+    "github.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "github.source.endpoint": "api.github.com · notifications",
     "github.permission.secret.reason": "Use your securely stored GitHub connection credentials"
   }
 }

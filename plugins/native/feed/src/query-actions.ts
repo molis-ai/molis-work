@@ -62,7 +62,7 @@ const linkedContext = define<{ source_context: string } | null>()("feed.goals.co
 
 export const feedQueryActions = {
   stage: define<FeedStageData>()("feed.stage.read", "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", stageInput,
-    { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name", "setup"]),
+    { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" },
       rule_authoring_here: { type: "boolean" } },
       required: ["snapshot", "source_messages", "source_catalog", "connector_auth", "attention_entries", "source_presentations", "rule_authoring_here"] },

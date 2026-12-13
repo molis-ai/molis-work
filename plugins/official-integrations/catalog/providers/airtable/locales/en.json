@@ -17,6 +17,7 @@
     "airtable.guide.oauth-link": "View Airtable OAuth",
     "airtable.setup.create-airtable-personal-access-token": "Create Airtable personal access token",
     "airtable.permission.network.reason": "Read Airtable account data and perform the external actions you approve",
+    "airtable.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "airtable.permission.secret.reason": "Use your securely stored Airtable connection credentials",
     "airtable.record.create": "Airtable · Create a record",
     "airtable.record.create.help": "Create a record with the supplied fields in an Airtable table.",

@@ -24,6 +24,7 @@
     "sharepoint.setup.get-a-token-in-graph-explorer": "Get a token in Graph Explorer",
     "sharepoint.setup.register-azure-app": "Register Azure app",
     "sharepoint.permission.network.reason": "Read SharePoint files and, with permission, upload and rename files",
+    "sharepoint.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "sharepoint.permission.secret.reason": "Use your securely stored SharePoint connection credentials"
   }
 }

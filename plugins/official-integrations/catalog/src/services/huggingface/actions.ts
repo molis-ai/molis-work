@@ -1,11 +1,9 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { cursor, segment, str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
-const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 const account = { service_id: "huggingface", methods: ["oauth", "token"] } as const;
 const entry = objectSchema({ id: str, downloads: { type: "integer" }, likes: { type: "integer" } });
-const cursor = { type: ["string", "null"] } as const;
 const input = objectSchema({ query: str, cursor }, ["query"]);
 const output = objectSchema({ items: arraySchema(entry), next_cursor: cursor });
 

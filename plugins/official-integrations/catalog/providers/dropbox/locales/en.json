@@ -16,6 +16,7 @@
     "dropbox.guide.token-note": "Create an app in the Dropbox App Console and paste its access token here.",
     "dropbox.setup.open-dropbox-app-console": "Open Dropbox App Console",
     "dropbox.permission.network.reason": "Search and download Dropbox files and, with permission, upload and rename them",
+    "dropbox.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "dropbox.permission.secret.reason": "Use your securely stored Dropbox connection credentials",
     "dropbox.file.search": "Search Dropbox files",
     "dropbox.file.search.description": "Find files by name or content. Dropbox returns up to 10,000 matches including folders.",

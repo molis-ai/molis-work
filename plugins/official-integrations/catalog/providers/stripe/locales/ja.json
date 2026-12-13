@@ -23,6 +23,7 @@
     "stripe.oauth.stripe-scope": "アプリ権限範囲：Extension は read_only、通常 Connect は read_write",
     "stripe.setup.open-stripe-api-keys": "Stripe API キーを開く",
     "stripe.permission.network.reason": "Stripe のアカウント情報と最新の更新を読み取ります",
+    "stripe.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "stripe.permission.secret.reason": "安全に保存された Stripe の接続資格情報を使用します"
   }
 }

@@ -37,7 +37,8 @@
     "hubspot.guide.oauth-link": "HubSpot OAuth を見る",
     "hubspot.guide.token-note": "「Settings › Integrations › Service Keys」で読み取り専用の Service Key を作成してください。既存の Private App Token もそのまま使えます。",
     "hubspot.setup.view-hubspot-service-key-setup": "HubSpot Service Key の作成手順を見る",
-    "hubspot.permission.network.reason": "HubSpot のアカウント情報と最新の更新を読み取ります",
+    "hubspot.permission.network.reason": "HubSpot のレコードを検索し、確認を得てレコードを作成・更新します",
+    "hubspot.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "hubspot.permission.secret.reason": "安全に保存された HubSpot の接続資格情報を使用します"
   }
 }

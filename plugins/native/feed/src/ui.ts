@@ -478,7 +478,9 @@ export function renderFeedOverlays(_model: FeedUiModel): string { return ""; }
 function renderFeedSetupPanel(model: FeedUiModel): string {
   const p = model.primitives;
   // Preselect the first feed the catalog states no limitation for; a limited one stays in place for an explicit choice.
-  const configured = model.source_catalog.map(({ id, name, setup: { fields, presets, target } }) => {
+  const configured = model.source_catalog.flatMap(({ id, name, setup }) => {
+    if (!setup) return [];
+    const { fields, presets, target } = setup;
     const inputs = fields.map(field => `<label><span>${p.escape(field.label)}</span><input data-feed-field="${p.escape(field.key)}" type="${"url_field" in target && target.url_field === field.key ? "url" : "text"}" value="${p.escape(field.default ?? "")}" required></label>`).join("");
     const first = presets?.find(preset => !preset.limitations?.length);
     const options = presets?.map(item => `<option value="${p.escape(item.id)}"${item === first ? " selected" : ""}>${p.escape([item.group, item.label, ...item.limitations ?? []].filter(Boolean).join(" · "))}</option>`).join("");

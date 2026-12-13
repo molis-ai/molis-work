@@ -1,7 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
+import { str } from "../action-helpers.js";
 
-const str = { type: "string", minLength: 1 } as const;
 const account = { service_id: "figma", methods: ["oauth"] } as const;
 const node = objectSchema({ id: str, name: { type: "string" }, type: str });
 const file = objectSchema({ name: str, document: objectSchema({ ...node.properties, children: arraySchema(node) }) });

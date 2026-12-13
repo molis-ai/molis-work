@@ -2,12 +2,13 @@ import { installHostUiText, runWithLocale, createSourcePullPort, IntegrationRegi
 import type { PluginSourcePullClient, SourcePullMaterial, SourcePullOptions, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { servicePlugin, startFixture } from "./integration-plugins.js";
 
-export type TestSourcePullClient = Required<Pick<PluginSourcePullClient, "plan" | "pull" | "connector">>;
+export type TestSourcePullClient = Required<Pick<PluginSourcePullClient, "plan" | "pull" | "connector" | "vocabulary">>;
 
 export async function sourceRegistry(partition?: string) {
   const registry = new IntegrationRegistry();
   await startFixture(registry, servicePlugin("rss"), partition);
   await startFixture(registry, servicePlugin("github"), partition);
+  await startFixture(registry, servicePlugin("gmail"), partition);
   return registry;
 }
 
@@ -23,6 +24,7 @@ export function createTestSourcePull(options: SourcePullPortOptions = {}): TestS
       authorize() {}, retainProvider() {} };
   };
   return {
+    vocabulary: port.vocabulary,
     plan: async request => port.plan(request),
     pull: (request, options) => port.pull(request, run(options)),
     connector: {

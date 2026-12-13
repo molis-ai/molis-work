@@ -24,6 +24,7 @@
     "google-drive.setup.enable-drive-api": "启用 Drive API",
     "google-drive.setup.get-a-token-in-oauth-playground": "在 OAuth Playground 获取令牌",
     "google-drive.permission.network.reason": "读取 Google 云端硬盘 文件，经授权后上传和重命名文件",
+    "google-drive.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "google-drive.permission.secret.reason": "使用已安全保存的 Google Drive 连接凭据"
   }
 }

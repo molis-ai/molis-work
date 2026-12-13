@@ -126,7 +126,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
   })();
 `;
 
-export const PLUGIN_SETTINGS_EDITOR = `
+export const PLUGIN_SETTINGS_EDITOR = String.raw`
 document.addEventListener('submit', async event => {
   const form = event.target.closest?.('[data-plugin-setting-editor]');
   if (!form || event.defaultPrevented) return;
@@ -150,9 +150,25 @@ document.addEventListener('submit', async event => {
     if (!saved || saved.state !== 'ok') throw Error(globalThis.t.text('workbench.settings.plugin-value-unavailable'));
     row.dataset.pluginSettingRevision = saved.layer_revisions?.[row.dataset.pluginSettingLayer] || saved.revision;
     row.querySelector('[data-plugin-setting-source]').textContent = JSON.parse(identity.settingSources)[saved.source];
-    if ((field.type === 'checkbox' ? field.checked : field.value) !== submitted) { output.textContent = ''; return; }
-    if (field.type === 'checkbox') field.checked = saved.value === true;
-    else field.value = field.dataset.format === 'json' ? JSON.stringify(saved.value) : saved.value;
+    const unchanged = (field.type === 'checkbox' ? field.checked : field.value) === submitted;
+    if (field.type === 'checkbox') {
+      const checked = saved.value === true;
+      field.defaultChecked = checked;
+      if (!unchanged) { output.textContent = ''; return; }
+      field.checked = checked;
+    } else {
+      const formatted = field.dataset.format === 'json' ? JSON.stringify(saved.value) : String(saved.value ?? '');
+      const displayValue = field.tagName === 'SELECT' || field.dataset.format === 'json' ? formatted : formatted.replace(/\r\n?/g, '\n');
+      if (field.tagName === 'SELECT') {
+        for (const option of field.options || []) option.defaultSelected = option.value === formatted;
+      } else {
+        field.defaultValue = displayValue;
+      }
+      if (!field.dataset.format && typeof saved.value === 'string' && saved.value.includes('\r')) field.dataset.original = JSON.stringify(saved.value);
+      else delete field.dataset.original;
+      if (!unchanged) { output.textContent = ''; return; }
+      field.value = displayValue;
+    }
     output.textContent = globalThis.t.text('workbench.settings.plugin-value-saved');
   } catch(error) {
     if (error instanceof SyntaxError) output.textContent = globalThis.t.text('workbench.settings.plugin-value-invalid');

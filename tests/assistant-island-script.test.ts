@@ -36,7 +36,8 @@ test("every Send the bottom bar writes itself is marked as the page's; only the 
   for (const call of calls.filter(call => call !== "intent.body, intent.route" && call !== correction)) assert.match(call, /written_by: "page"/, call.slice(0, 100));
   // K3: the one Send carries the mark it is given; the composer gives none (the words are the person's), a page's hand-over gives the page's.
   assert.match(script, /const body = \{[^\n]*\n[^\n]*\.\.\.\(extra\.written_by \? \{ written_by: extra\.written_by \} : \{\}\)/, "the one Send marks what it is told is the page's");
-  assert.match(script, /void say\(message\.text, \{ named: "msg-" \+ message\.message_id, written_by: "page" \}\);/, "a hand-over with words goes out as the page's");
+  assert.match(script, /const named = message\.text \? await pageRequestKey\(message\.message_id\) : undefined;/, "a hand-over with words derives a valid request key");
+  assert.match(script, /void say\(message\.text, \{ named, written_by: "page" \}\);/, "a hand-over with words goes out as the page's");
   const delegate = script.match(/const delegate = async \(message\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";
   assert.ok(delegate, "the delegated Send is found");
   assert.doesNotMatch(delegate, /input\.value =|setWords\(/, "and never through the input, where the person's words would mix with it");

@@ -56,9 +56,10 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
         status(globalThis.t.text("workbench.settings-models.added-model-save-use", { model: id }));
       };
       root.addEventListener('keydown', (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
         const first = event.target.matches?.('[data-model-picker] input') && picks().find((o) => !o.hidden);
         // The save button shows ↵: Enter in one of the form's text fields saves, as it says.
-        if (!first && event.key === 'Enter' && !event.isComposing && event.target.matches?.('[data-model-detail] input:not([type=checkbox]):not([role=combobox])')) { event.preventDefault(); find('[data-model-save]')?.click(); return; }
+        if (!first && event.key === 'Enter' && event.target.matches?.('[data-model-detail] input:not([type=checkbox]):not([role=combobox])')) { event.preventDefault(); find('[data-model-save]')?.click(); return; }
         if (!first || !['ArrowDown', 'Enter'].includes(event.key)) return;
         event.preventDefault();
         if (event.key === 'Enter') pick(first.dataset.modelPick); else first.focus();

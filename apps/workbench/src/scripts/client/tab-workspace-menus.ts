@@ -119,8 +119,12 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
     const heading = document.createElement("strong"); heading.textContent = group.title || globalThis.t.text("workbench.tab-workspace-menus.group"); tabMenu.append(heading);
     const name = document.createElement("input");
     name.type = "text"; name.value = group.title || ""; name.placeholder = globalThis.t.text("workbench.tab-workspace-menus.group-name");
-    name.addEventListener("change", () => { ops.setGroupTitle(state, paneId, groupId, name.value.trim()); persist(); });
-    name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); tabMenu.hidePopover(); apply(); persist(); } });
+    const commitTitle = () => { ops.setGroupTitle(state, paneId, groupId, name.value.trim()); };
+    name.addEventListener("change", () => { commitTitle(); persist(); });
+    name.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Enter") { event.preventDefault(); commitTitle(); tabMenu.hidePopover(); apply(); persist(); }
+    });
     tabMenu.append(name);
     const colors = document.createElement("div"); colors.className = "workspace-tab-menu-colors";
     const colorNames = {grey:"workbench.tab-workspace-menus.gray",blue:"workbench.tab-workspace-menus.blue",red:"workbench.tab-workspace-menus.red",yellow:"workbench.tab-workspace-menus.yellow",green:"workbench.tab-workspace-menus.green",pink:"workbench.tab-workspace-menus.pink",purple:"workbench.tab-workspace-menus.purple",cyan:"workbench.tab-workspace-menus.cyan"};
@@ -239,6 +243,7 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
     if (allTabsMenu.matches(":popover-open") && !allTabsMenu.contains(event.target) && !allTabsAnchor()?.contains(event.target)) closeAllTabs(false);
   }));
   allTabsMenu.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeAllTabs(true); return; }
     const items = [...allTabsMenu.querySelectorAll("[role=menuitem]")].filter((item) => !item.closest("[hidden]"));
     if (!event.target.matches("input")) return;

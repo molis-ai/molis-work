@@ -217,6 +217,20 @@ async function scheduleDialog() {
     },
     close: () => { pane.hidden = true; },
     modelReady: async () => { for (const listener of documentListeners["molis-work:model-ready"] ?? []) await listener({}); await flush(); },
+    setDraft: (title: string, instructions: string) => {
+      const form = workbench.querySelector("[data-schedule-create-form]");
+      form.querySelector("[name=title]").value = title;
+      form.querySelector("[name=instructions]").value = instructions;
+    },
+    draft: () => {
+      const form = workbench.querySelector("[data-schedule-create-form]");
+      return { title: form.querySelector("[name=title]").value, instructions: form.querySelector("[name=instructions]").value };
+    },
+    clickHint: async (kind: string, link: boolean) => {
+      const target = { closest: (selector: string) => link && selector === "a" ? {} : null };
+      for (const listener of hints.get(kind)!.listeners.click ?? []) await listener({ target });
+      for (const listener of workbench.listeners.click ?? []) await listener({ target });
+    },
     restore() {
       restoreText();
       globalThis.fetch = saved.fetch; Object.assign(globalThis, { document: saved.document });
@@ -292,5 +306,18 @@ test("a model that becomes ready takes its hint away from the new-task form that
     await page.modelReady();
     assert.equal(page.asked.length, 4, "no read for a closed form or an edit");
     assert.deepEqual(page.shown(), [], "and an edit still shows no hint");
+  } finally { page.restore(); }
+});
+
+test("a link in a hint leaves the form open and preserves the draft while settings open over the page", async () => {
+  const page = await scheduleDialog();
+  try {
+    await page.openNew();
+    page.setDraft("Daily digest", "Summarize open risks");
+    await page.asked[0]!({ model: false, workspace: false });
+    await page.clickHint("model", true);
+    await page.clickHint("workspace", true);
+    assert.equal(page.form.open, true, "nothing to leave first: the form is part of the page, not a dialog over it");
+    assert.deepEqual(page.draft(), { title: "Daily digest", instructions: "Summarize open risks" }, "clicking readiness hint links must not clear the person's draft");
   } finally { page.restore(); }
 });

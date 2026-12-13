@@ -162,7 +162,10 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
       if (cached?.html) {
         const hint = $('.mw-empty', node);
         const when = new Date(cached.at).toLocaleString(locale());
-        $('p', hint).textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: when });
+        const note = document.createElement('p');
+        note.dataset.briefCachedAt = '';
+        note.textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: when });
+        $('p', hint)?.after(note);
         hint.setAttribute("role", "status");
         detail.prepend(hint);
       } else show(node, { animate: false });

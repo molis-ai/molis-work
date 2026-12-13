@@ -70,16 +70,18 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
   t.after(() => db.close());
   db.exec(PROMPT_TABLES_SQL);
   const register = new PromptRegister(db, { words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
+  const longPrefix = "Working guide 📗\n".repeat(9_000), ending = "END_OF_THE_SHARED_RULE";
+  const appendix = agentPrompt("appendix", longPrefix + ending, { layer: "base" });
   const prompts = [agentPrompt("base", "Shared rule.", { layer: "base" }), agentPrompt("parent", "Coordinate."),
     agentPrompt("worker", "Check the facts."), agentPrompt("idle", "Unused specialist.")];
   for (const builtin of builtinRegistrations()) register.register(builtin);
-  register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Test", state: "enabled" }, prompts });
+  register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Test", state: "enabled" }, prompts: [...prompts, appendix] });
   const key = (id: string) => `${owner.plugin_id}/${id}`;
   const counts = () => prompts.map(prompt => register.uses(key(prompt.prompt_id)).length);
   register.save(key("worker"), "Frozen instructions.", allowedEditor(owner.actor_id));
   const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected action") };
   const manifest: AgentManifest = {
-    roles: [{ role_id: "parent", name: "Parent", prompts: ["base", "parent"],
+    roles: [{ role_id: "parent", name: "Parent", prompts: ["base", "parent", "appendix"],
       ...(business ? { workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS] } :
         { host_tools: ["read-file", "dispatch-subagent", "await-subagents", "steer-subagent"] }) }],
     subagents: { parent_role_ids: ["parent"], roles: ["worker", "idle"].map(role_id =>
@@ -93,10 +95,13 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     const sections = body.system as { text: string }[];
     assert.equal(sections.flatMap(block => block.text.split(replyRule).slice(1)).length, 1, "one rule per actual dispatch including tools, continuations and retries");
     assert.ok(!sections[0]!.text.includes(replyRule) && sections.at(-1)!.text.endsWith(replyRule), "the language is the last dynamic instruction");
+    assert.ok(JSON.stringify(body.system).includes("appendix") && !JSON.stringify(body.system).includes(ending));
     if (userTexts(body).some(text => text.startsWith("Check item"))) {
       assert.ok(JSON.stringify(body.system).includes("Frozen instructions."));
       children++;
       if (children === 1) return reply({ name: "context-remaining", input: {} });
+      if (children === 6) return reply({ name: "read-role-prompt", input: { prompt: "appendix", offset: longPrefix.length, characters: 100 } });
+      if (children === 7) assert.ok(JSON.stringify(body.messages).includes(ending));
       if (userTexts(body).some(text => text.startsWith("Check item 2."))) {
         if (++failingCalls === 1) return new Response("Busy", { status: 429, headers: { "retry-after": "0" } });
         snapshots.push(counts());
@@ -119,7 +124,7 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     const place = business ? { workspace: "business" as const, role_id: "parent" } : { directory: { canonical_path: directory, realpath_verified: true as const } };
     const session = await f.adapter.createSession({ ...owner, ...place, title: "Count prompts" });
     const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice.", ...(business ? { action_gateway: true } : {}) },
-      { manifest, prompts, project_prompts: [resolvedPrompt("project", "Project rule.")], reply_language: { locale: "en", name: "English" },
+      { manifest, prompts: [...prompts, appendix], project_prompts: [resolvedPrompt("project", "Project rule.")], reply_language: { locale: "en", name: "English" },
         authorizedDirectories: business ? [] : [directory], actions: async () => client });
     const list = () => f.adapter.subagents!.list(parent.ref);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
@@ -130,6 +135,7 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     assert.equal(children, 4);
     const first = runs.find(child => child.state === "completed")!;
     const countsAfterChildren = counts();
+    assert.deepEqual(register.uses(key("appendix")), [], "no parent or child has read the large base document");
     register.save(key("worker"), "Next round's wording.", allowedEditor(owner.actor_id));
     await f.reopen();
     assert.deepEqual(counts(), countsAfterChildren, "restoring history does not send a prompt");
@@ -151,11 +157,14 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     await next("continue", false);
     const afterContinue = counts();
     assert.equal(children, 5);
+    assert.deepEqual(register.uses(key("appendix")), [], "a continuation after reopen got the reference only");
     await next("retry", false);
     const afterRetry = counts();
-    assert.equal(children, 6);
+    assert.equal(children, 7);
+    assert.deepEqual(register.uses(key("appendix")).map(item => item.call_id), [register.uses(key("worker"))[0]!.call_id]);
     await next("retry", true);
-    assert.equal(children, 6, "a refused new attempt never reached the model");
+    assert.equal(children, 7, "a refused new attempt never reached the model");
+    assert.equal(register.uses(key("appendix")).length, 1);
     assert.deepEqual(counts(), afterRetry);
     assert.deepEqual([...snapshots, countsAfterChildren, afterContinue, afterRetry], [
       [1, 1, 0, 0], [2, 1, 1, 0], [3, 1, 2, 0], [3, 1, 2, 0], [4, 1, 3, 0], [5, 1, 4, 0],

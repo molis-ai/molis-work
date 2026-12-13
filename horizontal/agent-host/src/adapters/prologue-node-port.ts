@@ -534,11 +534,14 @@ async function continueSubagentAttempt(
   const business = parentAttempt.frozen.workspace === "business";
   const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
   await restoreRole(child.character, role, child, business, delivery);
+  const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
+  if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
   const { assertCurrent, control, bound } = authority;
-  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets) : undefined;
+  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
+    parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys())) : undefined;
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
@@ -550,8 +553,6 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
-  if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
   const onModelDispatch = dispatch?.sent;
   const continued = await deps.dispatchGuards.run({ ...control, onModelDispatch }, () => runtime.subagents.continue({
     child: child.ref,

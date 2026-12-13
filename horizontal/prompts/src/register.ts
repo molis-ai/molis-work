@@ -1,3 +1,4 @@
+import { PromptSelection } from "./selection.js";
 import { randomUUID } from "node:crypto";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -240,38 +241,27 @@ export class PromptRegister {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       return { prompt, text: this.inForce(prompt.owner_id, prompt.prompt_id, prompt) };
     }), ...(request.before ?? []).map(read), own];
-    const uses = new Map(parts.map(({ text }) => [text.use.key, text.use]));
-    if (uses.size !== parts.length) throw promptErrors.invalid("A prompt cannot appear twice in one call");
-    const selected = new Set(uses.keys());
+    const uses = new PromptSelection();
+    for (const { text } of parts) {
+      if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call");
+    }
     const selectInternal = (prompt: OwnedPrompt, params?: PromptRequest["params"]) => {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
       const text = params ? fillPrompt(body, params) : body;
-      if (!selected.has(use.key)) {
-        uses.set(use.key, use);
-        selected.add(use.key);
-      }
+      uses.add(use);
       return { key: use.key, body: text };
     };
     const offsets = request.material_notice_offsets ?? [];
     if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.");
     const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
-    const deferred = new Map<string, PromptUse>();
-    const defer = (key: string) => {
-      const use = uses.get(key);
-      if (use) { deferred.set(key, use); uses.delete(key); }
-    };
-    const include = (key: string) => {
-      const use = deferred.get(key);
-      if (use) { uses.set(key, use); deferred.delete(key); }
-    };
     const deferPages = (instructions: Iterable<string>, taskId?: string): PromptPageSelection => {
-      for (const key of instructions) defer(key);
-      if (taskId && notice) defer(notice.key);
+      for (const key of instructions) uses.defer(key);
+      if (taskId && notice) uses.defer(notice.key);
       return {
-        instruction: include,
+        instruction: key => uses.include(key),
         material(id, start, end) {
-          if (id === taskId && notice && end > start && offsets.some(at => start < at + notice.body.length && end > at)) include(notice.key);
+          if (id === taskId && notice && end > start && offsets.some(at => start < at + notice.body.length && end > at)) uses.include(notice.key);
         },
       };
     };
@@ -282,7 +272,7 @@ export class PromptRegister {
     const tail: string[] = [];
     if (own.prompt.reply_language === "follow") {
       const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);
-      uses.set(use.key, use);
+      uses.add(use);
       tail.push(replyLanguageLine(request.language));
     }
     const additional = new Map<string, string>();
@@ -297,8 +287,7 @@ export class PromptRegister {
     let firstDispatch: string | undefined;
     return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, recordUse: (call_id?: string) => {
       firstDispatch ??= call_id ?? randomUUID();
-      for (const use of uses.values()) this.recordUse(use, request.caller, firstDispatch);
-      uses.clear();
+      uses.sent(use => this.recordUse(use, request.caller, firstDispatch));
     } };
   }
 

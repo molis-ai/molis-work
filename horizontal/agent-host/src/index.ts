@@ -590,7 +590,7 @@ export class AgentHost implements AgentHostApi {
         host_tools: hostTools,
       },
     }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
-      select: dispatch.selectMaterial, taskSpans: dispatch.taskSpans, replay: dispatch.replay,
+      select: dispatch.selectMaterial, deferInstructions: dispatch.deferInstructions, taskSpans: dispatch.taskSpans, replay: dispatch.replay,
       inline() {
         dispatch.selectMaterial(null);
         for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);

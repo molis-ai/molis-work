@@ -1,3 +1,4 @@
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
@@ -137,8 +138,10 @@ test("summary uses the frozen model without tools, retains data provenance and c
   assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
   const { messages, params } = f.input();
   assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
-  const supplied = JSON.parse(messages.at(-1).text);
-  assert.equal(supplied.older[0].source, "tool-result"); assert.equal(supplied.older[0].parts[0].text, "未执行\r\n");
+  const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
+  assert.deepEqual(supplied.retained, [{ role: "user", text: "保留决定" }]);
+  assert.equal(messages.at(-1).role, "user");
+  assert.equal(supplied.older[0]!.source, "tool-result"); assert.equal(supplied.older[0]!.parts[0]!.text, "未执行\r\n");
   assert.deepEqual(supplied.instructions, ["不要重跑副作用"]);
   assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
 });
@@ -206,9 +209,9 @@ test("replayed JSON tool output has exact selectable parts instead of a single o
   const original = `[historical tool-result run:old]\n` + JSON.stringify({ text: "关键决定：不要修改\n" + "例子🌲".repeat(2000) + "\n尾部证据：仍未执行" });
   const f = fixture([{ type: "text-delta", text: '{"selections":[]}' }, { type: "completed" }]);
   await f.compact({ older: [{ role: "user", source: "tool-result", text: original }] });
-  const row = JSON.parse(f.input().messages.at(-1).text).older[0];
-  assert.ok(row.partCount > 4); assert.equal(row.parts.map((p: any) => p.text).join(""), original);
-  assert.ok(row.parts.every((p: any) => [...p.text].length <= 1024));
+  const row = parseFencedMaterials<{ older: { partCount: number; parts: { text: string }[] }[] }>(f.input().messages.at(-1).text).older[0]!;
+  assert.ok(row.partCount > 4); assert.equal(row.parts.map(p => p.text).join(""), original);
+  assert.ok(row.parts.every(p => [...p.text].length <= 1024));
   const last = compactionSelection({ selections: [{ record: 0, startPart: row.partCount, endPart: row.partCount }] }, [{ role: "user", text: original }]);
   assert.match(last.excerpts[0].text, /尾部证据/); assert.ok(original.includes(last.excerpts[0].text));
 });
@@ -369,6 +372,8 @@ test(`early compaction continues in the available window and records only the te
     if (!body.tools?.length) {
       assert.equal(system.split(declaration.body.trim()).length, 2, "one registered role-specific instruction");
       assert.ok(!system.includes(languageLine));
+      assert.ok(!system.includes(UNTRUSTED_MATERIALS_NOTICE));
+      assert.ok(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older.length > 0);
       compactions++;
       if (response === "prose") return sseResponse("Retain the corrected scope.");
       if (response === "oversize" || response === "cut") return sseResponse("示例".repeat(25_000));
@@ -411,6 +416,8 @@ test(`early compaction continues in the available window and records only the te
     assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
     assert.equal(atSend.at(-1), 1, "compaction and any repair share one logical call");
     assert.equal(register.uses(base).length, 1);
+    const notices = register.uses("system:agent-host/untrusted-materials");
+    assert.deepEqual(notices.map(use => use.call_id), [register.uses(side)[0]!.call_id]);
     assert.equal(register.uses(base)[0]!.call_id, register.uses(side)[0]!.call_id);
     const languageUses = register.uses("system:agent-host/reply-language");
     assert.equal(languageUses.length, 1);

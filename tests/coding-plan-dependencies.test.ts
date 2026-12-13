@@ -1,3 +1,4 @@
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -56,7 +57,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // Reading the long plan can trigger a separate, tool-free history selection between board turns.
     if (!body.tools?.length) {
-      assert.ok(Array.isArray(JSON.parse(body.messages[0].content).older));
+      assert.ok(Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older));
       return response(JSON.stringify({ selections: [] }));
     }
     calls++;

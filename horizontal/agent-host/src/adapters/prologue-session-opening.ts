@@ -33,7 +33,8 @@ export function personalContinuationOpenings(attempts: SessionIndex["attempts"])
   const attempt = attempts[0]!, ids = attempt.subagent_person_continuations;
   if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) return undefined;
   return Object.fromEntries(ids.flatMap(id => {
-    const text = attempt.subagent_retry_tasks?.[id]; return typeof text === "string" && text.trim() ? [[id, text]] : [];
+    const opening = attempt.subagent_retry_tasks?.[id];
+    return opening?.kind === "continue" && typeof opening.text === "string" && opening.text.trim() ? [[id, opening.text]] : [];
   }));
 }
 function childGeneration(facts: unknown, parentRun: string, session: ExactRef<"session">, run: ExactRef<"run">): boolean {

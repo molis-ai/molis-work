@@ -1,6 +1,9 @@
+import type { ChildPromptDispatch } from "../model-dispatch.js";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PRIORITY, hostNote } from "../coordination-prompts.js";
 import { appliedSupplements, stageSupplement, steerNotice } from "./prologue-supplements.js";
-import { ROLE_POINTER } from "../run-prompts.js";
+import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
@@ -42,7 +45,7 @@ import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
 import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { SESSION_INDEX_SCHEMA, sameSessionOwner, type ChildAttemptOpening, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 
@@ -493,14 +496,36 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
 }
 
-function continuationOpening(child: SubagentHandle, baseTask: string, retryTasks: Readonly<Record<string, string>> | undefined): SessionOpeningReader {
+function childAttempt({ queued, text, source, baseTask, attemptNumber, reason }: ChildContinuation,
+  dispatch?: ReturnType<ChildPromptDispatch>): { opening: ChildAttemptOpening; directive?: string } {
+  if (queued) {
+    dispatch?.select(PARKED_ANSWER);
+    return { opening: { kind: "resume-answer", text: "", source }, directive: PARKED_ANSWER.body };
+  }
+  if (text !== undefined) return { opening: { kind: "continue", text, source } };
+  const feedback = reason?.trim();
+  const evidence = fencedMaterialText({ source: "subagent-retry", cause: source, ...(feedback ? { reason: feedback } : {}) });
+  const task = joinMaterialText(baseTask, "\n\n", evidence);
+  dispatch?.select(CHILD_RETRY);
+  const notice = dispatch?.select(MATERIALS_NOTICE);
+  if (dispatch && notice) for (const at of task.material_notice_offsets ?? []) dispatch.tagMaterial(null, at, at + MATERIALS_NOTICE.body.length, notice);
+  return {
+    opening: { kind: "retry", text: task.text, source, ...(feedback ? { reason: feedback } : {}), task_spans: dispatch?.taskSpans },
+    directive: fillPrompt(CHILD_RETRY.body, { attempt: attemptNumber }),
+  };
+}
+
+function continuationOpening(child: SubagentHandle, baseTask: string, retryTasks: Readonly<Record<string, ChildAttemptOpening>> | undefined,
+  dispatch?: ReturnType<ChildPromptDispatch>): SessionOpeningReader {
   const firstRunId = (child.attempts?.[0] ?? child.run).id;
   const original = { ...retryTasks };
   return async ({ sessionRef, runRef }) => {
     if (!sameRef(sessionRef, child.session) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
     if (runRef.id === firstRunId) return { status: "original", user: [baseTask] };
     const priorTask = original[runRef.id];
-    return typeof priorTask === "string" ? { status: "original", user: priorTask ? [priorTask] : [] } : { status: "unavailable" };
+    if (typeof priorTask?.text !== "string") return { status: "unavailable" };
+    dispatch?.replay(priorTask.task_spans);
+    return { status: "original", user: priorTask.text ? [priorTask.text] : [] };
   };
 }
 
@@ -509,7 +534,7 @@ async function continueSubagentAttempt(
   input: ChildContinuation,
   restoreRole: ReturnType<typeof childRoleRestorer>,
 ): Promise<AgentRunRef> {
-  const { parentRun, child, baseTask, reason, source, attemptNumber, requestKey, text, queued, execution } = input;
+  const { parentRun, child, baseTask, requestKey, queued, execution } = input;
   const { runtime, state } = deps;
   const parentIndex = await deps.index.read(parentRun.session_id);
   const parentAttempt = parentIndex?.attempts.find(item => item.run_id === parentRun.run_id);
@@ -523,10 +548,6 @@ async function continueSubagentAttempt(
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
   const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
-  const retryText = queued ? "" : text ?? (reason?.trim()
-    ? `${baseTask}\n\n[第 ${attemptNumber} 次尝试（来源：${source}）补充说明：${reason.trim()}]`
-    : `${baseTask}\n\n[第 ${attemptNumber} 次尝试（来源：${source}）：请先核对前次尝试的结果与失败点，再继续完成任务。]`);
-  const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks);
   await deps.effects.beforeEffect();
   deps.effects.assertCurrent();
   execution?.assertSubagent?.(role);
@@ -536,6 +557,8 @@ async function continueSubagentAttempt(
   await restoreRole(child.character, role, child, business, delivery);
   const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
   if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
+  const { opening, directive } = childAttempt(input, dispatch);
+  const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
@@ -548,7 +571,7 @@ async function continueSubagentAttempt(
     await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     const stopGuard = state.stopGuards.get(child.session.id);
-    if (stopGuard) stopGuard.task = retryText;
+    if (stopGuard) stopGuard.task = opening.text;
   } else if (reader) {
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
@@ -569,7 +592,10 @@ async function continueSubagentAttempt(
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
       timeoutMs: MAX_TIMER_MS,
-      messages: [...childTail(role), ...(retryText ? [{ role: "user" as const, text: retryText }] : [])],
+      messages: [
+        ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
+        ...childTail(role), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
+      ],
       ...cache,
     },
     agent: {
@@ -647,14 +673,12 @@ async function continueSubagentAttempt(
     await deps.index.update(parentRun.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
       if (!attempt) return;
-      (attempt.subagent_attempt_sources ??= {})[newRunId] = source;
-      if (reason?.trim()) (attempt.subagent_attempt_reasons ??= {})[newRunId] = reason.trim();
-      (attempt.subagent_retry_tasks ??= {})[newRunId] = retryText;
-      if (text !== undefined && !queued) (attempt.subagent_person_continuations ??= []).push(newRunId);
+      (attempt.subagent_retry_tasks ??= {})[newRunId] = opening;
+      if (opening.kind === "continue") (attempt.subagent_person_continuations ??= []).push(newRunId);
     });
     if (childIndex && baseFrozen && (rootRef || baseFrozen.workspace === "business")) {
       await deps.index.update(child.session.id, saved => {
-        saved.attempts.push({ started_at: new Date().toISOString(), task: retryText, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
+        saved.attempts.push({ started_at: new Date().toISOString(), task: opening.text, task_spans: opening.task_spans, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
       });
     }
     });
@@ -679,8 +703,6 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
         roots: attempt.subagent_roots,
         plan_revision: attempt.plan_revision,
         budgets: attempt.subagent_budgets,
-        attempt_sources: attempt.subagent_attempt_sources,
-        attempt_reasons: attempt.subagent_attempt_reasons,
         person_openings: personalContinuationOpenings(attempts),
         retry_openings: attempts.length === 1 && !attempt.refused ? attempt.subagent_retry_tasks : undefined,
         nodes: attempt.subagent_nodes,

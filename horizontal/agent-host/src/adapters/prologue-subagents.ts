@@ -2,7 +2,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { agentErrors } from "../errors.js";
 import { childCallerTask } from "./prologue-session-opening.js";
-import type { ChildOpeningFact } from "./prologue-session-index.js";
+import type { ChildAttemptOpening, ChildOpeningFact } from "./prologue-session-index.js";
 import type { Runtime, SubagentHandle, SubagentStartedObserver, ExactRef, ModelEvent, Session } from "@prologue/sdk";
 import type {
   AgentFrozenSubagentRole,
@@ -36,10 +36,8 @@ interface PrologueSubagentProvenance {
   /** The parent round's plan revision: a child's cell id is shown as the plan's own step id. */
   plan_revision?: number;
   budgets?: Record<string, { max_attempts: number }>;
-  attempt_sources?: Record<string, AgentSubagentRetrySource>;
-  attempt_reasons?: Record<string, string>;
   person_openings?: Record<string, string>;
-  retry_openings?: Record<string, string>;
+  retry_openings?: Record<string, ChildAttemptOpening>;
   nodes?: Record<string, string>;
 }
 
@@ -70,7 +68,7 @@ export interface PrologueSubagentProjection {
   attempts: { ref: ExactRef<"run">; events: readonly ModelEvent[] }[];
   view: AgentSubagentView;
   personOpenings?: Record<string, string>;
-  retryOpenings?: Record<string, string>;
+  retryOpenings?: Record<string, ChildAttemptOpening>;
 }
 
 async function projectSubagentView(
@@ -100,8 +98,8 @@ async function projectSubagentView(
       : idx === attemptRefs.length - 1
         ? child.state
         : "failed";
-    const attemptSource = idx === 0 ? undefined : (provenance.attempt_sources?.[attemptRef.id] ?? "user-requested");
-    const attemptReason = idx === 0 ? undefined : provenance.attempt_reasons?.[attemptRef.id];
+    const attemptSource = idx === 0 ? undefined : provenance.retry_openings?.[attemptRef.id]?.source;
+    const attemptReason = idx === 0 ? undefined : provenance.retry_openings?.[attemptRef.id]?.reason;
     const attemptError = provenance.errors?.[attemptRef.id] ?? stream.stop_reason;
     attemptSummaries.push({
       attempt: idx + 1,
@@ -123,8 +121,8 @@ async function projectSubagentView(
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
   const usedAttempts = attemptRefs.length;
   const latestRunId = attemptRefs[attemptRefs.length - 1]!.id;
-  const latestRetrySource = usedAttempts > 1 ? (provenance.attempt_sources?.[latestRunId] ?? "user-requested") : undefined;
-  const latestRetryReason = usedAttempts > 1 ? provenance.attempt_reasons?.[latestRunId] : undefined;
+  const latestRetrySource = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.source : undefined;
+  const latestRetryReason = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.reason : undefined;
   // A number only when the receipts report input and output in full: an unknown or partial count is never shown as one (PROLOGUE-AI §6).
   const whole = (coverage: AgentUsageCoverage | undefined) => coverage === "reported" || coverage === "estimated";
   const usedTokens = latestStream.usage && whole(latestStream.usage.coverage?.input) && whole(latestStream.usage.coverage?.output)

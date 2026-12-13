@@ -1,7 +1,8 @@
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
-import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
+import { gatewayProblem, GATEWAY_TOOLS, prologueActionGateway } from "./prologue-action-gateway.js";
+import { accountPostQuery } from "./prologue-gateway-declared.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension } from "./prologue-round-extension.js";
@@ -20,7 +21,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
-  input: Pick<PrologueStartInput, "action_gateway" | "actions" | "assertBeforeDispatch" | "character" | "root_path" | "session_id" | "text_materials">,
+  input: Pick<PrologueStartInput, "action_gateway" | "actions" | "assertBeforeDispatch" | "character" | "root_path" | "session_id" | "text_materials"> & Partial<Pick<PrologueStartInput, "provenance">>,
   none: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -48,7 +49,7 @@ export function roundGateway(
   const reviews = new PrologueActionReviews(input.session_id, () => {
     if (stopping()) throw new Error("原轮次正在停止");
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
-  }, work);
+  }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
   // A business round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
   const memory = input.action_gateway?.client.memory;
@@ -72,10 +73,15 @@ export function roundGateway(
   const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
+  // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
+  const execution = input.provenance?.frozen.execution;
+  const queries = input.actions?.tools.filter(accountPostQuery);
+  const queryGateway = input.actions && queries?.length && (execution === "workspace-write" || execution === "operate")
+    ? { operate: true, client: { ...input.actions.client, discover: async () => queries } } : undefined;
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
-      hasExtensionTools, reviews, pinnedRevisions);
+      hasExtensionTools, reviews, pinnedRevisions, queryGateway);
   const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
   if (gateway) {
     state.gatewayRuns.set(input.session_id, gateway);
@@ -106,7 +112,8 @@ export function roundGateway(
           if (verdict?.kind === "deny") return verdict;
           await mcp?.prepare(context.origin, context.toolName, context.input);
           let reason: AgentToolActivity["failure_reason"] | null = null;
-          const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
+          const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);
+          const problem = directory ? await gatewayProblem(directory, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
           if (problem) { await recordRefusal(context.origin, { reason, code: problem.code }); return { kind: "deny" as const, why: problem.why }; }
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };

@@ -1,6 +1,8 @@
 import { reusableInput } from "./prologue-exact-permission.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
-import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { GatewayRefusalRecorder } from "./prologue-action-gateway.js";
+import { actionReads } from "./prologue-gateway-declared.js";
+import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
@@ -44,6 +46,7 @@ function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoic
 /** One Run's original SDK tool calls. Neither a tool argument nor a later page can supply this identity. */
 export class PrologueActionReviews {
   readonly #calls = new Map<string, HeldActionReview>();
+  readonly #refusedQueries = new Set<string>();
   #end!: () => void;
   readonly #ended = new Promise<void>(resolve => { this.#end = resolve; });
   readonly #listeners = new Set<() => void>();
@@ -52,11 +55,17 @@ export class PrologueActionReviews {
   #run?: string;
   #assertRunCurrent?: () => void;
   constructor(readonly session: string, assertRunCurrent: () => void,
-    private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission }) { this.#assertRunCurrent = assertRunCurrent; }
+    private readonly refused: GatewayRefusalRecorder, private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission }) { this.#assertRunCurrent = assertRunCurrent; }
 
   #assertRun(): void {
     if (!this.#assertRunCurrent) throw agentErrors.pending_not_open("原轮次已结束");
     this.#assertRunCurrent();
+  }
+
+  async noteRefusedQuery(callId: string | undefined, reference: ExactActionReference, input: unknown, error: ActionError): Promise<void> {
+    const account = error.details?.account;
+    if (typeof account === "string") this.#refusedQueries.add(reviewProposalVersion([reference, input, account]));
+    await this.refused(callId, error.code).catch(() => undefined);
   }
 
   async prepare(origin: EffectOrigin | undefined, tool: string, args: unknown, view: ActionView, input: unknown, client: AgentActionClient, reversible = false): Promise<void> {
@@ -68,6 +77,14 @@ export class PrologueActionReviews {
     const original = client.prepareReview
       ? await client.prepareReview(view, input, reversible ? "reversible" : undefined)
       : { assertCurrent() {}, async beforeEffect() {} };
+    // A refusal only lets the same query reach the card. The Host resolves the account and holds its request anew.
+    if (actionReads(view)) {
+      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      if (!original.accountSelection?.delivery || !original.reviewedAccount ||
+        !this.#refusedQueries.delete(reviewProposalVersion([reference, input, original.accountSelection.account]))) {
+        throw new ActionError("actions.gateway_mismatch", "Only a query refused with service.review_required can be submitted for review. Call the read tool first.");
+      }
+    }
     const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.delegation?.permission.assertCurrent(); };
     const control = { assertCurrent, beforeEffect: async () => { assertCurrent(); await original.beforeEffect(); assertCurrent(); } };
     const automaticReview = view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
@@ -165,6 +182,6 @@ export class PrologueActionReviews {
   }
   releaseRun(id: string): boolean {
     if (this.#run !== undefined && this.#run !== id) return false;
-    this.#calls.clear(); this.#assertRunCurrent = undefined; this.#end(); return true;
+    this.#calls.clear(); this.#refusedQueries.clear(); this.#assertRunCurrent = undefined; this.#end(); return true;
   }
 }

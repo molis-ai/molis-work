@@ -18,7 +18,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
-import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { accountPostQuery, actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
@@ -212,7 +212,7 @@ export type GatewayRefusalRecorder = (callId: string | undefined, code: string) 
 
 function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
-    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
+    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId), reviews); }
     catch (error) {
       if (error instanceof ActionError) {
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
@@ -351,6 +351,12 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   };
 }
 
+export function changeTool(timeoutMs: number) {
+  const name = GATEWAY_TOOLS.change;
+  return { executor: name, registration: { name, timeoutMs, effectKind: "external_send" as const, parameters: CAPABILITY_PARAMETERS,
+    description: "Run a change or retry a query refused with service.review_required. The person reviews the exact capability and input before execution. Do not ask separately." } };
+}
+
 function gatewayToolDefinitions(timeoutMs: number) {
   // No tool here is declared idempotent: the runtime replays an idempotent call with the same arguments for the rest of the run,
   // and what a capability, the catalog or the memories answer can change between two calls in one run.
@@ -362,7 +368,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(GATEWAY_TOOLS.find, "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor to continue.",
       { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
-    tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
+    changeTool(timeoutMs),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "external_send"),
     tool(DELEGATION_TOOLS.start, "Delegate one independent sub-task to a separate work (same person and scope, own session, cannot delegate further). Its changes still wait for confirmation; do small tasks yourself.",
@@ -407,6 +413,18 @@ function gatewayToolDefinitions(timeoutMs: number) {
   ];
 }
 
+export function changeExecutor(gateway: Gateway, runSignal: AbortSignal | undefined,
+  authority: PrologueActionReviews | ((args: CapabilityArgs) => Promise<ActionView>), refused?: GatewayRefusalRecorder): ToolRunner {
+  return guardGatewayTool(async (args, execution, _operation, callId) => {
+    if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
+    const parsed = parseCapability(args);
+    if (typeof authority === "function") return invokeGatewayAction(gateway.client, parsed, await authority(parsed), execution);
+    const held = authority.forCall(callId, GATEWAY_TOOLS.change, args);
+    await held.control.beforeEffect(); held.control.assertCurrent();
+    return invokeGatewayAction(gateway.client, parsed, held.view, execution, held);
+  }, runSignal, typeof authority === "function" ? undefined : authority, refused);
+}
+
 /** One pack for the Host capability directory, re-read for each operation. Every change keeps its exact review. */
 export function prologueActionGateway(
   gateway: Gateway,
@@ -422,8 +440,7 @@ export function prologueActionGateway(
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
   const declared = declaredCapabilities(gateway);
-  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, undefined, refused);
-  const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews, refused);
+  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews, refused);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
@@ -499,15 +516,9 @@ export function prologueActionGateway(
     ...delegationExecutors(gateway.client.delegate, guarded),
     ...deliveryExecutors(gateway.client.deliver, guarded),
     ...memoryExecutors(reader, gateway.client.memory, guarded),
-    [GATEWAY_TOOLS.change]: change(async (args, execution, _operation, callId) => {
-      if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
-      const parsed = parseCapability(args);
-      const held = reviews?.forCall(callId, GATEWAY_TOOLS.change, args);
-      await held?.control.beforeEffect(); held?.control.assertCurrent();
-      return invokeGatewayAction(gateway.client, parsed, held?.view ?? await current(parsed, true), execution, held);
-    }),
+    [GATEWAY_TOOLS.change]: changeExecutor(gateway, runSignal, reviews ?? (args => current(args, true)), refused),
     // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
-    [GATEWAY_TOOLS.direct]: change(async (args, execution, _operation, callId) => {
+    [GATEWAY_TOOLS.direct]: guarded(async (args, execution, _operation, callId) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);
       const held = reviews?.forCall(callId, GATEWAY_TOOLS.direct, args);
@@ -690,7 +701,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${view.availability.reason}; nothing was done.`); }
   gateway.declare?.(view);
   const reads = actionReads(view);
-  if (isGatewayChange(toolName) && reads) return refusal("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
+  if (isGatewayChange(toolName) && reads && !(toolName === GATEWAY_TOOLS.change && review && accountPostQuery(view)))
+    return refusal("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
   if (toolName === GATEWAY_TOOLS.direct && !mayRunDirect(view, gateway.client.direct?.(view))) return refusal("actions.gateway_mismatch", `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`);
   if (toolName === GATEWAY_TOOLS.read && !reads) return refusal("actions.gateway_mismatch", `This capability changes data; call it with ${GATEWAY_TOOLS.change}, which asks the person first.`);
   // The same validation dispatch will do, before anyone is asked to approve an input that cannot run.
@@ -701,6 +713,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   }
   catch (error) {
     if (error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
+    if (error instanceof ActionError && error.code === "actions.gateway_mismatch") return refusal(error.code, error.message);
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = JSON.stringify(sent)?.slice(0, 160) ?? "undefined";

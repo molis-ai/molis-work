@@ -1,6 +1,6 @@
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
+import { sendLocalWebRefusal, sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { isSupportedRuntimeId, type SupportedRuntimeId } from "./installer/runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
@@ -38,7 +38,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
     try {
       sendJson(response, 200, await webService.prepare(action));
     } catch (error) {
-      sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) });
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
@@ -60,7 +60,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
       }
       sendJson(response, confirmation.result.status === "restarting" ? 202 : 200, confirmation.result);
     } catch (error) {
-      sendJson(response, 409, { error: error instanceof Error ? error.message : String(error) });
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
@@ -76,7 +76,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
     try {
       sendJson(response, 200, await runtimeIntegrations.prepare(runtimeId, action));
     } catch (error) {
-      sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) });
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }

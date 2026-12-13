@@ -4,7 +4,7 @@ import { assertStageInstallation, installedStageIdentity, installedStagePath } f
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
-import { refusedOwner, sendPageReadError } from "./web-owner-unavailable.js";
+import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -25,7 +25,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson, sendPageActionError } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { escapeHtml, pluginTextOwner, renderSettingRow, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
@@ -416,8 +416,9 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
 
 /** One route for every plugin's settings page (built-in UI contributions AND dynamically discovered `settings_entries` plugins). */
 export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
-  const { request, response, url, serverOptions, localHost, composition } = ctx;
-  const { projectSettings } = composition;
+  const { request, response, url, serverOptions, webService, controlToken, localHost, composition, agentRuntimes } = ctx;
+  const { PAGE_CSP, projectSettings } = composition;
+  const { renderMolisWorkSettings } = composition.workbenchRenderer;
   if (request.method === "POST" && url.pathname === "/api/settings/plugin-entries/write" && serverOptions.homeDirectory) {
     if (pluginPageRequest(request)) { sendJson(response, 403, { error: "插件页面不能代本人修改其他插件设置" }); return true; }
     try {
@@ -440,7 +441,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const result = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.writeAction, writeInput);
       sendJson(response, 200, result);
     } catch (error) {
-      sendPageActionError(response, error);
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
@@ -448,13 +449,6 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   let pluginSettingsSlug: string | undefined;
   try { pluginSettingsSlug = rawSlug ? decodeURIComponent(rawSlug) : undefined; } catch { return false; }
   if (!(request.method === "GET" && pluginSettingsSlug && serverOptions.homeDirectory)) return false;
-  return readPluginSettingsPage(ctx, pluginSettingsSlug).catch(error => sendPageReadError(request, response, error));
-}
-
-async function readPluginSettingsPage(ctx: CatalogRequestContext, pluginSettingsSlug: string): Promise<boolean> {
-  const { response, url, serverOptions, webService, controlToken, localHost, composition, agentRuntimes } = ctx;
-  const { PAGE_CSP, projectSettings } = composition;
-  const { renderMolisWorkSettings } = composition.workbenchRenderer;
   const registered = findPluginSettingsNavItem(pluginSettingsSlug);
   const pluginSettings = registered && (hostSurfaceByManifestId(registered.plugin_id) || installedPluginDeclarations(serverOptions.homeDirectory)
     .some(entry => entry.plugin_id === registered.plugin_id && entry.source === "builtin")) ? registered : null;

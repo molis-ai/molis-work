@@ -117,30 +117,29 @@ function recordIn(rows: InstallRows, installId: string): PluginInstanceRecord | 
   return record;
 }
 
-/** Installation records owned by Plugin Runtime; no Goal/Artifact/Provider tables are read here. */
+/**
+ * Installation records owned by Plugin Runtime; no Goal/Artifact/Provider tables are read here. Statements are prepared per call and never
+ * kept: a prepared statement holds its connection, and a repository is cached per connection (keyed by it), so a kept statement would keep a
+ * closed connection, and everything cached for it, alive for good.
+ */
 export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
   private readonly table: string;
-  private readonly version: ReturnType<PluginRuntimeDatabase["prepare"]>;
-  private readonly changes: ReturnType<PluginRuntimeDatabase["prepare"]>;
-  private byPlugin?: ReturnType<PluginRuntimeDatabase["prepare"]>;
-  private allRows?: ReturnType<PluginRuntimeDatabase["prepare"]>;
-  private saveStmt?: ReturnType<PluginRuntimeDatabase["prepare"]>;
+  private readonly version: string;
   private snapshot?: { version: number; changes: number; records: InstallRows };
 
   constructor(private readonly db: PluginRuntimeDatabase, schema = "") {
     this.table = qualifyRuntimeTable(schema, "plugin_runtime_installs");
-    this.version = db.prepare(`PRAGMA ${qualifyRuntimeTable(schema, "data_version")}`);
-    this.changes = db.prepare("SELECT total_changes() AS writes");
+    this.version = `PRAGMA ${qualifyRuntimeTable(schema, "data_version")}`;
   }
 
   private records(): InstallRows {
     // data_version sees other connections' commits, total_changes sees our own writes. Neither
     // moves on ROLLBACK, so never publish a transaction's view (including a nested savepoint).
-    const version = (this.version.get() as { data_version: number }).data_version;
-    const changes = (this.changes.get() as { writes: number }).writes;
+    const version = (this.db.prepare(this.version).get() as { data_version: number }).data_version;
+    const changes = (this.db.prepare("SELECT total_changes() AS writes").get() as { writes: number }).writes;
     const committed = (this.db.isTransaction ?? this.db.inTransaction) === false;
     if (committed && this.snapshot?.version === version && this.snapshot.changes === changes) return this.snapshot.records;
-    const rows = (this.allRows ??= this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`)).all() as Array<{ install_id: string; record_json: string }>;
+    const rows = this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`).all() as Array<{ install_id: string; record_json: string }>;
     const records: InstallRows = new Map();
     for (const row of rows) records.set(row.install_id, row.record_json);
     if (committed) this.snapshot = { version, changes, records };
@@ -153,7 +152,7 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
 
   list(pluginId?: string): PluginInstanceRecord[] {
     if (pluginId !== undefined) {
-      const query = this.byPlugin ??= this.db.prepare(`SELECT record_json FROM ${this.table} WHERE json_extract(record_json, '$.plugin_id') = ? ORDER BY install_id`);
+      const query = this.db.prepare(`SELECT record_json FROM ${this.table} WHERE json_extract(record_json, '$.plugin_id') = ? ORDER BY install_id`);
       return query.all(pluginId).map(row => deepFreeze(JSON.parse((row as { record_json: string }).record_json) as PluginInstanceRecord));
     }
     const rows = this.records();
@@ -163,9 +162,9 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
   save(record: PluginInstanceRecord, manifest?: PluginManifest): void {
     const raw = JSON.stringify(record);
     const manifestJson = manifest ? JSON.stringify(manifest) : null;
-    (this.saveStmt ??= this.db.prepare(`INSERT INTO ${this.table} (install_id, record_json, manifest_json) VALUES (?, ?, ?)
+    this.db.prepare(`INSERT INTO ${this.table} (install_id, record_json, manifest_json) VALUES (?, ?, ?)
       ON CONFLICT (install_id) DO UPDATE SET record_json = excluded.record_json, manifest_json = COALESCE(excluded.manifest_json, ${this.table}.manifest_json)
-      WHERE record_json != excluded.record_json OR (excluded.manifest_json IS NOT NULL AND manifest_json IS NOT excluded.manifest_json)`))
+      WHERE record_json != excluded.record_json OR (excluded.manifest_json IS NOT NULL AND manifest_json IS NOT excluded.manifest_json)`)
       .run(record.install_id, raw, manifestJson);
     advanceReadCheckGeneration();
   }

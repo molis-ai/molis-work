@@ -1,4 +1,4 @@
-import { ActionError, isActionErrorKind, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, isActionErrorKind, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Apply the contract's `pluginMayNameTextKey` rule to a plugin's failures and availability. Strip a foreign key and its arguments
@@ -14,11 +14,19 @@ const vouched = new WeakSet<object>();
 const refusedBy = new WeakMap<object, object>();
 
 /**
- * The activation whose action refused with words under its own prefix: recorded by the Runtime's door around that action, never read from
- * the failure. The Host reads those words from this activation's own language files at every exit (local-host `pluginRefusalWords`).
+ * The activation whose action refused, recorded here even when its key is absent or stripped. Only the Host's own
+ * unkeyed refusals may still use their message during the transition to dictionary words.
  */
 export function refusingActivation(failure: unknown): object | undefined {
   return failure && typeof failure === "object" ? refusedBy.get(failure) : undefined;
+}
+
+/** Discovery returns availability, not the thrown error. Keep the door's attribution when the Host reports that refusal. */
+export function refusalFromAvailability(state: Extract<ActionAvailability, { available: false }>): ActionError {
+  const error = actionErrorFromAvailability(state);
+  const activation = refusedBy.get(state);
+  if (activation) refusedBy.set(error, activation);
+  return error;
 }
 
 /**
@@ -30,16 +38,17 @@ export function platformRefusal<E extends object>(error: E): E {
   return error;
 }
 
-/** `activation` is the running instance whose actions pass this door; a failure naming its own words is recorded as its (`refusingActivation`). */
+/** `activation` is the running instance whose actions pass this door. */
 export function pluginRefusalDoor(textPrefix: string, activation: object): PluginRefusalDoor {
   const mayName = (key: unknown): boolean => typeof key !== "string" || pluginMayNameTextKey(key, textPrefix);
+  const attribute = <T extends object>(failure: T, key?: unknown): T => {
+    if (typeof key !== "string" || !isSharedRefusalTextKey(key)) refusedBy.set(failure, activation);
+    return failure;
+  };
   const error = (thrown: unknown): unknown => {
     if (!thrown || typeof thrown !== "object" || vouched.has(thrown)) return thrown;
     const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown };
-    if (mayName(failure.text_key)) {
-      if (typeof failure.text_key === "string" && !isSharedRefusalTextKey(failure.text_key)) refusedBy.set(thrown, activation);
-      return thrown;
-    }
+    if (mayName(failure.text_key)) return attribute(thrown, failure.text_key);
     // Rebuilt rather than edited: a frozen error cannot lose a field, and `cause` would carry the key along.
     const message = typeof failure.message === "string" ? failure.message : "";
     const details = failure.details && typeof failure.details === "object" && !Array.isArray(failure.details) ? failure.details as Record<string, unknown> : undefined;
@@ -47,12 +56,13 @@ export function pluginRefusalDoor(textPrefix: string, activation: object): Plugi
       ? new ActionError(failure.code, message, { ...(isActionErrorKind(failure.kind) ? { kind: failure.kind } : {}), ...(details ? { details } : {}) })
       : Object.assign(new Error(message), typeof failure.name === "string" ? { name: failure.name } : {});
     if (typeof failure.stack === "string") rebuilt.stack = failure.stack;
-    return rebuilt;
+    return attribute(rebuilt);
   };
   const availability = (state: ActionAvailability): ActionAvailability => {
-    if (state.available || mayName(state.text_key)) return state;
+    if (state.available) return state;
+    if (mayName(state.text_key)) return attribute(state, state.text_key);
     const { text_key: _key, text_args: _args, ...rest } = state;
-    return rest;
+    return attribute(rest);
   };
   const guard = <T>(run: () => T): T => {
     let result: T;

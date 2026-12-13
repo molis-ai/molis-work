@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deletion-words.js";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -42,11 +42,6 @@ export function projectDeletionLabels(home: string, projectId?: string) {
   return labels;
 }
 
-/** How the settings page hears a refused or failed deletion: the answer every Host exit gives a failure, chosen by its kind (SDK `actionErrorResponse`), so a missing project is the not-found 404 and a live terminal the 409. */
-export function sendDeletionFailure(response: ServerResponse, error: unknown): void {
-  respondLocalWebRefusal({ respond: (status, body) => sendJson(response, status, body) }, error);
-}
-
 /**
  * The project deletion routes: what the confirmation dialog lists, and the deletion itself with the receipt it returns
  * (the owners of project data clear their part after the catalog commits, and a receipt that is not complete is retried
@@ -65,7 +60,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
         const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome(), projectId);
         sendJson(response, 200, { project_id: projectId, owners, default_output: defaultOutput });
       } catch (error) {
-        sendDeletionFailure(response, error);
+        sendLocalWebRefusal(response, error);
       }
       return true;
     }
@@ -92,7 +87,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
         });
         sendJson(response, 200, result);
       } catch (error) {
-        sendDeletionFailure(response, error);
+        sendLocalWebRefusal(response, error);
       }
       return true;
     }

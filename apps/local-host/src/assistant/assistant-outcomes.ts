@@ -15,7 +15,7 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { afterParkedAnswer, answerablePhase, PARKED_ANSWER_TASK, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
+import { afterParkedAnswer, answerablePhase, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
 import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -95,7 +95,7 @@ export class AssistantOutcomes {
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     if (execution) { execution.accepted(); return this.link.read(workId); }
-    return afterParkedAnswer(question.parked ? await roundAfterParkedAnswer(() => this.link.dispatch(this.store.get(this.actorId, workId), PARKED_ANSWER_TASK, [], null, undefined, "host", undefined, beforeEffect, assertCurrent, { byHost: true, event: { source: "parked-answer" }, ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }), async () => adapter.recovery?.inspect(sessionRef(work))) : undefined, await this.link.read(workId));
+    return afterParkedAnswer(question.parked ? await roundAfterParkedAnswer(() => this.link.dispatch(this.store.get(this.actorId, workId), "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, { byHost: true, event: { source: "parked-answer" }, ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }), async () => adapter.recovery?.inspect(sessionRef(work))) : undefined, await this.link.read(workId));
   }
 
   async decide(workId: string, input: ReviewDecision, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {

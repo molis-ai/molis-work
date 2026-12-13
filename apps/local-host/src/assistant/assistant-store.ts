@@ -105,8 +105,8 @@ export interface StoredRound {
   character?: AssistantCharacter;
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
-  /** Display the standing request in the viewer's language, without replacing `text` with that display string. */
-  schedule_label?: string;
+  /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
+  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" };
   text: string;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;

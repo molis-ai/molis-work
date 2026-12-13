@@ -12,7 +12,6 @@ import { subtaskInputSessions } from "./assistant-subtask-inputs.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskNodes, assertSubtaskRun, assertSubtaskWork } from "./assistant-subtask-binding.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { PARKED_ANSWER_TASK } from "./assistant-parked-answer.js";
 
 type Links = Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "parentOf"> & {
   outcomes: AssistantOutcomes;
@@ -145,7 +144,7 @@ export class AssistantWorkSubtasks {
   async resume(workId: string, input: AssistantSubtaskResumeAnswer, caller: AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     return this.run(workId, frozen, "resume-answer", caller, async (scope, handed, accepted) => {
-      const result = await this.link.dispatch(scope.work, PARKED_ANSWER_TASK, [], null, undefined, "host", () => { scope.current(); return true; },
+      const result = await this.link.dispatch(scope.work, "", [], null, undefined, "host", () => { scope.current(); return true; },
         scope.beforeEffect, scope.current, { byHost: true, event: { source: "parked-answer" }, subtask: { binding: frozen.subtask, operation: "continue" }, handed, draftCurrent: () => false,
           resume_answer: { run_id: frozen.subtask.run.run_id, pending_id: frozen.pending_id, queued_input_id: frozen.queued_input_id },
           ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }, { assertCurrent: scope.current, accepted: scope.accepted });

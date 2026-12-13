@@ -109,10 +109,7 @@ export class AssistantWorkReads {
       const own = stored.get(run.ref.run_id);
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
-      // The note travels as data, independently of the executor's rendering of the task; the person's own message is what they read as theirs.
-      const initialUser = own?.handover ? view.turns.find(turn => turn.kind === "user" && !turn.steer)?.turn_id : undefined;
-      const turns = initialUser ? view.turns.map(turn => turn.turn_id === initialUser ? { ...turn, text: view.text } : turn) : view.turns;
-      return { ...view, turns, executor: "plugin" as const };
+      return { ...view, executor: "plugin" as const };
     });
     const host = await this.ports.host();
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
@@ -376,15 +373,21 @@ export class AssistantWorkReads {
   private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined,
     labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
     const character = storedCharacter(round.character);
-    const scheduled = round.schedule_label && scheduledMessage({ label: round.schedule_label, text: round.text });
-    const text = scheduled ? readWorkbenchText(scheduled.key, undefined, scheduled.args) : round.text;
+    const scheduled = round.opening?.kind === "scheduled" && scheduledMessage({ label: round.opening.label, text: round.text });
+    const text = scheduled ? readWorkbenchText(scheduled.key, undefined, scheduled.args)
+      : round.opening?.kind === "parked-answer" ? readWorkbenchText("workbench.assistant-parked-answer.resume")
+      : round.opening?.kind === "reask" ? readWorkbenchText("workbench.agent-question-card.ask-again") : round.text;
+    const turns = spokenTurns(view?.turns ?? []);
+    // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
+    const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
+    if (first >= 0 && (round.handover || round.opening || round.written_by === "host")) turns[first] = { ...turns[first]!, text };
     return { run_id: round.run_id, text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => {
         if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
         const name = rest.method && labels?.get(methodKey(rest.method));
         return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
       }),
-      phase: view?.phase ?? "unknown", turns: spokenTurns(view?.turns ?? []), activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
+      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, view.stop_category, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,

@@ -1,4 +1,3 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -9,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES, homePrompts, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -48,7 +47,7 @@ async function parkedWork(t: TestContext, name: string) {
     return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的，按 45 分钟约。");
   });
   const open = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       questionTypes: QUESTION_CARD_TYPES, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
@@ -66,7 +65,7 @@ async function parkedWork(t: TestContext, name: string) {
   await current.adapter.close(); current = await open();
   const answer = () => service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, pending_revision: asked.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: 45 }] },
     { project_ref: project });
-  return { bodies, service, workId, runId, pendingId, answer, current: () => current };
+  return { home, bodies, service, workId, runId, pendingId, answer, current: () => current };
 }
 
 /** The request of the round after the answer: the Host's words, and the answer from the session's queue. */
@@ -90,8 +89,22 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
   assert.equal(view.problem, undefined);
   await until(() => fixture.bodies.length > calls, "the next round's model call");
   carriesTheAnswer(fixture.bodies[calls]!);
+  const registry = homePrompts(fixture.home);
+  const instruction = registry.inForce("system:agent-host", "question.resume");
+  const wire = JSON.parse(fixture.bodies[calls]!);
+  assert.equal(JSON.stringify(wire.system).split(instruction.body).length - 1, 1);
+  assert.ok(!JSON.stringify(wire.messages).includes(instruction.body));
+  assert.equal(registry.uses(instruction.use.key).length, 1);
   await until(async () => (await fixture.service.read(fixture.workId)).work.state === "completed", "the next round's end");
   assert.equal((await fixture.service.read(fixture.workId)).rounds.length, 2, "one new round, after the parked one");
+  const titles = await Promise.all((["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, async () => {
+    const round = (await fixture.service.read(fixture.workId)).rounds.at(-1)!;
+    assert.equal(round.written_by, "host");
+    assert.equal(round.turns.find(turn => turn.kind === "user" && !turn.steer)?.text, round.text);
+    assert.ok(!round.text.includes("parked-answer") && !fixture.bodies[calls]!.includes(round.text));
+    return round.text;
+  })));
+  assert.equal(new Set(titles).size, 3);
 });
 
 test("AC-07 a next round that cannot start leaves the answer queued and says why; 「继续」 starts it with the answer", { timeout: 60_000 }, async t => {

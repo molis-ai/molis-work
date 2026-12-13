@@ -8,6 +8,7 @@ import {
 /** R8 product preset (A4 #27): progress needs a task or list in a Goal. The same query prepares the split proposal intake. */
 const GOALS_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
   { offer_id: "progress", title: "记录进展", intent: "advance", apply: "record", hint: "Record this completed step as progress on the goal it belongs to.",
+    title_text: { key: "goals.event-document-model.record-progress" }, hint_text: { key: "goals.split.progress-hint" },
     action: { capability_id: "goals.progress.record" }, granularities: ["range", "block"], roles: ["task", "list"], belongs_to: ["goal"] },
 ];
 

@@ -87,6 +87,8 @@
 - `action-catalog-wording` 从隔离 Home 取项目与个人空间的授权视图，逐页执行 `find-capabilities`，分别在无额外授权和赋予目录声明权限时比较中英日完整结果。拒绝时核对来源、原因码和未给出输入结构。用户能看到翻译，作者提供的名称和业务数据保留原文。另用 `assistant-business-gateway` 验证第三方自写说明。Feed、Pages、Shelf 的简介以及表单、数据表、PPT、Cognia 的可用性回执也在这条链路内。
 - `blueprints` 和 `agent.delegations` 的 15 项公开定义均有英文默认名称与含义。Agent 获准时可读取和保存场景草稿、准备工作权限候选。采用、撤销和最终授予仍由人操作。`blueprints.packs.save` 仍由[场景合同](../scene-and-page-contract/spec.md)和 `blueprint-adoption-contract` 约定，未给它增加运行入口。
 - `service-actions-post-review` 走真实 SDK 回环。需要复核的查询首次没有向服务发送数据，`tool.feedback.account-review` 随下一次模型请求记账。只有在同一账号、参数和复核仍有效时才发送。换参数时 `tool.feedback.account-read-first` 说明如何重新开始，不发送，已授权直读不记这两段。固定工具与可搜索工具使用同一段 `tool.change`。`service-actions` 另验账号提权、发送复核和不自动重放。
+- 复核通过的账号查询也走本轮长结果读取。`service-actions-post-review` 对固定工具和通用目录分别查一次，读取 8 万字符以上结果的中段和末句。变更授权后，同一引用返回 `account_unavailable`，不再提供原文，不重发查询。写操作不复用这条读取路径。
+- `home-mcp-actions` 与 `inbox-action-scenes` 从网页配置、MCP 和 Agent 实读嵌套的规则名、提供者、绑定位置和不可用原因。默认名称归场景主人，界面词条只替换未改写的默认内容。Feed 自写位置和第三方自写的中日文原名都保留。目标、原有权限与撤销结果不随文案变化。
 - 首页当前建议由动作来源、选项编号、目标和完整输入核对。按钮名只用于展示。`4228827c14` 的 `home-mcp-actions` 曾在 MCP 推荐后从工作台读回空列表。修正后复验了同一条建议、撤权和陈旧结果。`contextual-dock-parity` 以两个事项、三种语言，捕获六次 TypeSafe 请求。`homeActions.evaluate` 准备原文与可选身份，`openFunctionsService` 用 `system:judgment-rules/home.dock` 和原有资料围栏，选项含义取已登记的 criteria。核对结果与逐次使用，操作仍等本人选择。`home-action-scenes`、`plugin-sample-equal-standing` 另验原提供方变化、内容更新、第三方选项和停用。
 - 子任务的插件项目层正文随实际发送计入插件，宿主包装归 `system:projects/project-guidance`。可见但未调用的角色不记账。`prologue-subagent-conversation` 同时检查长文按需读取、工具续轮、失败、重试和拒绝。
 

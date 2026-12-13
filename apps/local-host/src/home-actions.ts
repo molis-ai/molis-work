@@ -6,7 +6,7 @@ import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.
 import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
-import { modelReadsAction, ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
+import { judgmentViewForCaller, modelReadsAction, ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
@@ -99,8 +99,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
   const bindingFor = (rule: JudgmentRuleRecord): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
     scene_version: 1, project_id: projectId, function: ruleFunctionReference(rule), enabled: true,
-    title: "首页下一步", href: `/projects/${encodeURIComponent(projectId)}/` });
+    title: homeDockScene.title, href: `/projects/${encodeURIComponent(projectId)}/` });
   const binding = (): ActionSceneBinding | null => read(service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, projectId));
+  const modelTitle = "Home next steps";
   const resolve = async (subject: HomeSubject, caller: ActionCallContext): Promise<HomeSubjectContext> => {
     const { context, reader } = await resolveActionSubject(services.actions, caller, subject);
     // Pin both original reader identity and the actual content. The owner revision
@@ -168,7 +169,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   };
   const handler: ActionSceneHandlerBinding = {
     scene_id: HOME_DOCK_SCENE_ID, version: 1, bindings: () => { const value = binding(); return value ? [value] : []; },
-    targets: caller => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: modelReadsAction(caller) ? "Home next steps" : "首页下一步",
+    targets: caller => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: modelReadsAction(caller) ? modelTitle : homeDockScene.title,
       href: `/projects/${encodeURIComponent(projectId)}/`, revision: value?.revision ?? null }]; },
     bind: (caller, value) => {
       if (!caller.permissions.includes("home:write")) throw new ActionError("actions.forbidden", "缺少首页规则配置权限");
@@ -200,10 +201,11 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       bindActionHandler(homeActions.readJudgment, async (_input, caller) => {
         const capabilities: ActionView[] = [];
         for (const action of (await services.actions.discover(caller)).filter(action => action.action.kind === "judgment")) {
-          if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(action);
+          if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(judgmentViewForCaller(caller, action));
         }
         const current = binding();
-        return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null, binding: current, capabilities,
+        return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null, capabilities,
+          binding: current && modelReadsAction(caller) ? { ...current, title: modelTitle } : current,
           functions: capabilities.flatMap(action => {
             const function_key = ruleFunctionKey({ provider_id: action.provider.provider_id, capability_id: action.capability_id });
             return function_key ? [{ function_key, name: action.action.title }] : [];

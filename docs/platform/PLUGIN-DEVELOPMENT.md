@@ -386,6 +386,8 @@ Before opening an existing library, the Host checks its owner UUID and declared 
 
 工具搜索的结果也会送入下一轮。官方插件的 `manifest.summary` 用英文描述用途，界面从 `summary_text` 取翻译。工作区的权限提示和按钮标题不要带进模型回执。`modelReadsAction(caller)` 只区分文案的读者。`actionAvailabilityReason(caller, availability)` 在可用时返回空值，不可用时分别返回给模型的原因代码、给人的说明。授权仍由动作服务判定。自定义提供者的名称和没有显示词条的自写说明保留原文。
 
+返回判断规则列表时，从 `@molis-ai/molis-work-contracts/platform/actions` 使用 `judgmentViewForCaller(caller, view)`。界面词条由宿主目录统一解析。只有规则来源、键、名称和说明都与声明一致，才向人展示默认译名。Agent 和 MCP 读取官方英文默认规则、系统提供者编号和当前配置位置的名称。个人改写、第三方自写内容和用户命名的位置保留原文。授权、运行和撤销始终使用原始引用。
+
 `agent_scenario.title` 是作者给场景指令写的标题，和 `instructions` 一起送给模型。官方场景使用固定英文，第三方场景保留作者原文。`review.title` 和复核字段标签只负责把本次操作展示给人。
 
 普通动作沿用平台[工作记录](../horizontal/observation.md#integration)。只有插件自己能证明的结果，例如异步任务完成或交付后撤销，按需使用[插件上报示例](../../skills/molis-plugin-dev/elements.md#work-records)。内置、创作台生成和外装插件都走同一个入口。

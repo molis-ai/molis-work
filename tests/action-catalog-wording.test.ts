@@ -159,7 +159,7 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
         const { titles, descriptions } = resolveActionLibraryWords(generated, { locale });
         const sceneWords = new Map(generated.map(view => {
           const { title, description, input_schema } = view.action;
-          if (view.capability_id.startsWith("scenes.")) assert.doesNotMatch(title, displayScripts, view.capability_id);
+          assert.doesNotMatch(title, displayScripts, view.capability_id);
           assert.doesNotMatch(JSON.stringify([description, input_schema]), displayScripts, view.capability_id);
           assert.ok(titles.get(view)?.trim(), view.capability_id);
           assert.ok(descriptions.get(view)?.trim(), view.capability_id);

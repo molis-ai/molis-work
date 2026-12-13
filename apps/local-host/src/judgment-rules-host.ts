@@ -82,7 +82,7 @@ function homeDockDefaultRule(manifests: readonly PluginManifest[]): ActionSceneD
       for (const option of rule.options) if (!options.has(option.key)) options.set(option.key, option);
     }
   }
-  return { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY, name: "首页事项处理建议",
+  return { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY, name: "Suggest an action for a home event",
     instructions: HOME_DOCK_INSTRUCTIONS.body,
     subject_kinds: [...kinds], options: [...options.values()] };
 }

@@ -651,9 +651,9 @@ export function actionAvailabilityReason(caller: Pick<ActionCallContext, "audien
 
 /** Pass a service check into an action directory without changing the service response.
  * The provider opts in for its platform checks. Other providers may have their own authored explanations. */
-export function actionAvailabilityForCaller(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability): ActionAvailability {
+export function actionAvailabilityForCaller(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability, provider?: ActionProvider): ActionAvailability {
   if (availability.available || !modelReadsAction(caller)) return availability;
-  return { ...availability, reason: availability.code };
+  return { ...availability, reason: provider ? actionReasonForModel(provider, availability) : availability.code };
 }
 
 /** A platform refusal can concern a plugin. Keep its diagnostic for the person and its code for the model. */
@@ -666,6 +666,14 @@ export function platformActionUnavailable(code: keyof typeof ACTION_ERROR_KINDS,
 export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
   // The host checks the actor before a plugin gets control. Its owner refusal is never author text.
   return provider.kind === "system" || blocked.code === "actions.owner_mismatch" || blocked.text_key ? blocked.code : blocked.reason;
+}
+
+/** A judgment inside a query response follows directory naming. The Host already resolves display words on the user path. */
+export function judgmentViewForCaller(caller: Pick<ActionCallContext, "audience">, view: ActionView): ActionView {
+  if (!modelReadsAction(caller)) return view;
+  const { provider } = view;
+  return { ...view, provider: provider.kind === "system" ? { ...provider, title: provider.provider_id } : provider,
+    availability: actionAvailabilityForCaller(caller, view.availability, provider) };
 }
 
 export interface ActionHandlerBinding {

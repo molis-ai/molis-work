@@ -75,7 +75,9 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     const expire = () => controller.abort(deadline!.signal.reason);
     deadline?.signal.addEventListener("abort", expire, { once: true });
     try {
-      let assertReadCurrent: (() => void) | undefined;
+      // A reviewed query may outlive the tool call as a paged read. Keep the original account check,
+      // without reusing the one-shot approval or repeating the request.
+      let assertReadCurrent = actionReads(view) ? review?.control.assertCurrent : undefined;
       const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
       const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
       const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);

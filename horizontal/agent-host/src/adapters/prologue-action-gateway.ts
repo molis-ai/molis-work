@@ -503,14 +503,14 @@ function gatewayToolDefinitions(timeoutMs: number) {
 }
 
 export function changeExecutor(gateway: Gateway, feedback: GatewayFeedback, runSignal: AbortSignal | undefined,
-  authority: PrologueActionReviews | ((args: CapabilityArgs) => Promise<ActionView>), refused?: GatewayRefusalRecorder): ToolRunner {
+  authority: PrologueActionReviews | ((args: CapabilityArgs) => Promise<ActionView>), refused?: GatewayRefusalRecorder, results?: RoundReadResults): ToolRunner {
   return guardGatewayTool(async (args, execution) => {
     if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));
     const parsed = parseCapability(feedback, args);
     if (typeof authority === "function") return invokeGatewayAction(feedback, gateway.client, parsed, await authority(parsed), execution);
     const held = authority.forCall(execution.callId, GATEWAY_TOOLS.change, args);
     await held.control.beforeEffect(); held.control.assertCurrent();
-    return invokeGatewayAction(feedback, gateway.client, parsed, held.view, execution, held);
+    return invokeGatewayAction(feedback, gateway.client, parsed, held.view, execution, held, undefined, actionReads(held.view) ? results : undefined);
   }, feedback, runSignal, typeof authority === "function" ? undefined : authority, refused);
 }
 
@@ -576,7 +576,7 @@ export function prologueActionGateway(
     ...delegationExecutors(gateway.client.delegate, guarded, feedback),
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
     ...memoryExecutors(reader, gateway.client.memory, guarded, feedback),
-    [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused),
+    [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused, results),
     // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
     [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));

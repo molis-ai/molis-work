@@ -1,4 +1,4 @@
-import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { generationWords, type GenerationFailure } from "./error.js";
 import { readPagesText } from "./ui-text-safe.js";
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
@@ -11,13 +11,14 @@ import type { RecordChange } from "./refresh.js";
 /** Duration a `running` generation row holds its lease before a crash recovery or retry may supersede it. */
 export const GENERATION_LEASE_MS = 180_000;
 
-const INTERRUPTED_GENERATION = { text_key: "pages.generate.interrupted", message: "上次文档生成在完成前中断，请重新生成" };
+const INTERRUPTED_GENERATION = { failure: "interrupted" as const, message: "上次文档生成在完成前中断，请重新生成" };
 
-/** Pages keeps its own reason key with the original diagnostic. The public action returns
+/** Pages keeps its own failure kind with the original diagnostic. The public action returns
  * a string in the reader's language. External messages remain literal, even when identical. */
 function readGeneration(row: Readonly<Record<string, unknown>>): PagesGenerationRecord {
-  const { text_key, ...record } = JSON.parse(String(row.record_json)) as PagesGenerationRecord & Pick<ActionError, "text_key">;
-  return text_key && record.error ? { ...record, error: readPagesText(text_key, record.error) } : record;
+  const { failure, ...record } = JSON.parse(String(row.record_json)) as PagesGenerationRecord & { failure?: GenerationFailure };
+  if (!failure || !Object.hasOwn(generationWords, failure) || !record.error) return record;
+  return { ...record, error: readPagesText(generationWords[failure], record.error) };
 }
 
 /** Whether a `running` generation timestamp is still within its active lease window. */
@@ -104,11 +105,11 @@ export abstract class PagesGenerationStore {
     });
   }
 
-  failGeneration(record: PagesGenerationRecord, reason: string | Pick<ActionError, "text_key" | "message">, nowMs = Date.now()): void {
-    const { message, text_key } = typeof reason === "string" ? { message: reason, text_key: undefined } : reason;
+  failGeneration(record: PagesGenerationRecord, reason: string | { failure: GenerationFailure; message: string }, nowMs = Date.now()): void {
+    const { message, failure } = typeof reason === "string" ? { message: reason, failure: undefined } : reason;
     const priorMs = Date.parse(record.updated_at);
     const nextMs = Number.isFinite(priorMs) ? Math.max(nowMs, priorMs + 1) : nowMs;
-    const next = { ...record, status: "failed", text_key, error: [...message].slice(0, 500).join(""), updated_at: new Date(nextMs).toISOString() };
+    const next = { ...record, status: "failed", failure, error: [...message].slice(0, 500).join(""), updated_at: new Date(nextMs).toISOString() };
     const result = this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
       [next.updated_at, JSON.stringify(next), record.request_id, record.updated_at]);
     if (Number(result.changes)) this.changed?.("generation", record.request_id);

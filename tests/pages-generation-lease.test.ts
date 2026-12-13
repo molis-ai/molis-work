@@ -84,7 +84,7 @@ test("Pages renders its own generation failures on read and keeps an identical e
       assert.deepEqual(Object.fromEntries(receipts.map(row => [row.request_id, row.error])), {
         "no-model": word("pages.generate.missing-model"), interrupted: word("pages.generate.interrupted"), external,
       });
-      assert.ok(receipts.every(row => row.status === "failed" && !row.document_id && row.instructions === record.instructions && !("text_key" in row)));
+      assert.ok(receipts.every(row => row.status === "failed" && !row.document_id && row.instructions === record.instructions && !("text_key" in row) && !("failure" in row)));
     }
   } finally { reopened.close(); }
 });

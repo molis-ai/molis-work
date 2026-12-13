@@ -6,7 +6,7 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -728,7 +728,7 @@ const booleanWords = (value: boolean) => [{ owner: "workbench", key: value ? "co
 const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =>
   actionFieldValue(key, value, declared) || JSON.stringify(value) || "";
 
-const INPUT_KEYS: Readonly<Record<string, `workbench.assistant-review.field.${string}`>> = {
+const INPUT_KEYS = {
   title: "workbench.assistant-review.field.title",
   name: "workbench.assistant-review.field.name",
   text: "workbench.assistant-review.field.text",
@@ -763,12 +763,12 @@ const INPUT_KEYS: Readonly<Record<string, `workbench.assistant-review.field.${st
   folder_id: "workbench.assistant-review.field.folder_id",
   project_id: "workbench.assistant-review.field.project_id",
   starred: "workbench.assistant-review.field.starred",
-} as const;
+} as const satisfies Record<keyof typeof COMMON_ACTION_FIELD_KEYS, `workbench.assistant-review.field.${string}`>;
 
 function inputField(key: string, value: unknown, declared?: ReadableProperty): ToolReviewField {
   const label = actionFieldLabelSource(key, declared), words = reviewValue(key, value, declared);
   return { key: label.defaultKey ?? key, label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
-    ...(label.defaultKey ? { label: [reviewText(INPUT_KEYS[label.defaultKey]!)] } : {}),
+    ...(label.defaultKey ? { label: [reviewText(INPUT_KEYS[label.defaultKey])] } : {}),
     ...(typeof value === "boolean" ? { value: booleanWords(value) } : {}),
     ...(typeof value === "string" ? { subject: true } : {}),
   } };

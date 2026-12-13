@@ -107,8 +107,7 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .owner{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:7px;font-size:11.5px;color:var(--muted);min-width:0}
 .claim-tag{flex:none;max-width:100%;padding:0 6px;border-radius:5px;background:var(--up-soft);color:var(--up);box-shadow:inset 0 0 0 .5px rgba(var(--action-rgb),.3);font-size:11px;font-weight:600;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .owner-more{flex:none}
-.card.claimed.st-pause{background:var(--pause-bg)}
-.card.claimed.st-pause .claim-tag{background:var(--down-soft);color:var(--down);box-shadow:inset 0 0 0 .5px var(--line-strong)}
+.card.st-pause{background:var(--pause-bg)}
 .card.st-done .prog-t,.card.st-skip .prog-t{color:var(--green)}.card.st-doing .prog-t{color:var(--up)}.card.st-pause .prog-t{color:var(--down)}
 .card.st-done,.card.st-done:hover,.card.st-skip,.card.st-skip:hover{background:var(--done-bg);box-shadow:var(--sh-done)}
 .card.st-done .name,.card.st-skip .name{color:var(--ink)}
@@ -433,6 +432,7 @@ function applyProgress(progress){
           return missing===null||missing.length>0;
         })));
     }
+    b.claimed=its.filter(i=>ACTIVE.has(i.s));
     b.merged=its.filter(i=>i.s==='已合入').length;b.skipped=its.filter(i=>i.s==='无需处理').length;
     const unblocked=b.nodes.filter(n=>!n.moved && !n.dependencyReview && !nodeItems(n).some(waitingExternal) && !done(n.id) && !n.waiting.length);
     b.unlocked=unblocked.flatMap(nodeItems).filter(claimable);
@@ -444,14 +444,14 @@ function applyProgress(progress){
   });
   // 决定 26：轨道显示协作关系；是否冲突由具体文件与快照判断，不按整轨道阻塞。
   const activeTracks={};
-  D.batches.forEach(b=>b.items.forEach(i=>{if(i.occ&&ACTIVE.has(i.s)){
+  D.batches.forEach(b=>b.claimed.forEach(i=>{if(i.occ){
     for(const track of i.mainTracks||[]){const family=trackFam(track);(activeTracks[family]??=new Set()).add(b.id)}
   }}));
   D.activeTracks=activeTracks;
   D.batches.forEach(b=>{
     if(D.state[b.id])return;
     const its=b.items;
-    D.state[b.id]=its.some(i=>ACTIVE.has(i.s))?'doing':b.ready.length?'open':its.some(i=>i.s==='暂停')?'pause':its.some(i=>i.s==='待核实'||i.dependencyReview)?'unknown':'wait';
+    D.state[b.id]=b.claimed.length?'doing':b.ready.length?'open':its.some(i=>i.s==='暂停')?'pause':its.some(i=>i.s==='待核实'||i.dependencyReview)?'unknown':'wait';
   });
 }
 applyProgress(D.progress);
@@ -490,7 +490,7 @@ function buildCard(id){
   c.append(r,el('span','name',b.title));
   const n=id===D.final?'本期交付完成后对账':[st!=='open'&&b.pending?`待确认前置 ${b.pending}`:'',down[id].size?`放行 ${down[id].size}`:''].filter(Boolean).join(' · ');
   if(n&&st!=='doing'&&st!=='done'&&st!=='skip'&&st!=='pause')c.append(el('span','meta',n));
-  const lead=b.items.find(i=>ITEM_TONE[i.s]==='doing')||b.items.find(i=>i.s==='暂停');
+  const lead=b.claimed[0]||b.items.find(i=>i.s==='暂停');
   if(st==='doing'||st==='pause'||st==='done'||st==='skip'||b.merged){
     const p=el('span','prog');const bar=el('span','segs');
     b.items.forEach(i=>bar.append(el('i','seg '+(ITEM_TONE[i.s]||'none'))));
@@ -498,7 +498,7 @@ function buildCard(id){
     if(b.items.length>1&&b.merged)p.append(el('span','prog-t',mergedCount(b)));
     else if(lead||st==='done'||st==='skip')p.append(el('span','prog-t',lead?lead.progressText:STATUS[st]));
     c.append(p);
-    const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停');
+    const held=b.claimed;
     if(held.length){
       c.classList.add('claimed');
       const names=[...new Set(held.map(claimTag).filter(Boolean))],o=el('span','owner');
@@ -585,7 +585,7 @@ function renderDetail(id){
   // 先看到了哪、谁在做、能不能动手
   const sum=el('div','d-sum'),line=el('div','d-sum-t'),s=el('span','status');
   s.append(el('i','mark '+st),statusText(b,st));line.append(s);
-  const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停'),left2=b.items.length-b.merged-b.skipped;
+  const held=b.claimed,left2=b.items.length-b.merged-b.skipped;
   line.append(el('span',null,mergedCount(b)+(b.skipped?` · 无需处理 ${b.skipped}`:'')+(held.length?` · 认领 ${held.length}/${left2}`:'')));sum.append(line);
   const bar=el('div','d-bar');b.items.forEach(i=>bar.append(el('i','seg '+(ITEM_TONE[i.s]||'none'))));sum.append(bar);
   const names=[...new Set(held.map(claimTag).filter(Boolean))];
@@ -772,7 +772,7 @@ function renderMatrix(){
       const btn=el('button','m-btn');btn.type='button';btn.setAttribute('aria-label',`${id} ${b.title}，${statusText(b,st)}`);
       const mk=el('i','mark '+st);mk.title=statusText(b,st);
       const top=el('span','m-line');top.append(mk,el('b',null,id),el('span','m-title',b.title));btn.append(top);
-      const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停');
+      const held=b.claimed;
       if(held.length){const names=[...new Set(held.map(claimTag).filter(Boolean))];const o=el('span','owner');o.append(el('span','claim-tag',names[0]||'已认领'));if(names.length>1)o.append(el('span','owner-more',`+${names.length-1}`));btn.append(o)}
       th.append(btn);r.append(th);
       M_COLS.forEach(c=>{

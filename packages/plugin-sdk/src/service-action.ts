@@ -1,6 +1,6 @@
 import {
   ACCOUNT_READ_AUDIENCES, ActionError, SERVICE_REFUSAL_KEYS, bindActionHandler, defineErrorCodes, serviceOutcomeUnknown,
-  type ActionAccount, type ActionAccountClient,
+  type ActionAccount, type ActionAccountClient, type ActionDefinition, type ActionHandlerBinding,
   type ActionMetadata, type ActionSchema, type InferActionInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";

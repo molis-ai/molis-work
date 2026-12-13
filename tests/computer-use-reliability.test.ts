@@ -1,9 +1,12 @@
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-app-local-host";
+import { installTextForTest, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 
+after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
 const TEST_CONTEXT = surfaceContext("s");
 
 type Node = { role: string; name: string; depth: number; frame: [number, number, number, number]; secure?: boolean; subrole?: string };
@@ -129,7 +132,9 @@ test("CU-G09: the Window menu names the app's other windows, and the typed menu 
     calls,
   }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.match(text, /「窗口」菜单列着这些窗口/);
+  assert.ok(text.includes(t.text("workbench.computer-record.windows", {
+    menu: "窗口", names: listArg(["Notes", "Ideas"]), example: JSON.stringify(["窗口", "Notes"]),
+  })));
   assert.match(text, /Notes/);
   assert.match(text, /Ideas/);
   assert.doesNotMatch(text, /Minimize/);
@@ -172,7 +177,7 @@ test("CU-G10: a sparse tree gets OCR text with window-relative points", async ()
     calls,
   }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.match(text, /屏幕文字（OCR/);
+  assert.ok(text.includes(t.text("workbench.computer-record.ocr")));
   assert.match(text, /确定 @\(20,15\)/);
   assert.ok(text.includes(last));
   assert.equal(calls.some(call => call.op === "observe.ocr"), true);
@@ -193,7 +198,8 @@ test("CU-G10: a tree cut by the text budget also gets OCR", async () => {
   const driver = new ComputerDriver(desk({ nodes, ocrLines: [{ text: "确定", x: 1, y: 1, width: 10, height: 10 }], calls }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
   assert.equal(calls.some(call => call.op === "observe.ocr"), true);
-  assert.match(text, /屏幕文字（OCR/);
+  assert.ok(text.includes(t.text("workbench.computer-record.ocr")));
+  assert.ok(text.includes("确定 @(6,6)"));
 });
 
 test("CU-G10: OCR failing leaves the accessibility look intact", async () => {

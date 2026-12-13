@@ -349,6 +349,7 @@ test("a service plugin still starting while its platform closes is stopped, not 
     try {
       const started = platform.start([{ definition: slow }]);
       await starting.promise;
+      assert.equal(registry.connectionService("claimed"), undefined);
       await platform.closeCoordination();
       ready.resolve();
       await started;
@@ -360,7 +361,7 @@ test("a service plugin still starting while its platform closes is stopped, not 
 
 test("a stop that interrupts a start after its code ran still stops that code",
   withDirectory(async directory => {
-    const platform = servicePlatform(directory);
+    const platform = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
     const slow = serviceProbe(PROBE);
     const offered = () => platform.registry.descriptors().some(row => row.capability_id === hello(PROBE).capability_id);
     let stopped = 0, stopping: Promise<unknown> | undefined;
@@ -368,13 +369,16 @@ test("a stop that interrupts a start after its code ran still stops that code",
     platform.runtime.install({ definition: slow, deployment: "local", grants: slow.manifest.permissions.map(item => item.permission) });
     try {
       await assert.rejects(platform.runtime.start(PROBE, { beforeEffect: async () => {
-        if (offered()) stopping = platform.runtime.stop(PROBE);
+        if (offered()) {
+          assert.equal(registry.connectionService("claimed"), undefined);
+          stopping = platform.runtime.stop(PROBE);
+        }
       } }), { code: "plugin.state_invalid" });
       assert.ok(stopping);
       await stopping;
       assert.equal(stopped, 1);
       assert.equal(offered(), false);
-      assert.equal((await homeIntegrationRegistry(directory)).connectionService("claimed"), undefined);
+      assert.equal(registry.connectionService("claimed"), undefined);
       assert.equal(platform.runtime.get(PROBE).last_error_code, null);
       assert.equal(platform.runtime.get(PROBE).state, "disabled");
     } finally { await platform.close(); }

@@ -13,6 +13,7 @@ import { activateConnectorConnection, connectorPluginSlotActions, createPluginCo
 import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
+import { startService } from "./fixtures/integration-plugins.js";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 /**
@@ -256,6 +257,12 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
   assert.equal(sent, 1, "only the request made while the call held its authority was sent");
 });
 
+async function serviceHome(t: TestContext, serviceId: string) {
+  const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, serviceId);
+  return home;
+}
+
 /** A local TLS server answering as the service's sites (`names`, api.github.com by default). */
 async function githubStandIn(t: TestContext, names: readonly string[] = ["api.github.com"]) {
   const dir = await mkdtemp(join(tmpdir(), "plugin-connections-"));
@@ -292,7 +299,7 @@ const dispatch = (url: string, extra: Partial<PluginConnectionDispatch> = {}): P
   ({ ...connectorControl(), url: new URL(url), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {}, ...extra });
 
 test("S-57 the Host adds the bound credential only on the service origin, hides cookies, follows a redirect only within it and refuses private addresses", { timeout: 30_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const home = await serviceHome(t, "github");
   const { seen, testServer, lookup } = await githubStandIn(t);
   const target = { plugin_id: "b150a96f-2de3-4e28-ab50-beb17ed94bc7", install_id: "install-s57", slot_id: "github", service_id: "github" };
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
@@ -337,7 +344,7 @@ test("S-57 the Host adds the bound credential only on the service origin, hides 
 });
 
 test("S-57 a redirect never widens a pinned origin, and leaves the credential behind when it moves to another of the service's origins", { timeout: 30_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const home = await serviceHome(t, "cloudflare");
   const { seen, testServer, lookup } = await githubStandIn(t, ["api.cloudflare.com", "dash.cloudflare.com"]);
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
   const slot = (install_id: string) => ({ plugin_id: "b150a96f-2de3-4e28-ab50-beb17ed94bc7", install_id, slot_id: "cloudflare", service_id: "cloudflare" });
@@ -359,7 +366,7 @@ test("S-57 a redirect never widens a pinned origin, and leaves the credential be
 
 test("S-57 every request opens its own connection, so a call that lost its authority while the account resolved is never sent", { timeout: 30_000 }, async t => {
   // #1081 review: a pooled keep-alive connection is reused without resolving the name, which skipped the recheck after DNS.
-  const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const home = await serviceHome(t, "github");
   const { seen, testServer, lookup, connections } = await githubStandIn(t);
   const target = { plugin_id: "b150a96f-2de3-4e28-ab50-beb17ed94bc7", install_id: "install-s57-fresh", slot_id: "github", service_id: "github" };
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
@@ -379,7 +386,7 @@ test("S-57 every request opens its own connection, so a call that lost its autho
 });
 
 test("ASC-53 a short break is ridden out for a read only: at most two resends, one at a time, never a write, and none once the call ends", { timeout: 30_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const home = await serviceHome(t, "github");
   const { seen, testServer, lookup } = await githubStandIn(t);
   const target = { plugin_id: "b150a96f-2de3-4e28-ab50-beb17ed94bc7", install_id: "install-asc53", slot_id: "github", service_id: "github" };
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));

@@ -55,6 +55,7 @@ async function github(t: TestContext) {
 /** A Home with a GitHub account bound to record `src-1` of the `feed` slot in project `p-1`. */
 async function bound(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "connection-records-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginBindingScope({ install_id: INSTALL, project_id: "p-1", record_key: "src-1" }),
     pluginId: PLUGIN, slotId: "feed", serviceId: "github", connectionId: connection.connection_id }));

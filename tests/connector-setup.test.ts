@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { MolisWorkLocalHost, connectorSetupAction, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, connectorSetupAction, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFileSecretStore, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -67,6 +67,7 @@ test("ASC-18 ASC-20: the Host expires private protocol material while completed 
 
 test("ASC-03 ASC-07 ASC-08 ASC-19 ASC-37: prepare before any project, reuse this session's request, then save through the protected form exactly once", async t => {
   const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
   // The key is checked with GitHub before it is saved (§13.6 ④d): a stand-in GitHub accepts it, and nothing leaves the machine.
   const realFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://api.github.com/user"

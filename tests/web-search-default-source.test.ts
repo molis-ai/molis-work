@@ -51,8 +51,10 @@ async function withHome(t: test.TestContext, run: (home: string, seen: Seen[], a
 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
-  try { await run(home, seen, fn => { reply = fn; }, searchActions(host)); }
-  finally {
+  try {
+    await homeIntegrationRegistry(home);
+    await run(home, seen, fn => { reply = fn; }, searchActions(host));
+  } finally {
     await host.close();
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
     await rm(home, { recursive: true, force: true });

@@ -1346,6 +1346,16 @@ export function apiOAuthContext(home: string, id: string): Record<string, string
   const config = withConnectorProtocols(home, store => store.get<OAuthConfiguration>(id), true);
   return config?.protocol === "oauth" ? { ...config.context, auth_method: "oauth" } : undefined;
 }
+function oauthForReauthorization(home: string, connectionId: string, serviceId: string) {
+  return withConnectorConnections(home, (store, readProtocol) => {
+    const row = store.require(connectionId, serviceId);
+    if (row.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
+    if (store.addressChange(row)) throw new ApiOAuthError("请先确认服务地址");
+    const config = readProtocol<OAuthConfiguration>(connectionId);
+    if (config && (config.protocol !== "oauth" || config.serviceId !== serviceId)) throw new ApiOAuthError("找不到此连接的 OAuth 配置", serviceId);
+    return { revision: row.updated_at, config };
+  }, "required");
+}
 export async function startApiOAuth(home: string, input: {
   serviceId: string; displayName: string; clientId: string; clientSecret?: string; settings?: Record<string, string>;
   origin: string; redirectUri?: string; connectionId?: string; setupId?: string; returnTo?: OAuthReturn;
@@ -1360,19 +1370,13 @@ export async function startApiOAuth(home: string, input: {
   let clientSource: "product" | "custom" = "custom";
   // Reauthorization keeps this account's app settings on the host. Never send a
   // saved client secret back to the browser or borrow another account's client.
-  const previous = input.connectionId ? withConnectorProtocols(home, store => store.get<OAuthConfiguration>(input.connectionId!), true) : undefined;
-  const reauthorizing = previous?.protocol === "oauth" && previous.serviceId === input.serviceId;
-  if (input.connectionId && previous) {
-    if (!reauthorizing) throw new ApiOAuthError("请为这个安装新建 OAuth 连接", input.serviceId);
-    withConnectorConnections(home, store => {
-      if (store.addressChange(store.require(previous.connectionId))) throw new ApiOAuthError("请先确认服务地址");
-    });
+  const connectionId = input.connectionId || randomUUID();
+  const existing = input.connectionId ? oauthForReauthorization(home, input.connectionId, input.serviceId) : undefined;
+  const previous = existing?.config;
+  if (previous) {
     boundMethod(previous, owner);
-  }
-  if (input.connectionId && !input.clientId.trim()) {
-    withConnectorConnections(home, store => store.require(input.connectionId!, input.serviceId), "required");
-    if (previous?.protocol === "oauth" && previous.serviceId === input.serviceId) {
-      const secret = object(JSON.parse(connectorProtocolSecrets(home, input.connectionId).get("client") || "{}"));
+    if (!input.clientId.trim()) {
+      const secret = object(JSON.parse(connectorProtocolSecrets(home, connectionId).get("client") || "{}"));
       input = { ...input, clientId: previous.clientId, clientSecret: text(secret.clientSecret),
         settings: previous.settings, redirectUri: input.redirectUri || (previous.redirectUri.startsWith("https:") ? previous.redirectUri : undefined) };
       brokerOrigin = previous.brokerOrigin;
@@ -1392,7 +1396,7 @@ export async function startApiOAuth(home: string, input: {
   // A custom client never inherits a product secret. Reauthorization above has
   // priority, even when deployment configuration changes between sessions. A connection with no generic configuration (made before
   // its service joined the generic flow) chooses its client as a new one does, and ends at the callback's rule 8.
-  if (productOAuth(input.serviceId, method) && (!input.connectionId || !reauthorizing) && !input.clientId.trim() && !input.clientSecret?.trim() && !input.redirectUri?.trim()) {
+  if (productOAuth(input.serviceId, method) && !previous && !input.clientId.trim() && !input.clientSecret?.trim() && !input.redirectUri?.trim()) {
     brokerOrigin = connectorBrokerOrigin(input.serviceId);
     if (brokerOrigin) input = { ...input, clientId: "broker", settings: {} };
     const product = connectorProductAuth(input.serviceId, "oauth", settingKeys);
@@ -1413,17 +1417,10 @@ export async function startApiOAuth(home: string, input: {
   const redirect = new URL(redirectUri);
   const local = redirectUri === `${origin}${OAUTH_CALLBACK}` || redirectUri.startsWith(callbackOrigin) && matchesCallback(callback, redirectUri.slice(callbackOrigin.length));
   if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
-  const connectionId = input.connectionId || randomUUID();
-  let previousRevision: string | undefined;
-  if (input.connectionId) {
-    const current = withConnectorConnections(home, store => store.require(connectionId, input.serviceId), "required");
-    if (current.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
-    previousRevision = current.updated_at;
-  }
   const sessionId = randomUUID();
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId,
     ...(callback ? { callback } : {}), clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
-    context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
+    context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision: existing?.revision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation },
     fingerprint: methodFingerprint(owner!), ...(method.issuer ? { issuer: method.issuer } : {}) };
   const secrets = connectorProtocolSecrets(home, sessionId);
@@ -1823,22 +1820,14 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const method = deviceMethod(declaredMethod(owner, input.serviceId), input.serviceId);
   const settings = settingsOf(input.serviceId, method, {}, owner);
   if (!input.displayName.trim()) throw new ApiOAuthError("请填写连接名称");
-  let previousRevision: string | undefined;
+  const existing = input.connectionId ? oauthForReauthorization(home, input.connectionId, input.serviceId) : undefined;
+  const previousRevision = existing?.revision;
   let clientId = input.clientId?.trim() ?? "";
-  if (input.connectionId) {
-    const current = withConnectorConnections(home, store => {
-      const row = store.require(input.connectionId!, input.serviceId);
-      if (store.addressChange(row)) throw new ApiOAuthError("请先确认服务地址");
-      return row;
-    }, "required");
-    if (current.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
-    previousRevision = current.updated_at;
-    const before = withConnectorProtocols(home, store => store.get<OAuthConfiguration>(input.connectionId!), true);
-    if (before) {
-      if (before?.protocol !== "oauth" || before.grant !== "device") throw new ApiOAuthError("请为这个安装新建 OAuth 连接", input.serviceId);
-      boundMethod(before, owner);
-    }
-    if (!clientId && before?.protocol === "oauth" && before.serviceId === input.serviceId && before.grant === "device") clientId = before.clientId;
+  if (existing?.config) {
+    const before = existing.config;
+    if (before.grant !== "device") throw new ApiOAuthError("请为设备授权新建 OAuth 连接", input.serviceId);
+    boundMethod(before, owner);
+    if (!clientId) clientId = before.clientId;
   }
   if (!clientId && productOAuth(input.serviceId, method)) clientId = connectorProductAuth(input.serviceId, "oauth")?.clientId ?? "";
   if (!clientId || clientId.length > 512 || /[\r\n]/u.test(clientId)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");

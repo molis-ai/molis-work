@@ -8,7 +8,7 @@ type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
 export function actionDescription(view: ActionView): string {
   const effect = actionReads(view) ? "Read only" : isIrreversible(view.action.effect) ? "Irreversible change" : "Change";
   const id = `${view.provider.provider_id} / ${view.capability_id}`;
-  return [`${effect} [${id}]`, view.action.description, view.action.agent_scenario?.instructions].filter(Boolean).join("\n");
+  return [`${effect} [${id}]`, view.action.description, view.action.agent_scenario?.title, view.action.agent_scenario?.instructions].filter(Boolean).join("\n");
 }
 
 export function mayRunDirect(view: ActionView, permitted: boolean | undefined): boolean {

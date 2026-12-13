@@ -427,7 +427,9 @@ export class AssistantDispatch {
         if (event) directives.push(event.prompt);
         if (intent?.schedule_label) directives.push(SCHEDULED_REQUEST);
         const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
-        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
+          ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
+          ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}),
             round_instructions: directives,

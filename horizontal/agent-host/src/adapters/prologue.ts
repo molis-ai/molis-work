@@ -114,7 +114,11 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       const id = await this.#runtime.sessions.inputIdByKey?.(sessionId, key);
       return id ? this.inputs.read!({ session_id: sessionId, input_id: id }) : undefined;
     },
-    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isTerminalAgentPhase(record.view.phase), control: record.control, turns: record.view.turns }; }, () => this.#runtime.queue, runId => this.#store.publish(runId),
+    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isTerminalAgentPhase(record.view.phase), control: record.control, turns: record.view.turns }; }, () => {
+      const queue = this.#runtime.queue;
+      return queue && { add: queue.add.bind(queue),
+        withdraw: (session, input) => this.#store.withQueuedInput(session, input, "withdraw", () => queue.withdraw(session, input)) };
+    }, runId => this.#store.publish(runId),
       (session, identity, facts, check) => {
         if (!this.#runtime.sessions.stageSupplement) throw agentErrors.capability_unavailable("当前运行时不能保留这条补充的来源");
         return this.#runtime.sessions.stageSupplement(session, identity, facts, check);
@@ -269,7 +273,9 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         if (!expected.run_id || !expected.pending_id || !expected.queued_input_id || current.latest_run?.ref.run_id !== expected.run_id
           || !isTerminalAgentPhase(current.latest_run.phase)
           || queuedAnswerFor(current.queued_inputs, expected.run_id, expected.pending_id)?.input_id !== expected.queued_input_id) throw agentErrors.input_not_queued("原问题的已接受答案已不在这次执行的队列中");
-        request = { ...request, queued: [expected.queued_input_id] };
+        // A normal answer starts the next session turn with its other waiting inputs. A narrow subtask
+        // continuation can consume only the indicated answer, even if more inputs have arrived by now.
+        if (request.queued !== "carry") request = { ...request, queued: [expected.queued_input_id] };
       }
       try { return await startPrologueRun({ runtime: this.#runtime, ports: this.#ports, descriptor: this.descriptor, store: this.#store, read: run => this.read(run) }, request, session, execution); }
       catch (error) {
@@ -277,7 +283,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         if (this.#runtime.sessions.restore) this.#store.invalidateSession(request.session.session_id);
         throw error;
       }
-    });
+    }, request.resume_answer?.queued_input_id);
   }
 
   async read(run: AgentRunRef): Promise<AgentRunView> {

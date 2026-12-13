@@ -622,7 +622,8 @@ export interface AgentFrozenRole {
 interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
-  /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */
+  /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
+   * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };
   /** Host-proven original text before assembly. Mutually exclusive with continued_from; person requires Host authority. */
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;

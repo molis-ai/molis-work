@@ -25,12 +25,21 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
     },
     async executeModelNetwork(request) {
       // MCP, hooks and web requests share the network fence but never send a model prompt.
-      const control = guards.getStore();
-      if (control?.onModelDispatch && !models.has(request.handle)) {
-        return guards.run({ ...control, onModelDispatch: undefined }, () => host.executeModelNetwork(request));
-      }
       const idleMs = models.get(request.handle);
-      if (idleMs === undefined) return host.executeModelNetwork(request);
+      let notify = models.has(request.handle) ? guards.getStore()?.onModelDispatch : undefined;
+      if (!notify && idleMs === undefined) return host.executeModelNetwork(request);
+      const sent = () => { const record = notify; notify = undefined; record?.(); };
+      // A synchronous authorization fence can run again in the transport and refuse even though it passed
+      // during preparation. Check the SDK's handle after that stack unwinds, without relying on a check count.
+      // A response is independent proof, including when the provider returns an error.
+      let checking: Promise<void> | undefined;
+      const inspect = async () => {
+        const state = await host.inspectModelNetwork(request.handle).catch(() => undefined);
+        if (state?.dispatched) sent();
+      };
+      const observe = () => {
+        if (notify && !checking) checking = Promise.resolve().then(inspect).finally(() => { checking = undefined; });
+      };
       let timer: ReturnType<typeof setTimeout> | undefined;
       let expired = false;
       const arm = (remaining: number) => {
@@ -46,28 +55,34 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
       };
       const activity = () => {
         clearTimeout(timer);
-        if (!expired) arm(idleMs);
+        if (!expired && idleMs !== undefined) arm(idleMs);
       };
       try {
         const outcome = await host.executeModelNetwork({
           ...request,
           beforeDispatch: async () => {
-            if (!request.beforeDispatch) return activity;
+            if (!request.beforeDispatch) return () => { activity(); observe(); };
             const fence = await request.beforeDispatch();
             if (typeof fence !== "function") return fence; // Preserve the SDK's invalid-fence refusal.
             return () => {
               const checked = fence();
-              activity();
+              activity(); observe();
               return checked;
             };
           },
-          ...(request.onResponse && { onResponse: info => { activity(); request.onResponse!(info); } }),
-          onFrame: chunk => { activity(); request.onFrame(chunk); },
+          // Supplying an onResponse callback opts the SDK into raw HTTP errors. Preserve the caller's mode.
+          ...(request.onResponse && { onResponse: info => { sent(); activity(); request.onResponse!(info); } }),
+          onFrame: chunk => { sent(); activity(); request.onFrame(chunk); },
           ...(request.onBytes && { onBytes: bytes => { activity(); request.onBytes!(bytes); } }),
         });
         if (!expired) return outcome;
         throw Object.assign(createPrologueError("MODEL_NETWORK_FAILED", modelIdleReason()), { stop_category: "model-idle" });
-      } finally { clearTimeout(timer); }
+      } finally {
+        clearTimeout(timer);
+        await checking;
+        // No response (cancellation or transport failure): only the SDK can attest that an attempt went out.
+        if (notify) await inspect();
+      }
     },
   };
 }

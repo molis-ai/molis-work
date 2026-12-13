@@ -1,3 +1,4 @@
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -12,7 +13,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "p", plugin_id: "fixture", install_id: "i", actor_id: "person" };
 const manifest = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: [], workspace: "none" as const }], prompts: [] };
-for (const revoke of [false, true]) test(`real Node transport executes the original Agent dispatch fence; revoked=${revoke}`, { timeout: 30_000 }, async () => {
+for (const revoke of [false, true, "before-send"] as const) test(`real Node transport executes the original Agent dispatch fence; revoked=${revoke}`, { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-c3-fence-")); let requests = 0, synchronousChecks = 0, current = true;
   const server = createServer(async (req, res) => {
     for await (const _chunk of req) { /* actual transport request */ } requests++;
@@ -24,14 +25,21 @@ for (const revoke of [false, true]) test(`real Node transport executes the origi
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "21918fd3-9362-4e17-8449-62ff226edb6b", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    const prompts = homePrompts(root);
+    const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Final fence" });
     const handle: AgentRunHandle = await host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: "No tools." }, {
       manifest, authorizedDirectories: [],
       async beforeDispatch() {
         assert.equal(current, true, "the original asynchronous check actually passes");
-        if (revoke) queueMicrotask(() => { current = false; });
-        return () => { synchronousChecks++; if (!current) throw Object.assign(new Error("Original dispatch source revoked"), { code: "actions.forbidden" }); };
+        if (revoke === true) queueMicrotask(() => { current = false; });
+        let checked = false;
+        return () => {
+          synchronousChecks++;
+          if (revoke === "before-send" && checked) current = false;
+          checked = true;
+          if (!current) throw Object.assign(new Error("Original dispatch source revoked"), { code: "actions.forbidden" });
+        };
       },
     });
     let view;
@@ -42,6 +50,7 @@ for (const revoke of [false, true]) test(`real Node transport executes the origi
     }
     assert.equal(view?.phase, revoke ? "failed" : "completed", view?.stop_reason);
     assert.equal(requests, revoke ? 0 : 1);
+    assert.equal(prompts.uses("system:agent-host/duty.read-only").length, requests, "only a transport dispatch counts, including after the second SDK check");
     assert.ok(synchronousChecks > 0, "the returned same-call fence reaches actual transport");
     if (revoke) assert.match(view!.stop_reason!, /EFFECT_NOT_AUTHORIZED/);
   } finally { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
@@ -56,7 +65,8 @@ for (const outcome of ["cancel", "async-fence"] as const) test(`C3 waiting actua
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d4316446-e84d-468d-858a-67fb1be1b0b3", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    const prompts = homePrompts(root);
+    const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Final cancellation" });
     const handle = await host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: "No tools" }, {
       manifest, authorizedDirectories: [], async beforeDispatch() { entered.resolve(); await release.promise; return outcome === "async-fence" ? async () => {} : () => {}; },
@@ -70,6 +80,7 @@ for (const outcome of ["cancel", "async-fence"] as const) test(`C3 waiting actua
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.equal(view?.phase, outcome === "cancel" ? "cancelled" : "failed", view?.stop_reason); assert.equal(requests, 0);
+    assert.deepEqual(prompts.uses("system:agent-host/duty.read-only"), []);
   } finally { release.resolve(); await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 });
 

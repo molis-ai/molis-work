@@ -92,6 +92,9 @@ export class ShelfCopies {
       if (expectedContentHash && digest === expectedContentHash) return publicItem(item);
       if(writer.stat(relative)){if(sha256(readShelfCopy(writer,relative))!==digest)throw shelfErrors.invalid_file('已有副本字节不符');}
       else {writer.mkdir(path.posix.dirname(relative));writer.writeFile(relative,bytes,'create');}
+      if (expectedContentHash && expectedContentHash !== item.copy_hash && digest !== item.copy_hash) {
+        item.retained_paths = [...new Set([...(item.retained_paths ?? []), item.relative_path])];
+      }
       item.relative_path=relative;item.copy_hash=digest;
       item.size_bytes = bytes.byteLength;
       item.preview_text = item.sensitive ? null : previewFor(item.kind, bytes);

@@ -93,7 +93,7 @@ function raceSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 export function createContextualJudgmentService<Caller>(ports: ContextualJudgmentPorts<Caller>): ContextualJudgmentService<Caller> {
   const pending = new Map<string, AbortController>();
-  const cache = new Map<string, { judgment: ContextualJudgment; candidates: readonly ContextualCandidate[]; digest: string; screened: readonly string[]; wording: string }>();
+  const cache = new Map<string, { judgment: ContextualJudgment; options: string; digest: string; screened: readonly string[]; wording: string }>();
   const now = ports.now ?? Date.now;
 
   const respond = (request: ContextualJudgeRequest, candidates: readonly ContextualCandidate[], judgment: ContextualJudgment | null,
@@ -190,7 +190,9 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const wording = `${ports.wording?.revision() ?? ""}\u0000${locale ?? ""}`;
         const key = cacheKey(request, caller, personal, privateLanding);
         const cached = cache.get(key);
-        if (cached && cached.wording === wording && JSON.stringify(cached.candidates.map(item => [item.key, item.available])) === JSON.stringify(candidates.map(item => [item.key, item.available]))) {
+        // A provider can edit a title or recommendation without changing the option’s identity.
+        const options = JSON.stringify(candidates.map(item => [item.key, item.available, item.scope, item.origin, item.intent, item.title, item.provider_title, item.hint]));
+        if (cached && cached.wording === wording && cached.options === options) {
           return respond(request, candidates, cached.judgment, { digest: cached.digest, screened: cached.screened });
         }
         if (!ports.evaluate || !ports.wording || ports.configured?.() === false) return respond(request, candidates, null, { digest: null, screened: [], fallback: "unconfigured" });
@@ -226,7 +228,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (controller.signal.aborted) return respond(request, candidates, null, { digest, screened, fallback: "aborted" });
         const judgment = readContextualJudgment(evaluation.body, candidates, evaluation.basis, now() - started, evaluation.model);
         if (!Object.keys(judgment.next).length) return respond(request, candidates, null, { digest, screened, fallback: "failed" });
-        cache.set(key, { judgment, candidates, digest, screened, wording });
+        cache.set(key, { judgment, options, digest, screened, wording });
         while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
         return respond(request, candidates, judgment, { digest, screened });
       } finally {

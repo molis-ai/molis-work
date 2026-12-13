@@ -15,6 +15,7 @@ export function initializeCatalog(storage: LocalSqliteStorage, kind:StorageSpace
   const db = storage.db;
   const metadata = new LocalCatalogMetadata(db);
   metadata.create();
+  createContextLedgerSchema(db);
   createProjectsSchema(db);
   createProjectCatalogReplicationSchema(db, kind);
   createRuntimeContextBindingTables(db);
@@ -37,7 +38,6 @@ function requiredCatalogTables(): ReadonlySet<string> {
   if (cachedRequiredTables) return cachedRequiredTables;
   const reference = new LocalSqliteStorage(":memory:");
   try {
-    createContextLedgerSchema(reference.db);
     initializeCatalog(reference, 'local');
     cachedRequiredTables = catalogTables(reference.db);
     return cachedRequiredTables;
@@ -65,7 +65,6 @@ function catalogSchemaStatements(kind: StorageSpace['kind']): string {
   if (known !== undefined) return known;
   const reference = new LocalSqliteStorage(":memory:");
   try {
-    createContextLedgerSchema(reference.db);
     initializeCatalog(reference, kind);
     const objects = reference.db.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as Array<{ sql: string }>;
     const statements = objects.map(({ sql }) => `${sql};`).join("\n");

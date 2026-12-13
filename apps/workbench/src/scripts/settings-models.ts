@@ -192,7 +192,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
           });
           if (button.matches('[data-model-provider-remove]')) {
             const removedId = provider;
-            const restore = snapshotProvider();
+            const restore = JSON.parse(detail.dataset.modelRestore);
             begin();
             const result = await mutate(encodeURIComponent(removedId), undefined, 'DELETE');
             if (result.released_key?.connection_id) restore.connection_id = result.released_key.connection_id;

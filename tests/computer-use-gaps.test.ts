@@ -222,6 +222,21 @@ test("operation records are listed for the project that owns them, including no 
     await assert.rejects(async () => await content.handle(caller("project-a"), { subject: { kind: "computer_record", id: foreign.id } }), (error: { code?: string }) => error.code === "computer.not_found");
     const own = await content.handle(caller("project-a"), { subject: { kind: "computer_record", id: owned.id } }) as { data: string };
     assert.match(own.data, /项目甲的操作/);
+    const inspect = async () => {
+      const input = { subject: { kind: "computer_record", id: owned.id } };
+      const result = await content.handle(caller("project-a"), input) as { revision: string; data: string };
+      const listing = await entries.handle(caller("project-a"), { cursor: null, limit: 50 }) as { entries: Array<{ revision: string; size: number }> };
+      assert.equal(listing.entries[0]!.revision, result.revision);
+      assert.equal(listing.entries[0]!.size, Buffer.byteLength(result.data));
+      return result.revision;
+    };
+    const start = await inspect();
+    records.step(owned.id, { kind: "look", app: null, summary: "新步骤" }, new Uint8Array([1]));
+    assert.notEqual(await inspect(), start);
+    records.finish(owned.id, { outcome: "completed", unfinished: [] });
+    const finished = await inspect();
+    assert.equal(records.sweep(Date.now() + 31 * 86_400_000), 1);
+    assert.notEqual(await inspect(), finished);
 
     const listed = await (await fetch(`${base}/api/side/files/sources`)).json() as { sources: Array<{ id: string }> };
     assert.deepEqual(listed.sources.map(item => item.id), [COMPUTER_RECORD_SOURCE_ID]);
@@ -263,8 +278,9 @@ test("every computer step is still in the round after it finishes", t => {
   const records = new ComputerRecords(home);
   const record = records.start({ session_id: "s", run_id: null, project_id: null, goal: "Document the review" });
   const summaries = Array.from({ length: 410 }, (_, i) => `Reviewed entry ${i}`);
-  for (const summary of summaries) records.step(record.id, { kind: "note", app: null, summary });
+  for (const summary of summaries) records.step(record.id, { kind: "note", app: null, summary }, new Uint8Array([1]));
   records.finish(record.id, { outcome: "completed", unfinished: [] });
+  assert.equal(records.sweep(Date.now() + 31 * 86_400_000), summaries.length);
   assert.deepEqual(new ComputerRecords(home).get(record.id)?.steps.map(step => step.summary), summaries);
 });
 
@@ -635,6 +651,9 @@ test("PF-A15: verifiable local app discovery lists human-readable app names, pre
       const found = withCommented.find(a => a.bundle_id === "com.example.Commented");
       assert.equal(found?.name, "Commented App", "P2-10: XML plist with comment falls back to plutil on macOS");
     }
+    for (let i = 0; i < 201; i++) makeApp("fixture-" + i, "example.app" + i, "App " + i);
+    const many = await listVerifiableComputerApps([], { directories: [root] });
+    assert.equal(many.filter(app => app.bundle_id.startsWith("example.app")).length, 201);
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

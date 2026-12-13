@@ -1,8 +1,8 @@
 # 按需帮助定样（第 03 批交付项 2）
 
-状态：用户 2026-11-05 选定方案 A「就近卡片，长的转右栏」（决定记在[视觉体验需求](../../../specs/visual-ui-experience/spec.md)「产品决定」）；B、C 留作对照。这是参考原型，不是产品界面；没有接 Home 或模型，服务商检查、费用和收件人都是示例。
+状态：用户 2026-11-05 选定方案 A「就近卡片，长的转右栏」（决定记在[视觉体验需求](../../../../specs/visual-ui-experience/spec.md)「产品决定」）；B、C 留作对照。这是参考原型，不是产品界面；没有接 Home 或模型，服务商检查、费用和收件人都是示例。
 
-需求来源：[视觉体验 §copy-guidance](../../../specs/visual-ui-experience/spec.md#copy-guidance)（VUX-55 帮助入口、打开收起与焦点，VUX-56 决定时刻直接可见的事实，VUX-57 从帮助接到准备再回来）、[Onboarding §3.15](../../../specs/onboarding-coverage/spec.md#315-从页面帮助到渐进式引导)（ONB-47、ONB-48）。第 03 批界面要求列了六块先定样，帮助是其中一块；[第 40 批](../../../specs/post-anticorruption-roadmap/reference/batches/40.md)写明复用这里的定样，给全部插件和设置补帮助入口。[文案清点](../../../specs/visual-ui-experience/copy-help-inventory.md) F-06 记下 23 个插件首屏都没有帮助入口。
+需求来源：[视觉体验 §copy-guidance](../../../../specs/visual-ui-experience/spec.md#copy-guidance)（VUX-55 帮助入口、打开收起与焦点，VUX-56 决定时刻直接可见的事实，VUX-57 从帮助接到准备再回来）、[Onboarding §3.15](../../../../specs/onboarding-coverage/spec.md#315-从页面帮助到渐进式引导)（ONB-47、ONB-48）。第 03 批界面要求列了六块先定样，帮助是其中一块；[第 40 批](../../../../specs/post-anticorruption-roadmap/reference/batches/40.md)写明复用这里的定样，给全部插件和设置补帮助入口。[文案清点](../../../../specs/visual-ui-experience/copy-help-inventory.md) F-06 记下 23 个插件首屏都没有帮助入口。
 
 ## 定的是什么
 

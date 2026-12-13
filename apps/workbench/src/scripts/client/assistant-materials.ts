@@ -8,7 +8,16 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
   let contextStrip = null;
   let lastSurface = null;
   let sel = null;
-  let files = [];
+  let files = [], materialRevision = 0;
+  const filesByProject = new Map();
+  const changeMaterialProject = (next) => {
+    materialRevision++;
+    if (files.length) filesByProject.set(project?.id ?? null, files);
+    const key = next?.id ?? null;
+    files = filesByProject.get(key) ?? [];
+    filesByProject.delete(key);
+    sel = null; lastSurface = null; removed.clear(); joined.clear();
+  };
   // The files and picks on the composer's own strip, as 待发送 names them; the composer part fills it in once the composer is there.
   let stripPending = () => [];
   let externalMentions = () => [];
@@ -160,7 +169,12 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     return list;
   };
   const takeMaterials = (sent, sameTarget) => {
-    files = files.filter(file => !sent.files.includes(file));
+    if (sent.materialProject === (project?.id ?? null)) files = files.filter(file => !sent.files.includes(file));
+    else if (filesByProject.has(sent.materialProject)) {
+      const kept = filesByProject.get(sent.materialProject).filter(file => !sent.files.includes(file));
+      if (kept.length) filesByProject.set(sent.materialProject, kept);
+      else filesByProject.delete(sent.materialProject);
+    }
     if (sel === sent.selection) sel = null;
     if (sameTarget) { sent.removed.forEach(key => removed.delete(key)); sent.joined.forEach(key => joined.delete(key)); }
     paintMats();

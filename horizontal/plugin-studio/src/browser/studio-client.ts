@@ -53,7 +53,7 @@ export function studioClient(host: StudioHost): void {
 
   let drafts: StudioDraft[] = [];
   let selectedId: string | null = null;
-  let busy = false;
+  let busy = false, previewGeneration = 0;
 
   const selected = (): StudioDraft | undefined => drafts.find(item => item.build_uuid === selectedId);
 
@@ -71,6 +71,7 @@ export function studioClient(host: StudioHost): void {
   }
 
   function clearPreview(): void {
+    previewGeneration++;
     if (openPreviewLink) {
       openPreviewLink.hidden = true;
       openPreviewLink.removeAttribute("href");
@@ -201,11 +202,13 @@ export function studioClient(host: StudioHost): void {
           void withBusy(async () => {
             const current = selected();
             if (!current) return;
+            const generation = previewGeneration;
             const res = await callStudio<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
               build_uuid: current.build_uuid,
               capability_id: action.capability_id,
               input: {},
             });
+            if (generation !== previewGeneration || selectedId !== current.build_uuid) return;
             if (previewOutput) {
               previewOutput.hidden = false;
               previewOutput.textContent = JSON.stringify(res, null, 2);
@@ -258,8 +261,9 @@ export function studioClient(host: StudioHost): void {
       void withBusy(async () => {
         const current = selected();
         if (!current) return;
+        const generation = ++previewGeneration;
         const preview = await callStudio<StudioSandboxPreview>("plugin_builder.sandbox.preview", { build_uuid: current.build_uuid });
-        renderPreview(preview);
+        if (generation === previewGeneration && selectedId === current.build_uuid) renderPreview(preview);
       });
     });
   }

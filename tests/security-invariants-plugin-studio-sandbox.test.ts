@@ -71,7 +71,7 @@ test("S-studio-sandbox-contained: saving or resetting Advanced Settings is the p
 test("S-studio-sandbox-contained: a builder round may call only the Studio's own named actions, and only on its own draft", async () => {
   const home = mkdtempSync(join(scratch, "home-"));
   const partition = () => join(realpathSync(home), "projects", "personal");
-  const { host, starts } = studioProbeRuntime();
+  const { host, starts } = studioProbeRuntime(home);
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
     homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));

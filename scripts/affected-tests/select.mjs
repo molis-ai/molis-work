@@ -14,7 +14,7 @@
 import { devRequirementsSection } from "../package-dev-requirements.mjs";
 import {
   CHINESE_LITERAL, COMMON_SYMBOLS, CONTRACT_SOURCE, DICTIONARY_FILE, FULL_REGRESSION, GENERIC_STEMS, I18N_TEST, LIMITS,
-  PRODUCT_SOURCE, ROUTE_FILE, STYLE_FILE, TRANSLATOR_CALL, UI,
+  LOCALE_JSON_FILE, PRODUCT_SOURCE, ROUTE_FILE, STYLE_FILE, TRANSLATOR_CALL, UI,
 } from "./rules.mjs";
 import { packageOf, readText } from "./repository.mjs";
 import { TEST_FILE } from "./index.mjs";
@@ -139,8 +139,10 @@ export function readmeTests(root, item) {
 
 const isUi = (change, item) => !isDocument(change.path) && !isTestSide(change.path)
   && ((item && UI.packages.includes(item.dir)) || UI.files.test(change.path) || (PRODUCT_AREA.test(change.path) && codeLines(change).some((line) => UI.lines.test(line))));
-const showsText = (change) => PRODUCT_SOURCE.test(change.path)
-  && (DICTIONARY_FILE.test(change.path) || codeLines(change).some((line) => TRANSLATOR_CALL.test(line) || CHINESE_LITERAL.test(line)));
+const isLocalePack = (file) => PRODUCT_AREA.test(file) && LOCALE_JSON_FILE.test(file);
+const showsText = (change) => isLocalePack(change.path) || isLocalePack(change.from)
+  || (PRODUCT_SOURCE.test(change.path)
+    && (DICTIONARY_FILE.test(change.path) || codeLines(change).some((line) => TRANSLATOR_CALL.test(line) || CHINESE_LITERAL.test(line))));
 const isProductCode = (change) => PRODUCT_SOURCE.test(change.path) && !/(?:^|\/)tests?\/|\.test\.(?:ts|mts)$/.test(change.path);
 /**
  * A change to stored data: the storage package, a file named for a migration, a changed line that calls or versions a baseline, or

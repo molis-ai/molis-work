@@ -22,8 +22,9 @@ export function subjectContextPage(input: Parameters<typeof subjectContext>[0], 
 /**
  * Protocol discovery confers no authority; invocation keeps the original caller and exact provider. A caller that already discovered
  * its directory in this request passes it, so the reader is found without discovering again.
+ * Header reads request the smallest text page for the title and revision and never follow its cursor.
  */
-export async function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[], owner?: SubjectReaderOwnerFilter): Promise<{ context: ActionSubjectContext; reader: ActionReference }> {
+export async function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[], owner?: SubjectReaderOwnerFilter, mode: "full" | "header" = "full"): Promise<{ context: ActionSubjectContext; reader: ActionReference }> {
   const lookup = findSubjectReader(directory ?? await client.discover(caller), subject.kind, owner);
   if (lookup.found === "ambiguous") {
     throw new ActionError("actions.subject_ambiguous", "有多个能力提供此对象上下文，请指定提供方", {
@@ -44,19 +45,19 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
   }
   const selected = lookup.view;
   const reader = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
-  return { context: await readSubjectContext(client, caller, subject, reader), reader };
+  return { context: await readSubjectContext(client, caller, subject, reader, mode), reader };
 }
 
 /** Read the selected owner's current text, invoking its ordinary action with the original authority on every page. */
-export async function readSubjectContext(client: Pick<ActionClient, "invoke">, caller: ActionCallContext, subject: ActionSubject, reader: ActionReference): Promise<ActionSubjectContext> {
+export async function readSubjectContext(client: Pick<ActionClient, "invoke">, caller: ActionCallContext, subject: ActionSubject, reader: ActionReference, mode: "full" | "header" = "full"): Promise<ActionSubjectContext> {
   const read = async (cursor?: string) => {
     caller.signal?.throwIfAborted();
-    const page = await client.invoke(caller, reader, { subject_id: subject.id, ...(cursor !== undefined ? { cursor } : {}) }) as ActionSubjectContext;
+    const page = await client.invoke(caller, reader, { subject_id: subject.id, ...(mode === "header" ? { page_size: 1 } : {}), ...(cursor !== undefined ? { cursor } : {}) }) as ActionSubjectContext;
     if (page.subject.kind !== subject.kind || page.subject.id !== subject.id) throw new ActionError("actions.subject_mismatch", "对象上下文与当前选择不一致");
     return page;
   };
   const first = await read();
-  if (first.next_cursor == null) return first;
+  if (mode === "header" || first.next_cursor == null) return first;
   const parts = [first.content], seen = new Set<string>();
   let page = first;
   while (page.next_cursor != null) {

@@ -9,6 +9,10 @@ export const fieldError = (form: HTMLFormElement, fieldId: string | undefined, m
     node.hidden = true;
     node.textContent = "";
   });
+  for (const field of form.querySelectorAll<Field>("[data-server-invalid]")) {
+    field.setCustomValidity("");
+    delete field.dataset.serverInvalid;
+  }
   if (!fieldId) return;
   const node = q<HTMLElement>(form, '[data-field-error="' + CSS.escape(fieldId) + '"]');
   const input = q(form, '[name="' + CSS.escape(fieldId) + '"]');
@@ -17,7 +21,9 @@ export const fieldError = (form: HTMLFormElement, fieldId: string | undefined, m
     node.textContent = message;
   }
   if (input?.setCustomValidity) {
+    input.dataset.serverInvalid = "";
     input.setCustomValidity(message);
+    input.addEventListener("input", () => fieldError(form, undefined, ""), { once: true });
     input.reportValidity();
   }
 };

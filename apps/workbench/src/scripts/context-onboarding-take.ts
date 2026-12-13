@@ -11,6 +11,6 @@ export const CONTEXT_ONBOARDING_TAKE_PART = String.raw`
     return '<div class="ob-name" role="radiogroup" aria-label="'+esc(label)+'"><span class="ob-label">'+esc(label)+'</span>'+list.map(t=>'<label class="mw-file-row__label"><input type="radio" class="mw-check" name="cx-'+attr+'" data-'+attr+'="'+esc(t.plugin_id)+'" '+(picked===t.plugin_id?'checked':'')+'><span class="mw-file-row__name">'+esc(t.name)+'</span></label>').join('')+'</div>';}
   function draftsChoice(){const list=config.draft_takers||[];if(!list.some(t=>t.plugin_id===draftsPicked))draftsPicked=list.some(t=>t.plugin_id===journey?.drafts_taker)?journey.drafts_taker:'';return pickOne(list,draftsPicked,'drafts-taker',globalThis.t.text("workbench.context-onboarding.drafts-taker"));}
   function documentsChoice(){const list=config.document_takers||[];if(!list.some(t=>t.plugin_id===documentsPicked))documentsPicked='';return pickOne(list,documentsPicked,'documents-taker',globalThis.t.text("workbench.context-onboarding.documents-taker"));}
-  /* A handed folder that was not taken, or taken only in part (one call takes 30 materials at most): say so before going on. */
+  /* A handed folder that was not taken, or taken only in part: say so before going on. */
   function takeHeld(){const r=journey.take_result;if(r?.not_taken){takeNotice=r.not_taken;return true;}if(r&&r.materials<r.of){takeNotice='partial';return true;}return false;}
 `;

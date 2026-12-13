@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -22,14 +23,25 @@ export class AssistantStepGate {
 
   /**
    * Whether the step under `request_key` may start now. With the switch off it always may; with it on, only after a yes for that
-   * step. The first time it is held the ask is written on the work (once: the same step asks once, whichever path asks again).
+   * step. The first time it is held the ask is written on the work against `work.revision` (once: a concurrent call holding an older
+   * snapshot re-reads the current work and never overwrites an approved, rejected or newer step, nor starts a round itself).
    */
   pass(work: StoredWork, path: Gate["path"], request_key: string, run_id: string | null): boolean {
     if (!work.ask_each_step) return true;
+    if (work.step_gate) return false;
     if (work.step_answer?.request_key === request_key) return work.step_answer.decision === "approve";
-    if (work.step_gate?.request_key === request_key) return false;
-    this.ports.store.update(this.ports.actorId, work.work_id, null, { step_gate: { id: `next-step-${randomUUID()}`, path, request_key, run_id, asked_at: this.ports.now().toISOString() } }, false);
-    return false;
+    try {
+      this.ports.store.update(this.ports.actorId, work.work_id, work.revision, { step_gate: { id: `next-step-${randomUUID()}`, path, request_key, run_id, asked_at: this.ports.now().toISOString() } }, false);
+      return false;
+    } catch (error) {
+      if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
+      const current = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
+      if (!current || current.archived || current.continuation_hold) return false;
+      if (!current.ask_each_step) return true;
+      if (current.step_gate) return false;
+      if (current.step_answer?.request_key === request_key) return current.step_answer.decision === "approve";
+      return false;
+    }
   }
 
   /** The person's answer to the ask (through the conversation's card or the task's row): the same answer either way. */

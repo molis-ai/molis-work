@@ -13,4 +13,13 @@ export {
   type PtySpawnRequest,
   type PtySpawnResult,
 } from "./adapters/terminal-pty.js";
-export { LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "./local-executable.js";
+export {
+  LOCAL_SEARCH_PATH_SYNTAX,
+  WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS,
+  executableCandidateNames,
+  isDirectExecutableForPlatform,
+  isExecutableFile,
+  resolveLocalExecutable,
+  windowsDirectPathext,
+  type ResolveLocalExecutableOptions,
+} from "./local-executable.js";

@@ -1,7 +1,7 @@
 /** Public entry exports; Runtime lifecycle implementation remains in index.ts. */
 export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "./private-storage.js";
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
-export { SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
+export { SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecord, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
 export {
   MemoryPluginConsentLedger, PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
 } from "./consent-ledger.js";
@@ -71,5 +71,5 @@ export type {
   PluginResolutionInput,
 } from "./resolution.js";
 export { assertPluginPackagePath, parsePluginPackage } from "./package-verification.js";
-export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded } from "./lifecycle-machine.js";
-export { projectStateMachines, stateMachineActionProvider, type StateMachinePluginSource } from "./state-machine-registry.js";
+export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle-machine.js";
+export { projectStateMachines, stateMachineActionProvider, type StateMachinePluginSource, type StateMachineSourceFilter } from "./state-machine-registry.js";

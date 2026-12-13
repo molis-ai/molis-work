@@ -310,7 +310,7 @@ test("Only a delivered organizer body is used, including manual and tool-selecte
   const role = key("todo-organizer"), base = `${ASSISTANT_PLUGIN_ID}/assistant-base`, editor = allowedEditor("todo-person");
   const tail = "保留这句。End of the organizer 🧭";
   const calls: ModelWire[] = [];
-  let step: "directory" | "head" | "tail" | "direct" = "directory", byTool = false;
+  let step: "directory" | "head" | "tail" | "changed" | "direct" = "directory", byTool = false;
   let pageId: string | undefined, pageUnits: number | undefined;
   await recordingTextModel(t, home, wire => {
     if (!Array.isArray(wire.tools) || !wire.tools.some(tool => tool.name === "read-capability")) return "Finished.";
@@ -332,7 +332,8 @@ test("Only a delivered organizer body is used, including manual and tool-selecte
           if (entry.material_id === pageId && entry.tool === "read-round-text") pageUnits = entry.units;
         }
       }
-      if (pageId && pageUnits && (step === "head" || step === "tail")) return toolReply({
+      if (step === "changed") register.save(role, "This is the replacement revision.", editor);
+      if (pageId && pageUnits && step !== "directory" && step !== "direct") return toolReply({
         name: "read-round-text", input: { id: pageId, offset: step === "head" ? 0 : pageUnits - 80, length: step === "head" ? 8 : 80 },
       });
     }
@@ -371,6 +372,12 @@ test("Only a delivered organizer body is used, including manual and tool-selecte
       assert.ok(!wireText(calls[0]!).includes(tail));
       if (step === "head") assert.equal((toolField(last.messages, "text") as string).length, 8);
       if (step === "tail") assert.ok(String(toolField(last.messages, "text")).includes(tail));
+      if (step === "changed") {
+        const messages = JSON.stringify(last.messages);
+        assert.ok(!messages.includes(tail) && !messages.includes("This is the replacement revision."));
+        assert.deepEqual(register.uses("system:agent-host/tool.feedback.role-unavailable").map(use => use.call_id), [fresh[0]!.call_id]);
+        assert.ok(messages.includes(register.inForce("system:agent-host", "tool.feedback.role-unavailable").body));
+      }
     }
     return register.uses(role).filter(use => use.call_id === fresh[0]!.call_id).length;
   };
@@ -382,6 +389,8 @@ test("Only a delivered organizer body is used, including manual and tool-selecte
       assert.equal(used, step === "tail" ? 1 : 0);
     }
   }
+  step = "changed";
+  assert.equal(await send(), 0, "a later tool read cannot mix or charge a replaced edition");
   register.save(role, tail, editor);
   step = "direct";
   assert.equal(await send(), 1);

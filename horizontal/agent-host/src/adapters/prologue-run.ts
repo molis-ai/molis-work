@@ -1171,7 +1171,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       if (!input.subagentGateway) throw agentErrors.role_not_declared("没有可用的业务子角色授权");
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
       const effects = await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
-        assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
+        selectPrompt: dispatch?.select, assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
       }, reader);
       labels.set(ref.id, effects);
     });

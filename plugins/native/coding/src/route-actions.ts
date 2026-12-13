@@ -44,9 +44,40 @@ type Translate<I> = {
 };
 const entry = <I>(definition: ActionDefinition<I>, translate: Translate<I>) => ({ definition, ...translate });
 
-const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, textKeys: readonly [titleKey: string, descriptionKey: string], operation: ActionShape, input: S,
+const ACTION_TEXT = {
+  "sessions.list": ["coding.action.sessions-list.title", "coding.action.sessions-list.description"],
+  "sessions.create": ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
+  "sessions.binding.read": ["coding.action.sessions-binding-read.title", "coding.action.sessions-binding-read.description"],
+  "subject.state": ["coding.action.subject-state.title", "coding.action.subject-state.description"],
+  "writers.remove": ["coding.action.writers-remove.title", "coding.action.writers-remove.description"],
+  "subtasks.conversation": ["coding.action.subtasks-conversation.title", "coding.action.subtasks-conversation.description"],
+  "subtasks.wait": ["coding.action.subtasks-wait.title", "coding.action.subtasks-wait.description"],
+  "subtasks.request": ["coding.action.subtasks-request.title", "coding.action.subtasks-request.description"],
+  "subtasks.command": ["coding.action.subtasks-command.title", "coding.action.subtasks-command.description"],
+  "state": ["coding.action.state.title", "coding.action.state.description"],
+  "sessions.read": ["coding.action.sessions-read.title", "coding.action.sessions-read.description"],
+  "sessions.update": ["coding.action.sessions-update.title", "coding.action.sessions-update.description"],
+  "runs.list": ["coding.action.runs-list.title", "coding.action.runs-list.description"],
+  "runs.start": ["coding.action.runs-start.title", "coding.action.runs-start.description"],
+  "images.keep": ["coding.action.images-keep.title", "coding.action.images-keep.description"],
+  "images.read": ["coding.action.images-read.title", "coding.action.images-read.description"],
+  "runs.control": ["coding.action.runs-control.title", "coding.action.runs-control.description"],
+  "runs.queued": ["coding.action.runs-queued.title", "coding.action.runs-queued.description"],
+  "reports.read": ["coding.action.reports-read.title", "coding.action.reports-read.description"],
+  "reports.save": ["coding.action.reports-save.title", "coding.action.reports-save.description"],
+  "reports.list": ["coding.action.reports-list.title", "coding.action.reports-list.description"],
+  "artifacts.list": ["coding.action.artifacts-list.title", "coding.action.artifacts-list.description"],
+  "changesets.read": ["coding.action.changesets-read.title", "coding.action.changesets-read.description"],
+  "changesets.save": ["coding.action.changesets-save.title", "coding.action.changesets-save.description"],
+  "plans.read": ["coding.action.plans-read.title", "coding.action.plans-read.description"],
+  "plans.save": ["coding.action.plans-save.title", "coding.action.plans-save.description"],
+  "plans.confirm": ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"],
+  "background.stop": ["coding.action.background-stop.title", "coding.action.background-stop.description"],
+} as const;
+
+const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent") =>
-  createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { title, title_text: { key: textKeys[0] }, description, description_text: { key: textKeys[1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
+  createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
     audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result });
 function withActionText<I, O>(definition: ActionDefinition<I, O>, description: string, titleKey: string, descriptionKey: string): ActionDefinition<Readonly<I>, O> {
   return {
@@ -79,11 +110,11 @@ const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "s
   goal_id: { type: ["string", "null"] }, runtime_id: id, runtime_session_id: { type: ["string", "null"] }, created_at: { type: "string" }, updated_at: { type: "string" },
   execution_state: { enum: ["active", "archived", null] } });
 const listSessions = define<unknown>()("sessions.list", "浏览编码会话", "Browse active or archived coding sessions page by page without reading run content.",
-  ["coding.action.sessions-list.title", "coding.action.sessions-list.description"], "query",
+  "query",
   closed({ archived: { type: "boolean" }, page_size: { type: "integer", minimum: 1 }, cursor: { type: ["string", "null"], minLength: 1, maxLength: 4096 } }, ["archived"]), ["artifact:read"], LOCAL);
 
 const createSession = define<unknown>()("sessions.create", "新建编码会话",
-  "Create a coding session. The first model call occurs when a turn starts.", ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
+  "Create a coding session. The first model call occurs when a turn starts.",
   "local_write", closed({ title: { type: "string" } }, []), ["storage:private"], READS);
 export const codingCreateSessionAction = { ...createSession, action: { ...createSession.action,
   output_schema: closed({ session: open({
@@ -96,10 +127,10 @@ export const codingCreateSessionAction = { ...createSession, action: { ...create
     accepts: [], examples: [], start: { title: "新建编码会话", title_text: { key: "coding.action.sessions-create.title" }, hint: "新建一个编码会话；第一轮任务开始前不会调用模型", hint_text: { key: "coding.action.sessions-create.description" } } } } };
 
 const sessionBinding = define<unknown>()("sessions.binding.read", "读取会话的执行绑定",
-  "Read only the session's original execution reference and archive state without reading content or starting a run.", ["coding.action.sessions-binding-read.title", "coding.action.sessions-binding-read.description"],
+  "Read only the session's original execution reference and archive state without reading content or starting a run.",
   "query", sessionInput, ["artifact:read"], LOCAL);
 const subjectState = define<unknown>()("subject.state", "编码会话的当前可见状态",
-  "Check only whether the session is archived or no longer exists without reading its content.", ["coding.action.subject-state.title", "coding.action.subject-state.description"],
+  "Check only whether the session is archived or no longer exists without reading its content.",
   "query", SUBJECT_STATE_INPUT_SCHEMA, ["artifact:read"], READS);
 
 const childIdentity = { ...round, child_id: id } as const;
@@ -110,22 +141,22 @@ const childInput = (request: PluginRouteRequest, keys: readonly string[] = []) =
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
   "coding.remove-writer-directory": entry(define<unknown>()("writers.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
-      ["coding.action.writers-remove.title", "coding.action.writers-remove.description"], "local_write",
+      "local_write",
       closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL), {
     toInput: request => ({ workspace_id: request.params.workspaceId, worktree_id: request.params.worktreeId, operation_id: body(request).operation_id }),
     toRequest: input => ({ method: "POST", params: { workspaceId: input.workspace_id, worktreeId: input.worktree_id }, query: {}, body: { operation_id: input.operation_id } }) }),
   "coding.read-subtask-conversation": entry(define<unknown>()("subtasks.conversation", "Read child conversation", "Read the sub-task's original conversation history and exact execution binding.",
-      ["coding.action.subtasks-conversation.title", "coding.action.subtasks-conversation.description"], "query", childSession, ["artifact:read"], LOCAL), {
+      "query", childSession, ["artifact:read"], LOCAL), {
     toInput: request => childInput(request), toRequest: input => ({ method: "GET", params: childParams(input), query: {}, body: {} }) }),
   "coding.wait-subtask-conversation": entry(define<unknown>()("subtasks.wait", "Wait for child progress", "Read sub-task updates after a given event, including after the parent turn has ended.",
-      ["coding.action.subtasks-wait.title", "coding.action.subtasks-wait.description"], "query",
+      "query",
       closed({ ...childIdentity, since: { type: "string", maxLength: 200 }, timeout: { type: "string", pattern: "^[0-9]{1,5}$" } }, childSession.required), ["artifact:read"], LOCAL, { timeout_ms: 30_000 }, "concurrent"), {
     toInput: request => childInput(request, ["since", "timeout"]), toRequest: input => ({ method: "GET", params: childParams(input), query: query(input, ["since", "timeout"]), body: {} }) }),
   "coding.check-subtask-request": entry(define<unknown>()("subtasks.request", "Check original child request", "Check the status of an original sub-task request without repeating input or execution.",
-      ["coding.action.subtasks-request.title", "coding.action.subtasks-request.description"], "query", closed({ ...childIdentity, request_id: id }), ["artifact:read"], LOCAL), {
+      "query", closed({ ...childIdentity, request_id: id }), ["artifact:read"], LOCAL), {
     toInput: request => childInput(request, ["request_id"]), toRequest: input => ({ method: "GET", params: childParams(input), query: query(input, ["request_id"]), body: {} }) }),
   "coding.command-subtask": entry(define<unknown>()("subtasks.command", "Speak to or control a child", "Send a message or control command to a bound sub-task through your personal entry.",
-      ["coding.action.subtasks-command.title", "coding.action.subtasks-command.description"], "local_write", closed({ ...childIdentity, command: { type: "object" } }), ["artifact:read", "storage:private"], LOCAL, undefined, "concurrent"), {
+      "local_write", closed({ ...childIdentity, command: { type: "object" } }), ["artifact:read", "storage:private"], LOCAL, undefined, "concurrent"), {
     toInput: request => ({ ...childInput(request), command: body(request) }), toRequest: input => ({ method: "POST", params: childParams(input), query: {}, body: input.command }) }),
   "coding.session-binding": entry({ ...sessionBinding, action: { ...sessionBinding.action,
         input_type: MEMORY_SESSION_BINDING_INPUT_TYPE, output_type: MEMORY_SESSION_BINDING_OUTPUT_TYPE,
@@ -150,24 +181,24 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ archived: request.query.archived === "true" ? true : request.query.archived === "false" ? false : request.query.archived, ...fromRequest(request, ["page_size", "cursor"]) }),
     toRequest: input => ({ method: "GET", params: {}, query: { archived: String(input.archived), ...query(input, ["page_size", "cursor"]) }, body: {} }) }),
   "coding.state": entry(define<unknown>()("state", "Coding 概况", "Read this project's coding sessions, available models, runtimes, skills, and current workspace folder.",
-      ["coding.action.state.title", "coding.action.state.description"], "query", closed({ workspace_id: id }, []), ["artifact:read"], READS), {
+      "query", closed({ workspace_id: id }, []), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["workspace_id"]), toRequest: input => ({ method: "GET", params: {}, query: query(input, ["workspace_id"]), body: {} }) }),
   "coding.create-session": entry(codingCreateSessionAction, {
     toInput: request => body(request).title === undefined ? {} : { title: body(request).title }, toRequest: input => ({ method: "POST", params: {}, query: {}, body: input }) }),
   "coding.read-session": entry(define<unknown>()("sessions.read", "读取编码会话", "Read a session, its recent turns, and drafts, with an optional window limiting full turn details.",
-      ["coding.action.sessions-read.title", "coding.action.sessions-read.description"], "query",
+      "query",
       closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["window", "known", "earlier"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier"]), body: {} }) }),
   "coding.update-session": entry(define<unknown>()("sessions.update", "修改编码会话", "Rename or archive a session, or update its settings, materials and drafts. A newer draft replaces the old one and returns the previous draft for undo.",
-      ["coding.action.sessions-update.title", "coding.action.sessions-update.description"], "local_write", open({ ...session, expected_input_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
+      "local_write", open({ ...session, expected_input_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.read-runs": entry(define<unknown>()("runs.list", "编码会话的轮次", "Read earlier turns of a coding session page by page (up to 50 per page). Read-only.",
-      ["coding.action.runs-list.title", "coding.action.runs-list.description"], "query",
+      "query",
       closed({ ...session, before: { type: "integer", minimum: 0 }, history_before: {type:"integer",minimum:0}, limit: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) }),
   // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "coding.start-run": entry(define<unknown>()("runs.start", "开始一轮编码", "Start a turn in the chosen mode in an authorized workspace. The host checks permissions for each operation and requests review when required.",
-      ["coding.action.runs-start.title", "coding.action.runs-start.description"], "local_write",
+      "local_write",
       open({ ...session, task: { type: "string" }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
@@ -178,59 +209,59 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
   "coding.attachments": entry(define<unknown>()("images.keep", "存下一张图片", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
-      ["coding.action.images-keep.title", "coding.action.images-keep.description"], "local_write",
+      "local_write",
       closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.round-images": entry(define<unknown>()("images.read", "读取一轮带的图片", "Read back the images sent to the model in a specific turn. Read-only.",
-      ["coding.action.images-read.title", "coding.action.images-read.description"], "query",
+      "query",
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request),
     toRequest: input => ({ method: "GET", params: params(input), query: {}, body: {} }) }),
   "coding.control-run": entry(define<unknown>()("runs.control", "控制编码轮次", "Answer a question, send a correction or follow-up, withdraw undelivered input, pause, resume, stop, or switch models for the next call.",
-      ["coding.action.runs-control.title", "coding.action.runs-control.description"], "local_write",
+      "local_write",
       codingRunControlInput, [], LOCAL), {
     toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
   "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait.",
-      ["coding.action.runs-queued.title", "coding.action.runs-queued.description"], "local_write",
+      "local_write",
       closed({ ...session, wait_id: id, action: { enum: ["start", "cancel"] } }), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.read-report": entry(define<unknown>()("reports.read", "读取执行报告", "Read a turn's saved report, or generate a preview from its record if none has been saved.",
-      ["coding.action.reports-read.title", "coding.action.reports-read.description"], "query",
+      "query",
       closed({ ...round, version_uuid: versionUuid, fixed: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS), {
     toInput: request => ({ ...fromRequest(request, ["version_uuid"]), ...(request.query.fixed === "1" ? { fixed: true } : {}) }),
     toRequest: input => ({ method: "GET", params: params(input), query: { ...query(input, ["version_uuid"]), ...(input.fixed ? { fixed: "1" } : {}) }, body: {} }) }),
   "coding.save-report": entry(define<unknown>()("reports.save", "保存执行报告", "Save a finished turn as a fixed report version. Saving again returns the existing version.",
-      ["coding.action.reports-save.title", "coding.action.reports-save.description"], "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
+      "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.reports": entry(define<unknown>()("reports.list", "执行报告目录", "List saved run reports in this project. Use coding.reports.read for an unsaved preview.",
-      ["coding.action.reports-list.title", "coding.action.reports-list.description"], "query", closed({}), ["artifact:read"], READS), {
+      "query", closed({}), ["artifact:read"], READS), {
     toInput: () => ({}), toRequest: () => ({ method: "GET", params: {}, query: {}, body: {} }) }),
   "coding.artifacts": entry(define<unknown>()("artifacts.list", "编码成果目录", "List saved coding run reports and changesets in this project.",
-      ["coding.action.artifacts-list.title", "coding.action.artifacts-list.description"], "query", closed({ version_uuid: versionUuid }, []), ["artifact:read"], READS), {
+      "query", closed({ version_uuid: versionUuid }, []), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["version_uuid"]), toRequest: input => ({ method: "GET", params: {}, query: query(input, ["version_uuid"]), body: {} }) }),
   "coding.read-changeset": entry(define<unknown>()("changesets.read", "读取变更", "Read a turn's saved changeset or preview it from the turn record. Optionally return only net added and removed line counts per written file.",
-      ["coding.action.changesets-read.title", "coding.action.changesets-read.description"], "query",
+      "query",
       closed({ ...round, version_uuid: versionUuid, fixed: { type: "boolean" }, stats: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS), {
     toInput: request => ({ ...fromRequest(request, ["version_uuid"]), ...(request.query.fixed === "1" ? { fixed: true } : {}), ...(request.query.stats === "1" ? { stats: true } : {}) }),
     toRequest: input => ({ method: "GET", params: params(input), query: { ...query(input, ["version_uuid"]), ...(input.fixed ? { fixed: "1" } : {}), ...(input.stats ? { stats: "1" } : {}) }, body: {} }) }),
   "coding.save-changeset": entry(define<unknown>()("changesets.save", "保存变更", "Save a turn's file changes as a fixed changeset. Saving again returns the existing version.",
-      ["coding.action.changesets-save.title", "coding.action.changesets-save.description"], "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
+      "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.read-plan": entry(define<unknown>()("plans.read", "读取编码计划", "Read the session's current plan or inspect a confirmed fixed revision.",
-      ["coding.action.plans-read.title", "coding.action.plans-read.description"], "query",
+      "query",
       closed({ ...session, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid", "revision"]), body: {} }) }),
   "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "Build a plan from a planning turn or save an edited plan against the revision you read.",
-      ["coding.action.plans-save.title", "coding.action.plans-save.description"], "local_write",
+      "local_write",
       open({ ...session, expected_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.confirm-plan": entry(define<unknown>()("plans.confirm", "确认编码计划", "Confirm the current plan as a fixed version ready for execution.",
-      ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"], "local_write", open(session), ["artifact:read", "artifact:write"], LOCAL), {
+      "local_write", open(session), ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // The table of background tasks offers this as a row's command (home-background.ts): the same stop the session's own panel has.
   "coding.background-stop": entry(define<unknown>()("background.stop", "停止后台命令", "Stop a running background command in the session, matching the stop action in the session panel.",
-      ["coding.action.background-stop.title", "coding.action.background-stop.description"], "local_write",
+      "local_write",
       closed({ ...session, task_id: id }), ["artifact:read", "storage:private"], LOCAL), {
     toInput: request => ({ session_id: request.params.sessionId, task_id: request.params.taskId }),
     toRequest: input => ({ method: "POST", params: { ...params(input), taskId: input.task_id }, query: {}, body: {} }) }),

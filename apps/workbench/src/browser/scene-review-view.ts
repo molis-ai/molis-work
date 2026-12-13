@@ -221,10 +221,9 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
       const step = hasUndo ? undone.get(part.part_id) : applied.get(part.part_id);
       const row = node("details"); row.open = unfinished(step); retry ||= row.open;
       const state = step?.state === "applied" && step.current ? step.current : step?.state ?? "not_started";
-      // A disabled owner has no words on the page. Its position still identifies the item in the original review.
-      const unavailable = (step?.state === "pending_verification" || step?.state === "applied") && step.current === "owner_unavailable";
-      const title = unavailable && part.title && "owner" in part.title && part.title.owner !== "workbench"
-        ? words("workbench.scene.position", { n: index + 1, total: parts.length }) : titleOf(part);
+      // The owner may be offline or its new installation may no longer name the original setting.
+      const title = part.title && "owner" in part.title && part.title.owner !== "workbench" && part.title.fallback === undefined
+        ? name({ ...part.title, fallback: words("workbench.scene.position", { n: index + 1, total: parts.length }) }) : titleOf(part);
       row.append(node("summary", title + " · " + words(SCENE_WORD[state])));
       if (step?.state === "needs_approval" && targetProject) {
         const search = new URLSearchParams({ openPlugin: "home", homePage: step.page_id, homeVersion: String(step.version), homeApproval: step.approval_request_id });

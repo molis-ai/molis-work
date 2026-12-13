@@ -27,7 +27,8 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -523,8 +524,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   assert.deepEqual(await record(), []);
   const before = await findRecord();
   const writer = byId("artifact.save");
-  const chrome = locateTestChrome(); assert.ok(chrome, "dedicated test browser");
-  const browser = await ChromeHarness.start(home.home, { executable: chrome }); assert.ok(browser);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() }); assert.ok(browser);
   try {
     await exerciseReview(t, home, project.reference, writer, { word: "mineralogyonereview" }, browser);
     const saved = await record();
@@ -792,7 +792,7 @@ test("a scene opened first after restart shows the installed setting's name and 
   await setup.host.close();
 
   const home = await serveHomeRuntime(t, { homeDirectory: setup.home });
-  const browser = await ChromeHarness.start(home.home);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser, "dedicated test browser");
   try {
     const page = await browser.page();
@@ -815,5 +815,10 @@ test("a scene opened first after restart shows the installed setting's name and 
     await disabled.wait("document.querySelector('[data-scene-main] summary')");
     assert.ok(await disabled.evaluate(`document.querySelector('[data-scene-main] summary').textContent
       .includes(globalThis.t.text('workbench.scene.position', { n: 1, total: 1 }))`), "an unavailable owner is identified by position");
+    await disabled.evaluate(`[...document.querySelectorAll('[data-scene-aside] button')]
+      .find(button => button.textContent === globalThis.t.text('workbench.scene.revert')).click()`);
+    await disabled.wait(`document.querySelector('[data-scene-main] summary')?.textContent.includes(globalThis.t.text('workbench.scene.skipped'))`);
+    assert.ok(await disabled.evaluate(`document.querySelector('[data-scene-main] summary').textContent
+      .includes(globalThis.t.text('workbench.scene.position', { n: 1, total: 1 }))`), "the skipped undo still identifies the original setting");
   } finally { await browser.close(); }
 });

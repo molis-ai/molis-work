@@ -1,5 +1,5 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { itemsForSave, mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Draft, Failure, Ppt, PptPage, Slide } from "./types.js";
 
@@ -19,11 +19,10 @@ const editedSlides = (before: readonly Slide[], after: readonly Slide[]) => {
  * the person changed after sending stays theirs; one they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Ppt, sent: Draft, now: Ppt, saved: Ppt): Ppt => {
-  const sentIds = new Set(sent.slides.map(slide => slide.id)), nowIds = new Set(now.slides.map(slide => slide.id));
-  const slides = mergeUnseenItems({
-    server: saved.slides.filter(slide => !sentIds.has(slide.id) || nowIds.has(slide.id)), body: now.slides, readVersion: read.version,
+  const slides = itemsAfterSave(sent.slides, {
+    server: saved.slides, body: now.slides, readVersion: read.version,
     edited: new Set(editedSlides(sent.slides, now.slides)), same: sameSlide, bothChanged: "mine",
-  }).items.map((slide, index) => ({ ...slide, order: index + 1 }));
+  }).map((slide, index) => ({ ...slide, order: index + 1 }));
   const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, now[field] !== sent[field] ? now[field] : saved[field]]));
   return { ...saved, ...fields, slides };
 };

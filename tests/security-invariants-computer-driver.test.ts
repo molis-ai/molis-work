@@ -848,4 +848,87 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
   await acted(makeTransferDesk(), { what: "download", to: ["exported.txt"] });
   assert.equal(readFileSync(join(downloads, "exported.txt"), "utf8"), "safe report body");
   await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["exported.txt"] }), /已经有/u);
+
+  // 3. Case-variant `.MOLIS-WORK` / custom `MOLIS_WORK_HOME` on case-insensitive FS (macOS/Windows) and symlinked-HOME when MOLIS_WORK_HOME is unset.
+  if (process.platform === "darwin" || process.platform === "win32") {
+    const upperDefaultStore = join(root, ".MOLIS-WORK", "secrets.json");
+    const upperCustomStore = join(root, "CUSTOM-MOLIS-HOME", "catalog.db");
+    for (const caseVariant of [upperDefaultStore, upperCustomStore]) {
+      await assert.rejects(
+        () => acted(makeTransferDesk(), { what: "upload", from: toSegments(caseVariant) }),
+        refusedBy(/C-03/u),
+        `upload must refuse case-variant protected path ${caseVariant}`,
+      );
+      windowDoc = caseVariant;
+      await assert.rejects(
+        () => acted(makeTransferDesk(), { what: "download", to: ["case-variant-export.txt"] }),
+        refusedBy(/C-03/u),
+        `download must refuse case-variant window document ${caseVariant}`,
+      );
+    }
+  }
+
+  // Symlinked HOME with MOLIS_WORK_HOME unset: passing the canonical realpath of `<realHome>/.molis-work/...` is still blocked.
+  const realUserHome = join(root, "real-user-home");
+  const realUserDownloads = join(realUserHome, "Downloads");
+  const realUserMolis = join(realUserHome, ".molis-work");
+  mkdirSync(realUserDownloads, { recursive: true });
+  mkdirSync(realUserMolis, { recursive: true });
+  const realUserSecret = join(realUserMolis, "secrets.json");
+  writeFileSync(realUserSecret, "{}", "utf8");
+  const symlinkedHome = join(root, "home-symlink");
+  symlinkSync(realUserHome, symlinkedHome);
+  delete process.env.MOLIS_WORK_HOME;
+  process.env.HOME = symlinkedHome;
+  await assert.rejects(
+    () => acted(makeTransferDesk(), { what: "upload", from: toSegments(realUserSecret) }),
+    refusedBy(/C-03/u),
+    "upload must refuse canonical <realHome>/.molis-work even when HOME is a symlink and MOLIS_WORK_HOME is unset",
+  );
+  if (process.platform === "darwin" || process.platform === "win32") {
+    const realUpperSecret = join(realUserHome, ".MOLIS-WORK", "secrets.json");
+    await assert.rejects(
+      () => acted(makeTransferDesk(), { what: "upload", from: toSegments(realUpperSecret) }),
+      refusedBy(/C-03/u),
+      "upload must refuse case-variant canonical <realHome>/.MOLIS-WORK when HOME is a symlink and MOLIS_WORK_HOME is unset",
+    );
+  }
+  // And download from canonical <realHome>/.molis-work into real HOME/Downloads is also refused (even when HOME itself is canonical).
+  process.env.HOME = realUserHome;
+  windowDoc = realUserSecret;
+  await assert.rejects(
+    () => acted(makeTransferDesk(), { what: "download", to: ["symlink-home-export.txt"] }),
+    refusedBy(/C-03/u),
+    "download must refuse <realHome>/.molis-work when MOLIS_WORK_HOME is unset",
+  );
+  // Restore HOME = symlinkedHome and verify download from realUserSecret is rejected before touching Downloads too.
+  process.env.HOME = symlinkedHome;
+  await assert.rejects(
+    () => acted(makeTransferDesk(), { what: "download", to: ["symlink-home-export2.txt"] }),
+    refusedBy(/C-03/u),
+    "download must refuse when HOME/Downloads traverses a symlinked HOME",
+  );
+
+  // macOS OS-root-symlinked HOME (e.g. raw `/var/folders/...` -> `/private/var/folders/...`) with MOLIS_WORK_HOME unset:
+  // `downloadDestination` allows `/var` as an OS root link, so `isProtectedDesktopPath` itself must canonicalize `os.homedir()` and block.
+  const rawHome = mkdtempSync(join(tmpdir(), "c03-raw-home-"));
+  t.after(() => rmSync(rawHome, { recursive: true, force: true }));
+  const canonicalRawHome = realpathSync(rawHome);
+  mkdirSync(join(canonicalRawHome, "Downloads"), { recursive: true });
+  mkdirSync(join(canonicalRawHome, ".molis-work"), { recursive: true });
+  const canonicalRawSecret = join(canonicalRawHome, ".molis-work", "secrets.json");
+  writeFileSync(canonicalRawSecret, "{}", "utf8");
+  process.env.HOME = rawHome;
+  delete process.env.MOLIS_WORK_HOME;
+  windowDoc = canonicalRawSecret;
+  await assert.rejects(
+    () => acted(makeTransferDesk(), { what: "upload", from: toSegments(canonicalRawSecret) }),
+    refusedBy(/C-03/u),
+    "upload must refuse canonical .molis-work when HOME uses OS root alias and MOLIS_WORK_HOME is unset",
+  );
+  await assert.rejects(
+    () => acted(makeTransferDesk(), { what: "download", to: ["raw-home-export.txt"] }),
+    refusedBy(/C-03/u),
+    "download must refuse canonical .molis-work when HOME uses OS root alias and MOLIS_WORK_HOME is unset",
+  );
 });

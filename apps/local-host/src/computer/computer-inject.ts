@@ -11,9 +11,33 @@ import type { DeskContext, Target } from "./computer-driver.js";
 // macOS system root links (`/var -> /private/var`, `/tmp -> /private/tmp`, `/etc -> /private/etc`) are platform links, not user symlinks.
 const OS_ROOT_SYMLINKS = new Set(["/tmp", "/var", "/etc"]);
 const COPY_CHUNK_BYTES = 64 * 1024;
+const CASE_INSENSITIVE_FS = process.platform === "darwin" || process.platform === "win32";
+
+function realPathOf(target: string): string {
+  return (fs.realpathSync.native ?? fs.realpathSync)(target);
+}
+
+/** Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself to exist. */
+function canonicalizeWithExistingAncestor(target: string): string {
+  let current = path.resolve(target);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realPathOf(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
 
 function isInsideDirectory(root: string, target: string): boolean {
-  const rel = path.relative(root, target);
+  const normalizedRoot = CASE_INSENSITIVE_FS ? path.resolve(root).toLowerCase() : path.resolve(root);
+  const normalizedTarget = CASE_INSENSITIVE_FS ? path.resolve(target).toLowerCase() : path.resolve(target);
+  const rel = path.relative(normalizedRoot, normalizedTarget);
   return rel === "" || (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel));
 }
 
@@ -23,15 +47,19 @@ function isProtectedDesktopPath(candidate: string): boolean {
   const normalized = candidate.replaceAll("\\", "/");
   if (normalized.split("/").some(segment => segment.toLowerCase() === ".git")) return true;
   const resolved = path.resolve(candidate);
-  const defaultHome = path.resolve(os.homedir(), ".molis-work");
+  const userHome = path.resolve(os.homedir());
+  const defaultHome = path.join(userHome, ".molis-work");
   if (isInsideDirectory(defaultHome, resolved)) return true;
+  // Canonicalize `os.homedir()` only (never stat `~/.molis-work`) so symlinked HOME aliases (e.g. `/var` -> `/private/var`)
+  // cannot bypass protection of `<realHome>/.molis-work` when `MOLIS_WORK_HOME` is unset.
+  const canonicalUserHome = canonicalizeWithExistingAncestor(userHome);
+  if (isInsideDirectory(path.join(canonicalUserHome, ".molis-work"), resolved)) return true;
   const configuredHome = path.resolve(resolveConfiguredHome());
   if (isInsideDirectory(configuredHome, resolved)) return true;
+  const canonicalConfiguredParent = path.join(canonicalizeWithExistingAncestor(path.dirname(configuredHome)), path.basename(configuredHome));
+  if (isInsideDirectory(canonicalConfiguredParent, resolved)) return true;
   if (process.env.MOLIS_WORK_HOME) {
-    try {
-      const realHome = fs.realpathSync(configuredHome);
-      if (isInsideDirectory(realHome, resolved)) return true;
-    } catch { /* non-existent configured home still blocked by resolved path check above */ }
+    if (isInsideDirectory(canonicalizeWithExistingAncestor(configuredHome), resolved)) return true;
   }
   return false;
 }
@@ -76,7 +104,7 @@ function openVerifiedRegularFile(candidate: string, label: string): { fd: number
   if (stat.isSymbolicLink()) throw refused("outside-target", `${label}不能是符号链接（C-03）`);
   if (!stat.isFile()) throw refused("outside-target", `${label}必须是普通文件（C-03）`);
   let realPath: string;
-  try { realPath = fs.realpathSync(candidate); }
+  try { realPath = realPathOf(candidate); }
   catch { throw refused("outside-target", `${label}无法核验真实路径（C-03）`); }
   if (isProtectedDesktopPath(realPath)) {
     throw refused("outside-target", `${label}解析后命中受保护的凭据或敏感路径，已拒绝（C-03）`);
@@ -120,7 +148,7 @@ function downloadDestination(to: readonly string[]): string {
   }
   let realDownloads: string;
   try {
-    realDownloads = fs.realpathSync(downloads);
+    realDownloads = realPathOf(downloads);
     if (!fs.lstatSync(realDownloads).isDirectory()) throw new Error("not-directory");
   } catch {
     throw refused("outside-target", "「下载」文件夹不可用，已拒绝保存（C-03）");
@@ -134,7 +162,7 @@ function downloadDestination(to: readonly string[]): string {
       throw refused("outside-target", "取出文件的目标路径含符号链接，已拒绝保存（C-03）");
     }
     let realParent: string;
-    try { realParent = fs.realpathSync(path.dirname(raw)); }
+    try { realParent = realPathOf(path.dirname(raw)); }
     catch { throw refused("outside-target", "从应用取出的文件只能存进「下载」文件夹"); }
     if (realParent !== realDownloads) throw refused("outside-target", "从应用取出的文件只能存进「下载」文件夹");
     destination = path.join(realDownloads, path.basename(raw));

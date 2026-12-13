@@ -242,7 +242,10 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
         const opening = node("p", readText("workbench.account.opening-workbench"), "account-opening");
         opening.setAttribute("role", "status");
         form.append(opening);
-        location.replace(document.body.dataset.nativeDesktop === "true" || new URLSearchParams(location.search).get("desktop") === "1" ? "/?desktop=1" : "/");
+        // D6-01: no address in the page carries a desktop flag; the native reload adds it while navigating.
+        const next = new URL("/", location.origin);
+        if (document.body.dataset.nativeDesktop === "true" || new URLSearchParams(location.search).get("desktop") === "1") next.searchParams.set("desktop", "1");
+        location.replace(next.href);
         return;
       }
       const status = node("main", readText("workbench.account.opening-workbench"), "arrival-stage");

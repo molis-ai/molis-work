@@ -7,7 +7,7 @@
 - 复查点 `dc81bfbf43`（#3064），首轮同步到 `737275347d`。#3131 只合入认领文字，#3135 为在途认领。两者都不作为产品交付或依赖解锁依据。未动主检出、真实 Home、vendor、上游、CI 和交付状态表。
 - #3064 已有 `horizontal/prompts` 登记、正文指纹、改写与权限、Manifest 声明和语言策略。逐次核对实际消费，继续沿用同一套改写和登记。#2951 已承接第一个 Prompt 保存限制，项目上手长笔记已有 113 A2-b 的保留与重试路径。
 - 平台按决定 86 走 Mode L。2a 管 Skill 文件到轮次、角色正文、工作策略和语言。2c 管余下模型文字、组合、用量与登记校验。#3111 与并行 127-4 的界面改动保留，平台不承担全站界面治理。#3119 的 Pages 和讨论修复照保留。
-- 2b 按单插件分开。111-1 已合入 #3062、#3075、#3092。91-0c 已开 #3152，复核时仍未合入。Pages、Feed 与 Inbox 写入 Pages 的两处说明等其合同与接线。91-4 未见已接手 Coding 剩余提示词的交付，归 2b(Coding)。2a 改到这些插件仅为统一方法合同和点名的正文。旧建插件设计师已退役，现役入口在 plugin-studio 的 builder 与 reviewer。Goals 只走划选步骤建议。
+- 2b 按单插件分开。111-1 已合入 #3062、#3075、#3092。91-0c 已合入 #3152。按 #3166 复核，Pages、Feed 与 Inbox 文稿入口已解除前置，仍逐个核验。91-4 未见已接手 Coding 剩余提示词的交付，归 2b(Coding)。2a 改到这些插件仅为统一方法合同和点名的正文。旧建插件设计师已退役，现役入口在 plugin-studio 的 builder 与 reviewer。Goals 只走划选步骤建议。
 - 交接顺序按各批依赖表。只有 2a、2c 实际合入才解除对本批核心的等待。91-2、62-1A 的其他前置仍有效。没有用登记测试代替请求、行为或本人验收。
 
 ## 2a 交接
@@ -40,6 +40,9 @@
 | 上手、项目指导、划选、建议 | `projectGuidancePromptPrefix` 只登记 `system:projects/project-guidance` 外壳，原文按项目单独管理。`packages/kernel/src/contextual.ts` 维护 `system:contextual` 下的选择规则，原文经资料通道。建议缓存使用生效正文 | `context-onboarding`、`project-guidance-characters`、`contextual-directory-isolation`、`contextual-interaction`、`sessions-workbench`、`sessions-service` |
 | 插件单次调用 | 插件的 `prompts/<id>.md` 与 Manifest → `createPluginModelClient` → 宿主登记、组合和模型通道。可在 `src/prompts.ts` 写声明。用户任务放 `data`，证据放 `materials`。本地保存失败后如需复用原答，复核原调用并在新动作写前重新检查权限 | `generated-plugin-prompts`、`plugin-model-retry`、`prompt-register`、`shelf-ai-host` |
 | 权限和计数 | `horizontal/prompts/src/register.ts` 按所有者、ID 和当前实例取正文。`horizontal/agent-host/src/model-dispatch.ts` 在发送边界记账。用 `PromptRegister.uses(key)` 对应 `prompt_calls` 的 `caller`、`call_id`、`hash`、`user_revision` 和时间，核对同一次逻辑调用的组合与实际读取，无需把原文写入日志 | `prompt-use-dispatch`、`agent-start-authority`、`security-invariants-protected-prompts`、`security-invariants-prompt-commands` |
+
+- 选中文字时，工作台先用稳定键和原文请求 `contextual.next`，显示阶段按候选键取词。`tests/contextual-selection.e2e.test.ts` 在隔离浏览器从编辑器真实选中词语，经本地 SDK 回环到推荐高亮，检查改写三语共用、恢复和预览零写入。
+- 声明的默认判断保留原生 TypeSafe 的问题和选项。宿主用声明者与规则键给 `state` 标来源，在同次实际派发登记资料提示。个人自建规则按本人原文和原生输入调用。`tests/agent-definitions.test.ts` 和 `tests/typesafe-inference-port.test.ts` 同验两条路径。
 
 ### 核对口径
 

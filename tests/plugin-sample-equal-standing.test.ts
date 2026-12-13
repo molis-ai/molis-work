@@ -117,6 +117,7 @@ test("a settings refusal uses only the actual plugin's words or the shared words
       }
     }
   }
+  rejectReads = false;
   const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   try {

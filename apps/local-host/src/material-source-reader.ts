@@ -102,12 +102,15 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   if (pasted && url.port && ![80, 443].includes(port) && !addresses.every(entry => isPersonalNetworkAddress(entry.address))) throw materialSourceErrors.invalid_url("公开来源不支持这个端口");
   const address = addresses[0]!;
+  // A redirect to the public web must not expose the private URL that began this read.
+  const privateAddress = pasted && isPersonalNetworkAddress(address.address);
   const headers: Record<string, string> = { accept: "text/html,text/plain,application/xhtml+xml,application/json", "accept-encoding": "identity", "user-agent": "MolisWork-Material/1.0" };
   // Site adapters can supply public representation headers, never credentials or cookies.
   for (const [key, value] of Object.entries(options.headers ?? {})) if (["accept", "accept-language", "user-agent", "referer"].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
   await options.beforeDispatch?.(); options.signal?.throwIfAborted();
   if (addresses.some(entry => isLoopbackHostname(entry.address, { numeric: true })) && isHostEndpointPort(port)) throw materialSourceErrors.private_address("不能读取 Molis Work 自己的服务端口");
   return new Promise((resolve, reject) => {
+    const finish = (page: MaterialPublicResponse) => resolve(privateAddress ? { ...page, privateAddress: true } : page);
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
     const req = send(url, { ...pinnedHttpOptions(url, address.address), headers: { ...headers, host: url.host }, signal: options.signal }, response => {
       const status = response.statusCode;
@@ -117,14 +120,14 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
         try {
           const next = materialRedirectTarget(url, response.headers.location, options.allowedHosts);
           const samePrivateOrigin = pasted && addresses.every(entry => isPersonalNetworkAddress(entry.address)) && new URL(next).origin === url.origin;
-          void fetchMaterialPublicBytes(next, { ...options, pastedLink: samePrivateOrigin ? next : undefined }, depth + 1, explicitDocument).then(resolve, reject);
+          void fetchMaterialPublicBytes(next, { ...options, pastedLink: samePrivateOrigin ? next : undefined }, depth + 1, explicitDocument).then(finish, reject);
         }
         catch (error) { reject(error); } return;
       }
       if (explicitDocument ? status < 200 || status >= 300 : status !== 200) { response.destroy(); reject(([401, 403, 412, 429].includes(status) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)(`来源返回 ${status}；原链接保留，可以粘贴原文或上传文件继续整理`, { status }, { key: "common.error.material-source-status", args: { status } })); return; }
       const declared = Number(response.headers["content-length"]);
       if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); reject(materialSourceErrors.too_large(`来源超过 ${Math.round(maxBytes / 1024 / 1024)} MB 读取限制`)); return; }
-      void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => resolve({ data, ...pasted && isPersonalNetworkAddress(address.address) ? { privateAddress: true } : {}, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
+      void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => finish({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
     });
     // No wall clock (decision 88 D8): a remote that never answers is stopped by the caller's signal, which also ends the body read.
     req.on("error", (error: NodeJS.ErrnoException) => {

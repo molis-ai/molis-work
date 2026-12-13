@@ -5,14 +5,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { resolveApiConnection, withAccount } from "../apps/local-host/dist/connectors/access.js";
+import { checkCandidateKey, resolveApiConnection, withAccount } from "../apps/local-host/dist/connectors/access.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { createServer } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
-import { catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import {
   type ExternalDocumentSource,
 } from "@molis-ai/molis-work-integration-catalog";
@@ -122,7 +121,7 @@ test("invalid provider hosts and non-document paths fail before any credentialed
     { source: "google-docs", url: "https://docs.google.com/document/d/e/publishedDocument123/pub" },
   ];
   for (const input of inputs) {
-    await assert.rejects(readDocument(input, { token: "secret", fetch: async () => { throw new Error("must not fetch"); } }), errorCode("invalid_url", 400));
+    await assert.rejects(readDocument(input, { token: "fixture-secret", fetch: async () => { throw new Error("must not fetch"); } }), errorCode("invalid_url", 400));
   }
 });
 
@@ -137,7 +136,7 @@ test("Feishu and Lark wiki imports resolve to the underlying document using isol
         const url = String(input);
         urls.push(url);
         assert.equal(new URL(url).origin, `https://open.${base}`);
-          if (url.endsWith("/internal")) {
+        if (url.endsWith("/internal")) {
           assert.equal(init?.method, "POST");
           assert.deepEqual(JSON.parse(String(init?.body)), { app_id: `cli_${source}`, app_secret: `private-${source}-secret` });
           return json({ code: 0, tenant_access_token: `${source}-access` });
@@ -255,7 +254,7 @@ test("a cancelled asynchronous document dispatch guard does not send a late requ
   const readDocument = documentReader(t);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
   const reason = new Error("guard cancelled"), calls: string[] = [];
-  const pending = readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture", signal: controller.signal,
+  const pending = readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture-token", signal: controller.signal,
     beforeDispatch: async () => { entered.resolve(); await release.promise; },
     fetch: async url => { calls.push(String(url)); return json(page()); } });
   const rejected = assert.rejects(pending, error => error === reason);
@@ -269,20 +268,26 @@ test("document authority is rechecked before each API read and refusal stays dis
   const readDocument = documentReader(t);
   const reason = Object.assign(new Error("permission revoked"), { code: "actions.forbidden" });
   let calls = 0;
-  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture",
+  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "fixture-token",
     beforeDispatch: () => { if (calls) throw reason; },
     fetch: async () => { calls++; return json(page()); },
   }), error => error === reason);
   assert.equal(calls, 1);
 });
 
-test("Lark has a separate catalog credential and identity API", async () => {
+test("Lark has a separate catalog credential and identity API", async t => {
   const spec = CATALOG_CONNECTORS.find((entry) => entry.id === "lark");
   assert.equal(spec?.permission_host, "open.larksuite.com");
   assert.equal(spec?.setup_links[0]?.url, "https://open.larksuite.com/app");
-  const result = await catalogWhoami({ connectorId: "lark", token: "cli_lark:secret_lark", fetchImpl: async (input) => {
-    assert.equal(new URL(String(input)).origin, "https://open.larksuite.com");
+  const home = mkdtempSync(join(tmpdir(), "lark-account-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "lark");
+  const requests = oauthNetwork(t, (url, init) => {
+    assert.equal(new URL(url).origin, "https://open.larksuite.com");
+    assert.deepEqual(JSON.parse(init.body), { app_id: "cli_lark", app_secret: "secret_lark" });
     return json({ code: 0, tenant_access_token: "lark-access" });
-  } });
-  assert.equal(result.ok, true);
+  });
+  const result = await checkCandidateKey(home, { serviceId: "lark", token: "cli_lark:secret_lark" });
+  assert.equal(result?.account?.login, "cli_lark");
+  assert.deepEqual(requests, ["https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal"]);
 });

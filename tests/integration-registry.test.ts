@@ -891,3 +891,17 @@ test("site reader ownership is exclusive across exact names and overlapping wild
   }
   assert.doesNotThrow(() => registry.assertFree(site(b, "another", ["post.example.org"])));
 });
+
+test("recent mail lists services in declaration order with the owner's account words and refuses duplicates", async () => {
+  const registry = new IntegrationRegistry();
+  const plugin = "f88685d3-7264-45a7-aec7-a1705f8a978a";
+  const recent = (service_id: string) => ({ kind: "recent_mail" as const, service_id, integration_id: service_id + "-mail" });
+  const manifest = { ...manifestOf(plugin, [service("first"), service("second", { card: { provider: "Team account" } })],
+    [recent("second"), recent("first")]), permissions: [{ permission: "connections:use", reason: "Read mail" }] };
+  const reader = { async read() { return []; } };
+  assert.throws(() => registry.assertFree({ ...manifest, integrations: [recent("first"), { ...recent("first"), integration_id: "inbox" }] }),
+    { code: "plugin.integration_declaration_conflict" });
+  await startFixture(registry, { manifest, async start() { return { recent_mail: { "first-mail": reader, "second-mail": reader } }; } });
+  assert.deepEqual(registry.mailboxes().map(item => [item.service_id, item.title, item.account_title]),
+    [["second", "second service", "Team account"], ["first", "first service", "first service"]]);
+});

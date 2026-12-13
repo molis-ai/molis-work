@@ -1,3 +1,4 @@
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -128,7 +129,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("external Artifact import checks live authority and plugin state after fetching and before saving", { timeout: 30_000 }, async () => {
+test("external Artifact import checks live authority and plugin state after fetching and before saving", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "artifacts-await-"));
   const keys = ["MOLIS_WORK_SECRET_BACKEND", "MOLIS_WORK_ENCRYPTION_KEY"] as const;
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
@@ -138,18 +139,20 @@ test("external Artifact import checks live authority and plugin state after fetc
   let enabled = true;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: () => enabled ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "已停用" } });
-  withConnectorConnections(home, store => store.createToken({ serviceId: "google-drive", displayName: "Google Drive", token: "fixture-only-token" }));
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project" });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ARTIFACT_ACTION_PERMISSIONS };
-  const client = typedActionClient(host.actionClient(ref)), originalFetch = globalThis.fetch;
+  const client = typedActionClient(host.actionClient(ref));
+  let answer: OAuthNetworkAnswer;
+  oauthNetwork(t, (url, init) => answer(url, init));
   try {
     await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
+    withConnectorConnections(home, store => store.createToken({ serviceId: "google-drive", displayName: "Google Drive", token: "fixture-only-token" }));
     for (const mode of ["revoked", "disabled", "cancelled", "success"] as const) {
       let enter!: () => void, release!: () => void, allowed = true;
       const entered = new Promise<void>(resolve => { enter = resolve; });
       const released = new Promise<void>(resolve => { release = resolve; });
-      globalThis.fetch = async (url, init) => {
-        assert.equal((init?.headers as Record<string, string>).Authorization, "Bearer fixture-only-token");
+      answer = async (url, init) => {
+        assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-only-token");
         if (!String(url).includes("/export?")) return Response.json({ id: "fixtureDocument12345", name: "外部原文", mimeType: "application/vnd.google-apps.document" });
         enter(); await released;
         return new Response("真实等待后的文档内容");
@@ -171,7 +174,7 @@ test("external Artifact import checks live authority and plugin state after fetc
       assert.equal(rows.versions.length, mode === "success" ? 1 : 0);
     }
   } finally {
-    globalThis.fetch = originalFetch; await host.close(); resetSecretStoreCache();
+    await host.close(); resetSecretStoreCache();
     for (const key of keys) { if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; }
     await rm(home, { recursive: true, force: true });
   }

@@ -654,3 +654,21 @@ test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sendi
     t.mock.restoreAll(); syncBuiltinESMExports();
   }
 });
+
+test("a private pasted link stays out of the site worker even when it redirects to a public page", async t => {
+  const source = "https://www.xiaohongshu.com/explore/abc", final = "https://public.example/guide";
+  t.mock.method(dnsPromises, "lookup", async (hostname: string) =>
+    [{ address: hostname === new URL(source).hostname ? "10.2.0.7" : "1.1.1.1", family: 4 }]);
+  t.mock.method(https, "request", (target: URL, _options: unknown, receive: (response: unknown) => void) => {
+    const response = target.href === source
+      ? Object.assign(Readable.from([]), { statusCode: 302, headers: { location: final } })
+      : Object.assign(Readable.from([Buffer.from("<article>Guide</article>")]), { statusCode: 200, headers: { "content-type": "text/html" } });
+    return Object.assign(new EventEmitter(), { end() { receive(response); }, destroy() {} });
+  });
+  syncBuiltinESMExports();
+  try {
+    const page = await readMaterialSource(source, { pastedLink: source });
+    assert.equal(page.provider, "article");
+    assert.equal(page.text, "Guide");
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+});

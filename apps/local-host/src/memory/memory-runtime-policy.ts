@@ -47,8 +47,8 @@ const KINDS = ["preference", "convention", "fact", "experience", "habit", "proje
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); the person's live switches narrow it below. */
 function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMemoryExtractor, selection?: Options["selection"]): Options["policy"] {
   return {
-    version: 1, preset: "manual",
-    taxonomy: { version: 1,
+    preset: "manual",
+    taxonomy: {
       scenes: { get values() { return readScenes().map(id => ({ id, label: id })); } },
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
       lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },

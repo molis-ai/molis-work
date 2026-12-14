@@ -697,7 +697,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
    * Re-registers the tools of `owner`'s servers, and no one else's: an unchanged tool keeps its registration, so syncing twice
    * changes nothing. `check` (the call's final authority check) runs after the reads, before the directory or the copy is written.
    */
-  async function sync(place: ExternalPlace, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check?: () => void): Promise<void> {
+  async function sync(place: ExternalPlace, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check?: () => void | boolean): Promise<void> {
     if (closed || !library.tools || !library.call || !library.live) return;
     const pluginId = owner.plugin_id, key = JSON.stringify([place.project_id, pluginId]);
     if (!lastSeen.has(key)) {
@@ -712,7 +712,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     const configured = new Set(servers.keys());
     const connected = new Set([...servers.values()].filter(server => server.health === "connected").map(server => server.id));
     const tools = [...live, ...(lastSeen.get(key) ?? []).filter(tool => configured.has(tool.server) && !connected.has(tool.server))];
-    check?.();
+    if (check?.() === false) return;
     lastSeen.set(key, tools);
     remember(key, { ...place, plugin_id: pluginId, runtime_id: runtimeId, tools });
     const byServer = new Map<string, AgentMcpToolDescriptor[]>();
@@ -829,7 +829,11 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
           try {
             const library = await libraryFor(entry.runtime_id);
             if (library && registered.get(key) === registration) {
-              await sync(entry, entry.runtime_id, library, { project_id: entry.project_id, plugin_id: entry.plugin_id }, registration.assertCurrent);
+              await sync(entry, entry.runtime_id, library, { project_id: entry.project_id, plugin_id: entry.plugin_id }, () => {
+                registration.assertCurrent();
+                // A live refresh can replace this restore while the library is being read.
+                return registered.get(key) === registration;
+              });
             }
           } catch (error) {
             // The directory stays as it is and the next list of the servers catches up; the failed restore is written.

@@ -184,8 +184,36 @@ async function savedExternalTool(t: TestContext) {
   const read = () => host.inspectActionMetadata(user, place).filter(row => isMcpToolCapability(row.capability_id));
   await host.withProject(place, runtime => directory.sync(runtime, "prologue", library, owner));
   assert.equal(read().length, 1);
-  return { home, host, place, library, directory, read };
+  return { home, host, place, owner, library, directory, read };
 }
+
+test("external MCP restore cannot replace a newer refresh in the same open project", async t => {
+  const { home, host, place, owner, library, directory, read } = await savedExternalTool(t);
+  directory.close();
+  const restoring = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const pending = restoring.restore(place, async () => ({
+    ...library, list: async owner => { entered.resolve(); await release.promise; return library.list(owner); },
+  }));
+  await entered.promise;
+  const titles = () => read().map(row => row.action.title);
+  try {
+    await restoring.refresh(place, "prologue", {
+      ...library, tools: async owner => (await library.tools!(owner)).map(tool => ({ ...tool, tool: "search" })),
+    }, owner);
+    assert.deepEqual(titles(), ["search"]);
+    release.resolve();
+    await pending;
+    const live = titles();
+    restoring.close();
+    const reopened = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+    try {
+      await reopened.restore(place, async () => ({ ...library, tools: async () => [],
+        list: async owner => (await library.list(owner)).map(server => ({ ...server, health: "disconnected" })) }));
+      assert.deepEqual({ live, restored: titles() }, { live: ["search"], restored: ["search"] });
+    } finally { reopened.close(); }
+  } finally { release.resolve(); restoring.close(); }
+});
 
 test("external MCP restore finishing after close cannot republish tools or overwrite the restart copy", async t => {
   const { home, host, place, library, directory, read } = await savedExternalTool(t);

@@ -992,11 +992,12 @@ test("a live instance stops with the code it started with after another runtime 
   await runtime.start(installId);
   // Another partition's runtime replaced the content in the Home's one install table; this one never registered that code.
   repository.save({ ...repository.get(installId)!, manifest_digest: digestOf(probe("2.0.0")) });
-  await runtime.stop(installId, { preserve_enabled: true }).catch(() => {});
+  await runtime.stop(installId, { preserve_enabled: true });
   assert.deepEqual(stops, ["1.0.0"]);
+  assert.equal(runtime.get(installId).state, "installed");
 });
 
-test("an upgrade under way when the plugin is revoked stops the release it started, and settle waits for that", async () => {
+test("an upgrade under way when its platform closes stops the release it started, kept enabled, and settle waits for that", async () => {
   const hold = { version: "2.0.0", entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
   const { executor, stops } = countingExecutor(hold);
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
@@ -1006,11 +1007,11 @@ test("an upgrade under way when the plugin is revoked stops the release it start
   await hold.entered.promise;
   // A close at this point finds no running record (the old code stopped, the new one has not started) and only revokes.
   assert.notEqual(runtime.get(installId).state, "running");
-  supervisor.revoke(ID);
+  supervisor.revoke(ID, { preserve_enabled: true });
   const settled = supervisor.settle(ID);
   hold.release.resolve();
   await settled;
-  assert.notEqual(runtime.get(installId).state, "running", "the release started for nobody does not keep running");
+  assert.equal(runtime.get(installId).state, "installed", "the release started for nobody stops, and closing does not switch it off");
   assert.deepEqual(stops, ["1.0.0", "2.0.0"]);
   assert.equal((await upgrading).code, "plugin.revoked");
 });
@@ -1040,9 +1041,12 @@ test("a start the runtime committed stays supervised when its caller turned stal
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   // The caller turns stale right after the runtime committed the start (its record reads running).
   const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale"); };
+  let announced = 0;
+  supervisor.observeActivation(() => { announced += 1; });
   await assert.rejects(supervisor.start([{ definition: probe("1.0.0"), grants: [] }], { assertCurrent: stale }), { code: "actions.provider_replaced" });
   const installId = supervisor.state(ID)?.install_id;
   assert.ok(installId, "the supervisor still knows the installation it started");
+  assert.equal(announced, 0, "a start whose caller turned stale is not announced as an activation");
   supervisor.revoke(ID);
   await supervisor.settle(ID);
   assert.notEqual(runtime.get(installId).state, "running");

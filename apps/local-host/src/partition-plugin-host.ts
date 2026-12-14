@@ -646,16 +646,14 @@ export class PartitionPluginHost {
       await this.assembly.stopPlugin(pluginId, partitionId, reason);
       return;
     }
-    if (pluginId !== undefined && except === undefined) {
-      for (const part of this.open.keys()) releaseOpenLease(pluginId, part);
-      await this.assembly.stopPlugin(pluginId, undefined, reason);
+    if (pluginId !== undefined) {
+      for (const part of this.open.keys()) if (part !== except) releaseOpenLease(pluginId, part);
+      await this.assembly.stopPlugin(pluginId, undefined, reason, except);
       return;
     }
     const failures: unknown[] = [];
     for (const { plugin_id: plugin, partition_id: part } of this.assembly.instances()) {
-      if ((pluginId !== undefined && plugin !== pluginId)
-        || (partitionId !== undefined && part !== partitionId)
-        || part === except) continue;
+      if ((partitionId !== undefined && part !== partitionId) || part === except) continue;
       releaseOpenLease(plugin, part);
       try { await this.assembly.stopPlugin(plugin, part, reason); } catch (error) { failures.push(error); }
     }

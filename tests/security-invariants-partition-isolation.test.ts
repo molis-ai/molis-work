@@ -929,6 +929,27 @@ test("partition release joins a failing disable without restoring its stopped in
   } finally { finish.resolve(); await assembly.close(); }
 }));
 
+test("a shared stop cannot pass a failed disable that restores the old instance", async () => withPartitions(async (home, a) => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const failure = new Error("stop failed");
+  let stops = 0;
+  const instance = { async stop() {
+    if (++stops === 1) { entered.resolve(); await release.promise; throw failure; }
+  } };
+  const assembly = new PartitionPluginAssembly({ home, partitioned: () => true, members: () => [PLUGIN], installation: () => record,
+    async start() { return instance; } });
+  try {
+    (await assembly.acquire(PLUGIN, a, "due")).release();
+    const disabling = assert.rejects(assembly.stopPlugin(PLUGIN, a), error => error === failure);
+    await entered.promise;
+    const changing = assert.rejects(assembly.stopPlugin(PLUGIN), error => error === failure);
+    release.resolve();
+    await Promise.all([disabling, changing]);
+    assert.equal(assembly.started(PLUGIN, a), instance);
+    assert.equal(stops, 1);
+  } finally { release.resolve(); await assembly.close(); }
+}));
+
 test("removing a sleeping partition member invalidates the due wake's pending catalog read", async () => withPartitions(async (home, a) => {
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const read = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
@@ -1096,6 +1117,47 @@ test("UPP-06 S-75 ⑥ production startPartitionPluginInstance without installedB
     assert.equal(existsSync(join(partitionRoot(home, a), "libraries")), false, "no partition library created on refusal");
   } finally { installs.db.close(); store.close(); }
 }));
+
+for (const change of ["uninstall", "upgrade", "reinstall"] as const) {
+  test(`a late partition stop cannot overwrite a committed ${change} in the Home install table`, async () => withPartitions(async (home, a, b) => {
+    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const storeA = new LocalProjectDatabase(join(partitionRoot(home, a), "molis-work.db"));
+    const storeB = new LocalProjectDatabase(join(partitionRoot(home, b), "molis-work.db"));
+    const installs = openHomePluginStore(home), rows = new SqlitePluginRuntimeRepository(installs.db);
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const definition: PluginDefinition = { ...partitionNotes(), async stop(context) {
+      if (context.project_id === b) { entered.resolve(); await release.promise; }
+    } };
+    const next = { ...definition, manifest: { ...definition.manifest, name: "Updated notes" } };
+    const start = (projectId: string, store: LocalProjectDatabase) => startPartitionPluginInstance({
+      store, ...openProjectVersionStores(store), projectId, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home,
+      actions: pluginActions(store, projectId), installedByHand: new Set([definition, next]),
+    }, partitionPluginScope(home, projectId, PLUGIN, installIdentity(definition.manifest)), [{ definition }], installs.db);
+    try {
+      const first = await start(a, storeA);
+      try {
+        const other = await start(b, storeB), original = rows.get(PLUGIN)!;
+        const closing = other.stop();
+        let committed: PluginInstanceRecord | null;
+        try {
+          await Promise.race([entered.promise, closing]);
+          if (change === "upgrade") {
+            assert.equal((await first.platform.upgrade(PLUGIN, next))?.status, "running");
+          } else {
+            await first.platform.runtime.uninstall(PLUGIN, { retain_private_data: true });
+            if (change === "reinstall") first.platform.runtime.install({ definition, deployment: "local", grants: original.grants });
+          }
+          committed = rows.get(PLUGIN);
+          assert.ok(committed);
+          assert.equal(committed.state, change === "uninstall" ? "uninstalled" : "installed");
+          assert.equal(committed.manifest_digest, change === "upgrade" ? pluginManifestDigest(next.manifest) : original.manifest_digest);
+          assert.equal(committed.installation_generation === original.installation_generation, change !== "reinstall");
+        } finally { release.resolve(); await closing; }
+        assert.deepEqual(rows.get(PLUGIN), committed);
+      } finally { await first.stop(); }
+    } finally { installs.db.close(); storeA.close(); storeB.close(); await host.close(); }
+  }));
+}
 
 test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instance runtime state: stopping or crashing B never breaks A or skips A's stop hook", async () => withPartitions(async (home, a, b) => {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

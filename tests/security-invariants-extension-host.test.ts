@@ -527,12 +527,23 @@ test("a forwarder IPC error before process exit still lets Home close reap the c
   assert.ok(child?.pid);
   const pid = child.pid;
   const alive = () => child.exitCode === null && child.signalCode === null;
+  const first = await network.forwarder.issue(), second = await network.forwarder.issue();
+  const release = Promise.withResolvers<void>();
+  const stop = network.stop.bind(network);
+  t.mock.method(network, "stop", async () => { await release.promise; await stop(); });
   try {
+    const revoking = network.forwarder.revoke(first).then(alive);
     child.emit("error", new Error("IPC send failed"));
+    const revokedAfterError = network.forwarder.revoke(second).then(alive);
     await assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+    await nextTurn();
+    assert.equal(alive(), true, "the network tier still holds the listener");
+    release.resolve();
     await closeHomeExtensionHost(home);
     assert.equal(alive(), false);
+    assert.deepEqual(await Promise.all([revoking, revokedAfterError]), [false, false], "both revocations wait for the child to exit");
   } finally {
+    release.resolve();
     if (alive()) {
       const exited = once(child, "exit");
       process.kill(pid, "SIGTERM");

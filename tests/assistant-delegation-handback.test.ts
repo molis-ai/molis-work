@@ -125,6 +125,32 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   assert.doesNotMatch(roundParts(later.at(-1)!).data, /handed-back/, "what was handed back is not told again");
 });
 
+test("assistant close withdraws a hand-back already waiting for start authority without a refusal notice", async t => {
+  const { service, store, hooks, parentId, release, later, rounds, root } = await fixture(t, "closing", ["开头"]);
+  const requests = store.requests.forWork("web-user", parentId);
+  const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  hooks.beforeAuthority = async () => { entered.resolve(); await held.promise; };
+  const dispatch = t.mock.method(service.dispatcher, "dispatch");
+  release("开头");
+  await entered.promise;
+  const starting = dispatch.mock.calls.find(call => call.arguments[0].work_id === parentId)?.result;
+  const notices = () => store.openNotices("web-user").filter(notice => notice.work_id === parentId);
+  const before = notices();
+  service.close();
+  service.continuations.close();
+  const atClose = store.requests.forWork("web-user", parentId);
+  held.resolve();
+  assert.ok(starting);
+  await assert.rejects(starting, { code: "assistant.cancelled" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(rounds().length, 1);
+  assert.equal(later.length, 0);
+  assert.deepEqual(notices(), before);
+  assert.deepEqual(atClose, requests, "the next Host need not wait for the old authority read");
+  assert.deepEqual(store.requests.forWork("web-user", parentId), requests);
+  assert.equal((await root()).continuation?.state, "eligible");
+});
+
 // A delegation the person closed does not come back by itself: the work they stopped, or a sub-task someone stopped,
 // waits for their next round, which is told what happened.
 test("APR-11: no automatic hand-back after stop; the next round with a renewed permission receives the sub-task results", { timeout: 90_000 }, async t => {

@@ -135,7 +135,10 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     answer?.(reply);
   });
   child.on("error", error => fail(forwarderUnavailable(error.message)));
-  child.on("exit", () => fail(forwarderUnavailable("its process ended")));
+  const exited = new Promise<void>(done => child.once("exit", () => {
+    done();
+    fail(forwarderUnavailable("its process ended"));
+  }));
 
   const ask = <T extends ForwarderReply["t"]>(request: ForwarderRequest, expected: T) => new Promise<Extract<ForwarderReply, { t: T }>>((resolve, reject) => {
     if (ended) { reject(ended); return; }
@@ -146,11 +149,15 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     child.send(request);
   });
 
-  // A forwarder that is gone, or is closing, takes every connection with it: nothing is left to revoke.
+  // If IPC can no longer confirm revocation, only the child's exit confirms that every connection ended.
   const revoke = async (token: string): Promise<void> => {
     if (closing) return closing;
-    if (ended) return;
-    try { await ask({ t: "revoke", id: nextId++, token }, "revoked"); } catch (error) { if (!ended) throw error; }
+    if (ended) return exited;
+    try { await ask({ t: "revoke", id: nextId++, token }, "revoked"); }
+    catch (error) {
+      if (!ended) throw error;
+      return exited;
+    }
   };
 
   return {
@@ -169,7 +176,6 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
       accepting = false;
       // An IPC error ends requests before the child itself has necessarily exited.
       if (child.exitCode !== null || child.signalCode !== null) return;
-      const exited = new Promise<void>(done => child.once("exit", () => done()));
       if (!ended) await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);
       if (child.exitCode === null && child.signalCode === null) child.kill(ended ? "SIGTERM" : "SIGKILL");
       await exited;

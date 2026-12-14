@@ -39,6 +39,7 @@ export class BrowserHost {
   readonly search: BrowserSearch;
   private running: Promise<Running> | null = null;
   private current: Running | null = null;
+  private stopping?: Promise<void>;
   private readonly pages = new Map<string, BrowserPage>();
   private readonly profile: string;
   private readonly downloadDir: string;
@@ -71,6 +72,8 @@ export class BrowserHost {
 
   /** The running browser, started if needed. Failures become the page's problem, in the person's words. */
   async browser(): Promise<Running> {
+    // A replacement must not take the profile while the old process is still exiting.
+    if (this.stopping && !this.closed) await this.stopping;
     if (this.closed) throw browserErrors.start_failed("浏览器服务已经关闭");
     if (this.current && !this.current.cdp.closed) return this.current;
     this.running ??= this.launch().then(running => {
@@ -99,15 +102,17 @@ export class BrowserHost {
 
   forbiddenOrigins(): readonly string[] { return this.options.forbiddenOrigins?.() ?? []; }
 
-  private async stopProcess(): Promise<void> {
-    const running = this.current ?? await this.running?.catch(() => null) ?? null;
-    // A launch or another stop may have taken ownership while this one waited.
-    if (!running || this.current !== running) return;
-    this.running = null; this.current = null;
-    // Asked to quit, the browser first writes its cookies and site data (so sign-ins last); a signal can cut that short.
-    await Promise.race([running.cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
-    running.cdp.close();
-    await terminate(running.child, 5_000);
+  private stopProcess(): Promise<void> {
+    if (this.stopping) return this.stopping;
+    if (!this.running) return Promise.resolve();
+    return this.stopping = this.running.then(async running => {
+      if (this.current !== running) return;
+      this.running = null; this.current = null;
+      // Asked to quit, the browser first writes its cookies and site data (so sign-ins last); a signal can cut that short.
+      await Promise.race([running.cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
+      running.cdp.close();
+      await terminate(running.child, 5_000);
+    }, () => undefined).finally(() => { this.stopping = undefined; });
   }
 
   private async launch(): Promise<Running> {

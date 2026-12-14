@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -41,9 +41,9 @@ async function scheduledAssistant(t: TestContext) {
     authority: async () => { throw new Error("No round should start"); } }, "user");
   t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const events: string[] = [], boards = adapter.collaboration!.boards!;
-  t.mock.method(boards, "onJobEnded", () => { events.push("jobs"); return () => events.push("off jobs"); });
-  t.mock.method(boards, "onReady", () => { events.push("ready"); return () => events.push("off ready"); });
-  return { home, service, events, hold: () => { holding = true; }, entered: entered.promise, release: release.resolve };
+  const jobs = t.mock.method(boards, "onJobEnded", () => { events.push("jobs"); return () => events.push("off jobs"); });
+  const ready = t.mock.method(boards, "onReady", () => { events.push("ready"); return () => events.push("off ready"); });
+  return { home, service, store, boards, jobs, ready, events, hold: () => { holding = true; }, entered: entered.promise, release: release.resolve };
 }
 
 test("assistant web shutdown while the schedule loads leaves no job or delegation subscribers", async t => {
@@ -94,6 +94,55 @@ test("assistant concurrent schedule attachments share subscriptions and close wi
   f.service.close();
   f.service.close();
   assert.deepEqual(f.events.slice(2).sort(), ["off jobs", "off ready"]);
+});
+
+test("assistant close during a job ending read leaves the notice and running card untouched", async t => {
+  const { service, store, boards, jobs } = await scheduledAssistant(t);
+  assert.equal(await service.notices.attachSchedule(), true);
+  const work = store.create({ actor_id: "user", title: "Export", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const step = { taskboard_id: "exports", node_id: `job.${work.work_id}.0123456789abcdef` };
+  store.update("user", work.work_id, null, { taskboard_id: step.taskboard_id });
+  const card = store.addCard({ card_id: "export", work_id: work.work_id, run_id: null, revision: 1, title: work.title, summary: work.title,
+    provider: "Files", capability_title: work.title, effect: "local_write", reference: { capability_id: "files.export", provider_id: "files" },
+    input: {}, input_schema: { type: "object" }, editable: [], missing: [], status: "running", job_step: step, created_at: work.created_at, updated_at: work.updated_at });
+  const entered = Promise.withResolvers<void>(), result = Promise.withResolvers<AgentBoardCell[]>();
+  t.mock.method(boards, "read", () => { entered.resolve(); return result.promise; });
+  const onEnded = jobs.mock.calls[0]?.arguments[0];
+  assert.ok(onEnded);
+  onEnded(step);
+  await entered.promise;
+  service.close();
+  result.resolve([{ node_id: step.node_id, title: work.title, state: "succeeded", job: { job_id: "export", started_at: work.created_at,
+    action: { capability_id: "files.status", provider_id: "files" }, ended: "done" } }]);
+  await new Promise(resolve => setImmediate(resolve));
+  const saved = store.card(work.work_id, card.card_id);
+  assert.deepEqual({ notices: store.openNotices("user").length, revision: saved.revision, status: saved.status },
+    { notices: 0, revision: card.revision, status: "running" });
+});
+
+test("assistant close while reading delegated results prevents a hand-back request or notice", async t => {
+  const { service, store, boards, ready } = await scheduledAssistant(t);
+  assert.equal(await service.notices.attachSchedule(), true);
+  const base = { actor_id: "user", scope: personalPartition.project_id, project_ref: personalPartition, origin: null };
+  const work = store.create({ ...base, title: "Review" });
+  const run = { session_id: "review-session", run_id: "review-round" };
+  const taskboard_id = "reviews";
+  store.update("user", work.work_id, null, { session_id: run.session_id, taskboard_id });
+  store.addRound(work.work_id, { run_id: run.run_id, text: work.title, materials: [], context: null, started_at: work.created_at });
+  const child = store.create({ ...base, title: "Check", delegated_by: { taskboard_id, node_id: "check", title: work.title, acceptance: "Findings" } });
+  const entered = Promise.withResolvers<void>(), result = Promise.withResolvers<AgentBoardCell[]>();
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run, phase: "completed" }));
+  t.mock.method(boards, "read", () => { entered.resolve(); return result.promise; });
+  const claims = t.mock.method(store.requests, "claimRequest");
+  const onReady = ready.mock.calls[0]?.arguments[0];
+  assert.ok(onReady);
+  onReady({ taskboard_id, request_key: "review-check" });
+  await entered.promise;
+  service.close();
+  result.resolve([{ node_id: "check", title: child.title, state: "succeeded", ended_at: new Date(Date.parse(work.created_at) + 1).toISOString() }]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual({ requests: claims.mock.callCount(), notices: store.openNotices("user").length, rounds: store.rounds(work.work_id).length },
+    { requests: 0, notices: 0, rounds: 1 });
 });
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {

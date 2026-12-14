@@ -380,7 +380,10 @@ export class AssistantDelegations {
     this.ports.subtaskReports?.attach();
   }
 
-  close(): void { this.#listening?.(); this.#listening = null; }
+  close(): void {
+    this.#listening?.(); this.#listening = null;
+    for (const preparing of this.#continuing.values()) preparing.withdrawn = true;
+  }
 
   /** A hand-back round that could not start leaves the work waiting: said once per work graph until one of its rounds starts again. */
   #continued(ready: { taskboard_id: string; request_key: string }): Promise<void> {
@@ -408,6 +411,7 @@ export class AssistantDelegations {
 
   /** Its parts are all back and its root may go on: the work goes on by itself in one round the Host writes, when it should. */
   async #continue(ready: { taskboard_id: string; request_key: string }): Promise<void> {
+    if (this.#listening === null) return;
     const { store, actorId } = this.ports;
     const parent = store.list(actorId, { archived: "any", root_taskboard_id: ready.taskboard_id, limit: 1 })[0];
     if (!parent || parent.archived || parent.executor.kind === "plugin" || this.#continuing.has(parent.work_id) || this.#refused.has(ready.request_key)) return;
@@ -415,18 +419,20 @@ export class AssistantDelegations {
     this.#continuing.set(parent.work_id, preparing);
     try {
       const host = await this.ports.host(), latest = await this.ports.latestRun(host, parent);
+      if (preparing.withdrawn) return;
       // Only after a round that ended well, and only for a result a part brought: one someone stopped waits for the person.
       const back = latest?.phase === "completed" ? await this.#back(host, parent) : [];
       if (!latest || !back.some(item => item.step.state !== "cancelled")) return;
       const stillCurrent = () => {
+        if (preparing.withdrawn) return false;
         const current = whenThere(() => store.get(actorId, parent.work_id)); // A store that cannot be read is thrown: the hand-back says so.
-        return current !== null && !preparing.withdrawn && !current.archived && current.session_id === parent.session_id && store.rounds(parent.work_id).at(-1)?.run_id === latest.ref.run_id;
+        return current !== null && !current.archived && current.session_id === parent.session_id && store.rounds(parent.work_id).at(-1)?.run_id === latest.ref.run_id;
       };
+      if (!stillCurrent()) return;
       // Started once per continuation: the round's own start is under the continuation's request key (the binding's).
       const key = `hand-back-${ready.request_key.replace(/[^A-Za-z0-9-]/g, "-")}`.slice(0, 80);
       // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
       const auto = roundsOnItsOwn(store.rounds(parent.work_id));
-      if (!stillCurrent()) return;
       const { autoRounds } = store.preferences.budgets(actorId);
       if (auto >= autoRounds) {
         this.#refused.add(ready.request_key);
@@ -438,11 +444,13 @@ export class AssistantDelegations {
       }
       if (this.ports.stepGate && !this.ports.stepGate.pass(parent, "hand-back", ready.request_key, latest.ref.run_id)) return;
       const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
+      if (this.#listening === null) return;
       const under = store.delegatedBy(actorId, parent).filter(child => !child.delegated_by?.taken_back_at && open(partSteps(nodes, child)).length).length;
       const results = back.map(item => item.child.title);
       try {
         await this.ports.dispatch(parent, { source: "handback", results, pending: under }, [], "host", key, stillCurrent);
       } catch (error) {
+        if (this.#listening === null) return;
         this.#refused.add(ready.request_key);
         this.ports.notify(parent, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: parent.title }), original: sanitizeErrorForNotice(error) }, key);
       }

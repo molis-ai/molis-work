@@ -178,6 +178,8 @@ class StudioSandbox implements StudioSandboxPort {
   #dataRoot: string | undefined;
   /** A draft's sandbox from the moment its start begins: reset and close reach a start or a call that never returns. */
   readonly #running = new Map<string, Running>();
+  /** A reset or replacement may still hold its folders after leaving #running. */
+  readonly #stopping = new Set<Promise<void>>();
   /** Starts and calls queue per draft; reset and close never wait in this queue. */
   readonly #queues = new Map<string, DraftQueue>();
   #closed = false;
@@ -347,7 +349,10 @@ class StudioSandbox implements StudioSandboxPort {
 
   async #remove(buildUuid: string, running: Running): Promise<void> {
     if (this.#running.get(buildUuid) === running) this.#running.delete(buildUuid);
-    await this.#stop(running);
+    const stopping = this.#stop(running);
+    this.#stopping.add(stopping);
+    try { await stopping; }
+    finally { this.#stopping.delete(stopping); }
     this.#discard(running);
     removeEmpty(dirname(running.code));
     removeEmpty(dirname(running.data));
@@ -369,7 +374,7 @@ class StudioSandbox implements StudioSandboxPort {
   async close(): Promise<void> {
     this.#closed = true;
     this.#queues.clear();
-    await Promise.all([...this.#running.keys()].map(id => this.reset(id).catch(() => undefined)));
+    await Promise.allSettled([...this.#stopping, ...Array.from(this.#running.keys(), id => this.reset(id))]);
     this.clearLeftovers();
   }
 

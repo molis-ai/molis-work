@@ -115,6 +115,26 @@ test("browser shutdown collects a launch that began during an idle restart", asy
   }
 });
 
+test("browser shutdown waits for a restart already stopping the first launch", async t => {
+  const { host, holdNext, frames } = await browserTransport(t);
+  const launch = holdNext("Target.setDiscoverTargets");
+  const starting = host.browser();
+  await launch.reached;
+  const stop = holdNext("Browser.close");
+  const restarting = host.restart();
+  const closing = host.close();
+  launch.release();
+  const { child, cdp } = await starting;
+  let exitedAtClose = false;
+  const closed = closing.then(() => { exitedAtClose = child.exitCode !== null || child.signalCode !== null; });
+  await stop.reached;
+  stop.release();
+  await Promise.all([restarting, closed]);
+  assert.equal(exitedAtClose, true);
+  assert.equal(cdp.closed, true);
+  assert.equal(frames.filter(frame => frame.method === "Browser.close").length, 1);
+});
+
 test("browser launch reaps the child when the PID file cannot be written", async t => {
   const home = await mkdtemp(join(tmpdir(), "browser-pid-"));
   t.after(() => rm(home, { recursive: true, force: true }));

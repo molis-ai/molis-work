@@ -298,9 +298,10 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return this.stopEntries(due, "idle");
   }
 
-  /** Stops this plugin's instances (it was disabled there, uninstalled, or its partition is closing), in one partition or in all of them. */
-  async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin"): Promise<void> {
-    await this.stopMatching(scope => scope.plugin_id === pluginId && (partitionId === undefined || scope.partition_id === partitionId), reason);
+  /** Stop one partition or all matching partitions, leaving the one making an installation change running. */
+  async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin", except?: string): Promise<void> {
+    await this.stopMatching(scope => scope.plugin_id === pluginId && scope.partition_id !== except
+      && (partitionId === undefined || scope.partition_id === partitionId), reason, except === undefined ? undefined : "插件实例停止失败");
   }
 
   /** Stops every instance in a partition, before the partition is deleted or recycled. */
@@ -313,28 +314,20 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     await this.stopMatching(() => true, "close");
   }
 
-  private async stopMatching(matches: (scope: Pick<PartitionPluginScope, "plugin_id" | "partition_id">) => boolean, reason: PartitionStopReason) {
+  private async stopMatching(matches: (scope: Pick<PartitionPluginScope, "plugin_id" | "partition_id">) => boolean, reason: PartitionStopReason, failureMessage?: string) {
     for (const read of this.reads) if (matches(read)) read.stale = true;
     const pending: Promise<void>[] = [];
-    if (reason === "partition" || reason === "close") {
-      for (const stop of this.stopping.values()) {
-        if (!matches(stop.scope)) continue;
-        // A concurrent disable must not restore an instance whose partition is releasing its store.
-        stop.restoreOnFailure = false;
-        pending.push(stop.done);
-      }
+    for (const stop of this.stopping.values()) {
+      if (!matches(stop.scope)) continue;
+      // A concurrent disable must not restore an instance whose partition is releasing its store.
+      if (reason === "partition" || reason === "close") stop.restoreOnFailure = false;
+      // A failed disable can put the old instance back, so an installation change must see that failure too.
+      pending.push(stop.done.catch(error => { if (stop.restoreOnFailure) throw error; }));
     }
-    try {
-      await this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason);
-    } finally {
-      // Stops already in progress report failures to the callers that started them.
-      if (pending.length) await Promise.allSettled(pending);
-    }
+    await this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason, pending, failureMessage);
   }
 
-  private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason): Promise<number> {
-    const failures: unknown[] = [];
-    const stops: Promise<void>[] = [];
+  private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason, stops: Promise<void>[] = [], failureMessage = "分区插件实例停止失败"): Promise<number> {
     let stopped = 0;
     for (const entry of entries) {
       if (this.running.get(entry.key) !== entry) continue;
@@ -372,11 +365,12 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         ),
       };
       this.stopping.set(entry.key, tracked);
-      stops.push(tracked.done.catch(error => { failures.push(error); }));
+      stops.push(tracked.done);
     }
-    await Promise.all(stops);
+    const failures: unknown[] = [];
+    for (const result of await Promise.allSettled(stops)) if (result.status === "rejected") failures.push(result.reason);
     if (failures.length === 1) throw failures[0];
-    if (failures.length) throw new AggregateError(failures, "分区插件实例停止失败");
+    if (failures.length) throw new AggregateError(failures, failureMessage);
     return stopped;
   }
 

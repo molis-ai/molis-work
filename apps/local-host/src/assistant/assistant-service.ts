@@ -158,8 +158,18 @@ export class AssistantService {
         assertSendCurrent(stillCurrent);
         if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
         let handed = false;
-        try { const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } })); if (request) store.requests.finishRequest(actorId, request, result); return result; }
-        catch (error) { if (request && !handed) store.requests.releaseRequest(actorId, request); throw error; }
+        const { signal } = this.background;
+        // Return an unstarted hand-back while the store is still open. A handed-off request may already be running.
+        const release = () => { if (request && !handed) store.requests.releaseRequest(actorId, request); };
+        if (request) signal.addEventListener("abort", release, { once: true });
+        try {
+          const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
+          if (request && !signal.aborted) store.requests.finishRequest(actorId, request, result);
+          return result;
+        } catch (error) {
+          if (!signal.aborted) release();
+          throw error;
+        } finally { if (request) signal.removeEventListener("abort", release); }
       } });
     this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments);
     this.reads = new AssistantWorkReads(store, ports, actorId, now, { capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });

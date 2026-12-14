@@ -1,7 +1,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { sqliteErrorName } from "@molis-ai/molis-work-storage";
-import {authorizeReplicaValue,replicaKeyVisible} from './replica-authorization.js';
+import {authorizeReplicaValue,heldScope,replicaKeyVisible,type ReplicaScopeOwner} from './replica-authorization.js';
 import type {SQLInputValue,SQLOutputValue} from "node:sqlite";
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
@@ -183,6 +183,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   authorize(): void;
   statusRevision?(): string | null;
   authorizeKey?(key:string,value?:unknown):void;
+  authorizeHeld?:ReplicaScopeOwner['authorizeHeld'];
   maintain?():void;
   conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
   protection?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection;
@@ -196,6 +197,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   apply(key: string, value: unknown | null): void;
   /** The person chose the other device's copy in a conflict: put it in place whole. Defaults to `apply` (an owner whose merge already takes it). */
   replace?(key: string, value: unknown | null): void;
+  /** Put back a copy this device kept (`authorizeHeld` has checked it). Defaults to `apply`. */
+  restore?(key: string, value: unknown | null): void;
   /**
    * `apply` merges another device's copy into this one without losing either side's rows, and throws where both cannot stand. Such an
    * owner takes a copy that arrives while a local change of the same key waits to be sent, instead of holding it as a conflict.
@@ -225,11 +228,20 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const head=(key:string)=>Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(key)?.revision??0);
   const cursor=()=>Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
   const setHead=(event:SyncEvent)=>db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision').run(event.key,event.revision);
+  const held=heldScope(owner);
+  // Writes a copy into the owner's rows without queuing it as a change of this device.
+  const write=(run:()=>void)=>{
+    db.exec('UPDATE replica_state SET applying=1 WHERE id=1');
+    run();
+    db.exec('UPDATE replica_state SET applying=0 WHERE id=1');
+  };
   const apply=(event:Pick<SyncEvent,'key'|'value'>,replace=false)=>{
     owner.authorize();owner.authorizeKey?.(event.key,event.value);
-    db.exec('UPDATE replica_state SET applying=1 WHERE id=1');
-    (replace&&owner.replace?owner.replace:owner.apply)(event.key,event.value);
-    db.exec('UPDATE replica_state SET applying=0 WHERE id=1');
+    write(()=>(replace&&owner.replace?owner.replace:owner.apply)(event.key,event.value));
+  };
+  const restore=(key:string,value:unknown)=>{
+    authorizeReplicaValue(held,key,value);
+    write(()=>(owner.restore??owner.apply)(key,value));
   };
   const missingDependency=(error:unknown)=>!!error&&typeof error==='object'&&'details' in error&&!!error.details&&typeof error.details==='object'&&'sync_waiting' in error.details&&error.details.sync_waiting===true;
   const readable=(event:SyncEvent):SyncEvent=>{
@@ -241,12 +253,15 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     }
   };
   const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(readable(event),event.key,'conflict'),reason,waiting?1:0);
-  const read=(key:string,load:()=>unknown=()=>owner.read(key))=>{
-    try{authorizeReplicaValue(owner,key);const value=load();authorizeReplicaValue(owner,key,value);return value;}catch(error){owner.authorize();
+  const readIn=(scope:ReplicaScopeOwner,key:string,load:()=>unknown)=>{
+    try{authorizeReplicaValue(scope,key);const value=load();authorizeReplicaValue(scope,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
       throw syncError(reason,syncFailureCode(error,'sync.apply_failed'),{sync_key:key});}
   };
+  // `read` is for what may be sent; `readHeld` for what is only compared or kept here.
+  const read=(key:string,load:()=>unknown=()=>owner.read(key))=>readIn(owner,key,load);
+  const readHeld=(key:string)=>readIn(held,key,()=>owner.read(key));
   const owned=owner.ownedLocally?(key:string)=>{const result=owner.ownedLocally!(key);if(typeof result!=='boolean')throw syncError('invalid','sync.ownership_result_invalid');return result;}:undefined;
   // A key only this device writes was rewritten elsewhere. A change of ours already waiting goes out on the new base by itself; with
   // none, our row is queued once, and only when the copy differs from it. Until this device changes the row again, a second rewrite
@@ -298,7 +313,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     return operation;
   });
   const adapter: SqliteReplica = {
-    ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
+    ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),restore,run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','sync.copy_key_check_missing');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
@@ -412,9 +427,9 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       if(row.waiting)throw new ActionError('sync.dependency_pending','sync.dependency_pending',{kind:'conflict'});
       const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;authorizeReplicaValue(owner,key,event.value);
       if(expectedRevision!==undefined&&event.revision!==expectedRevision)throw syncError('conflict','sync.conflict_version_changed');
-      if(expectedState!==undefined&&comparison(key,event,read(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
+      if(expectedState!==undefined&&comparison(key,event,readHeld(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
       if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'SYNC_INVALID_CHOICE', {kind: 'internal'});
-      db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(read(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
+      db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(readHeld(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
       if(choice==='remote')apply(event,true);
       db.prepare('DELETE FROM replica_changes WHERE key=?').run(key);
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);

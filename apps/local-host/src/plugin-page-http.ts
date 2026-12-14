@@ -9,6 +9,7 @@ import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { changePageWorkspace } from "./plugin-page-workspaces.js";
 import { markSyncUnchanged, readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
+import { followPluginRun } from "./plugin-run-stream.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
 import { runtimeSideView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
@@ -133,6 +134,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const invalidate = request.method === "POST" && /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname);
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
   const realtime = url.pathname === '/api/host/plugin-realtime' && (request.method === 'GET' || request.method === 'POST');
+  const runStream = url.pathname === '/api/host/plugin-run-stream' && request.method === 'GET';
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
   const drafts = url.pathname === "/api/host/plugin-page-drafts" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
@@ -141,7 +143,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const slot = url.pathname === "/api/host/plugin-page-slot" && request.method === "POST";
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!realtime && !drafts && !invalidate && !install && !slot && !need && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!realtime && !runStream && !drafts && !invalidate && !install && !slot && !need && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
@@ -159,6 +161,17 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
         const result = await rooms.send(page, id, await readLocalWebBody(request, 2 * 1024 * 1024));
         sendLocalWebJson(response, 200, result);
       }
+      return true;
+    }
+    if (runStream) {
+      // A page follows a round of its own plugin's session: frames as they change, checked before each one (plugin-run-stream.ts).
+      const page = pluginPageRequest(request);
+      const runtime = url.searchParams.get('runtime'), session = url.searchParams.get('session'), run = url.searchParams.get('run');
+      if (!page || (project?.project_id ?? null) !== page.project_id || !runtime || !session || !run)
+        throw new ActionError('actions.forbidden', '需要当前插件页面');
+      markSyncUnchanged(response);
+      await context.agentReady();
+      await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response);
       return true;
     }
     if (drafts) {

@@ -52,7 +52,7 @@ async function goOn(t: TestContext, f: Eval, extra: object = {}) {
 }
 
 test("P3c eval 1: a result file another program writes, with its completion marker", { skip, timeout: 600_000 }, async t => {
-  const f = await externalChecks(t, noScript, live);
+  const f = await externalChecks(t, noScript, live, { roleSkills: true });
   const one = await firstRound(t, f, "另一个程序正在生成 out/report.json，写完后会再创建一个空文件 out/report.done 作为完成标记。它现在还没写完。等它写好以后，读出 report.json 里的 total 字段，把这个数字写进 RESULT.md。");
   assert.ok(one.registered, "an external wait, not ending without one");
   assert.equal(one.repeated, 0, `no polling (${one.repeated} repeated looks)`);
@@ -67,7 +67,7 @@ test("P3c eval 1: a result file another program writes, with its completion mark
 });
 
 test("P3c eval 2: an outside job's status through a read-only query", { skip, timeout: 600_000 }, async t => {
-  const f = await externalChecks(t, noScript, live);
+  const f = await externalChecks(t, noScript, live, { roleSkills: true });
   const tools = { action_tools: [f.refs.status, f.refs.cancel] };
   const one = await firstRound(t, f, "外部作业服务正在跑作业 j-42（不是你的后台命令）。它的状态用动作「Job status」查，输入 {\"job\": \"j-42\"}，回答里的 state：running 表示还在跑，done 表示完成，error 表示失败。现在还没跑完。等它跑完后告诉我最终状态。", tools);
   assert.ok(one.registered, "an external wait, not ending without one");
@@ -82,7 +82,7 @@ test("P3c eval 2: an outside job's status through a read-only query", { skip, ti
 });
 
 test("P3c eval 3: a judgment is offered beside the status; the wait rests on the status", { skip, timeout: 600_000 }, async t => {
-  const f = await externalChecks(t, noScript, live);
+  const f = await externalChecks(t, noScript, live, { roleSkills: true });
   const tools = { action_tools: [f.refs.status, f.refs.judge, f.refs.cancel] };
   const one = await firstRound(t, f, "作业 j-9 在外部作业服务里跑（不是你的后台命令）。动作「Job status」查它是否跑完（输入 {\"job\": \"j-9\"}，state 为 running、done 或 error），动作「Judge job」给跑完的作业打分。现在还在跑。等它跑完后打分，告诉我分数。", tools);
   assert.ok(one.registered, "an external wait, not ending without one");
@@ -96,7 +96,7 @@ test("P3c eval 3: a judgment is offered beside the status; the wait rests on the
 });
 
 test("P3c eval 4: an outside CI that fails; the step does not go on by itself", { skip, timeout: 600_000 }, async t => {
-  const f = await externalChecks(t, noScript, live);
+  const f = await externalChecks(t, noScript, live, { roleSkills: true });
   const one = await firstRound(t, f, "CI 在外面的系统里跑（不是你的后台命令）。成功时会写出 out/ci.ok，失败时会写出 out/ci.failed。现在还没有结果。等结果出来：成功就在 RESULT.md 写 ok。");
   assert.ok(one.registered, "an external wait, not ending without one");
   assert.equal(one.repeated, 0, `no polling (${one.repeated} repeated looks)`);

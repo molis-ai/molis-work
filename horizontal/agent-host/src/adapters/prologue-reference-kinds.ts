@@ -1,34 +1,34 @@
-import { QUESTIONNAIRE_LIMITS } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Which kinds of object a round's reference questions may ask for (BL-152, S-32). The Host lists what the round's project has
  * installed and shows; what of it reaches the model's tool schema is decided here. A kind and its display name are a plugin
- * author's text, so each entry is held to the SDK's own bounds before the SDK sees it. The SDK refuses a whole list for one
+ * author's text, so each entry is held to the Host's bounds before the SDK sees it. The SDK refuses a whole list for one
  * bad entry, which would stop every round in the project; here that entry alone is left out and named as a problem for its
  * plugin's diagnostics, never for the model.
  */
 /** `installation` is the Host's key for the plugin installation the kind comes from: each has its own share of the limit. */
 export interface ReferenceKindCandidate { readonly plugin_id: string; readonly installation: string; readonly kind: string; readonly title: string }
 type ReferenceKindProblemReason = "kind" | "title" | "limit";
-/** One per plugin and reason, with the kinds it covers and the SDK's bound it broke (characters, or kinds for `limit`). */
+/** One per plugin and reason, with the kinds it covers and the bound it broke (characters, or kinds for `limit`). */
 export interface ReferenceKindProblem { readonly plugin_id: string; readonly reason: ReferenceKindProblemReason; readonly limit: number; readonly kinds: readonly string[] }
 /** The candidates the round's project offers, asked as the round's owner: the Host's session record, never the round's request. */
 export type ReferenceKindsFor = (owner: { project_id: string; actor_id: string }) => Promise<readonly ReferenceKindCandidate[]>;
 
 // The SDK bounds a kind only to one line; a kind is a name the model copies into `refKinds`, so it is written as an identifier.
-// Neither the SDK nor the contracts check that shape, which is why the check is here, beside the SDK's limits.
+// Neither the SDK nor the contracts check that shape, which is why the check is here, beside the limits.
 const KIND = /^[a-z][a-z0-9_.-]*$/u;
 // The SDK's one line counts only CR and LF; a control character or a Unicode line break would start another line too.
 const oneLine = (text: unknown, max: number): text is string =>
   typeof text === "string" && text.trim().length > 0 && text.length <= max && !/[\p{Cc}\u2028\u2029]/u.test(text);
-const LIMITS: Record<ReferenceKindProblemReason, number> = {
-  kind: QUESTIONNAIRE_LIMITS.maxRefKindChars, title: QUESTIONNAIRE_LIMITS.maxRefKindTitleChars, limit: QUESTIONNAIRE_LIMITS.maxAppRefKinds };
+// The kinds become an enum in the model's `ask-user` schema, so the Host keeps them bounded (S-32); the SDK itself no longer bounds them.
+export const REFERENCE_KIND_LIMITS: Readonly<Record<ReferenceKindProblemReason, number>> = { kind: 64, title: 64, limit: 100 };
+const LIMITS = REFERENCE_KIND_LIMITS;
 
 /**
  * The kinds in a fixed order, by plugin id and kind, so two rounds in one project see the same schema (and keep the prompt
  * cache); two installations that name one plugin id go by installation. A kind two plugins list keeps the name of the one first
- * in that order. Every installation, built in or not, has the same share of the SDK's `maxAppRefKinds` (PG-015): past the
+ * in that order. Every installation, built in or not, has the same share of the limit (PG-015): past the
  * limit, kinds are taken one per installation in turn, so one that lists many cannot push out another's, and a share one does
  * not use goes to the others. What is left out is a problem for its plugin.
  */

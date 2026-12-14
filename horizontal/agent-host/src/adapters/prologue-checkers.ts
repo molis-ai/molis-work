@@ -99,7 +99,7 @@ const words = (value: unknown, min: number, max: number) => Array.isArray(value)
 
 // The SDK supplies the rejection and schema diagnostics. Extra validation identifies only the rejected fields.
 // Names below are schema paths, never input keys, file contents or instructions from an exception.
-/** `molis.action-query@1`: one of the round's action tools by its name, its input, where its answer says the state, and which states count as what. */
+/** `molis.action-query`: one of the round's action tools by its name, its input, where its answer says the state, and which states count as what. */
 function actionQueryProblem(params: unknown): string | undefined {
   if (!object(params) || !onlyKeys(params, ["tool", "input", "status"])) return "$";
   if (typeof params.tool !== "string" || !params.tool || params.tool.length > 200) return "$.tool";
@@ -111,7 +111,7 @@ function actionQueryProblem(params: unknown): string | undefined {
   return new Set(all).size === all.length ? undefined : "$.status.satisfied, $.status.failed, $.status.pending";
 }
 
-/** `molis.file-present@1`: a file under the round's directory, an optional marker that says it is complete, and one that says it failed. */
+/** `molis.file-present`: a file under the round's directory, an optional marker that says it is complete, and one that says it failed. */
 function filePresentProblem(params: unknown): string | undefined {
   if (!object(params) || !onlyKeys(params, ["path", "marker", "failed_marker", "non_empty"])) return "$";
   for (const key of ["path", "marker", "failed_marker"] as const) {
@@ -335,9 +335,9 @@ export function createPrologueConditionCheckers(deps: {
     const on = object(input) && Array.isArray(input.on) ? input.on : [];
     for (const one of on) {
       if (!object(one) || one.kind !== "external" || typeof one.checker !== "string") continue;
-      const at = one.checker.lastIndexOf("@"), id = one.checker.slice(0, at);
+      const id = one.checker;
       // An unknown checker or parameters it does not take: the SDK refuses those itself, with what is wrong.
-      if (one.checker.slice(at + 1) !== "1" || !problems.has(id) || problems.get(id)!(one.params ?? null) !== undefined) continue;
+      if (!problems.has(id) || problems.get(id)!(one.params ?? null) !== undefined) continue;
       const why = await couldLook(runId ? rounds.get(runId) : undefined, sessionId, id, one.params);
       if (why) return toolReply(why, runId ? deps.selectPrompt?.(runId) : undefined);
     }

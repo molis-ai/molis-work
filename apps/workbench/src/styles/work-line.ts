@@ -55,6 +55,12 @@ ${REST_COMPOSER}{
     & :is(.mw-composer__more,.mw-composer__controls){grid-area:2/4}
     & .mw-composer__end{grid-area:2/5}
   }
+  &>.mw-composer:not([data-rest]){
+    &>.mw-composer__box{box-sizing:border-box;min-height:74px;padding:0 4px 4px}
+    & .mw-composer__text{padding:6px var(--counts-room,176px) 0 8px}
+    & .mw-composer__text>.mw-composer__input:not(#mw-composer){box-sizing:border-box;min-height:32px;padding-block:6px}
+    & .mw-composer__foot{min-height:32px;padding:0 4px 0 0;gap:4px}
+  }
 }
 @supports (anchor-name:--x){
   ${REST_COMPOSER}{
@@ -215,11 +221,12 @@ button.work-stack-more:hover{background:var(--amber-soft)}
   .work-expand::before{top:12px;bottom:12px}
   .bar-account-key{width:44px;height:44px}
   .work-list .work-event,.work-lists-earlier,.work-task-row-main,.work-task-row-key{min-height:44px}
+  ${REST_COMPOSER}>.mw-composer:not([data-rest]) .mw-composer__text>.mw-composer__input:not(#mw-composer){min-height:44px}
 }
 /* 540px and under the three keys and the expand key, 44px each, take most of the input's width: they stand in a row of their own
    above the words, which keep the input's whole width (a 320px window left the words 32px beside them). */
 @media (max-width:540px){
-  ${SHELL} .work-line-slot .mw-composer__text,${REST_COMPOSER}>.mw-composer[data-rest] .mw-composer__text{padding:48px 8px 0}
+  ${SHELL} .work-line-slot .mw-composer__text,${REST_COMPOSER}>.mw-composer .mw-composer__text{padding:48px 8px 0}
   .work-counts{left:calc(var(--counts-left,0px) + 10px);justify-content:flex-end;pointer-events:none}
   .work-counts>*{pointer-events:auto}
   .work-counts>[data-work-line-checking]{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}

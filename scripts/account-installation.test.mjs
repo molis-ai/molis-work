@@ -32,7 +32,7 @@ async function begin(){const state=await json('/api/personal/status?page=integra
 function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
 async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.command('Page.navigate',{url:origin});await arrived;await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !!document.querySelector('#mw-account-menu')");}
 async function chooseSpace(from, to) {
- const selector='dialog[aria-labelledby="space-switcher-title"]';
+ const selector='[data-space-switcher]';
  await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
  // A new cloud Home can open its first-run welcome before the chooser.
  if(await page.evaluate("!!document.querySelector('#cx-exit')")){
@@ -42,13 +42,12 @@ async function chooseSpace(from, to) {
  }
  await page.click('[data-account-link]');
  await page.click('#mw-account-menu [data-personal-action=spaces]');
- await page.wait(`!!document.querySelector('${selector} select')`);
- const values=await page.evaluate(`Array.from(document.querySelector('${selector} select').options,o=>o.value)`);
+ await page.wait(`!!document.querySelector('${selector} [data-space-option="local"]') && !!document.querySelector('${selector} [data-space-option="personal"]')`);
+ const values=await page.evaluate(`Array.from(document.querySelectorAll('${selector} [data-space-option]'),b=>b.dataset.spaceOption)`);
  assert.deepEqual(values.slice(0,2),['local','personal']);
- assert.equal(await page.evaluate(`document.querySelector('${selector} select').value`),from);
- await page.evaluate(`{const select=document.querySelector('${selector} select');select.value=${JSON.stringify(to)};select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+ assert.equal(await page.evaluate(`document.querySelector('${selector} [data-space-option][aria-current="true"]')?.dataset.spaceOption`),from);
  const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));
- await page.click(selector+' footer button.mw-btn--primary');
+ await page.click(`${selector} [data-space-option=${JSON.stringify(to)}]`);
  await arrived;
  await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
  await browserCookie();

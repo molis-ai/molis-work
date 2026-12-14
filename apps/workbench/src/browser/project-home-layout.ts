@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { HOME_PLATFORM_BLOCKS, type HomeBlock, type HomeCustomPageBlock, type HomeLayout, type HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { escapeHtml as e, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as e, icon, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The person's home layout (batch 113 home cut 1 + 1b + 2, User 12-06 #13):
 // - One column of blocks in the person's order (`platform`, `plugin`, `text`, `custom_page`).
@@ -130,44 +130,119 @@ export function blockName(block: HomeBlock, owners: Readonly<Record<string, { na
 /** The default number of rows a block opens with, when the person has not set one (「自你上次来」 opens with fewer when nothing is new). */
 export const BLOCK_ROWS = { since: 6, recent: 4, next: 3, lede: 3, plugin: 5 } as const;
 /** An outline draws its whole tree; the other platform/plugin blocks open with a number of rows. */
-const defaultRows = (block: HomeBlock) =>
+export const defaultRows = (block: HomeBlock) =>
   block.kind === "text" || block.kind === "custom_page" || (block.kind === "platform" && block.block === "outline") ? undefined
     : block.kind === "plugin" ? BLOCK_ROWS.plugin
       : BLOCK_ROWS[block.block === "since" ? "since" : block.block === "next" ? "next" : "lede"];
 
-const control = (label: string, key: string, extra: Record<string, string> = {}) =>
-  renderButton({ label, variant: "ghost", size: "sm", attrs: { "data-home-control": key, ...extra } });
+export const hasAdjustDrawer = (block: HomeBlock): boolean =>
+  block.kind === "text" || block.kind === "custom_page" || block.kind === "plugin" || defaultRows(block) !== undefined;
 
-/** The quiet controls one block carries while the person adjusts the page. */
-export function adjustControls(block: HomeBlock, index: number, total: number): string {
-  const key = blockKey(block);
-  const count = block.kind === "platform" || block.kind === "plugin" ? block.count : undefined;
-  const style = block.kind === "plugin" ? `<label class="home-adjust__field"><span>${e(word("style"))}</span><select class="mw-select" data-home-layout-style="${index}">${
-    (["", "row", "card"] as const).map(value => `<option value="${value}"${(block.form ?? "") === value ? " selected" : ""}>${e(word("style." + (value || "auto")))}</option>`).join("")}</select></label>` : "";
-  const placeholder = defaultRows(block);
-  const rows = placeholder === undefined ? "" : `<label class="home-adjust__field"><span>${e(word("count"))}</span><input class="mw-input" type="number" min="1" step="1" inputmode="numeric" data-home-layout-count="${index}" value="${count ?? ""}" placeholder="${placeholder}"></label>`;
-  const text = block.kind === "text" ? `<label class="home-adjust__field"><span>${e(word("text-title"))}</span><input class="mw-input" data-home-layout-title="${index}" value="${e(block.title)}"></label>`
-    + `<label class="home-adjust__field home-adjust__field--wide"><span>${e(word("text-body"))}</span><textarea class="mw-input" rows="3" data-home-layout-body="${index}">${e(block.body)}</textarea></label>` : "";
-  const removable = block.kind === "text" || block.kind === "custom_page";
-  return `<div class="home-adjust" data-home-adjust="${e(key)}">`
-    + control(word("up"), "layout:move-up:" + index, index === 0 ? { disabled: "" } : {})
-    + control(word("down"), "layout:move-down:" + index, index === total - 1 ? { disabled: "" } : {})
-    + control(word(block.hidden ? "show" : "hide"), "layout:toggle:" + index, { "aria-pressed": String(!block.hidden) })
-    + style + rows + text
-    + (removable ? control(word("remove"), "layout:remove:" + index) : "")
-    + `</div>`;
+export interface AdjustPanelOptions {
+  blocks: readonly HomeBlock[];
+  owners: Readonly<Record<string, { name?: string } | undefined>>;
+  hasContent: ReadonlySet<string>;
+  openCfgKey: string | null;
+  canUndo: boolean;
+  custom: boolean;
+  hiddenRowCount: number;
 }
 
-/** The bar over the blocks while the person adjusts: add a text block, ask Assistant, undo, restore default, restore hidden rows, done. */
-export function adjustBar(canUndo: boolean, custom: boolean, hiddenRowCount = 0): string {
-  return `<div class="home-adjust-bar" data-home-adjust-bar role="toolbar" aria-label="${e(word("title"))}">`
-    + control(word("add-text"), "layout:add-text")
-    + control(word("ask-assistant"), "layout:ask-assistant")
-    + (hiddenRowCount > 0 ? control(word("restore-hidden-rows", { count: hiddenRowCount }), "layout:row-reset-hidden") : "")
-    + control(word("undo"), "layout:undo", canUndo ? {} : { disabled: "" })
-    + control(word("reset"), "layout:reset", custom ? {} : { disabled: "" })
-    + renderButton({ label: word("done"), variant: "secondary", size: "sm", attrs: { "data-home-control": "layout:done" } })
-    + `</div>`;
+function blockMetaText(block: HomeBlock, hasContent: boolean): string {
+  if (block.hidden) return word("hidden");
+  if (block.kind === "text") return word("custom-text");
+  if (block.kind === "custom_page") return word("custom-page");
+  if (!hasContent) return word("empty-block");
+  const fallback = defaultRows(block);
+  const count = (block.kind === "platform" || block.kind === "plugin" ? block.count : undefined) ?? fallback;
+  if (block.kind === "plugin") {
+    const style = word("style." + (block.form || "auto"));
+    return count !== undefined ? word("plugin-meta", { style, count }) : style;
+  }
+  return count !== undefined ? word("rows-meta", { count }) : "";
+}
+
+function gearDrawerHtml(block: HomeBlock, index: number): string {
+  if (block.kind === "text") {
+    return `<div class="home-pa-cfg">`
+      + `<label class="home-cfg-group"><span class="home-cfg-label">${e(word("text-title"))}</span>`
+      + `<input class="home-cfg-field" type="text" data-home-layout-title="${index}" value="${e(block.title)}" placeholder="${e(word("text-title-placeholder"))}"></label>`
+      + `<label class="home-cfg-group"><span class="home-cfg-label">${e(word("text-body"))}</span>`
+      + `<textarea class="home-cfg-field" rows="3" data-home-layout-body="${index}" placeholder="${e(word("text-body-placeholder"))}">${e(block.body)}</textarea></label>`
+      + `<button type="button" class="home-cfg-danger" data-home-control="layout:remove:${index}">${icon("trash")}<span>${e(word("remove"))}</span></button>`
+      + `</div>`;
+  }
+  if (block.kind === "custom_page") {
+    return `<div class="home-pa-cfg">`
+      + `<button type="button" class="home-cfg-danger" data-home-control="layout:remove:${index}">${icon("trash")}<span>${e(word("remove"))}</span></button>`
+      + `</div>`;
+  }
+  const styleGroup = block.kind === "plugin"
+    ? `<div class="home-cfg-group"><span class="home-cfg-label">${e(word("style"))}</span>`
+      + `<div class="home-style-seg" role="group" aria-label="${e(word("style"))}">`
+      + `<button type="button" class="${!block.form ? "is-on" : ""}" aria-pressed="${!block.form}" data-home-control="layout:style:${index}:"><span>${e(word("style.auto"))}</span></button>`
+      + `<button type="button" class="${block.form === "row" ? "is-on" : ""}" aria-pressed="${block.form === "row"}" data-home-control="layout:style:${index}:row">${icon("list")}<span>${e(word("style.row"))}</span></button>`
+      + `<button type="button" class="${block.form === "card" ? "is-on" : ""}" aria-pressed="${block.form === "card"}" data-home-control="layout:style:${index}:card">${icon("grid")}<span>${e(word("style.card"))}</span></button>`
+      + `</div></div>`
+    : "";
+  const fallback = defaultRows(block);
+  if (fallback === undefined) return styleGroup ? `<div class="home-pa-cfg">${styleGroup}</div>` : "";
+  const effectiveCount = block.count ?? fallback;
+  const isCustomCount = block.count !== undefined && block.count !== fallback;
+  const presets = [3, 5, 8] as const;
+  const countGroup = `<div class="home-cfg-group">`
+    + `<div class="home-cfg-group__head"><span class="home-cfg-label">${e(word("count"))}</span>`
+    + (isCustomCount ? `<button type="button" class="home-cfg-reset" data-home-control="layout:count:${index}:default">${e(word("count-reset", { count: fallback }))}</button>` : "")
+    + `</div>`
+    + `<div class="home-stepper-row">`
+    + `<div class="home-stepper">`
+    + `<button type="button" data-home-control="layout:count-step:${index}:-1" aria-label="${e(word("count-dec"))}"${effectiveCount <= 1 ? " disabled" : ""}>${icon("minus")}</button>`
+    + `<span class="home-stepper__val">${effectiveCount}</span>`
+    + `<button type="button" data-home-control="layout:count-step:${index}:1" aria-label="${e(word("count-inc"))}"${effectiveCount >= 20 ? " disabled" : ""}>${icon("plus")}</button>`
+    + `</div>`
+    + `<div class="home-count-quick">`
+    + presets.map(n => `<button type="button" class="${effectiveCount === n ? "is-on" : ""}" aria-pressed="${effectiveCount === n}" data-home-control="layout:count:${index}:${n}">${e(word("count-preset", { count: n }))}</button>`).join("")
+    + `</div></div></div>`;
+  return `<div class="home-pa-cfg">${styleGroup}${countGroup}</div>`;
+}
+
+/** Plan A right-sidebar layout panel: keeps the main column live WYSIWYG while adjusting block order, visibility, style, count and custom text. */
+export function adjustPanelHtml(options: AdjustPanelOptions): string {
+  const { blocks, owners, hasContent, openCfgKey, canUndo, custom, hiddenRowCount } = options;
+  const items = blocks.map((block, index) => {
+    const key = blockKey(block);
+    const drawer = hasAdjustDrawer(block);
+    const cfgOpen = drawer && openCfgKey === key;
+    const meta = blockMetaText(block, hasContent.has(key));
+    return `<div class="home-pa-item${block.hidden ? " is-hidden" : ""}${cfgOpen ? " is-editing" : ""}" data-home-block="${e(key)}" data-home-spot="${e(key)}" data-home-adjust="${e(key)}">`
+      + `<div class="home-pa-item__row">`
+      + `<div class="home-pa-order">`
+      + `<button type="button" data-home-control="layout:move-up:${index}" aria-label="${e(word("up"))}" title="${e(word("up"))}"${index === 0 ? " disabled" : ""}>${icon("chevron-up")}</button>`
+      + `<button type="button" data-home-control="layout:move-down:${index}" aria-label="${e(word("down"))}" title="${e(word("down"))}"${index === blocks.length - 1 ? " disabled" : ""}>${icon("chevron-down")}</button>`
+      + `</div>`
+      + `<div class="home-pa-name"><strong>${e(blockName(block, owners))}</strong>${meta ? `<small>${e(meta)}</small>` : ""}</div>`
+      + (drawer ? `<button type="button" class="home-pa-gear${cfgOpen ? " is-on" : ""}" data-home-control="layout:cfg:${e(key)}" aria-expanded="${cfgOpen}" aria-label="${e(word("settings"))}" title="${e(word("settings"))}">${icon("settings")}</button>` : "")
+      + `<button type="button" class="home-pa-sw" role="switch" aria-checked="${!block.hidden}" data-home-control="layout:toggle:${index}" aria-label="${e(word(block.hidden ? "show" : "hide"))}" title="${e(word(block.hidden ? "show" : "hide"))}"></button>`
+      + `</div>`
+      + (cfgOpen ? gearDrawerHtml(block, index) : "")
+      + `</div>`;
+  }).join("");
+  const restoreHidden = hiddenRowCount > 0
+    ? `<button type="button" class="home-pa-restore" data-home-control="layout:row-reset-hidden">${e(word("restore-hidden-rows", { count: hiddenRowCount }))}</button>`
+    : "";
+  return `<aside class="mw-first-page__margin home-layout-panel" data-home-adjust-bar role="region" aria-label="${e(word("title"))}">`
+    + `<div class="home-pa-card">`
+    + `<div class="home-pa-head"><h3>${e(word("title"))}</h3>${renderButton({ label: word("done"), variant: "primary", size: "sm", attrs: { "data-home-control": "layout:done" } })}</div>`
+    + `<div class="home-pa-list">${items}</div>`
+    + `<div class="home-pa-foot">${restoreHidden}`
+    + `<div class="home-pa-add-row">`
+    + `<button type="button" class="home-pa-action" data-home-control="layout:add-text">${icon("plus")}<span>${e(word("add-text"))}</span></button>`
+    + `<button type="button" class="home-pa-action" data-home-control="layout:ask-assistant">${icon("sparkles")}<span>${e(word("ask-assistant"))}</span></button>`
+    + `</div>`
+    + `<div class="home-pa-meta-row">`
+    + `<button type="button" class="home-pa-link" data-home-control="layout:undo"${canUndo ? "" : " disabled"}>${e(word("undo"))}</button>`
+    + `<button type="button" class="home-pa-link" data-home-control="layout:reset"${custom ? "" : " disabled"}>${e(word("reset"))}</button>`
+    + `</div></div></div></aside>`;
 }
 
 /** A text block as the person wrote it: plain text, never markup (C-05). */

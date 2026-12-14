@@ -12,7 +12,7 @@ import { createPositionPeek } from "./project-position-peek.js";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
+import { defaultRows, editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
 import { mountCustomPageBlock, type CustomPageBlockAsset, type CustomPageBlockHost, type CustomPageBlockRefreshDetail, type MountedCustomPageBlock } from "./project-home-custom-block.js";
 
 import type { installRenderers } from "./mainline-ui.js";
@@ -212,6 +212,36 @@ export function mountHome(host: HomeHost) {
   const opened = new Set<string>();
   /** Whether the person is arranging the page's blocks; a change is saved at once, with one step back. */
   let adjusting = false, arranging: AbortController | null = null;
+  let openCfgKey: string | null = null, spotKey: string | null = null;
+  const scopeChip = root.querySelector<HTMLElement>("[data-home-scope-chip]");
+  const syncScopeChip = () => {
+    if (!scopeChip) return;
+    const label = root.ownerDocument.querySelector<HTMLElement>("[data-personal-status]")?.textContent?.trim() ?? "";
+    if (!label) { scopeChip.hidden = true; return; }
+    scopeChip.hidden = false;
+    scopeChip.innerHTML = `${icon("cloud")}<span>${escapeHtml(label)}</span>`;
+  };
+  const syncAdjustChrome = () => {
+    root.classList.toggle("is-home-adjusting", adjusting);
+    const button = root.querySelector<HTMLElement>('[data-home-control="adjust"]');
+    if (!button) return;
+    button.setAttribute("aria-pressed", String(adjusting));
+    button.classList.toggle("is-active", adjusting);
+    const label = button.querySelector<HTMLElement>("span") ?? button;
+    label.textContent = layoutWord(adjusting ? "adjusting" : "adjust");
+  };
+  const spotElements = (key: string): HTMLElement[] => {
+    if (key === "platform:lede") return [...groups.querySelectorAll<HTMLElement>("[data-home-lede], [data-home-facts]")];
+    if (key === "platform:since") return [...groups.querySelectorAll<HTMLElement>('[data-home-group="since"]')];
+    if (key === "platform:outline") return [...groups.querySelectorAll<HTMLElement>('[data-home-group^="outline:"]')];
+    if (key === "platform:next") return [...groups.querySelectorAll<HTMLElement>('[data-home-group="next"]')];
+    return [...groups.querySelectorAll<HTMLElement>(`[data-home-group="${CSS.escape(key)}"]`)];
+  };
+  const applySpotlight = (key: string | null) => {
+    for (const node of groups.querySelectorAll<HTMLElement>(".is-home-spot")) node.classList.remove("is-home-spot");
+    if (!adjusting || !key) return;
+    for (const node of spotElements(key)) node.classList.add("is-home-spot");
+  };
   const holder = window.frameElement;
   const visible = () => root.isConnected && !document.hidden && !root.closest("[hidden]") && (!holder || holder.isConnected && !holder.closest("[hidden]"));
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
@@ -355,12 +385,15 @@ export function mountHome(host: HomeHost) {
 
   function paint(result: SurfaceHomeDisplay) {
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
-      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting,
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting, openCfgKey,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup);
     syncCustomBlocks(result);
     margin.innerHTML = page.margin;
     if (version) version.innerHTML = page.version;
+    syncAdjustChrome();
+    syncScopeChip();
+    applySpotlight(spotKey ?? openCfgKey);
   }
 
   let recentReader: string | undefined;
@@ -508,7 +541,7 @@ export function mountHome(host: HomeHost) {
     if (!display || arranging) return;
     const request = arranging = new AbortController();
     // Where the person is on the page stays put across the redraw: a field they moved into keeps the focus.
-    const active = root.ownerDocument.activeElement instanceof HTMLElement && groups.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
+    const active = root.ownerDocument.activeElement instanceof HTMLElement && root.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
     const keep = active && ["homeLayoutStyle", "homeLayoutCount", "homeLayoutTitle", "homeLayoutBody", "homeControl"].flatMap(name => {
       const value = active.dataset[name];
       return value === undefined ? [] : [`[data-${name.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())}="${CSS.escape(value)}"]`];
@@ -529,7 +562,7 @@ export function mountHome(host: HomeHost) {
       status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "saved" : change.change === "reset" ? "reset-done" : "undone")) + "</p>"
         + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "redo" : "undo")) : "");
       const target = focus ?? keep;
-      if (target) groups.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+      if (target) root.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
     } catch (error) {
       if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
     } finally { if (arranging === request) arranging = null; }
@@ -540,7 +573,7 @@ export function mountHome(host: HomeHost) {
     const layout = editLayout(currentBlocks(), change, rowOverridesOf(display?.layout?.layout ?? null));
     if (layout) void arrange({ change: "save", layout }, focus);
   }
-  groups.addEventListener("change", event => {
+  margin.addEventListener("change", event => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) || !adjusting) return;
     const { homeLayoutStyle: style, homeLayoutCount: count, homeLayoutTitle: title, homeLayoutBody: body } = target.dataset;
@@ -549,34 +582,105 @@ export function mountHome(host: HomeHost) {
       const value = target.value.trim() === "" ? null : Number(target.value);
       if (value === null || Number.isSafeInteger(value) && value >= 1) edit({ kind: "count", index: Number(count), count: value });
     } else if (title !== undefined || body !== undefined) {
-      const index = Number(title ?? body), block = groups.querySelectorAll<HTMLElement>("[data-home-block]")[index];
-      edit({ kind: "text", index, title: block?.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "",
-        body: block?.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "" });
+      const index = Number(title ?? body), item = target.closest<HTMLElement>("[data-home-block]");
+      edit({ kind: "text", index, title: item?.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "",
+        body: item?.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "" });
     }
+  });
+  margin.addEventListener("input", event => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) || !adjusting) return;
+    if (target.dataset.homeLayoutTitle === undefined && target.dataset.homeLayoutBody === undefined) return;
+    const item = target.closest<HTMLElement>("[data-home-block]");
+    const key = item?.dataset.homeBlock;
+    if (!item || !key) return;
+    const titleVal = item.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "";
+    const bodyVal = item.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "";
+    const cardTitle = item.querySelector<HTMLElement>(".home-pa-name strong");
+    if (cardTitle) cardTitle.textContent = titleVal.trim() || layoutWord("text-untitled");
+    const liveSection = groups.querySelector<HTMLElement>(`[data-home-group="${CSS.escape(key)}"]`);
+    if (liveSection) {
+      const parts = bodyVal.trim() ? bodyVal.trim().split(/\n{2,}/u).map(part => `<p>${escapeHtml(part).replaceAll("\n", "<br>")}</p>`).join("") : "";
+      liveSection.innerHTML = (titleVal.trim() ? `<h2>${escapeHtml(titleVal.trim())}</h2>` : "") + parts;
+    }
+  });
+  margin.addEventListener("mouseover", event => {
+    if (!adjusting || !(event.target instanceof Element)) return;
+    const item = event.target.closest<HTMLElement>("[data-home-spot]");
+    const next = item?.dataset.homeSpot ?? openCfgKey;
+    if (next !== spotKey) { spotKey = next; applySpotlight(spotKey); }
+  });
+  margin.addEventListener("mouseleave", () => {
+    if (!adjusting) return;
+    if (spotKey !== openCfgKey) { spotKey = openCfgKey; applySpotlight(spotKey); }
   });
 
   async function act(key: string, focus: HTMLElement) {
     if (!visible() || clicking) return;
     if (key === "adjust" || key === "layout:done") {
-      adjusting = key === "adjust";
-      if (!display) return;
+      adjusting = key === "adjust" ? !adjusting : false;
+      if (!adjusting) { openCfgKey = null; spotKey = null; }
+      if (!display) { syncAdjustChrome(); return; }
       paint(display); primary.apply(); corrections.afterPaint();
-      groups.querySelector<HTMLElement>(adjusting ? "[data-home-adjust-bar] button" : "[data-home-block], .mw-first-page__section")?.focus({ preventScroll: true });
+      root.querySelector<HTMLElement>(adjusting ? "[data-home-adjust-bar] button" : '[data-home-control="adjust"]')?.focus({ preventScroll: true });
       return;
     }
     if (key.startsWith("layout:")) {
+      if (key.startsWith("layout:cfg:")) {
+        const cfgKey = key.slice("layout:cfg:".length);
+        openCfgKey = openCfgKey === cfgKey ? null : cfgKey;
+        spotKey = openCfgKey;
+        if (!display) return;
+        paint(display); primary.apply(); corrections.afterPaint();
+        margin.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       const parts = key.split(":"), verb = parts[1];
-      if (verb === "undo" || verb === "reset") return arrange({ change: verb });
+      if (verb === "undo" || verb === "reset") {
+        if (verb === "reset") { openCfgKey = null; spotKey = null; }
+        return arrange({ change: verb });
+      }
       if (verb === "ask-assistant") { host.write?.(); return; }
       if (verb === "row-reset-hidden") return edit({ kind: "row-reset-hidden" });
       if (verb === "row-hide" && parts[2] && parts[3]) return edit({ kind: "row-hide", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
       if (verb === "row-restore" && parts[2] && parts[3]) return edit({ kind: "row-restore", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
       if (verb === "row-form" && parts[2] && parts[3] && parts[4]) return edit({ kind: "row-form", form: parts[2] as FormKind, subject: { kind: decodeURIComponent(parts[3]), id: decodeURIComponent(parts[4]) } });
       const index = Number(parts[2]);
-      if (verb === "add-text") return edit({ kind: "add-text", block_id: crypto.randomUUID() }, "[data-home-layout-title]");
+      if (verb === "add-text") {
+        const blockId = crypto.randomUUID();
+        openCfgKey = "text:" + blockId;
+        spotKey = openCfgKey;
+        return edit({ kind: "add-text", block_id: blockId }, "[data-home-layout-title]");
+      }
       if (verb === "move-up" || verb === "move-down") return edit({ kind: "move", index, by: verb === "move-up" ? -1 : 1 }, `[data-home-control="layout:${verb}:${verb === "move-up" ? index - 1 : index + 1}"]`);
       if (verb === "toggle") return edit({ kind: "toggle", index }, `[data-home-control="layout:toggle:${index}"]`);
-      if (verb === "remove") return edit({ kind: "remove", index });
+      if (verb === "style") {
+        const styleVal = (parts[3] ?? "") as "row" | "card" | "";
+        return edit({ kind: "style", index, style: styleVal }, `[data-home-control="${CSS.escape(key)}"]`);
+      }
+      if (verb === "count") {
+        const raw = parts[3] ?? "";
+        const count = raw === "default" ? null : Number(raw);
+        if (count === null || (Number.isSafeInteger(count) && count >= 1)) return edit({ kind: "count", index, count }, `[data-home-control="${CSS.escape(key)}"]`);
+        return;
+      }
+      if (verb === "count-step") {
+        const delta = Number(parts[3] ?? "0");
+        const block = currentBlocks()[index];
+        if (!block || (block.kind !== "platform" && block.kind !== "plugin")) return;
+        const base = block.count ?? defaultRows(block) ?? 3;
+        const next = Math.max(1, Math.min(20, base + delta));
+        if (next !== base) return edit({ kind: "count", index, count: next }, `[data-home-control="${CSS.escape(key)}"]`);
+        return;
+      }
+      if (verb === "remove") {
+        const block = currentBlocks()[index];
+        if (block && openCfgKey && ((block.kind === "text" && openCfgKey === "text:" + block.block_id) || (block.kind === "custom_page" && openCfgKey === "custom_page:" + block.block_id))) {
+          openCfgKey = null;
+          spotKey = null;
+        }
+        return edit({ kind: "remove", index });
+      }
       return;
     }
     if (key.startsWith("more:") || key.startsWith("less:")) {
@@ -689,6 +793,9 @@ export function mountHome(host: HomeHost) {
     showAll = false;
     opened.clear();
     adjusting = false;
+    openCfgKey = null;
+    spotKey = null;
+    syncAdjustChrome();
     arranging?.abort();
     cancel(true);
   };

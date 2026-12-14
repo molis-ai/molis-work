@@ -21,6 +21,7 @@ export const CONTEXT_ONBOARDING_CLIENT = String.raw`
   const kinds = [...(native?directories:['directory']),'files','browser','mail','chat','sessions'];
   const names = {downloads:"workbench.context-onboarding.downloads",documents:"workbench.context-onboarding.documents",desktop:"workbench.context-onboarding.desktop",custom:"workbench.context-onboarding.another-folder",files:"workbench.context-onboarding.pick-files",directory:"workbench.context-onboarding.folder-materials",sessions:"workbench.context-onboarding.sessions",browser:"workbench.context-onboarding.browser-content",mail:"workbench.context-onboarding.work-email",chat:"workbench.context-onboarding.chat-history"};
   const sourceIcons = {downloads:'folder',documents:'folder',desktop:'folder',custom:'folder',files:'file',directory:'folder',browser:'globe',mail:'mail',chat:'message',sessions:'history'};
+  const folderIcons = {downloads:'download',documents:'note',desktop:'frame',custom:'folder-open'};
   const grants = {}, uploads = new Map();
   let preparing = '', readingLocal = '', uploading = null, counting = null, reviewFiles = false, folded = new Set();
   const invoke = (command,args) => globalThis.__TAURI__.core.invoke(command,args);
@@ -136,17 +137,25 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
     if (row.id === 'sessions') return sessionsConfig();
     if (row.id === 'folder') {
       const days = folderDays();
+      const shortPath = p => p ? p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~') : '';
       const place = kind => {
         const s = source(kind), grant = grants[kind], on = Boolean(s?.selected);
         const path = grant?.state === 'ready' ? (grant.path || '') : '';
-        const hint = path || (grant?.state === 'unavailable' ? globalThis.t.text("workbench.context-onboarding.reauthorization-required") : globalThis.t.text("workbench.context-onboarding.not-chosen-yet"));
-        const again = grant?.state === 'ready' ? '<span class="ob-place__actions">' + btn({variant:'ghost', size:'sm', label:globalThis.t.text("workbench.context-onboarding.change"), attrs:{'data-authorize':kind}}) + btn({variant:'ghost', size:'sm', label:globalThis.t.text("workbench.context-onboarding.disconnect"), attrs:{'data-forget':kind}}) + '</span>' : '';
-        return '<div class="ob-place">' + choice({label:globalThis.t.text(names[kind]), note:hint, selected:on, attrs:{'data-pick':kind, title:path || hint}}) + again + '</div>';
+        const shownPath = shortPath(path);
+        const hint = (on && shownPath) || (kind === 'custom' && shownPath) || (grant?.state === 'unavailable' ? globalThis.t.text("workbench.context-onboarding.reauthorization-required") : globalThis.t.text("workbench.context-onboarding.not-chosen-yet"));
+        return '<button type="button" class="ob-folder-tile' + (on ? ' is-picked' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-pick="' + esc(kind) + '" title="' + esc(path || hint) + '">'
+          + '<span class="ob-folder-tile__ic" aria-hidden="true">' + glyph(folderIcons[kind] || 'folder') + '</span>'
+          + '<span class="ob-folder-tile__copy"><strong>' + esc(globalThis.t.text(names[kind])) + '</strong><small>' + esc(hint) + '</small></span>'
+          + '<span class="ob-folder-tile__check" aria-hidden="true">' + glyph('check') + '</span>'
+          + '</button>';
       };
-      return '<div class="ob-cfg-block"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.location") + '</p><div class="ob-picks" role="group" aria-label="' + globalThis.t.text("workbench.context-onboarding.location") + '">' + directories.map(place).join('') + '</div></div>'
-        + '<div class="ob-cfg-block"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.time-range") + '</p>' + toggles(globalThis.t.text("workbench.context-onboarding.time-range"), RANGES.map(d => ({label:rangeLabel(d), current:days === d, attrs:{'data-range-pick':String(d)}}))) + '</div>';
+      const customChange = grants.custom?.state === 'ready'
+        ? '<button type="button" class="ob-cfg-link" data-authorize="custom">' + esc(globalThis.t.text("workbench.context-onboarding.change")) + '</button>'
+        : '';
+      return '<div class="ob-cfg-block"><div class="ob-cfg-head"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.location") + '</p>' + customChange + '</div><div class="ob-picks" role="group" aria-label="' + globalThis.t.text("workbench.context-onboarding.location") + '">' + directories.map(place).join('') + '</div></div>'
+        + '<div class="ob-cfg-block"><div class="ob-cfg-head"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.time-range") + '</p></div>' + toggles(globalThis.t.text("workbench.context-onboarding.time-range"), RANGES.map(d => ({label:rangeLabel(d), current:days === d, attrs:{'data-range-pick':String(d)}}))) + '</div>';
     }
-    if (row.id === 'browser') { const s = source('browser'); return '<div class="ob-cfg-block"><label class="ob-label" for="cx-browser-text">' + globalThis.t.text("workbench.context-onboarding.page-text") + '</label><textarea class="mw-textarea" id="cx-browser-text" rows="4" data-kind="browser" data-field="text" placeholder="' + esc(globalThis.t.text("workbench.context-onboarding.copy-content-need-page-paste-here")) + '">' + esc(s.text || '') + '</textarea></div><div class="ob-cfg-block"><label class="ob-label" for="cx-url">' + globalThis.t.text("workbench.context-onboarding.page-address-optional") + '</label><input type="url" class="mw-input" id="cx-url" data-kind="browser" data-field="url" placeholder="https://" value="' + esc(s.url || '') + '"></div>' + note(globalThis.t.text("workbench.context-onboarding.only-pasted-text-used-other-tabs-history-never"), 'shield'); }
+    if (row.id === 'browser') { const s = source('browser'); return '<div class="ob-cfg-block"><label class="ob-label" for="cx-browser-text">' + globalThis.t.text("workbench.context-onboarding.page-text") + '</label><textarea class="mw-textarea" id="cx-browser-text" rows="3" data-kind="browser" data-field="text" placeholder="' + esc(globalThis.t.text("workbench.context-onboarding.copy-content-need-page-paste-here")) + '">' + esc(s.text || '') + '</textarea></div><div class="ob-cfg-block"><label class="ob-label" for="cx-url">' + globalThis.t.text("workbench.context-onboarding.page-address-optional") + '</label><input type="url" class="mw-input" id="cx-url" data-kind="browser" data-field="url" placeholder="https://" value="' + esc(s.url || '') + '"></div>' + note(globalThis.t.text("workbench.context-onboarding.only-pasted-text-used-other-tabs-history-never"), 'shield'); }
     if (row.id === 'mail') {
       const s = source('mail'), list = mailboxes(), conns = mailConnections(s), provider = mailAccountTitle(s);
       const activeService = mailProvider(s)?.service_id || '';
@@ -167,15 +176,23 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
     if (row.id === 'mail' && mailUnavailable()) return globalThis.t.text("workbench.context-onboarding.unavailable-now");
     return row.id === 'folder' && native && directories.some(kind => source(kind)?.selected && grants[kind]?.state === 'unavailable') ? globalThis.t.text("workbench.context-onboarding.reauthorization-required") : globalThis.t.text("workbench.context-onboarding.add");
   }
-  // What pressing the row does, drawn as the button it acts as (the row is the one control): 添加, or the green count once added.
+  // Accordion rows show an optional green count pill + rotating chevron (never a fake "+ 添加");
+  // direct file-picker rows show an optional green count pill + the "+ 添加" button; unavailable rows show muted text.
   function rowAct(row) {
-    const n = rowCount(row) || (row.id === 'sessions' && sessionsLater() ? 1 : 0), quiet = row.id === 'mail' && mailUnavailable();
-    return '<span class="ob-source__act' + (n ? ' is-added' : quiet ? ' is-quiet' : ' mw-btn mw-btn--secondary mw-btn--sm') + '">' + (quiet ? '' : glyph(n ? 'check' : 'plus')) + '<span>' + esc(rowWord(row)) + '</span></span>';
+    const n = rowCount(row) || (row.id === 'sessions' && sessionsLater() ? 1 : 0);
+    const quiet = row.id === 'mail' && mailUnavailable();
+    if (quiet) return '<span class="ob-source__end"><span class="ob-source__act is-quiet"><span>' + esc(rowWord(row)) + '</span></span></span>';
+    const pill = n ? '<span class="ob-source__act is-added">' + glyph('check') + '<span>' + esc(rowWord(row)) + '</span></span>' : '';
+    if (pickerOf(row.id)) {
+      const actLabel = n ? globalThis.t.text("workbench.context-onboarding.add") : rowWord(row);
+      return '<span class="ob-source__end">' + pill + '<span class="ob-source__act mw-btn mw-btn--secondary mw-btn--sm">' + glyph('plus') + '<span>' + esc(actLabel) + '</span></span></span>';
+    }
+    return '<span class="ob-source__end">' + pill + '<span class="ob-source__chev" aria-hidden="true">' + glyph('chevron-down') + '</span></span>';
   }
   function sourceList() {
     return '<div class="ob-sources" role="list" aria-label="' + globalThis.t.text("workbench.context-onboarding.choose-material-sources") + '">' + sourceRows().map(row => {
       const unavailable = row.id === 'mail' && mailUnavailable();
-      const open = expanded === row.id && !pickerOf(row.id), has = rowCount(row) > 0, own = !pickerOf(row.id) && !unavailable;
+      const open = expanded === row.id && !pickerOf(row.id), has = rowCount(row) > 0 || (row.id === 'sessions' && sessionsLater()), own = !pickerOf(row.id) && !unavailable;
       const caption = row.id === 'mail' ? mailCaption() : row.caption;
       return '<div class="ob-source' + (open ? ' is-open' : '') + (has ? ' has-items' : '') + '" role="listitem" data-src="' + row.id + '">' + dirRow({title:row.name, caption:caption, icon:row.icon, end:rowAct(row), selected:open, cls:unavailable ? 'is-unavailable' : '', attrs:{'data-open':row.id, disabled:unavailable, 'aria-expanded':own ? String(open) : null, 'aria-controls':own ? 'cfgp-' + row.id : null}}) + (open ? '<div class="ob-source__cfg" id="cfgp-' + row.id + '">' + rowConfig(row) + '</div>' : '') + '</div>';
     }).join('') + '</div><p class="ob-quiet">' + esc(readText("workbench.context-onboarding.drop-files-here")) + '</p>' + (native ? '' : picker('directory')) + picker('files') + picker('chat');
@@ -191,10 +208,13 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
     const shown = listed.slice(0, 8), more = listed.length - shown.length;
     const caption = directory(s) ? [grants[kind]?.path || s.path || '', (s.days === 0 ? globalThis.t.text("workbench.context-onboarding.any-time") : globalThis.t.text("workbench.context-onboarding.last-n-n", {n:s.days ?? 30}))].filter(Boolean).join(' · ') : kind === 'directory' ? String(files[0]?.path || '').split('/')[0] : kind === 'chat' ? globalThis.t.text("workbench.context-onboarding.exported-text-records") : '';
     return fileGroup({...add, icon:sourceIcons[kind], title:directory(s) ? globalThis.t.text("workbench.context-onboarding.folder") + ' · ' + globalThis.t.text(names[kind]) : globalThis.t.text(names[kind]), caption, status:directory(s) ? status(globalThis.t.text("workbench.context-onboarding.authorized"), 'done', 'status-done') : '',
-      rows:shown.map(f => fileRow({name:f.path, size:f.size ? size(f.size) : '', ...(s.metadata?.files?.some(x => x.path === f.path) ? { detail: { label: globalThis.t.text("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'file', 'data-detail-source': s.kind, 'data-detail-index': String(s.metadata.files.findIndex(x => x.path === f.path)) } } } : {})})), note:[more > 0 ? globalThis.t.text("workbench.context-onboarding.n-more-files-included", {n:more}) : '', s.metadata?.skipped ? globalThis.t.text("workbench.context-onboarding.n-n-left-out-time-type-access", {n:s.metadata.skipped}) : ''].filter(Boolean).join(' ')});
+      rows:shown.map(f => fileRow({name:f.path, size:f.size ? size(f.size) : '', ...(s.metadata?.files?.some(x => x.path === f.path) ? { detail: { label: globalThis.t.text("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'file', 'data-detail-source': s.kind, 'data-detail-index': String(s.metadata.files.findIndex(x => x.path === f.path)) } }, remove: { label: globalThis.t.text("workbench.context-onboarding.remove"), attrs: { 'data-remove-file': s.kind, 'data-remove-path': f.path } } } : {})})), note:[more > 0 ? globalThis.t.text("workbench.context-onboarding.n-more-files-included", {n:more}) : '', s.metadata?.skipped ? globalThis.t.text("workbench.context-onboarding.n-n-left-out-time-type-access", {n:s.metadata.skipped}) : ''].filter(Boolean).join(' ')});
   }
   function materialsPane() {
-    const groups = picked().filter(ready), later = sessionsLater() ? note(readText("workbench.context-onboarding.sessions-new-note"), 'history') : '';
+    const groups = picked().filter(ready);
+    const later = sessionsLater()
+      ? '<div class="ob-sessions-banner" data-group="sessions"><span class="ob-sessions-banner__lead">' + glyph('history') + '<span>' + esc(readText("workbench.context-onboarding.sessions-new-note")) + '</span></span><button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm mw-file-group__x" data-slot="button" data-remove="sessions" aria-label="' + esc(readText("workbench.context-onboarding.remove-source", { name: readText(names.sessions) })) + '" title="' + esc(readText("workbench.context-onboarding.remove-source", { name: readText(names.sessions) })) + '">' + glyph('x') + '</button></div>'
+      : '';
     if (!groups.length) return later || '<div class="ob-mini" aria-hidden="true"><div class="ob-mini-surface"><b class="ob-mini-title"></b>' + miniRow('folder',58,40) + miniRow('file',66,34) + miniRow('globe',44,52) + '</div></div><p class="ob-scene-note">' + globalThis.t.text("workbench.context-onboarding.pick-source-its-materials-line-up-here") + '</p>';
     const total = selectionTotal();
     return stageHead(globalThis.t.text("workbench.context-onboarding.bringing"), globalThis.t.text("workbench.context-onboarding.files-count-groups-groups-size-text-not-read", {count:total.count, groups:groups.length, size:size(total.bytes)})) + groups.map(groupFor).join('') + later;
@@ -216,7 +236,7 @@ ${CONTEXT_ONBOARDING_RECOVERY_PART}
       + (journey.summary ? note(readText("workbench.context-onboarding.materials-already-read-kept-starting-again-replaces-current"), 'info') : '')
       + (journey.oauth_status === 'pending' ? '<div class="ob-notice" role="status"><span data-mw-state="reauth" aria-hidden="true"></span>' + '<span>' + globalThis.t.text("workbench.context-onboarding.finish-mail-authorization-browser", { provider: mailAccountTitle(source('mail')) }) + '</span>' + btn({variant:'secondary', size:'sm', label:globalThis.t.text("workbench.context-onboarding.skip-mail-continue", { provider: mailTitle(source('mail')) }), attrs:{'data-action':'skip-auth'}}) + '</div>' : '')
       + errorLine(error) + sourceList() + '<div class="ob-notes">' + countUi + note(globalThis.t.text("workbench.context-onboarding.adding-records-only-names-sizes-text-read-when"), 'shield') + note(globalThis.t.text("workbench.context-onboarding.no-limit-how-many-how-large-large-folder"), 'info') + '</div>';
-    return {kind:'onboard', view:'sources', step:'sources', left, right:materialsPane(), rightCls:any.length ? '' : 'is-empty',
+    return {kind:'onboard', view:'sources', step:'sources', left, right:materialsPane(), rightCls:(any.length || sessionsLater()) ? '' : 'is-empty',
       bar:{start:exitButton() + stepsBar('sources'), center:'<a class="mw-btn mw-btn--ghost" href="' + sceneHref + '">' + esc(readText("workbench.scene.title")) + '</a>', end:(existing() ? '' : secondary("workbench.context-onboarding.skip",'blank')) + primaryText(startLabel(), 'prepare', {disabled:!picked().length || busy})}};
   }
   /* ───────── Scope: the person's last word on what is read ───────── */
@@ -454,7 +474,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if (leave) { leave.finished.then(paint).catch(paint); return; }
     paint();
   }
-  globalThis.molisWorkOnboardingDraw = { readText, esc, btn, choice, question, note, stageHead, stepsBar, exitButton, primary, secondary, barStatus };
+  globalThis.molisWorkOnboardingDraw = { readText, esc, glyph, btn, choice, question, note, stageHead, stepsBar, exitButton, primary, secondary, barStatus };
   globalThis.molisWorkOnboardingModelHost = {
     render,
     reload: async () => { try { config = await readConfig(); } catch { /* the file step keeps the model line it had */ } },
@@ -506,11 +526,21 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   function refreshSelection() {
     refreshRight();
     app.querySelectorAll('.ob-source').forEach(node => {
-      const row = sourceRows().find(r => r.id === node.dataset.src), act = node.querySelector('.ob-source__act');
-      if (!row || !act) return;
-      act.outerHTML = rowAct(row);
-      node.classList.toggle('has-items', rowCount(row) > 0);
+      const row = sourceRows().find(r => r.id === node.dataset.src), end = node.querySelector('.ob-source__end');
+      if (!row || !end) return;
+      end.outerHTML = rowAct(row);
+      node.classList.toggle('has-items', rowCount(row) > 0 || (row.id === 'sessions' && sessionsLater()));
     });
+  }
+  function flashGroup(kind) {
+    if (folded.has(kind)) { folded.delete(kind); refreshRight(); }
+    const target = app.querySelector('.ob-right [data-group="' + kind + '"]');
+    if (!target) return;
+    target.scrollIntoView({ behavior: arrival.still() ? 'auto' : 'smooth', block: 'nearest' });
+    target.classList.remove('is-flash');
+    void target.offsetWidth;
+    target.classList.add('is-flash');
+    setTimeout(() => target.classList.remove('is-flash'), 900);
   }
   function save() {
     clearTimeout(inputTimer);
@@ -662,6 +692,41 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     const s=source(kind);invalidateSource(s);delete s.metadata;delete s.text;delete s.url;s.excluded=[];s.selected=false;uploads.delete(kind);await dropUploadFiles(kind);
     await save();
   }
+  async function removeFileFromSource(kind, path) {
+    const s = source(kind);
+    if (!s || !path) return;
+    if (directory(s)) {
+      const excluded = new Set(s.excluded || []);
+      excluded.add(path);
+      s.excluded = [...excluded];
+      if (!included(s).length) { await removeSource(kind); return; }
+      await save();
+      return;
+    }
+    const list = uploads.get(kind);
+    if (Array.isArray(list)) {
+      const paths = uploadPaths(list);
+      const nextFiles = list.filter((_, i) => paths[i] !== path);
+      if (!nextFiles.length) { await removeSource(kind); return; }
+      uploads.set(kind, nextFiles);
+      const nextPaths = uploadPaths(nextFiles);
+      if (s.metadata) {
+        s.metadata.files = nextFiles.map((f, i) => ({ path: nextPaths[i], size: f.size, modified_ms: f.lastModified, identity: 'upload' }));
+        if (s.metadata.total_entries) s.metadata.total_entries = Math.max(nextFiles.length, s.metadata.total_entries - 1);
+      }
+      if (s.staged_digests) delete s.staged_digests[path];
+      s.excluded = (s.excluded || []).filter(p => p !== path);
+      await saveUploadFiles(kind, nextFiles, nextFiles, false, null);
+      await save();
+      return;
+    }
+    if (s.metadata?.files) {
+      s.metadata.files = s.metadata.files.filter(f => f.path !== path);
+      if (s.staged_digests) delete s.staged_digests[path];
+      if (!included(s).length) { await removeSource(kind); return; }
+      await save();
+    }
+  }
 
   /* ───────── What the person does ───────── */
   const root = frame;
@@ -740,6 +805,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(link){return;}
     // Size and “未读取” sit outside the name's label; the whole row is the choice.
     const rowHit=e.target.closest('.mw-file-row'); if(rowHit && !e.target.closest('label,button,a,input')){const box=rowHit.querySelector('input.mw-check'); if(box){box.click(); return;}}
+    const headHit=e.target.closest('.mw-file-group__head'); if(headHit && !e.target.closest('button,a,input,label')){const foldBtn=headHit.querySelector('[data-fold]'); if(foldBtn){foldBtn.click(); return;}}
     const b=e.target.closest('button');if(!b||b.disabled)return;
     if(b.dataset.detailKind){showFileDetail(b);return;}
     if(b.dataset.action==='stop-scan'){stopCounting=true;if(scanningDirId&&native){invoke('context_directory_preview',{id:scanningDirId,days:0,cancel:true}).catch(()=>{});}return;}
@@ -756,14 +822,15 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(await sessionsAct(b))return;
     if(b.dataset.pick){
       const kind=b.dataset.pick, s=source(kind);
+      // Left side only adds or locates; removal happens exclusively via × on the right pane.
+      if(s.selected){ flashGroup(kind); return; }
       busy=true; error=''; render();
       try {
-        if(s.selected) s.selected=false;
-        else if(grants[kind]?.state==='ready'){ await metadata(s); s.selected=Boolean(s.metadata); }
+        if(grants[kind]?.state==='ready'){ await metadata(s); s.selected=Boolean(s.metadata); }
         else { await authorize(kind); if(grants[kind]?.state==='ready'){ await metadata(s); s.selected=Boolean(s.metadata); } }
         await save();
       } catch(err){ error=keepFailure(err); }
-      finally { busy=false; render(); }
+      finally { busy=false; render(); if(s.selected) flashGroup(kind); }
       return;
     }
     if(b.dataset.rangePick!==undefined){
@@ -783,11 +850,8 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
       return;
     }
     if(b.dataset.remove){busy=true;render();try{await removeSource(b.dataset.remove);}catch(err){error=keepFailure(err);}finally{busy=false;render();}return;}
-    if(b.dataset.cite){const ref=journey.summary.references.find(r=>r.label===b.dataset.cite);if(!ref)return;opener=b;
-      // The text is staged on the Host, not in the journey; a long one shows its beginning here and is whole in Pages after adoption.
-      let read;try{read=await api(endpoint('text/'+ref.text.sha256));}catch(err){error=keepFailure(err);render();return;}
-      const shown=esc(read.text)+(read.chars>read.text.length?'<p class="cx-source-meta">'+esc(globalThis.t.text("workbench.context-onboarding.showing-first-shown-chars-characters-read-all-pages",{shown:read.text.length,chars:read.chars}))+'</p>':'');
-      dialog.innerHTML='<h2 id="cx-dialog-title">'+esc(ref.title)+'</h2><div class="cx-source-meta">'+esc(globalThis.t.text("workbench.context-onboarding.path-version-version",{path:ref.path,version:ref.version}))+'</div><div class="cx-source-body">'+shown+'</div><div class="cx-actions">'+btn({variant:'secondary',size:'md',label:globalThis.t.text("common.control.close"),attrs:{'data-close':true}})+'</div>';dialog.showModal();return;}
+    if(b.dataset.removeFile){busy=true;render();try{await removeFileFromSource(b.dataset.removeFile, b.dataset.removePath);}catch(err){error=keepFailure(err);}finally{busy=false;render();}return;}
+    if(b.dataset.cite){opener=b;await openCitationDialog(b.dataset.cite);return;}
     if(b.dataset.authorize||b.dataset.forget||b.dataset.refresh||b.dataset.skip||b.dataset.range||b.dataset.add){
       busy=true;error='';render();
       try{
@@ -801,6 +865,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
       }catch(err){error=keepFailure(err);}finally{busy=false;render();}return;
     }
     if(b.dataset.obTemplate){await globalThis.molisWorkOnboardingModel?.pick(b.dataset.obTemplate);return;}
+    if(b.dataset.obModelAct){await globalThis.molisWorkOnboardingModel?.ui?.(b.dataset.obModelAct, b.dataset.obPickModel);return;}
     const action=b.dataset.action;if(!action)return;
     if (action === 'intro-next' || action === 'intro-back') {
       if (introStep === 'opening') { await leaveOpening('language'); return; }
@@ -820,7 +885,18 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     try{if(action==='new-journey')await restart();else if(action==='resume'){await save();const url=new URL(location.href);url.searchParams.set('journey',config.resume.id);url.searchParams.delete('oauth');location.assign(url);}else if(action==='skip-auth'){authGen+=1;clearTimeout(authTimer);authTimer=0;source('mail').selected=false;journey.auto_start=false;journey.oauth_status=undefined;await save();if(picked().length)await prepare();}else if(action==='sources'){journey.previewed=false;await save();}else if(action==='prepare')await prepare();else if(action==='connect')await connect(journey.previewed===true);else if(action==='start'||action==='retry')await start();else if(action==='restart')await reopen();else if(action==='adopt')await adopt();}
     catch(err){error=keepFailure(err);}finally{busy=false;b.disabled=false;render();}
   });
-  dialog.addEventListener('click',e=>{if(e.target.closest('[data-close]'))dialog.close();});dialog.addEventListener('close',()=>opener?.focus());
+  dialog.addEventListener('click',async e=>{
+    if(e.target===dialog||e.target.closest('[data-close]')){dialog.close();return;}
+    const copyBtn=e.target.closest('[data-copy-hash]');
+    if(copyBtn){
+      try{await navigator.clipboard?.writeText(copyBtn.dataset.copyHash||'');}catch{/* clipboard may be unavailable */}
+      copyBtn.innerHTML=glyph('check');
+      setTimeout(()=>{copyBtn.innerHTML=glyph('copy');},1200);
+      return;
+    }
+    const citeBtn=e.target.closest('[data-cite]');
+    if(citeBtn){await openCitationDialog(citeBtn.dataset.cite);return;}
+  });dialog.addEventListener('close',()=>opener?.focus());
   document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const target = e.target;

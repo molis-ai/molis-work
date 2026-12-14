@@ -21,15 +21,21 @@ export const CONTEXT_ONBOARDING_SESSIONS_PART = String.raw`
     return sessionsState.readable ? globalThis.t.text("workbench.context-onboarding.sessions-readable", {n:sessionsState.readable}) : readText("workbench.context-onboarding.sessions-none");
   }
   const permitButton = () => btn({variant:'secondary', size:'sm', icon:'shield', label:readText("workbench.context-onboarding.sessions-permit-allow"), attrs:{'data-action':'sessions-permit'}});
+  function sessionsSwitch(title, caption, on) {
+    return '<button type="button" class="ob-switch-row' + (on ? ' is-on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-sessions-pick="1">'
+      + '<span class="ob-switch-row__copy"><strong>' + esc(title) + '</strong>' + (caption ? '<span>' + esc(caption) + '</span>' : '') + '</span>'
+      + '<span class="ob-switch" aria-hidden="true"></span>'
+      + '</button>';
+  }
   function sessionsConfig() {
     const s = source('sessions');
-    if (!existing()) return '<div class="ob-cfg-block"><div class="ob-picks" role="group">' + choice({label:readText("workbench.context-onboarding.sessions-choose-later"), selected:Boolean(s?.selected), attrs:{'data-sessions-pick':'1'}}) + '</div></div>' + note(readText("workbench.context-onboarding.sessions-new-note"), 'info');
+    if (!existing()) return '<div class="ob-cfg-block">' + sessionsSwitch(readText("workbench.context-onboarding.sessions-choose-later"), readText("workbench.context-onboarding.sessions-new-note"), Boolean(s?.selected)) + '</div>';
     const off = sessionsState && !sessionsState.error && !sessionsState.allowed;
     const more = sessionsState?.allowed ? [sessionsState.reported ? globalThis.t.text("workbench.context-onboarding.sessions-reported", {n:sessionsState.reported}) : '', sessionsState.blocked ? globalThis.t.text("workbench.context-onboarding.sessions-blocked", {n:sessionsState.blocked}) : ''].filter(Boolean) : [];
     return note(sessionsWhy(), off ? 'circle-alert' : sessionsState?.allowed && sessionsState.readable ? 'check' : 'info', off ? 'warning' : undefined)
       + (off ? '<div class="ob-cfg-actions">' + permitButton() + '</div>' + note(readText("workbench.context-onboarding.sessions-permit-note"), 'shield') : '')
       + more.map(text => note(text, 'info')).join('')
-      + (ready(s) ? '<div class="ob-cfg-block"><div class="ob-picks" role="group">' + choice({label:readText("workbench.context-onboarding.sessions-use"), note:globalThis.t.text("workbench.context-onboarding.sessions-n", {n:sessionsState.readable}), selected:Boolean(s?.selected), attrs:{'data-sessions-pick':'1'}}) + '</div></div>' : '');
+      + (ready(s) ? '<div class="ob-cfg-block">' + sessionsSwitch(readText("workbench.context-onboarding.sessions-use"), globalThis.t.text("workbench.context-onboarding.sessions-n", {n:sessionsState.readable}), Boolean(s?.selected)) + '</div>' : '');
   }
   /** The project's AI read permit and what it reaches, read fresh: only the person's page reads the scope (the Sessions scope action). */
   async function refreshSessions() {

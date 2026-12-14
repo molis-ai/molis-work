@@ -13,10 +13,11 @@ import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
  */
 export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShellPrimitives, projectId?: string): string {
   const personal = projectId === PERSONAL_SPACE_PROJECT_ID;
-  return `<section class="desktop-work-surface immersive-home" data-work-surface="home" data-work-surface-label="${uiText("workbench.project-home.project-home")}" aria-label="${e(name)} · ${uiText("workbench.project-home.project-home")}" hidden>
+  const pageKindKey = personal ? "workbench.project-home.daily-workspace" : "workbench.project-home.project-home";
+  return `<section class="desktop-work-surface immersive-home" data-work-surface="home"${personal ? ' data-home-personal="true"' : ""} data-work-surface-label="${uiText("workbench.project-home.project-home")}" aria-label="${e(name)} · ${uiText(pageKindKey)}" hidden>
     <div class="home-scroll mw-first-page" data-home-scroll><div class="mw-first-page__grid">
       <div class="mw-first-page__column">
-        <div class="mw-first-page__meta"><span>${uiText("workbench.project-home.project-home")}</span><span class="mw-first-page__grow"></span><span data-home-version></span>${renderButton({ label: uiText.text("workbench.home.layout.adjust"), variant: "ghost", size: "sm", icon: "tune", attrs: { "data-home-control": "adjust" } })}${renderButton({ label: uiText.text("workbench.home.refresh"), variant: "ghost", size: "sm", icon: "refresh", iconOnly: true, attrs: { "data-home-control": "refresh" } })}${renderHelpButton({ topic: "workbench-home", label: uiText.text("common.help.title"), size: "sm" })}</div>
+        <div class="mw-first-page__meta"><span>${uiText(pageKindKey)}</span>${personal ? '<span class="home-scope-chip" data-home-scope-chip hidden></span>' : ""}<span class="mw-first-page__grow"></span><span data-home-version></span>${renderButton({ label: uiText.text("workbench.home.layout.adjust"), variant: "ghost", size: "sm", icon: "tune", attrs: { "data-home-control": "adjust", "aria-pressed": "false" } })}${renderButton({ label: uiText.text("workbench.home.refresh"), variant: "ghost", size: "sm", icon: "refresh", iconOnly: true, attrs: { "data-home-control": "refresh" } })}${renderHelpButton({ topic: "workbench-home", label: uiText.text("common.help.title"), size: "sm" })}</div>
         <h1>${e(name)}</h1>
         ${projectId ? renderCollapsible({
           summary: uiText.text(personal ? "workbench.personal-tasks.all" : "workbench.personal-tasks.capture"),

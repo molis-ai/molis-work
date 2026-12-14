@@ -5,7 +5,7 @@ import { escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, re
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { correctionHeader, correctionMenu, correctionText, objectCorrections, type CorrectionRender } from "./project-correction-render.js";
 import type { HomeBlock, HomeLayout, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { adjustBar, adjustControls, BLOCK_ROWS, blockKey, blockName, customPageBlockHtml, homeBlocks, layoutWord, rowOverrideKey, rowOverridesOf, textBlockHtml } from "./project-home-layout.js";
+import { adjustPanelHtml, BLOCK_ROWS, blockKey, customPageBlockHtml, homeBlocks, rowOverrideKey, rowOverridesOf, textBlockHtml } from "./project-home-layout.js";
 
 type ObjectTarget = { kind: "object" | "peek" | "open_result" | "place" | "hand_off"; subject: SurfaceItem["subject"];
   installation: SurfaceHomeRowDisplay["installation"]; revision?: string };
@@ -111,7 +111,9 @@ export interface HomePageView { since: string | null; readAt: string; settingsHr
   /** The plugin blocks the person opened past the rows they start with, by block key. */
   opened?: ReadonlySet<string>;
   /** The person's layout (null: the default arrangement), whether there is a step to go back, and whether they are adjusting it. */
-  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean }
+  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean;
+  /** Which block's gear drawer is currently expanded inside the right-sidebar layout panel. */
+  openCfgKey?: string | null }
 
 interface Shown { item: SurfaceItem; row: SurfaceHomeRowDisplay; group: SurfaceGroup; waiting: boolean; at: string | null; turn: FirstPageTurn }
 
@@ -276,7 +278,7 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   const fold = more > 0 ? { key: "more:" + key, label: home("since-more", more) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("show-less") } : null;
   const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": key },
-    body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
+    body: `<div class="home-rows mw-first-page__rows${block.form === "card" ? " is-cards" : ""}">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
       + (unreadable ? `<p class="mw-first-page__quiet">${e(home("word.unreadable"))}</p>` : "") });
 }
@@ -320,7 +322,7 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
   const add = written ? "" : `<div class="mw-first-page__add" data-home-write>${e(home("write-hint"))} <button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("write-link"))}</button></div>`;
   return renderFirstPageMargin({ title: home("sources"), note: sources ? homeReadAt(view.readAt) : undefined, sources,
     rest: sources ? quiet ? home("rest", quiet) : undefined : home("no-sources"),
-    foot: (sources ? add : "") + `<div class="mw-first-page__all"><button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("all-plugins"))}</button></div>`,
+    foot: (sources ? add : "") + `<div class="mw-first-page__all"><button type="button" class="home-margin-all-btn" data-home-control="picker">${icon("package")}<span>${e(home("all-plugins"))}</span></button></div>`,
     attrs: { "data-home-sources": "" } });
 }
 
@@ -360,14 +362,22 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     return "";
   };
   const hasCustomVisible = blocks.some(block => (block.kind === "text" || block.kind === "custom_page") && !block.hidden);
-  const body = view.adjusting
-    ? adjustBar(Boolean(view.canUndo), Boolean(view.layout), hiddenRowCount) + blocks.map((block, index) => `<div class="home-block${block.hidden ? " is-hidden" : ""}" data-home-block="${e(blockKey(block))}">`
-      + `<div class="home-block__head"><b>${e(blockName(block, data.display.owners))}</b>${block.hidden ? `<small>${e(layoutWord("hidden"))}</small>` : ""}</div>`
-      + adjustControls(block, index, blocks.length) + (block.hidden ? "" : draw(block)) + `</div>`).join("")
-    : filled || hasCustomVisible
-      ? blocks.filter(block => !block.hidden).map(draw).join("") + (filled ? "" : startSection(view, !inviting))
-      : head + startSection(view, !inviting);
-  const margin = marginHtml(data, shown, view, controls, numbers, Boolean(lede));
+  const rendered = blocks.map(block => ({ block, key: blockKey(block), html: block.hidden ? "" : draw(block) }));
+  const hasContent = new Set(rendered.filter(entry => entry.html.trim().length > 0).map(entry => entry.key));
+  const body = filled || hasCustomVisible
+    ? rendered.map(entry => entry.html).join("") + (filled ? "" : startSection(view, !inviting))
+    : head + startSection(view, !inviting);
+  const margin = view.adjusting
+    ? adjustPanelHtml({
+        blocks,
+        owners: data.display.owners,
+        hasContent,
+        openCfgKey: view.openCfgKey ?? null,
+        canUndo: Boolean(view.canUndo),
+        custom: Boolean(view.layout),
+        hiddenRowCount,
+      })
+    : marginHtml(data, shown, view, controls, numbers, Boolean(lede));
   // The label of the writing the sentences are from, with its version: it opens the plugin's own page, where the versions are.
   const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls))}">${
     say(lede.lede.label)}${icon("chevron-down")}</button>` : "";

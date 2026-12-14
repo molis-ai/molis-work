@@ -1,5 +1,5 @@
 /** Browser-only account and space controls. No credentials are stored in this page. */
-import { openTeamSpaceSwitcher } from './team-space-switcher.js';
+import { clearTeamSpacesCache, openTeamSpaceSwitcher, prefetchTeamSpaces } from './team-space-switcher.js';
 import { createSyncConsent } from './sync-consent.js';
 import { accountFrameCohort } from './account-frame-cohort.js';
 import { accountTransition } from './account-transition.js';
@@ -154,12 +154,19 @@ const init = () => {
         else menu.querySelector<HTMLButtonElement>('[data-personal-action="login"]')?.click();
         return;
       }
+      const fromMenu = menu.contains(button);
+      const anchorEl = fromMenu
+        ? document.querySelector<HTMLElement>('[data-account-link]')
+        : button;
+      const anchorRect = anchorEl?.getBoundingClientRect() ?? button.getBoundingClientRect();
       menuController.close();
+      const scopeKey = `${identity.userId}:${space}`;
       await openTeamSpaceSwitcher(space==='team'?'team':space==='account'?'personal':'local', async target => {
         setBusy(true);
         try {
           const preparation=await cohort.begin('switch');
           if(!preparation)return;
+          clearTeamSpacesCache();
           const params=new URLSearchParams({...target,page:cohort.pageId,preparation});
           await molisWorkRequest('/api/personal/space?' + params,{method:'POST',body:{}});
           await transition.invalidate();
@@ -168,7 +175,7 @@ const init = () => {
           await cohort.cancel().catch(()=>undefined);
           menuController.announce(errorMessage(error,uiText.text('workbench.personal-account.could-not-switch-space')));
         } finally {setBusy(false);}
-      });
+      }, { trigger: fromMenu ? null : button, rect: anchorRect, scopeKey });
       return;
     }
     if (!['login', 'switch', 'logout', 'retry'].includes(action)) return;
@@ -262,7 +269,16 @@ const init = () => {
       if (native && state.browserSessionTicket) {
         const browserState = await molisWorkRequest<AccountStatus>('/api/personal/status?browser=1');
         if (browserState.identity?.userId !== state.identity?.userId || browserState.identity?.applicationId !== state.identity?.applicationId) {
-          await molisWorkRequest('/api/personal/native-attach?ticket=' + encodeURIComponent(state.browserSessionTicket),{method:'POST',body:{},fallback:uiText.text("workbench.personal-account.could-not-connect-account-space")});
+          try {
+            await molisWorkRequest('/api/personal/native-attach?ticket=' + encodeURIComponent(state.browserSessionTicket),{method:'POST',body:{},fallback:uiText.text("workbench.personal-account.could-not-connect-account-space")});
+          } catch (error) {
+            // If the Host retired the anonymous local page session while restoring the saved owner,
+            // reload onto the account entry so it can complete native attachment with a fresh proof.
+            if (error instanceof Error && 'status' in error && (error.status === 401 || error.status === 403)) {
+              await transition.invalidate(); closeLoginWindow(); location.replace(destination); return;
+            }
+            throw error;
+          }
         }
       }
       if (registration.pending && !state.identity) { leaveOldPage(); return; }
@@ -277,6 +293,8 @@ const init = () => {
       // local page uses the regular management and in-place renewal flows.
       document.body.toggleAttribute('data-local-workbench', localPage && !state.identity);
       identity = state.identity; space = currentSpace; configured = state.configured; loaded = true; paint();
+      if (!identity || changed) clearTeamSpacesCache();
+      else if (!expired) prefetchTeamSpaces(`${identity.userId}:${space}`);
       if(!changed)void syncConsent.update(space);
       if (changed) {
         await transition.invalidate(); closeLoginWindow(); location.assign(destination); return;

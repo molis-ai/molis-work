@@ -6,55 +6,121 @@
 export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
   let stopCounting = false, pausedScan = null, pausedUploads = new Map(), mrFilter = 'all', scopeVisible = {}, scanningDirId = '', scanResumeBase = { kept: 0, bytes: 0 }, partialRestoredKinds = new Set();
   // ONB-35 file details: metadata the page already holds; no material body is read or returned here.
+  function fileExtBadge(name) {
+    const base = String(name || '').split('/').pop() || '';
+    const dot = base.lastIndexOf('.');
+    const ext = dot > 0 ? base.slice(dot + 1).toLowerCase().slice(0, 5) : '';
+    const tone = ext === 'pdf' ? 'is-pdf' : (ext === 'doc' || ext === 'docx' || ext === 'xls' || ext === 'xlsx') ? 'is-doc' : (ext === 'md' || ext === 'markdown') ? 'is-md' : 'is-plain';
+    return { label: (ext || 'FILE').toUpperCase(), tone };
+  }
   function buildFileDetail(input) {
-    const lines = [];
-    let title = '', status = '';
+    const rows = [];
+    const shortPath = p => p ? String(p).replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~') : '';
     if (input.kind === 'file' || input.kind === 'issue') {
       const src = input.source;
       if (!src) return null;
+      const srcDisplay = src.path ? shortPath(src.path) : input.sourceLabel;
       if (input.kind === 'file') {
         const file = src.metadata?.files?.[input.index ?? -1];
         if (!file) return null;
-        title = file.path;
-        lines.push(file.path);
-        lines.push([input.size(file.size ?? 0), file.modified_ms ? globalThis.format.date(new Date(file.modified_ms).toISOString(), 'date') : '', src.path || input.sourceLabel].filter(Boolean).join(' · '));
-        status = input.text((src.excluded || []).some(path => file.path === path || file.path.startsWith(path + '/')) ? 'workbench.context-onboarding.not-read' : 'workbench.context-onboarding.read');
-      } else {
-        const issue = (src.issues || []).find(item => item.path === input.issuePath);
-        if (!issue) return null;
-        title = issue.path;
-        lines.push(issue.path);
-        lines.push([src.path || input.sourceLabel, issue.reason].filter(Boolean).join(' · '));
-        status = input.text('workbench.context-onboarding.not-read');
+        const excluded = (src.excluded || []).some(path => file.path === path || file.path.startsWith(path + '/'));
+        if (srcDisplay) rows.push({ label: input.text('workbench.context-onboarding.detail-source'), value: srcDisplay });
+        rows.push({ label: input.text('workbench.context-onboarding.detail-size'), value: input.size(file.size ?? 0) });
+        if (file.modified_ms) rows.push({ label: input.text('workbench.context-onboarding.detail-modified'), value: globalThis.format.date(new Date(file.modified_ms).toISOString(), 'date') });
+        return {
+          kind: 'file', fileName: file.path, subtitle: input.sourceLabel || srcDisplay,
+          statusTone: excluded ? 'err' : 'info',
+          statusLabel: excluded ? input.text('workbench.context-onboarding.not-read') : input.text('workbench.context-onboarding.detail-pending'),
+          rows, footNote: input.text('workbench.context-onboarding.detail-note-not-read-yet'),
+        };
       }
-    } else {
-      const reference = (input.references || []).find(item => item.label === input.referenceLabel);
-      if (!reference) return null;
-      title = reference.title;
-      lines.push(input.text('workbench.context-onboarding.path-version-version', { path: reference.path, version: reference.version }));
-      lines.push([input.size(reference.original?.size_bytes || reference.text?.bytes || 0), reference.original?.sha256 ? reference.original.sha256.slice(0, 16) : reference.text?.sha256?.slice(0, 16), reference.original?.filename || reference.title].filter(Boolean).join(' · '));
-      if (reference.duplicate_of) lines.push(input.text('workbench.context-onboarding.mr-duplicate-of', { path: reference.duplicate_of }));
-      status = reference.duplicate_of ? input.text('workbench.context-onboarding.mr-duplicate') : reference.secret_mode === 'strip' ? input.text('workbench.context-onboarding.mr-secret-stripped') : reference.recognized_by_content ? input.text('workbench.context-onboarding.mr-by-content') : reference.adopted ? input.text('workbench.context-onboarding.mr-step-adopted') : reference.used_in_summary ? input.text('workbench.context-onboarding.mr-used') : input.text('workbench.context-onboarding.read');
+      const issue = (src.issues || []).find(item => item.path === input.issuePath);
+      if (!issue) return null;
+      if (srcDisplay) rows.push({ label: input.text('workbench.context-onboarding.detail-source'), value: srcDisplay });
+      rows.push({ label: input.text('workbench.context-onboarding.detail-status'), value: input.text('workbench.context-onboarding.not-read') });
+      return {
+        kind: 'issue', fileName: issue.path, subtitle: input.sourceLabel || srcDisplay,
+        statusTone: 'err', statusLabel: input.text('workbench.context-onboarding.not-read'),
+        errorReason: issue.reason || '',
+        rows, footNote: input.text('workbench.context-onboarding.detail-note-adjust-sources'),
+      };
     }
-    if (status) lines.push(status);
-    return { title, lines };
+    const reference = (input.references || []).find(item => item.label === input.referenceLabel);
+    if (!reference) return null;
+    const fileName = reference.original?.filename || reference.path || reference.title;
+    const versionText = reference.version ? input.text('workbench.context-onboarding.detail-version-n', { version: reference.version }) : '';
+    const subtitleParts = [reference.title && reference.title !== fileName ? reference.title : '', versionText].filter(Boolean);
+    const sourceDisplay = input.sourceLabel || (reference.source_kind && names[reference.source_kind] ? input.text(names[reference.source_kind]) : '');
+    if (sourceDisplay) rows.push({ label: input.text('workbench.context-onboarding.detail-source'), value: sourceDisplay });
+    rows.push({ label: input.text('workbench.context-onboarding.detail-size'), value: input.size(reference.original?.size_bytes || reference.text?.bytes || 0) });
+    if (versionText) rows.push({ label: input.text('workbench.context-onboarding.detail-version'), value: versionText });
+    const sha = (reference.original?.sha256 || reference.text?.sha256 || '').slice(0, 16);
+    if (sha) rows.push({ label: input.text('workbench.context-onboarding.detail-checksum'), value: sha, mono: true, copy: true });
+    if (reference.duplicate_of) rows.push({ label: input.text('workbench.context-onboarding.detail-duplicate'), value: reference.duplicate_of });
+    const statusLabel = reference.duplicate_of ? input.text('workbench.context-onboarding.mr-duplicate') : reference.secret_mode === 'strip' ? input.text('workbench.context-onboarding.mr-secret-stripped') : reference.recognized_by_content ? input.text('workbench.context-onboarding.mr-by-content') : reference.adopted ? input.text('workbench.context-onboarding.mr-step-adopted') : reference.used_in_summary ? input.text('workbench.context-onboarding.mr-used') : input.text('workbench.context-onboarding.read');
+    return {
+      kind: 'reference', fileName, subtitle: subtitleParts.join(' · '),
+      statusTone: reference.duplicate_of ? 'info' : 'done', statusLabel,
+      badgeText: reference.label ? input.text('workbench.context-onboarding.detail-ref-badge', { label: reference.label }) : '',
+      refLabel: reference.text?.sha256 ? reference.label : '',
+      rows, footNote: input.text('workbench.context-onboarding.detail-note-local-backup'),
+    };
+  }
+  function renderDialogHeader(fileName, subtitle) {
+    const badge = fileExtBadge(fileName);
+    return '<div class="cx-dlg-head">'
+      + '<span class="cx-dlg-badge ' + badge.tone + '" aria-hidden="true">' + esc(badge.label) + '</span>'
+      + '<div class="cx-dlg-title"><h2 id="cx-dialog-title">' + esc(fileName) + '</h2>' + (subtitle ? '<p class="cx-source-meta">' + esc(subtitle) + '</p>' : '') + '</div>'
+      + '<button type="button" class="cx-dlg-close" data-close aria-label="' + esc(globalThis.t.text('common.control.close')) + '">' + glyph('x') + '</button>'
+      + '</div>';
   }
   function showFileDetail(button) {
+    const srcKind = button.dataset.detailSource || '';
     const content = buildFileDetail({
       kind: button.dataset.detailKind,
-      source: source(button.dataset.detailSource || ''),
+      source: source(srcKind),
       index: Number(button.dataset.detailIndex),
       issuePath: button.dataset.detailIssue,
       referenceLabel: button.dataset.detailRef,
       references: journey.summary?.references,
-      sourceLabel: globalThis.t.text(names[button.dataset.detailSource || '']),
+      sourceLabel: srcKind && names[srcKind] ? globalThis.t.text(names[srcKind]) : '',
       size,
       text: (key, values) => globalThis.t.text(key, values),
     });
     if (!content) return;
     opener = button;
-    dialog.innerHTML = '<h2 id="cx-dialog-title">' + esc(globalThis.t.text('workbench.context-onboarding.details')) + '</h2><p class="cx-source-meta">' + esc(content.title) + '</p><div class="cx-source-body">' + content.lines.map(esc).join('<br>') + '</div><div class="cx-actions">' + btn({ variant: 'secondary', size: 'md', label: globalThis.t.text('common.control.close'), attrs: { 'data-close': true } }) + '</div>';
+    dialog.classList.remove('is-wide');
+    const statusBlock = content.errorReason
+      ? '<div class="cx-dlg-err"><strong>' + esc(content.statusLabel) + '</strong><span>' + esc(content.errorReason) + '</span></div>'
+      : '<div class="cx-dlg-status is-' + content.statusTone + '"><span class="cx-dlg-status__lead">' + glyph(content.statusTone === 'done' ? 'completed' : content.statusTone === 'err' ? 'circle-alert' : 'info') + '<span>' + esc(content.statusLabel) + '</span></span>' + (content.badgeText ? '<span class="cx-dlg-status__sub">' + esc(content.badgeText) + '</span>' : '') + '</div>';
+    const metaRows = content.rows.map(row => '<div class="cx-meta-row"><dt>' + esc(row.label) + '</dt><dd>'
+      + (row.mono ? '<span class="cx-hash-pill">' + esc(row.value) + '</span>' : esc(row.value))
+      + (row.copy ? '<button type="button" class="cx-copy-mini" data-copy-hash="' + esc(row.value) + '" aria-label="' + esc(globalThis.t.text('workbench.context-onboarding.detail-copy-checksum')) + '" title="' + esc(globalThis.t.text('workbench.context-onboarding.detail-copy-checksum')) + '">' + glyph('copy') + '</button>' : '')
+      + '</dd></div>').join('');
+    const viewTextBtn = content.refLabel
+      ? '<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm cx-dlg-view" data-cite="' + esc(content.refLabel) + '">' + glyph('note') + '<span>' + esc(globalThis.t.text('workbench.context-onboarding.detail-view-text')) + '</span></button>'
+      : '';
+    dialog.innerHTML = renderDialogHeader(content.fileName, content.subtitle)
+      + '<div class="cx-dlg-body">' + statusBlock + (metaRows ? '<dl class="cx-meta-card">' + metaRows + '</dl>' : '') + '</div>'
+      + '<div class="cx-dlg-foot"><span class="cx-dlg-foot__note">' + esc(content.footNote || '') + '</span><div class="cx-dlg-acts">' + viewTextBtn + btn({ variant: 'secondary', size: 'sm', label: globalThis.t.text('common.control.close'), attrs: { 'data-close': true } }) + '</div></div>';
     dialog.showModal();
+  }
+  async function openCitationDialog(label) {
+    const ref = journey.summary?.references?.find(r => r.label === label);
+    if (!ref) return;
+    let read;
+    try { read = await api(endpoint('text/' + ref.text.sha256)); }
+    catch (err) { error = keepFailure(err); render(); return; }
+    const truncNote = read.chars > read.text.length
+      ? globalThis.t.text('workbench.context-onboarding.showing-first-shown-chars-characters-read-all-pages', { shown: read.text.length, chars: read.chars })
+      : globalThis.t.text('workbench.context-onboarding.detail-note-local-backup');
+    dialog.classList.add('is-wide');
+    const fileName = ref.original?.filename || ref.title || ref.path;
+    const sub = globalThis.t.text('workbench.context-onboarding.path-version-version', { path: ref.path, version: ref.version });
+    dialog.innerHTML = renderDialogHeader(fileName, sub)
+      + '<div class="cx-dlg-body"><div class="cx-source-body">' + esc(read.text) + '</div></div>'
+      + '<div class="cx-dlg-foot"><span class="cx-dlg-foot__note">' + esc(truncNote) + '</span><div class="cx-dlg-acts">' + btn({ variant: 'secondary', size: 'sm', label: globalThis.t.text('common.control.close'), attrs: { 'data-close': true } }) + '</div></div>';
+    if (!dialog.open) dialog.showModal();
   }
   if (native && globalThis.__TAURI__?.event?.listen) {
     globalThis.__TAURI__.event.listen('molis:directory-scan-progress', ev => {
@@ -333,7 +399,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
         : r.recognized_by_content ? readText("workbench.context-onboarding.mr-by-content")
         : journey.summary && r.used_in_summary ? readText("workbench.context-onboarding.mr-used")
         : readText("workbench.context-onboarding.read");
-      items.push(fileRow({ name: r.path || r.title, size: noteParts.join(' · '), state: mrTrack(step, stopAt, false, stLabel, dup ? 'quiet' : 'done'), detail: { label: readText("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'ref', 'data-detail-ref': r.label } } }));
+      items.push(fileRow({ name: r.path || r.title, size: noteParts.join(' · '), state: mrTrack(step, stopAt, false, stLabel, dup ? 'quiet' : 'done'), detail: { label: readText("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'ref', 'data-detail-ref': r.label, 'data-detail-source': s.kind } } }));
     }
     if (shownRefs.length > 200) items.push('<li class="ob-more-row"><small class="ob-quiet">' + esc(readText("workbench.context-onboarding.n-more-files-included", { n: shownRefs.length - 200 })) + '</small></li>');
     const ruleSummary = (skippedIgnored + skippedSecret + skippedUnreadable) > 0

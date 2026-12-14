@@ -20,7 +20,8 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(arrival, /\.arrival \{ position: relative; height: 100dvh; display: grid; grid-template-rows: var\(--arrival-titlebar-h\) minmax\(0, 1fr\) minmax\(var\(--dock-min, 76px\), auto\);/, "the bar row rests at --dock-min and grows with the composer (K3)");
   assert.match(arrival, /\.arrival-stage \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
   assert.match(arrival, /\.stage-side \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
-  assert.match(arrival, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: hidden;/);
+  assert.match(arrival, /\.chooser-dir__projects \{ flex: 1; min-height: 0; overflow: auto;/);
   assert.match(arrival, /\.stage-sheet \{[^}]*min-height: 0;[^}]*overflow: auto;/);
   // On a phone the directory is capped so the brief keeps the larger part of the stage. The two-row bar also covers narrow desktop windows.
   assert.match(arrival, /\.stage-split > \.stage-side \{ max-height: 36vh; overflow: auto; \}/);

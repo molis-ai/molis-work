@@ -180,7 +180,7 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
 
 test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and only the first next step carries the ink-blue button", () => {
   const page = source("apps/workbench/src/project-home.ts");
-  assert.match(page, /<div class="mw-first-page__meta"><span>\$\{uiText\("workbench\.project-home\.project-home"\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
+  assert.match(page, /const pageKindKey = personal \? "workbench\.project-home\.daily-workspace" : "workbench\.project-home\.project-home";[\s\S]*?<div class="mw-first-page__meta"><span>\$\{uiText\(pageKindKey\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
   const render = source("apps/workbench/src/browser/project-home-render.ts");
   assert.match(render, /variant: index === 0 && primary \? "primary" as const : "secondary" as const/u, "the first next step is the page's one primary button, unless the page invites the person to write it up");
   assert.match(render, /primary: false \}\];/u, "a row's own actions are all at rest");

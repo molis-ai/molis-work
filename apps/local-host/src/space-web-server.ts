@@ -820,9 +820,11 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             refuseLocalWebRequest(response);return;
           }
           // A different browser cannot borrow a signed-in installation or fall through to local files.
-          // Only the native bootstrap may reattach a saved desktop owner.
+          // D6-01: the native desktop opens `/` without `?desktop=1`, so any unattached document
+          // request on a Home with a stored owner enters `accountEntry` where only the native
+          // bootstrap may reattach that saved owner.
           const documentRequest=request.method==='GET'&&!url.pathname.startsWith('/api/');
-          const needsOwner=account.current() || (documentRequest && url.searchParams.get('desktop')==='1' && account.hasStoredOwner());
+          const needsOwner=account.current() || (documentRequest && account.hasStoredOwner());
           if(needsOwner||url.searchParams.has('accountLogin')){
             if(documentRequest&&accountEntry){url.searchParams.delete('accountLogin');response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url,undefined,account.cachedCapabilities()?.methods));}
             else sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});

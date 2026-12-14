@@ -976,3 +976,62 @@ test('BLIND-10 C-11 S-web-sessions a login Auth ended before its time (revoked o
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test('D6-01 cold desktop restart with a stored owner serves account entry on `/` and completes native-attach with its page-session proof',async()=>{
+  const home=mkdtempSync(join(tmpdir(),'molis-cold-native-attach-'));
+  const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
+  const peer=accountPeer(()=>'cold-alice'),upstream=peer.server;
+  const listen=async(server:ReturnType<typeof createServer>,port=0)=>{
+    await new Promise<void>(resolve=>server.listen(port,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return {port:addr.port,origin:'http://127.0.0.1:'+addr.port};
+  };
+  const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>{server.closeAllConnections?.();server.close(()=>resolve());});
+  await listen(upstream);
+  const previous=process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+  const controlToken='synthetic-cold-control-token-0123456789';
+  let server=createMolisWorkWebServer({homeDirectory:home,controlToken});
+  const bound=await listen(server);
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(bound.origin);
+  let seq=0;
+  const proof=readFileSync(join(home,NATIVE_SESSION_FILE),'utf8');
+  const native=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(bound.origin+path,{method:post?'POST':'GET',headers:{Origin:bound.origin,[NATIVE_SESSION_HEADER]:proof,
+    'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'cold-test-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+  try {
+    // Sign in once so `secrets.json` holds a stored owner, then cold-restart the Host on the same port.
+    const started=await(await native('/api/personal/login?entry=1&space=local',true)).json();
+    assert.equal((await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),started.loginUrl,'cold-alice@example.test')).status,200);
+    await close(server);
+    server=createMolisWorkWebServer({homeDirectory:home,controlToken});
+    await listen(server,bound.port);
+
+    // D6-01: the native WebView loads `/` without `?desktop=1`. Because a stored owner exists,
+    // the Host serves `accountEntry` (not the anonymous local workbench) with a login-session proof.
+    const entry=await request(bound.origin+'/');
+    assert.equal(entry.status,200);
+    const html=await entry.text();
+    assert.match(html,/<body[^>]*data-account-entry/);
+    assert.doesNotMatch(html,/name="molis-local-workbench"/);
+    const pageCookie=(entry.headers.getSetCookie?.()??[]).map(item=>item.split(';')[0]).join('; ');
+    const pageToken=html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
+    assert.ok(pageCookie&&pageToken,'accountEntry issues a page-session cookie and CSRF proof');
+
+    // The native WebView restores the saved owner via native status, then attaches using only the page proof.
+    const restored=await(await native('/api/personal/status')).json();
+    assert.equal(restored.identity?.userId,'cold-alice');
+    assert.equal(restored.ready,true);
+    assert.ok(restored.browserSessionTicket);
+    const attached=await request(bound.origin+'/api/personal/native-attach?ticket='+encodeURIComponent(restored.browserSessionTicket),{
+      method:'POST',
+      headers:{Origin:bound.origin,Cookie:pageCookie,'content-type':'application/json','x-molis-work-page-session':pageToken,'x-molis-work-idempotency-key':'cold-attach-'+(++seq)},
+      body:'{}',
+    });
+    assert.equal(attached.status,200,await attached.clone().text());
+    const sessionCookie=attached.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(sessionCookie?.startsWith('molis-work-session='));
+    const signed=await(await request(bound.origin+'/api/personal/status',{headers:{Cookie:sessionCookie!}})).json();
+    assert.equal(signed.identity?.userId,'cold-alice');
+  } finally {
+    await close(server);await close(upstream);
+    if(previous===undefined)delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;else process.env.MOLIS_WORK_ACCOUNT_CONFIG=previous;
+    rmSync(home,{recursive:true,force:true});
+  }
+});

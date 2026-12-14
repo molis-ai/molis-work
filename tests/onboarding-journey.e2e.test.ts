@@ -428,14 +428,17 @@ test("ONB-FOLDER-01 folder places are a vertical list and more than one can be i
   await waitFor(obView("sources"));
   await click("[data-open=folder]");
   await waitFor("!!document.querySelector('.ob-picks')");
-  assert.equal((await evaluate<string>("getComputedStyle(document.querySelector('.ob-picks')).gridTemplateColumns")).split(" ").length, 1);
+  assert.equal((await evaluate<string>("getComputedStyle(document.querySelector('.ob-picks')).gridTemplateColumns")).split(" ").length, 2);
   assert.deepEqual(await evaluate<string[]>("[...document.querySelectorAll('.ob-picks [data-pick]')].map(node => node.dataset.pick)"), ["downloads", "documents", "desktop", "custom"]);
   await click("[data-pick=downloads]");
   await waitFor("document.querySelector('[data-pick=downloads]')?.getAttribute('aria-pressed') === 'true'");
   await click("[data-pick=documents]");
   await waitFor("document.querySelectorAll('.ob-picks [aria-pressed=true]').length === 2");
   assert.deepEqual(await evaluate<string[]>("[...document.querySelectorAll('.ob-picks [aria-pressed=true]')].map(node => node.dataset.pick)"), ["downloads", "documents"]);
+  // Left clicks only add or focus; removal happens exclusively via × on the right pane.
   await click("[data-pick=downloads]");
+  assert.equal(await evaluate("document.querySelector('[data-pick=downloads]')?.getAttribute('aria-pressed')"), "true");
+  await click(".ob-right [data-remove=downloads]");
   await waitFor("document.querySelector('[data-pick=downloads]')?.getAttribute('aria-pressed') === 'false' && document.querySelector('[data-pick=documents]')?.getAttribute('aria-pressed') === 'true'");
   // FSS-37: the real confirmation page draws ranges for metadata from the existing native bridge.
   await click("[data-action=prepare]");

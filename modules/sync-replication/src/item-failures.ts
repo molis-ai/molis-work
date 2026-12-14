@@ -42,7 +42,7 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
       c.exec('BEGIN IMMEDIATE');try{
         const reason=protection?'sync.asset_unavailable':syncFailureCode(error,'sync.asset_invalid');
         const revision=event?.revision??0;
-        const delaysRetry=automatic&&!(error instanceof ActionError&&error.details?.sync_resume===true);
+        const delaysRetry=automatic&&!(error instanceof ActionError&&(error.details?.sync_resume===true||error.details?.sync_waiting===true));
         const previous=delaysRetry?c.prepare('SELECT attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=? AND revision=? AND automatic=1').get(namespace,key,direction,revision):undefined;
         const attempts=delaysRetry?Math.min(Number(previous?.attempts??0)+1,RETRY_DELAYS.length):0;
         const next=attempts?Date.now()+RETRY_DELAYS[attempts-1]!:0;

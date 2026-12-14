@@ -224,8 +224,8 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const now = await runtime.readClock();
         const saved: StoredReview = { ...intent, ...owner, kind: "molis-plugin-operation-review", requested_at: new Date(now.wallTimeMs).toISOString() };
         const reviewRef = await ports.publish(saved);
-        const effect = await runtime.effects.prepare({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
-          summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef }, now, "ask");
+        const effect = await runtime.effects.submit({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
+          summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef }, { restrict: "ask" });
         if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new ActionError("actions.conflict", "插件操作没有进入可批准状态，未执行"); }
         const request = requestOf(effect, saved);
         live.add(effect.ref.id);
@@ -257,7 +257,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             await commit.effect(() => ports.saveDecision(key, { status, decided_by, decided_at, note }), assertCurrent);
             assertCurrent();
             if (decision.decision === "approve") queue.consumeApproval(request.review_id);
-            const answered = await commit.effect(async () => runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, await runtime.readClock(), { assertBeforeAnswer: assertCurrent }));
+            const answered = await commit.effect(async () => runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, { assertBeforeAnswer: assertCurrent }));
             if (decision.decision === "approve") {
               if (!answered.authorized) throw agentErrors.review_not_approved("原执行方未接受批准，操作未执行");
               let changed: unknown;

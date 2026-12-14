@@ -616,9 +616,7 @@ async function callMcpTool(state: McpState, library: AgentMcpLibrary,
       // the SDK still records it as an external write and runs it through its own chain.
       onAwaiting: effect => {
         if (!effect.pending) return;
-        void runtime.readClock()
-          .then(clock => runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, clock))
-          .catch(() => undefined);
+        void runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }).catch(() => undefined);
       },
     });
     assertSourceCurrent?.();

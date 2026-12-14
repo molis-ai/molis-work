@@ -11,8 +11,6 @@ export const TOOL_PROMPTS = {
     "Send a notice to at most {{limit}} sessions at a time. No message was sent."),
   authorityLost: internalPrompt("system:agent-host", "tool.run.unavailable",
     "The original run is no longer authorized. No tool call was made."),
-  checksOrigin: internalPrompt("system:agent-host", "tool.after-write.origin",
-    "Only the runtime can request this check after a write."),
   checksLimit: internalPrompt("system:agent-host", "tool.after-write.limit",
     "This round has already run {{limit}} checks"),
   checksRound: internalPrompt("system:agent-host", "tool.after-write.round",

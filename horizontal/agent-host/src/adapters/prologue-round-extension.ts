@@ -1,4 +1,5 @@
-import type { Runtime, ScenarioPack, ToolRunner } from "@prologue/sdk";
+import type { Runtime, ToolRunner } from "@prologue/sdk";
+import type { RoundTool } from "./prologue-action-tools.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createCodeIntelligence } from "../code-intelligence/index.js";
 import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, unavailableSymbolIndex, withSymbolTool } from "../code-intelligence/symbol-tools.js";
@@ -23,8 +24,8 @@ export interface RoundExtensionPrepareContext {
 export interface RoundExtensionToolAugmentation {
   readonly hostTool?: string;
   readonly name: string;
-  apply(target: { readonly pack: ScenarioPack; readonly executors: Readonly<Record<string, ToolRunner>> }): {
-    readonly pack: ScenarioPack;
+  apply(target: { readonly tools: readonly RoundTool[]; readonly executors: Readonly<Record<string, ToolRunner>> }): {
+    readonly tools: readonly RoundTool[];
     readonly executors: Record<string, ToolRunner>;
   };
 }
@@ -122,7 +123,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
       hostTool: FIND_SYMBOL_HOST_TOOL,
       name: symbolToolName,
       apply: target => withSymbolTool({
-        pack: target.pack,
+        tools: target.tools,
         executors: target.executors,
         symbolIndex,
         name: symbolToolName,

@@ -52,14 +52,13 @@ const mutation = (input: AgentMemoryMutation) => ({ expectedVersion: input.expec
   ...(input.signal ? { signal: input.signal } : {}) });
 const change = (input: AgentMemoryChange) => ({ text: input.text, ...(input.origin === undefined ? {} : { origin: input.origin }),
   ...(input.meta === undefined ? {} : { meta: toSdkMemoryMeta(input.meta) }) });
+// The SDK loads a record's scope itself when it is read by reference.
 const formal = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; memory_id: string }, explicit = false) => {
-  await bound.memory.hydrate([{ scope: input.scope, owner: input.owner }]);
   const reference = ref("memory", input.memory_id), found = await bound.memory.get(reference, explicit ? { readMode: "explicit" } : {});
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("记忆不属于指定范围");
   return reference;
 };
 const candidate = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; candidate_id: string }) => {
-  await bound.memory.hydrate([{ scope: input.scope, owner: input.owner }]);
   const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference);
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
   return reference;
@@ -160,7 +159,7 @@ function candidatesCapability(
       ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
     promote: input => call(async bound => memoryView(await bound.candidates.promote(await candidate(bound, input), { policy: input.policy, version: input.version }, mutation(input), {
       ...(input.origin !== undefined ? { origin: input.origin } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
-    settleInto: input => call(async bound => memoryView(await bound.candidates.settleInto(await candidate(bound, input), {
+    settleInto: input => call(async bound => memoryView(await bound.candidates.merge({ scope: input.scope, owner: input.owner, ref: await candidate(bound, input) }, {
       ref: await formal(bound, { ...input, memory_id: input.target.memory_id }), expectedVersion: input.target.expected_version, change: change(input.target.change),
     }, input.by, mutation({ ...input, expected_version: input.candidate_expected_version })))),
     // Giving a suggestion up, or letting it lapse, leaves a tombstone with no body; the App's own ledger says which it was.

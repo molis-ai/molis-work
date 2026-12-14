@@ -1,7 +1,7 @@
-import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { COMPACTION, KEPT_PROSE_NOTE, SUMMARY_CUT_NOTE } from "../run-prompts.js";
+import { composePrompt } from "@molis-ai/molis-work-service-prompts";
+import { COMPACTION, KEPT_PROSE_NOTE } from "../run-prompts.js";
 import { fencedMaterialText, MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
+import { createPrologueError, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
 
 interface SelectionAnswer { selections: { record: number; startPart: number; endPart: number }[] }
@@ -62,24 +62,12 @@ export function compactionSelection(answer: SelectionAnswer, older: readonly Con
 }
 
 /**
- * An answer in prose instead of a selection: kept as the summary (decision 70), marked as the model's own words, and fitted to what the
- * SDK takes for one (`MAX_COMPACTION_SUMMARY_BYTES` once wrapped; the cut is marked too, as the SDK's own summarizer marks it).
+ * An answer in prose instead of a selection: kept whole as the summary (decision 70), marked as the model's own words. The SDK checks
+ * the resulting snapshot against the request's real window; there is no fixed size it is cut to.
  */
 function keptCompactionSummary(text: string, notices?: Set<OwnedPrompt>): string {
   notices?.add(KEPT_PROSE_NOTE);
-  const summary = `${KEPT_PROSE_NOTE.body}\n${text}`;
-  const overhead = utf8ByteLength(wrapGeneratedSummary(""));
-  if (overhead + utf8ByteLength(summary) <= MAX_COMPACTION_SUMMARY_BYTES) return summary;
-  notices?.add(SUMMARY_CUT_NOTE);
-  const suffix = `\n${SUMMARY_CUT_NOTE.body}`;
-  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(suffix);
-  let bytes = 0, cut = 0;
-  for (const character of summary) {
-    const size = utf8ByteLength(character);
-    if (bytes + size > room) break;
-    bytes += size; cut += character.length;
-  }
-  return `${summary.slice(0, cut)}${suffix}`;
+  return `${KEPT_PROSE_NOTE.body}\n${text}`;
 }
 
 function invalid(message: string) { return createPrologueError("CONTEXT_COMPACTION_INVALID", message); }
@@ -108,7 +96,7 @@ export function createPrologueCompactor(input: {
 }): ContextCompactor {
   // Copy the connection now: later settings changes must not alter this Run.
   const connection = { ...input.connection }, maxOutputTokens = input.maxOutputTokens;
-  const prompt = composePrompt(fillPrompt(COMPACTION.body, { bytes: MAX_COMPACTION_SUMMARY_BYTES }), input.prompt);
+  const prompt = composePrompt(COMPACTION.body, input.prompt);
   const route = structuredRoute(connection.protocol, { schema: SELECTION_SCHEMA, name: "compaction_selection" }, { tool: false });
   const params = { ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}), ...route.params };
   return async request => {

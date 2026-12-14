@@ -1,6 +1,6 @@
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS } from "../gateway-prompts.js";
-import type { PackParameterBranches } from "@prologue/sdk";
+import type { RoundParameterBranches } from "./prologue-action-tools.js";
 import { actionSchemaForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -126,7 +126,7 @@ export function declaredCapabilities(gateway: Gateway) {
     while (found.size > KEPT) found.delete(found.keys().next().value!);
     answer = undefined;
   };
-  const parameterBranches: PackParameterBranches = tool => {
+  const parameterBranches: RoundParameterBranches = tool => {
     answer ??= allocate();
     const list = answer.get(tool as Tool);
     return list?.length ? { input: list } : undefined;

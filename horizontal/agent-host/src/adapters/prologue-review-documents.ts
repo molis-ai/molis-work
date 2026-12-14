@@ -160,7 +160,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
 
 /** The pending port the approval bridge uses: read, whether it can be answered now, answer, and the card to show. */
 export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
-  const { runtime, host, state, options } = deps;
+  const { runtime, state, options } = deps;
   const surfaceReviews = new WeakMap<Pending, SurfaceReview>();
   const exactPermissions = new WeakMap<Pending, ExactPermission>();
   return {
@@ -190,7 +190,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const { round_allow: _roundAllow, ...once } = presented;
       return once;
     },
-    async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.pendings.answer(ref, answer, await host.readClock(), { assertBeforeAnswer }); },
+    async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
     async approvalAuthority(pending) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);
       if (!run) throw new Error("原执行的持续授权不可读取");

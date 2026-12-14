@@ -1,6 +1,6 @@
 import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES, type ExactRef, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
+import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch } from "./prologue-mcp-dispatch.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
@@ -216,8 +216,8 @@ export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) 
 }
 
 /** Translate the Host vocabulary at the SDK boundary; unknown tools fail before a Run. */
-/** The tools a scenario pack contributes: the round's pack provides them, so they are not in the SDK's system closed set. */
-const PACK_TOOL_NAMES: ReadonlySet<string> = new Set((OFFICIAL_CODING_PACK.tools ?? []).map(tool => tool.registration.name));
+/** The SDK's coding tools: a round binds them with Work's own runners, so they are not in the SDK's system closed set. */
+const PACK_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(CODING_TOOLS).map(tool => tool.name));
 
 export function prologueToolName(name: string): string {
   const translated = agentTool(name)?.runtime_name;

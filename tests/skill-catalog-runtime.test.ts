@@ -374,7 +374,7 @@ test("decision-67 a partition lists and reads no Skill of a built-in plugin it h
   const list = async (space: typeof enabled) => ((await f.host.actionClient(space.reference).invoke(personIn(SKILLS_PERMISSIONS, space.project_id),
     skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
   const offered = await list(enabled);
-  assert.deepEqual(offered.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"], "the partition that enabled Todo lists its methods");
+  assert.deepEqual(offered.map(skill => skill.ref.skill_id).sort(), todoManifest.methods!.map(method => method.skill_id).sort(), "the partition that enabled Todo lists its methods");
   assert.deepEqual(await list(other), [], "a partition that has not enabled Todo lists none of its methods");
   // Reading a body by the exact reference the other partition was given is refused too: the body is not offered there.
   const read = await f.host.actionClient(other.reference).invoke(personIn(SKILLS_PERMISSIONS, other.project_id), skillCatalogActions.readBodies,

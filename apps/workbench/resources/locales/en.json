@@ -10989,6 +10989,13 @@
     "common.question.reask-draft": "Unsent answer draft",
     "workbench.cli.install-next-memory": "The new Home asks before saving memories.",
     "workbench.cli.install-next": "Molis Work is installed. No projects were created. External tool settings and project files are unchanged. Connect tools, configure projects and install the background service separately. After connecting Codex or Claude Code, start a new session to load MCP and skills. Say “continue with Molis Work” to resume using session and folder links. You’ll be asked to choose if several projects match.",
-    "workbench.cli.install-next-service": "If the background service is enabled, run service status first. For needs_repair, run service_install_command. Use service_restart_command only for running or unhealthy when you only need to reload changes. The installer leaves unknown processes running."
+    "workbench.cli.install-next-service": "If the background service is enabled, run service status first. For needs_repair, run service_install_command. Use service_restart_command only for running or unhealthy when you only need to reload changes. The installer leaves unknown processes running.",
+    "workbench.roles.skills": "Skills it works with",
+    "workbench.characters.skills-hint": "Each conversation with this role lists these Skills and reads one when the task needs it. A Skill you turned off in Skill settings stays off.",
+    "workbench.characters.skills-empty": "No Skills in the library yet.",
+    "workbench.characters.skills-failed": "Couldn’t read the Skill library. ",
+    "workbench.characters.skills-none": "No Skills",
+    "workbench.characters.skills-off": "Turned off in Skill settings, so this role won’t see it.",
+    "workbench.characters.skills-kept-unavailable": "This Skill is no longer in the library. The choice is kept until you remove it."
   }
 }

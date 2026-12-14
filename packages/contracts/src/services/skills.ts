@@ -673,3 +673,4 @@ export const PLATFORM_METHODS_PACK_ID = "898df417-04b2-4430-8c2b-5173ac4ddf77";
 /** One of the platform's own methods, as a role's `skills` names it. */
 export const platformMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
   ({ source: { kind: "plugin", plugin_id: PLATFORM_METHODS_PACK_ID }, skill_id });
+export { parseSkillRefs } from "./skill-ref-schema.js";

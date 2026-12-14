@@ -51,11 +51,12 @@ const fields = {
     content.host_tools === null ? say("workbench.characters.inherit-caller") : globalThis.format.list.text(content.host_tools) || say("workbench.characters.no-builtins"),
     content.action_tools == null ? say("workbench.characters.actions-inherit-task") : content.action_tools
       .map(ref => ref.capability_id + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
+    content.skills?.map(ref => ref.skill_id).join("\n") || say("workbench.characters.skills-none"),
   ],
 };
 
 export const sameRoleCapabilities = (left: CharacterRoleContent, right: CharacterRoleContent): boolean =>
-  JSON.stringify([left.host_tools, left.action_tools ?? null]) === JSON.stringify([right.host_tools, right.action_tools ?? null]);
+  JSON.stringify([left.host_tools, left.action_tools ?? null, left.skills ?? []]) === JSON.stringify([right.host_tools, right.action_tools ?? null, right.skills ?? []]);
 
 export function renderRoleDiff(left: CharacterRoleContent, right: CharacterRoleContent, labels: [string, string], sections?: CharacterRoleSection[]): string {
   const changed = { title: left.title !== right.title, work_style: left.instructions !== right.instructions, capabilities: !sameRoleCapabilities(left, right) };

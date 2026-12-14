@@ -1,4 +1,6 @@
 import { parseExactActionReferences, type ActionDefinition, type ActionSchema, type ExactActionReference } from "../platform/actions.js";
+import type { SkillRef } from "../services/agent-definitions.js";
+import { parseSkillRefs } from "../services/skill-ref-schema.js";
 import { ACTION_REFERENCE_SCHEMA } from "../platform/action-offers.js";
 import { inputSchemaFor, type InferActionInput } from "../platform/action-input.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
@@ -230,6 +232,8 @@ export interface CharacterRecord {
   host_tools: string[] | null;
   /** null/absent inherits the explicit run selection; [] excludes every action. */
   action_tools?: ExactActionReference[] | null;
+  /** Skills from the shared catalog this Character works with; absent: none. */
+  skills?: SkillRef[];
   created_at: string;
   updated_at: string;
   import_snapshot?: CharacterImportSnapshot;
@@ -244,6 +248,8 @@ export interface CharacterPatch {
   host_tools: string[] | null;
   /** null/absent inherits the explicit run selection; [] excludes every action. */
   action_tools?: ExactActionReference[] | null;
+  /** Absent keeps the Skills the Character has; [] removes them all. */
+  skills?: SkillRef[];
 }
 
 export interface CharactersQuery {
@@ -266,6 +272,7 @@ export function parseCharacterContent(value: unknown): CharacterContent {
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),
+    ...(x.skills === undefined ? {} : { skills: parseSkillRefs(x.skills) }),
     ...(x.import_snapshot === undefined ? {} : { import_snapshot: parseCharacterImportSnapshot(x.import_snapshot) }) };
 }
 

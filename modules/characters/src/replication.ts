@@ -26,7 +26,7 @@ interface CharacterExtras {
 
 const ENVELOPE_REQUIRED = ["format", "spaceId", "record"] as const;
 const RECORD_REQUIRED = ["character_id", "owner_actor_id", "state", "title", "instructions", "host_tools", "created_at", "updated_at"] as const;
-const RECORD_OPTIONAL = ["action_tools", "import_snapshot"] as const;
+const RECORD_OPTIONAL = ["action_tools", "skills", "import_snapshot"] as const;
 
 function invalid(): never { throw syncError("invalid", "sync.character_draft_invalid"); }
 function object(value: unknown): Record<string, unknown> {
@@ -69,6 +69,7 @@ function parseRecord(value: unknown, id: string, actorId: string): { record: Cha
       created_at: x.created_at as string,
       updated_at: x.updated_at as string,
       ...(parsed.action_tools === undefined ? {} : { action_tools: parsed.action_tools }),
+      ...(parsed.skills === undefined ? {} : { skills: parsed.skills }),
       ...(parsed.import_snapshot === undefined ? {} : { import_snapshot: parsed.import_snapshot }),
     },
     extraRecord,

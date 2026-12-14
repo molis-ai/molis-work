@@ -7,6 +7,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { MEMORY_CONSUMERS, type MemoryClassRestriction, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { callerClassAllowed, characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
 import type { MemoryForgettingPhase } from "@molis-ai/molis-work-service-memory";
+import { installedPluginDeclarations } from "../effective-plugin-manifests.js";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
@@ -55,7 +56,7 @@ function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMe
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
     },
     matrix: { default: { actions: ["read", "write"], formation: [] },
-      // Prologue snapshots these rows and the taxonomy together when it binds an operation or run.
+      // Prologue snapshots these rows and the taxonomy together at runtime creation.
       get rows() {
         const scenes = readScenes();
         return scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
@@ -171,6 +172,10 @@ function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: Sta
 export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | undefined, extractor?: AgentMemoryExtractor,
   home?: string, selection?: Options["selection"]): Options {
   const scenes = () => memorySceneTaxonomy(home);
+  // The SDK freezes its taxonomy at startup, before project plugins have necessarily started.
+  // Declare their installed scene names here. Caller authorization still uses the live scene directory.
+  const declaredScenes = () => [...new Set([...scenes(), ...installedPluginDeclarations(home)
+    .map(entry => entry.manifest?.memory_scene).filter(isPluginSceneName)])];
   const callerAllowed = (caller: AgentMemoryCaller) => caller.actor_id === LOCAL_PERSON_ACTOR_ID
     && MEMORY_CONSUMERS.some(value => value === caller.consumer) && caller.current_scene !== undefined && scenes().includes(caller.current_scene)
     && (caller.consumer !== "plugin" || !!caller.plugin_id)
@@ -273,7 +278,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
   return {
     // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
-    policy: { ...declaredPolicy(scenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
+    policy: { ...declaredPolicy(declaredScenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
       limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) },
     ...(extractor ? { extractor } : {}),
     ...(selection ? { selection } : {}),

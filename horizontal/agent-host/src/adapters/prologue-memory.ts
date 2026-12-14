@@ -52,14 +52,14 @@ const mutation = (input: AgentMemoryMutation) => ({ expectedVersion: input.expec
   ...(input.signal ? { signal: input.signal } : {}) });
 const change = (input: AgentMemoryChange) => ({ text: input.text, ...(input.origin === undefined ? {} : { origin: input.origin }),
   ...(input.meta === undefined ? {} : { meta: toSdkMemoryMeta(input.meta) }) });
-// The SDK loads a record's scope itself when it is read by reference.
+// Cold reads need the owner as well as the reference. A bare reference sees only records already loaded in this runtime.
 const formal = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; memory_id: string }, explicit = false) => {
-  const reference = ref("memory", input.memory_id), found = await bound.memory.get(reference, explicit ? { readMode: "explicit" } : {});
+  const reference = ref("memory", input.memory_id), found = await bound.memory.get(reference, { scope: input.scope, owner: input.owner, ...(explicit ? { readMode: "explicit" as const } : {}) });
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("记忆不属于指定范围");
   return reference;
 };
 const candidate = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; candidate_id: string }) => {
-  const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference);
+  const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference, { scope: input.scope, owner: input.owner });
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
   return reference;
 };
@@ -146,7 +146,7 @@ function candidatesCapability(
       : call(async bound => (await bound.candidates.list({ scope, owner })).filter(visibleTo(readableNamespaces(caller))).map(candidateView)),
     get: input => call(async bound => {
       input.signal?.throwIfAborted();
-      const found = await bound.candidates.get(ref("memory", input.candidate_id));
+      const found = await bound.candidates.get(ref("memory", input.candidate_id), { scope: input.scope, owner: input.owner });
       input.signal?.throwIfAborted();
       if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
       // The Authority's question names the suggestion, not its version: the receipt's version is held to here.

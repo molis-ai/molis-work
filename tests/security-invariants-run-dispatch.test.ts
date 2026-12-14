@@ -280,7 +280,8 @@ test("APR-11: cancellation belongs to the original command; duplicate and missin
   };
   const original = f.guards.run(control, () => f.host.runCommand(f.request));
   await entered.promise;
-  await assert.rejects(f.guards.run(control, () => f.host.runCommand(f.request)), { code: "COMMAND_DENIED" });
+  await assert.rejects(f.guards.run(control, () => f.host.runCommand(f.request)), { code: "COMMAND_FAILED" });
+  await assert.rejects(readFile(f.marker, "utf8"), { code: "ENOENT" });
   await assert.rejects(f.guards.run(control, () => f.host.runCommand({ ...f.request, commandId: undefined })), { code: "agent.review_not_permitted" });
   await f.host.cancelCommand("another-command");
   release.resolve();

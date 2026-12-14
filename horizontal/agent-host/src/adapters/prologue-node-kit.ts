@@ -94,7 +94,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string): (() => void) | undefined };
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined };
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */

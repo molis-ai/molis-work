@@ -38,7 +38,7 @@ export function actionDispatchReceipts(host: NodeHost, state: Pick<RoundState, "
     const permit = await host.openDispatch(input);
     const origin = effect?.proposal.origin, subject = effect?.proposal.subject;
     if (runtime && effect?.state === "dispatching" && origin?.session && origin.toolCall && subject?.what === "tool"
-      && (isGatewayChange(subject.name) || subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) && effect.proposal.inputFingerprint === permit.fingerprint) {
+      && (isGatewayChange(subject.name) || subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) && `${runtime.identity.app.appId}~${effect.proposal.inputFingerprint}` === permit.fingerprint) {
       state.actionReviews.get(origin.session)?.bindReceipt(effect, async outcome => {
         if (closed) return false;
         const unresolved = runtime.effects.get(effect.ref);

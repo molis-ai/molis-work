@@ -3,10 +3,8 @@ import { declaredPrompts, agentPrompt, declarationsOf, resolvedPrompt } from "./
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
 import { readPackagedPrompts } from "@molis-ai/molis-work-plugin-sdk";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 
 import {
   AGENT_PROMPT_LAYERS,
@@ -85,18 +83,25 @@ test("Coding 自己的声明是合法的，且 base 那一段独立成层", () =
 });
 
 // BL-304：从 Coding 提示词里删掉的三句约束由工具自己的说明承担（Prologue #42、#43，C4）。
-// SDK 没有公开系统工具清单，直接读安装包里那一份：上游把说明改没了，这里就红。
-test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async () => {
-  const packageRoot = dirname(dirname(requireSdk.resolve("@prologue/sdk")));
-  const systemTools = await readFile(join(packageRoot, "dist", "tool", "core", "system.js"), "utf8");
-  assert.match(systemTools, /It does not match file names/,
-    "search 的说明要说清它只在文件内容里找文字，按名字找要用 list");
-  assert.match(systemTools, /A large file returns its first part, marked truncated: pass offset and limit to read a window of lines/,
-    "read 的说明要教大文件用 offset、limit 读一段");
-  assert.match(systemTools, /\(\[\] gives it none of its own\)/,
-    "dispatch-subagent 的说明要允许 tools 给空数组");
-  assert.match(systemTools, /It never gets a tool this run does not have\./,
-    "dispatch-subagent 的说明要说清孩子拿不到这一跑没有的工具（上游 #184 起只收窄，不再因此派出失败）");
+test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async t => {
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createMemoryHost } = await import(requireSdk.resolve("@prologue/sdk/testing"));
+  const runtime = await createRuntime({ app: { appId: "molis.coding-prompts", appVersion: "1.0.0" }, host: createMemoryHost(), preset: "local-agent" });
+  t.after(() => runtime.shutdown());
+  const tools = runtime.systemTools;
+  const tool = (name: string) => tools.find((entry: { name: string }) => entry.name === name).registration;
+  const search = tool("search").description;
+  assert.ok(search.includes("file contents") && search.includes("not match file names") && search.includes("list"));
+  const read = tool("read");
+  assert.ok(read.description.includes("truncated"));
+  for (const key of ["offset", "limit"]) {
+    assert.ok(read.description.includes(key));
+    assert.equal(read.parameters.properties[key].minimum, 1);
+  }
+  const children = tool("dispatch-subagent");
+  const allowance = children.parameters.properties.tools.description;
+  assert.ok(allowance.includes("[]") && allowance.includes("none"));
+  assert.ok(children.description.includes("never wider") && allowance.includes("never gets"));
 });
 
 function hostFor(projectPrompts?: readonly AgentPromptText[]) {

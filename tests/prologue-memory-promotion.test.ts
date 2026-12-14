@@ -20,7 +20,7 @@ async function fixture(t: TestContext) {
   const promotion: AgentMemoryPromotion = { policy: "molis.learning", version: 3,
     async decide(who, request) { seen.callers.push(who); seen.decide.push(request); return behavior.decide(request); } };
   const memory: PrologueMemoryOptions = {
-    policy: { version: 1, preset: "assisted", taxonomy: { version: 1, scenes: { values: [{ id: "assistant", label: "Assistant" }] },
+    policy: { preset: "assisted", taxonomy: { scenes: { values: [{ id: "assistant", label: "Assistant" }] },
       kinds: { values: [{ id: "preference", label: "Preference" }] }, lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }] } },
       matrix: { default: { formation: [] } } }, promotion,
     sources: {

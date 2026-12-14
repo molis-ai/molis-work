@@ -94,10 +94,6 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["createPrologueCompactor -> .startRun"],
     reason: "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
   },
-  "horizontal/agent-host/src/adapters/prologue-effects.ts": {
-    sites: ["prologueEffects -> .startRun"],
-    reason: "Prologue 副作用钩子底层包装器，仅转发底层 startRun 调用",
-  },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {
     sites: ["createPrologueInference -> .startAgentRun", "createPrologueInference -> .startRun"],
     reason: "Prologue 单次推理底层协议适配器，执行 Host 已解析的请求",

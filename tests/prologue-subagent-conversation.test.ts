@@ -15,6 +15,7 @@ import { mkdir, mkdtemp, realpath, rename, rm, symlink, unlink, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { appStore } from "./fixtures/sdk-app-store.js";
 import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter, waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -401,7 +402,20 @@ test("subtask original requests deliver once, continue the same child and surviv
       await f.adapter.close();
     }
     await saveIndex(index);
-    // Public Session adoption supplies a historical fixture with two caller prompts, as a prompt hook can write.
+    // A fresh import would have a different session identity. Plant the historical events in the original
+    // terminal row through the Host, preserving the SDK's envelope and the links to the child and its receipts.
+    const rows = appStore(inspector, "447ce6ba-36b1-4820-9f7b-4935d04de356");
+    const history = async (session: { id: string }, run: { id: string }, events: readonly unknown[]) => {
+      const key = { kind: "runs", id: `${session.id}.${run.id}` };
+      const row = await rows.get(key); assert.ok(row);
+      const bytes = await rows.readSecure(key);
+      try {
+        const record = JSON.parse(new TextDecoder().decode(bytes));
+        assert.equal(row.metadata.through, record.events.length);
+        await rows.commit({ ...key, expectedVersion: row.version, metadata: { ...row.metadata, through: events.length },
+          secureBody: new TextEncoder().encode(JSON.stringify({ ...record, events })) });
+      } finally { bytes.fill(0); }
+    };
     const runtime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const parentSession = await runtime.sessions.open({ kind: "session", id: parent.ref.session_id, revision: 1 }); assert.ok(parentSession);
     const originalParentRun = { kind: "run", id: parent.ref.run_id, revision: 1 } as const;
@@ -427,11 +441,11 @@ test("subtask original requests deliver once, continue the same child and surviv
     const originalNotice = envelopes.find((envelope: { attachments: Array<{ kind: string }> }) => envelope.attachments.some(one => one.kind === "subagent-input")); assert.ok(originalNotice);
     const displayEnvelopes = [...results, originalNotice, ...malformed];
     await runtime.delivery.flush();
-    await parentSession.adoptRun(originalParentRun, [...displayEnvelopes.map(envelope => ({ type: "prompt", role: "user", source: "peer", text: envelope.body, injection: envelope.ref, atMs: 1 })), ...parentEvents]);
+    await history(parentSession.ref, originalParentRun, [...displayEnvelopes.map(envelope => ({ type: "prompt", role: "user", source: "peer", text: envelope.body, injection: envelope.ref, atMs: 1 })), ...parentEvents]);
     const childSession = await runtime.sessions.open({ kind: "session", id: after.child_run.session_id, revision: 1 }); assert.ok(childSession);
     const run = { kind: "run", id: after.child_run.run_id, revision: 1 } as const;
     const events = await childSession.replay(run);
-    await childSession.adoptRun(run, [{ type: "prompt", role: "user", source: "person", text: "NON_CALLER_PROMPT", atMs: 1 }, ...events]);
+    await history(childSession.ref, run, [{ type: "prompt", role: "user", source: "person", text: "NON_CALLER_PROMPT", atMs: 1 }, ...events]);
     await runtime.shutdown(); await f.reopen();
     const preceded = await port().conversation!(parent.ref, child.subagent_id);
     assert.ok(preceded.messages.some(one => one.run.run_id === run.id && one.notice === "task-unavailable" && !one.text));
@@ -447,7 +461,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     await f.adapter.close();
     const changedRuntime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const changedSession = await changedRuntime.sessions.open(childSession.ref); assert.ok(changedSession);
-    await changedSession.adoptRun(run, [{ type: "prompt", role: "user", text: "HOOK_EXTRA_CALLER", atMs: 1 }, ...events]);
+    await history(changedSession.ref, run, [{ type: "prompt", role: "user", text: "HOOK_EXTRA_CALLER", atMs: 1 }, ...events]);
     await changedRuntime.shutdown(); await f.reopen();
     const ambiguous = await port().conversation!(parent.ref, child.subagent_id);
     assert.equal(ambiguous.messages.filter(one => one.run.run_id === run.id && one.notice === "task-unavailable").length, 2);
@@ -474,10 +488,15 @@ test("subtask original requests deliver once, continue the same child and surviv
     for (const [id, text] of [[child.child_run!.run_id, legacyTask], [retried.child_run!.run_id, legacyRetry]]) {
       const ref = { kind: "run", id, revision: 1 } as const;
       const raw = await legacySession.replay(ref);
-      await legacySession.adoptRun(ref, raw.map((event: { type: string; role?: string; source?: unknown; steerId?: unknown; carried?: unknown; text?: string }) => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
-      assert.ok((await legacySession.replay(ref)).some((event: { type: string; text?: string }) => event.type === "prompt" && event.text === text), "raw history stays readable through the original SDK");
+      await history(legacySession.ref, ref, raw.map((event: { type: string; role?: string; source?: unknown; steerId?: unknown; carried?: unknown; text?: string }) => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
     }
     await legacyRuntime.shutdown();
+    const verify = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
+    const stored = await verify.sessions.open(childSession.ref); assert.ok(stored);
+    for (const [id, text] of [[child.child_run!.run_id, legacyTask], [retried.child_run!.run_id, legacyRetry]]) {
+      assert.ok((await stored.replay({ kind: "run", id, revision: 1 })).some((event: { type: string; text?: string }) => event.type === "prompt" && event.text === text), "the SDK can replay raw history");
+    }
+    await verify.shutdown();
     const legacyBytes = await inspector.storage.readSecure({ kind, id: parent.ref.session_id });
     let legacyIndex; try { legacyIndex = JSON.parse(new TextDecoder().decode(legacyBytes)); } finally { legacyBytes.fill(0); }
     const legacyParent = legacyIndex.attempts.find((one: { run_id: string }) => one.run_id === parent.ref.run_id);
@@ -561,12 +580,11 @@ test("business subagent's first run binds its own action session and keeps write
 });
 
 // SAI-06/08/09/10: original pending owner, normal-shutdown recovery with inherited and explicitly assigned workspaces.
-for (const scenario of ["live", "shared", "worktree"] as const) test(`child original question answers once${scenario === "live" ? " while live" : ` after normal shutdown and resumes only its queued answer (${scenario})`}`, { timeout: 60_000 }, async () => {
+for (const scenario of ["live", "shared", "worktree"] as const) test(`child original question answers once${scenario === "live" ? " while live" : ` after normal shutdown and resumes only its queued answer (${scenario})`}`, { timeout: 60_000 }, async t => {
   const parked = scenario !== "live", separate = scenario === "worktree";
   let childCalls = 0, parentCalls = 0;
   let allowed = new Set<string>();
   let withdrawAtAcceptance = false, acceptanceChecks = 0;
-  const awaitingStorageCheck = Promise.withResolvers<void>(), releaseStorageCheck = Promise.withResolvers<void>();
   const f = await fixture(body => {
     if (userTexts(body).includes("Dispatch the question child.")) {
       if (++parentCalls > 1) return reply(undefined, "Parent finished.");
@@ -617,12 +635,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     const view = await port().conversation!(parent.ref, child.subagent_id), question = view.questions[0]!;
     assert.equal(question.questions?.[0]?.prompt, "时长"); assert.equal(question.questions?.[0]?.type, "number");
     assert.equal(question.answerable, true); assert.equal(question.parked, parked ? true : undefined);
-    const control: AgentSubagentControl = { actor_id: owner.actor_id, execution: { async beforeStart() {
-      if (withdrawAtAcceptance && acceptanceChecks === 1) {
-        awaitingStorageCheck.resolve();
-        await releaseStorageCheck.promise;
-      }
-    } } };
+    const control: AgentSubagentControl = { actor_id: owner.actor_id, execution: {} };
     const answer: AgentSubagentCommand = { kind: "answer", request_id: "duration-answer", child_run: child.child_run, pending_id: question.pending_id, pending_revision: question.pending_revision!, answers: [{ question: 0, value: 45 }] };
     const invalid = await port().command!(parent.ref, child.subagent_id, { ...answer, request_id: "invalid-duration", answers: [{ question: 0, value: 1 }] }, control);
     assert.equal(invalid.state, "not-applied"); assert.equal((await port().conversation!(parent.ref, child.subagent_id)).questions.length, 1);
@@ -640,7 +653,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       const resume: AgentSubagentCommand = { kind: "resume-answer", request_id: "resume-duration", child_run: child.child_run, pending_id: question.pending_id, pending_revision: question.pending_revision! };
       const refuse = async (request_id: string, caller = control) => {
         const result = await port().command!(parent.ref, child.subagent_id, { ...resume, request_id }, caller);
-        assert.equal(result.state, "not-applied");
+        assert.equal(result.state, "not-applied", request_id);
         assert.match(result.reason, /目录|用户/u);
         assert.deepEqual(await port().checkRequest!(parent.ref, child.subagent_id, request_id, caller.actor_id), result);
         const original = await port().conversation!(parent.ref, child.subagent_id);
@@ -652,14 +665,19 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       allowed.delete(childPath); allowed.add(other);
       await refuse("resume-only-other-directory-authorized");
       allowed.add(childPath);
-      withdrawAtAcceptance = true;
-      const refusing = refuse("resume-directory-revoked-at-acceptance");
-      try {
-        await Promise.race([awaitingStorageCheck.promise, refusing.then(() => { throw new Error("resume settled before storage authorization was checked"); })]);
-        allowed.delete(childPath);
-      } finally { releaseStorageCheck.resolve(); }
-      try { await refusing; } finally { withdrawAtAcceptance = false; }
-      assert.equal(acceptanceChecks, 2, "revocation happened after preparing the new Run and before consuming its queued answer");
+      // Host 5 checks the directory once at the guarded commit that also takes the queued answer.
+      const storage = Object.getPrototypeOf(createNodeHost({ storageRoot: join(f.root, "sdk") }).storage);
+      const commit = storage.commitGuarded;
+      const gate = t.mock.method(storage, "commitGuarded", function (this: unknown, records: Array<{ kind: string; metadata: { sessionId?: string; state?: string } }>, check: () => void) {
+        if (records.some(row => row.kind.endsWith("~runs") && row.metadata.sessionId === child.child_run!.session_id && row.metadata.state === "prepared")) {
+          withdrawAtAcceptance = true;
+          allowed.delete(childPath);
+        }
+        return commit.call(this, records, check);
+      });
+      try { await refuse("resume-directory-revoked-at-acceptance"); }
+      finally { gate.mock.restore(); withdrawAtAcceptance = false; }
+      assert.equal(acceptanceChecks, 1, "the original directory was checked at acceptance before consuming the answer");
       allowed.add(childPath);
       const held = childPath + "-held";
       await rename(childPath, held);

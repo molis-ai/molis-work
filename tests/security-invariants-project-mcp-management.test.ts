@@ -58,12 +58,13 @@ for (const position of ["before credential", "after credential"] as const) {
 test("C-09: the MCP store rechecks the enclosing operation after the saving action's last await", async t => {
   const { library, withEffect } = await fixture(t);
   const gate = barrier();
-  let current = true;
-  const pending = withEffect({ beforeEffect() {}, assert_current() { assert.ok(current, "enclosing run withdrew"); } },
+  let current = true, refused = false;
+  const pending = withEffect({ beforeEffect() {}, assert_current() { if (!current) { refused = true; throw new Error("enclosing run withdrew"); } } },
     () => library.save(owner, input, { beforeDispatch: gate.wait }));
   await gate.reached(pending);
   current = false; gate.release();
-  await assert.rejects(pending, /enclosing run withdrew/);
+  await assert.rejects(pending, Error);
+  assert.equal(refused, true, "the collection checked the enclosing run again before commit");
   assert.deepEqual(await library.list(owner), []);
 });
 
@@ -125,19 +126,21 @@ test("C-09: withdrawal during MCP account resolution prevents the handshake and 
     return { revision: "1", assertCurrent() {} };
   } }));
   const saved = await library.save(owner, { ...input, endpoint: `http://127.0.0.1:${address.port}/`, auth: { kind: "connection", connection_id: "account" } });
-  const control = { assertCurrent() { assert.ok(current, "caller withdrew"); } };
+  let refused = false;
+  const control = { assertCurrent() { if (!current) { refused = true; throw new Error("caller withdrew"); } } };
   holdAccount = true;
   const connect = library.control(owner, saved.id, "connect", control);
   await resolving.reached(connect);
   current = false; resolving.release();
   await assert.rejects(connect, /caller withdrew/);
   assert.equal(requests, 0);
-  current = true;
+  current = true; refused = false;
   await library.control(owner, saved.id, "connect", control);
   assert.equal((await library.list(owner))[0]?.health, "connected");
   const remove = library.control(owner, saved.id, "remove", control);
   await disconnecting.reached(remove);
   current = false; disconnecting.release();
-  await assert.rejects(remove, /caller withdrew/);
+  await assert.rejects(remove, Error);
+  assert.equal(refused, true, "removal checked the caller again after disconnect");
   assert.equal((await library.list(owner))[0]?.version, saved.version);
 });

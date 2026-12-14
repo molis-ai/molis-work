@@ -465,7 +465,7 @@ test("candidate receipt reads bind exact scope, owner, id and version without gr
   await assert.rejects(bound.candidates.get({ ...lookup, candidate_id: second.candidate_id }), { code: "MEMORY_SCOPE_DENIED" });
   for (const candidate_access of [{ ...receipt, version: first.version + 1 }, { ...receipt, owner: "b" }, { ...receipt, scope: "user" as const }])
     await assert.rejects(f.bound({ ...caller, candidate_access }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
-  assert.equal(await bound.candidates.get({ ...lookup, candidate_id: "unknown-candidate" }), undefined, "no unknown body is granted");
+  await assert.rejects(bound.candidates.get({ ...lookup, candidate_id: "unknown-candidate" }), { code: "MEMORY_SCOPE_DENIED" }, "a scoped read authorizes the named identity before lookup");
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { class_restrictions: [] });
   await assert.rejects(f.bound({ ...caller, candidate_access: { ...receipt, version: first.version + 1 } }).candidates.get(lookup),
     { code: "MEMORY_SCOPE_DENIED" }, "a wrong receipt cannot fall back to broader normal read permission");

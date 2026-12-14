@@ -146,6 +146,10 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
     try { assertJsonSchema(role.result_schema, (_kind, reason) => { throw new Error(reason); }); }
     catch (error) { problems.push(`角色 ${role.role_id} 的结果格式无效：${error instanceof Error ? error.message : String(error)}`); }
   }
+  if (role.skills !== undefined && (!Array.isArray(role.skills) || !role.skills.every(ref => ref?.source?.kind === "plugin"
+    && typeof ref.source.plugin_id === "string" && Boolean(ref.source.plugin_id) && validToken(ref.skill_id)))) {
+    problems.push(`Agent 角色 ${role.role_id} 的技能需写成 { source: { kind: "plugin", plugin_id }, skill_id }`);
+  }
   if (role.workspace !== undefined && role.workspace !== "required" && role.workspace !== "none" && role.workspace !== "business") {
     problems.push(`Agent 角色 ${role.role_id} 的工作区声明无效`);
   }

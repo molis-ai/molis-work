@@ -4,6 +4,8 @@ import type { ActionSchema, ExactActionReference } from "../platform/actions.js"
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { CharacterImportSnapshot } from "./character-import.js";
+import type { SkillRef } from "../services/agent-definitions.js";
+import { skillRefSchema } from "../services/skill-ref-schema.js";
 
 /** Stable references. The owner resolves them in the caller's trusted scope. */
 export type PersonalCharacterRef = { kind: "personal"; character_id: string };
@@ -158,6 +160,8 @@ export interface CharacterRoleContent {
   instructions: string;
   host_tools: string[] | null;
   action_tools?: ExactActionReference[] | null;
+  /** Skills from the shared catalog this role works with, as a declared role's `skills`. Absent: none. */
+  skills?: SkillRef[];
   import_snapshot?: CharacterImportSnapshot;
 }
 
@@ -227,13 +231,15 @@ const availability = { oneOf: [
   objectSchema({ available: { const: false }, reason: { enum: ["disabled", "original_disabled"] } }),
 ] } as const;
 const memberRoleSchema = (roleSchema.oneOf as readonly ActionSchema[])[1]!;
+const roleSkills = { type: "array", items: skillRefSchema } as const;
 const defaultsSchema = objectSchema({
   personal: { oneOf: [personalRef, nullValue] },
   project: { oneOf: [projectRef, assistant, nullValue] },
 });
 /** The content of a version. The import snapshot is checked by its own parser where it is read, not by the wire schema. */
 export const CHARACTER_ROLE_CONTENT_SCHEMA = objectSchema({
-  title: roleTitle, instructions: { type: "string" }, host_tools: hostTools, action_tools: actionTools, import_snapshot: { type: "object" },
+  title: roleTitle, instructions: { type: "string" }, host_tools: hostTools, action_tools: actionTools, skills: roleSkills,
+  import_snapshot: { type: "object" },
 }, ["title", "instructions", "host_tools"]);
 
 export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
@@ -262,7 +268,7 @@ const memberResult = objectSchema({ role: memberRoleSchema });
 export type CharacterRoleListInput = Record<string, never>;
 export type CharacterContentReadInput = { role: PersonalCharacterRef | ProjectCharacterMemberRef };
 export type CharacterMemberAddInput = { character_id: string };
-export type CharacterSectionPatch = { work_style?: { instructions: string }; capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools"> };
+export type CharacterSectionPatch = { work_style?: { instructions: string }; capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> };
 export type CharacterMemberSaveInput = CharacterSectionPatch & { member_id: string; original?: CharacterSectionPatch;
   follow?: CharacterRoleSection[] };
 export type CharacterMemberSectionInput = { member_id: string; section: CharacterRoleSection; to: "follow" | "keep" };
@@ -272,7 +278,7 @@ type ProjectRole = Extract<CharacterRole, { layer: "project" }>;
 
 const sectionPatch = {
   work_style: objectSchema({ instructions: { type: "string" } }),
-  capabilities: objectSchema({ host_tools: hostTools, action_tools: actionTools }, ["host_tools"]),
+  capabilities: objectSchema({ host_tools: hostTools, action_tools: actionTools, skills: roleSkills }, ["host_tools"]),
 };
 
 export const CHARACTER_ROLE_SCHEMAS = {

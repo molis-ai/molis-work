@@ -123,6 +123,8 @@ export interface SkillCatalogEntry {
   excerpt: string;
   pack: { plugin_id: string; title: string; publisher_label: string; authored_here?: true; scope: SkillScope };
   state: SkillState;
+  /** Only on a round's own view: the round's role works with it (`ActionSkillRound.assembled`), so the round may read it. */
+  assembled?: true;
   /** The requested layer's own choice, absent when this entry inherits. */
   local_state?: SkillState;
   /** Revision of the effective setting, or 0 when the pack default applies. */

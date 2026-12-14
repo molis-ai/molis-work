@@ -3,6 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
@@ -34,10 +35,11 @@ test("a refused account query reaches the person through change-capability and s
   connect("linear")(["issues:create"]);
   connect("dropbox")(["files.content.read", "files.content.write"]);
   const sent: { url: string; body: string; header?: string }[] = [];
+  const half = DEFAULT_ASSISTANT_BUDGETS.observationBytes / 2;
   oauthNetwork(t, (url, { headers, body }) => {
     sent.push({ url, body, header: headers["notion-version"] ?? headers["dropbox-api-arg"] });
     if (url.endsWith("/query")) return Response.json({ results: [{ id: "row", url: "https://example.test",
-      properties: { notes: "a".repeat(40_000) + "original middle value" + "b".repeat(40_000) + "original last value" },
+      properties: { notes: "a".repeat(half) + "original middle value" + "b".repeat(half) + "original last value" },
     }], has_more: false });
     if (url.endsWith("/download")) return new Response("original");
     if (url.endsWith("/graphql")) return Response.json({ data: { issue: { id: "task", identifier: "A-1", title: "Plan", url: "https://example.org/task" } } });
@@ -93,7 +95,7 @@ test("a refused account query reaches the person through change-capability and s
         return read(Math.floor(units / 2) - 200);
       }, () => result && read(result.units - 300), () => {
         grant([]); // Change the selection that authorized the original query before another page is read.
-        return read(39_950);
+        return read(half - 50);
       });
     }
     const run = await runner.start("prologue", { ...owner, ...workspace, session, task: "Query",

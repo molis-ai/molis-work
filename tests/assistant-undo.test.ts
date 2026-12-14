@@ -17,7 +17,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -101,9 +101,10 @@ test("a change that can be undone runs when asked without a confirmation, and th
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   try {
+    const capabilities = observeRoundCatalog(t, host, "capabilities");
     const sent = await service.send({ text: "记一下：周三前交方案", request_id: "undo-send-1" }, { project_ref: project });
     await until(() => requests[0], "first request");
-    const direct = (body: string) => roundMaterial(body, "capabilities").available.find(
+    const direct = (body: string) => JSON.parse(capabilities(body)!).available.find(
       (row: { provider_id: string; capability_ids: string[] }) =>
         row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_ids.includes("fixture.notes.add"),
     )?.direct_with_undo;

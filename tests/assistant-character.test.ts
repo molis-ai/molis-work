@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { roundEvent, roundMaterial } from "./fixtures/round-parts.js";
+import { roundCatalogResult, roundEvent, roundPointers } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -227,8 +227,15 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   const parentRequests: any[] = [], childRequests: any[] = [];
   let step = 0;
   const script: Array<(body: any) => Response> = [
-    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "roles").find((entry: { id: string }) => entry.id === "project:m-editor"),
-      { id: "project:m-editor", title: "严格的编辑" }); return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: "project:m-editor" }); },
+    body => {
+      assert.ok(roundPointers(JSON.stringify(body)).has("roles"));
+      return toolReply("read-round-text", { id: "roles", offset: 0 });
+    },
+    body => {
+      const editor = JSON.parse(roundCatalogResult(JSON.stringify(body), "roles")).find((entry: { id: string }) => entry.id === "project:m-editor");
+      assert.deepEqual(editor, { id: "project:m-editor", title: "严格的编辑" });
+      return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: editor.id });
+    },
     () => toolReply("delegate-work", { title: "法务审阅", brief: "审一下。", acceptance: "有结论", character: "法务专员" }),
     body => {
       assert.match(JSON.stringify(body.messages.at(-1)), /assistant\.not_found.*exact ID/s);
@@ -264,7 +271,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the role's instructions reach the sub-task's model");
     assert.deepEqual(child.work.delegated_by?.work_id, sent.work.work_id, "where it came from stays visible");
     assert.equal(done.delegated!.length, 1, "neither an unknown role nor an exact display name can start another task");
-    assert.equal(step, 4);
+    assert.equal(step, script.length);
     assert.equal(homePrompts(home).uses("system:agent-host/tool.feedback.delegate-role-missing").length, 1, "two denials in the same round");
     assert.ok(parentRequests.every(body => !JSON.stringify(body.messages).includes("没有「法务专员」这个专业角色")));
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }

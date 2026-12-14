@@ -12,6 +12,7 @@ import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js"
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { toolField } from "./fixtures/connector-assistant-model.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
@@ -43,7 +44,7 @@ import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } f
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
-import { roundEvent, roundMaterial, roundParts } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundEvent, roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -502,6 +503,7 @@ test("a project work finds, reads and — after the person approves the exact in
     () => reply(undefined, "Saved the note."),
   ]);
   try {
+    const capabilities = observeRoundCatalog(t, f.host, "capabilities");
     const sent = await f.service.send({ text: "Save a note saying hello", request_id: "req-00000001", context: { source: { surface: builtinPluginUuid("pages"), title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
@@ -509,7 +511,7 @@ test("a project work finds, reads and — after the person approves the exact in
     // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
     assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
-    const directory = roundMaterial(JSON.stringify(f.requests[0]), "capabilities");
+    const directory = JSON.parse(capabilities(JSON.stringify(f.requests[0]))!);
     assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
@@ -2350,9 +2352,10 @@ test("the round's capability directory names what cannot run now with its owner'
   const off = f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", kind: "plugin", title: "Writer" }, definitions: [draft],
     handlers: [{ ...draft, availability: () => ({ available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" }), handle() { throw new Error("must not run"); } }] });
   try {
+    const capabilities = observeRoundCatalog(t, f.host, "capabilities");
     const sent = await f.service.send({ text: "把会议纪要写成一页", request_id: "req-00000071" }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");
-    const directory = roundMaterial(JSON.stringify(f.requests[0]), "capabilities");
+    const directory = JSON.parse(capabilities(JSON.stringify(f.requests[0]))!);
     assert.deepEqual(directory.unavailable.find((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"),
       { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "请先在设置里配置文字模型" });
     const usable = directory.available.filter((row: { provider_id: string }) => row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff");
@@ -2583,8 +2586,9 @@ test("a web page's address is the material's own field in every language; text t
 const decodesAlone = (text: string): boolean => text.isWellFormed() && !text.includes("\uFFFD") && Buffer.from(text, "utf8").toString("utf8") === text;
 
 test("BL-1002 a large read goes through the actual SDK without a missing middle or second invocation", { timeout: 90_000 }, async t => {
-  const text = "逐字读取第一部分🟢".repeat(1310) + "\nMiddle: keep this verbatim.\n" + "第三部分".repeat(3000) + "\n最後の一文";
+  const text = "逐字读取第一部分🟢".repeat(2500) + "\nMiddle: keep this verbatim.\n" + "第三部分".repeat(5500) + "\n最後の一文";
   const serialized = JSON.stringify({ text });
+  assert.ok(Buffer.byteLength(serialized) > DEFAULT_ASSISTANT_BUDGETS.observationBytes);
   const id = { capability_id: "fixture.notes.large", provider_id: "71c8de7e-3520-4572-a2f4-555325374126" };
   const read: ActionDefinition = { ...count, capability_id: id.capability_id, action: { ...count.action,
     title: "Read a large note", description: "Read the complete contents of this note." } };
@@ -2629,15 +2633,14 @@ test("BL-974 a range ending inside a surrogate pair returns whole characters and
   const body = "a".repeat(24_000);
   const text = body + "🟢终", at = prefix.length + body.length;
   const f = await fixture(t, [
-    () => reply({ name: "read-round-text", input: { id, offset: at - 1, length: 2 } }),
-    body => {
-      const wire = JSON.stringify(body);
-      assert.ok(wire.includes(String(at)));
+    () => reply({ name: "read-round-text", input: { id, offset: prefix.length, length: body.length + 1 } }),
+    request => {
+      assert.equal(toolField(request.messages, "text"), body);
+      assert.equal(toolField(request.messages, "next"), at);
       return reply({ name: "read-round-text", input: { id, offset: at, length: 1 } });
     },
-    body => {
-      const result = body.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []).filter((block: any) => block.type === "tool_result").at(-1);
-      assert.match(JSON.stringify(result), /🟢/);
+    request => {
+      assert.equal(toolField(request.messages, "text"), "🟢");
       return reply(undefined, "已核实");
     },
   ]);

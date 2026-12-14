@@ -1,4 +1,4 @@
-import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
+import { compactionAnswer, toolField } from "./fixtures/connector-assistant-model.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -808,7 +808,8 @@ test("a long child report reaches the parent with a readable reference bound to 
     script[before] = requestReport({ ...range, run_id: binding.run.run_id });
     script[before + 1] = requestReport({ ...range, request_id: "long-report-parent" });
     script[before + 2] = requestReport({ ...range, offset: report.length + 1 });
-    script[before + 3] = requestReport({ ...range, offset: report.length - "原稿の終わり".length });
+    const offset = "追加説明\n".length;
+    script[before + 3] = requestReport({ ...range, offset });
     await f.service.send({ work_id: root.work_id, text: "核对更新", request_id: "long-report-read" }, { project_ref: f.project });
     await until(() => f.parentBodies.length >= before + 5, "the parent reads the tail through the report tool");
     const first = roundParts(f.parentBodies[before]!).data;
@@ -825,15 +826,13 @@ test("a long child report reaches the parent with a readable reference bound to 
       assert.ok(!result.includes("原稿の終わり"));
       assert.equal(registry.uses(`system:agent-host/tool.feedback.${id}`).length, 1);
     }
-    assert.ok(roundParts(f.parentBodies[before + 4]!).data.includes("原稿の終わり"));
+    const messages = JSON.parse(f.parentBodies[before + 4]!).messages;
+    assert.equal(toolField(messages, "text"), report.slice(offset));
+    assert.equal(toolField(messages, "next"), null);
     const read = f.service.delegation(root)!.readReport!;
-    let whole = "", offset: number | null = 0;
-    do {
-      const page = await read({ ...range, offset });
-      whole += page.text;
-      offset = page.next;
-    } while (offset !== null);
-    assert.equal(whole, report);
+    assert.deepEqual(await read(range), { text: report, next: null });
+    const length = report.length - "原稿の終わり".length;
+    assert.deepEqual(await read({ ...range, length }), { text: report.slice(0, length), next: length });
     await assert.rejects(read({ ...range, run_id: binding.run.run_id }), { code: "assistant.not_found" });
     const other = f.store.create({ actor_id: "web-user", title: "他の仕事", scope: root.scope.project_id, project_ref: f.project, origin: null });
     await assert.rejects(f.service.delegation(other)!.readReport!({ ...range }), { code: "assistant.scope" });

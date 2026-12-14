@@ -6,7 +6,7 @@ import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema as object } from "../platform/object-schema.js";
 import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
 import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
-import type { SkillSelection } from "./agent-definitions.js";
+import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import { skillRefSchema, skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
 
 /** The system provider of the catalog, its reads and its settings (§8). Who registers the import actions is the import slice's to say. */
@@ -667,3 +667,9 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };
+
+/** The platform's own method pack (`plugins/content/platform-methods`), a system Skill pack whose Skills built-in roles work with. */
+export const PLATFORM_METHODS_PACK_ID = "898df417-04b2-4430-8c2b-5173ac4ddf77";
+/** One of the platform's own methods, as a role's `skills` names it. */
+export const platformMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
+  ({ source: { kind: "plugin", plugin_id: PLATFORM_METHODS_PACK_ID }, skill_id });

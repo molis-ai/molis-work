@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { platformMethod } from "@molis-ai/molis-work-contracts/services/skills";
 
-/** The checkers a round may wait on, by the names the board tools take. */
-const CHECKERS = { connector_setup_checker: "molis.connector-setup@1", connection_ready_checker: "molis.connection-ready@1" };
-const promptBody = (id: string) => fillPrompt(readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd(), CHECKERS);
+const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
 
 export const ASSISTANT_ROLE_ID = "assistant";
 /** A work another work delegated: it runs on the same base, with what being a part of another work means. */
@@ -50,16 +48,18 @@ export const ASSISTANT_AGENT: AgentManifest = {
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", workspace: "business", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", workspace: "business", execution: "operate",
     prompts: ["assistant-base", "assistant-work"], host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS],
+    skills: [platformMethod("project-materials"), platformMethod("connecting-services"), platformMethod("skill-authoring")],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,
     // a browser only looked at), no host tools, and only the base prompt (no delegate/memory tool hints).
     role_id: ASSISTANT_REPORT_ROLE_ID, name: "后台任务的汇报", workspace: "business", execution: "read-only",
-    prompts: ["assistant-base"], host_tools: [],
+    prompts: ["assistant-base"], host_tools: [], skills: [platformMethod("project-materials")],
   }, {
     // Delegating one level deep, and keeping or forgetting on the person's words, are the Host's checks on the work itself
     // (`assistant-delegation.ts`, `assistant-memory-tools.ts`); this role carries only what being delegated means for the reply.
     role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", workspace: "business", execution: "operate",
     prompts: ["assistant-base", "assistant-delegated"], host_tools: [...BUSINESS_HOST_TOOLS],
+    skills: [platformMethod("project-materials"), platformMethod("connecting-services")],
   }],
   subagents: { parent_role_ids: [ASSISTANT_ROLE_ID], roles: [
     { role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] },

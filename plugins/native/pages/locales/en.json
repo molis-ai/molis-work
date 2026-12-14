@@ -584,6 +584,10 @@
     "pages.permission.model-invoke.reason": "Call your configured text model when you explicitly trigger AI writing or drafting from materials",
     "pages.permission.pages-read.reason": "Read documents and folders in the current project",
     "pages.permission.pages-write.reason": "Create, edit, organize, or delete documents and folders in the current project",
-    "pages.permission.storage-private.reason": "Store the current project’s documents, folders, and edit records on this computer"
+    "pages.permission.storage-private.reason": "Store the current project’s documents, folders, and edit records on this computer",
+    "pages.skill.pages-writing.name": "Writing commands in a document",
+    "pages.skill.pages-writing.description": "How each writing command works on a passage: rewrite, translate, summarize, compare, merge, proofread, expand, reader, coach and counter.",
+    "pages.skill.pages-writing.when-to-use": "A passage of a document is to be rewritten, translated, summarized, compared, merged, proofread, expanded or critiqued.",
+    "pages.skill.pages-writing.when-not-to-use": "Drafting a whole new document from materials; organizing meeting notes (use Organize meeting notes)."
   }
 }

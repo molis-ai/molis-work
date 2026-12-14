@@ -10,7 +10,7 @@ import type {
 import { codingEventTypes } from "./events.js";
 import { createCodingPresentationHandlers } from "./presentation.js";
 import { codingManifest } from "./manifest.js";
-import { codingSkills } from "./skills.js";
+import { codingMethods, codingSkills } from "./skills.js";
 import { codingSettingsContribution, codingUiView } from "./ui.js";
 import { CodingSessionStore, toDirectoryEntries } from "./store.js";
 import { codingSurface } from "./routes.js";
@@ -41,6 +41,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     syncProjection: codingSyncProjection,
     event_types: codingEventTypes,
     agent_skills: codingSkills,
+    methods: codingMethods,
     prompt_bodies: promptBodies,
     async start(context: PluginStartContext): Promise<PluginContribution> {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).

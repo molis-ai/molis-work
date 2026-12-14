@@ -1,4 +1,5 @@
 import { codingPrompts } from "./prompts.js";
+import { codingMethods } from "./skills.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -127,6 +128,7 @@ export const codingManifest: PluginManifest = {
     subscribes: [{ event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1 }],
   },
   agent: codingAgentManifest,
+  methods: codingMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   databases: { partition: CODING_DATABASE },
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },

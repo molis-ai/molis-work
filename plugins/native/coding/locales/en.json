@@ -19,7 +19,6 @@
     "coding.agent-prompt.coding-auto-skill-catalog.purpose": "Explain the automatic skill catalog and reading rules available to a Coding turn",
     "coding.agent-prompt.coding-auto-skill-catalog.title": "Automatic skills catalog",
     "coding.agent-prompt.coding-auto-skill-catalog.used-by-1": "Coding automatic skills",
-    "coding.agent-prompt.coding-background.title": "Builder",
     "coding.agent-prompt.coding-base.title": "Base constraints",
     "coding.agent-prompt.coding-builder.title": "Code builder",
     "coding.agent-prompt.coding-commit-draft.purpose": "Draft a Git commit message from saved changes for you to review and edit",
@@ -2526,6 +2525,14 @@
     "coding.worktrees.review-removal": "Review the removal below. The directory stays until you approve.",
     "coding.worktrees.removed": "Worktree removed",
     "coding.agent-prompt.coding-session-title.title": "Conversation title",
-    "coding.agent-prompt.coding-session-title.purpose": "Name a coding conversation from its first request; you can change the name, and your words stay as they are"
+    "coding.agent-prompt.coding-session-title.purpose": "Name a coding conversation from its first request; you can change the name, and your words stay as they are",
+    "coding.skill.background-commands.name": "Background commands and checkers",
+    "coding.skill.background-commands.description": "Start a long test run, build or service in the background and wait on it, or on an outside result, without polling.",
+    "coding.skill.background-commands.when-to-use": "A test run, build or service takes long, or the step depends on a file or state another program produces.",
+    "coding.skill.background-commands.when-not-to-use": "A command that finishes quickly; waiting on a person’s decision or a subjective judgement.",
+    "coding.skill.commit-messages.name": "Commit messages",
+    "coding.skill.commit-messages.description": "Write a Git commit message: a concise title and bullets on what changed and why.",
+    "coding.skill.commit-messages.when-to-use": "A commit message is to be written or reviewed.",
+    "coding.skill.commit-messages.when-not-to-use": "Deciding whether to commit, push or merge (use Prepare delivery)."
   }
 }

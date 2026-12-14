@@ -156,7 +156,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     here = read.state === 'known' ? new Set(read.value.plugins) : undefined;
     switchedOff = new Set(read.state === 'known' ? read.value.disabled : []);
   };
-  await readHere();
   // Every installed package runs as its own (package, partition) instance inside the unified `PartitionPluginHost.assembly` (P0-1 / host-01):
   // its running state is that instance's, read there while open; `platform` is the management-only handle over the Home's one install table.
   const partitionHost = () => existingPartitionPluginHost(homeDirectory);
@@ -299,10 +298,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       await lifecycleContext.forget(pluginId, installId);
     }
   };
-  live.add(reloading);
   const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: canonicalHomePath(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition,
     heldOffHere: record => switchedOff.has(record.plugin_id) });
   try {
+    await readHere();
+    live.add(reloading);
     await recovery.open();
     const refreshPublicActions = async () => {
       await readHere();

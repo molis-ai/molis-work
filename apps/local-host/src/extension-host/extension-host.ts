@@ -292,6 +292,7 @@ export class ExtensionHost {
   /** Messages that arrived while the Host was blocked on another plugin: handled once the Host's stack has unwound. */
   readonly #deferred: FromRelay[] = [];
   #process?: RunningProcess;
+  #closed = false;
 
   constructor(private readonly options: ExtensionHostOptions) {}
 
@@ -308,6 +309,7 @@ export class ExtensionHost {
     /** Host-side cleanup when the channel ends, including a worker or process crash. */
     readonly onEnd?: () => void;
   } = {}): Promise<PluginDefinition> {
+    if (this.#closed) throw pluginStopped(about.plugin_uuid);
     if (this.running(instance)) throw new Error(`The plugin instance ${instance} is already loaded`);
     const worker = workerOf(instance, ++this.#serial);
     this.#instances.set(instance, worker);
@@ -429,6 +431,7 @@ export class ExtensionHost {
 
   /** End the ExtensionHost process and every plugin in it. */
   async stop(): Promise<void> {
+    this.#closed = true;
     const running = this.#process;
     this.#process = undefined;
     const stopError = new Error("The ExtensionHost stopped");
@@ -540,8 +543,11 @@ export class ExtensionHost {
         running.unloading.clear();
         if (this.#process !== running) return;
         this.#process = undefined;
+        // A synchronous call can see the exit while another load awaits ready without a channel yet.
+        this.#instances.clear();
+        this.#passive.clear();
         for (const [plugin, channel] of [...this.#plugins]) {
-          this.#forget(plugin);
+          this.#plugins.delete(plugin);
           const error = pluginStopped(channel.about.plugin_uuid);
           this.#fail(channel, error);
           this.options.onExit?.(instanceOf(plugin), error);

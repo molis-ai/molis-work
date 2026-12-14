@@ -643,9 +643,7 @@ export class PartitionPluginHost {
     if (pluginId !== undefined && partitionId !== undefined) {
       if (partitionId === except) return;
       releaseOpenLease(pluginId, partitionId);
-      if (this.assembly.hasActiveOrStarting(pluginId, partitionId)) {
-        await this.assembly.stopPlugin(pluginId, partitionId, reason);
-      }
+      await this.assembly.stopPlugin(pluginId, partitionId, reason);
       return;
     }
     if (pluginId !== undefined && except === undefined) {
@@ -816,7 +814,8 @@ export class PartitionPluginHost {
             if (!this.open.has(partitionId)) await this.assembly.stopPlugin(pluginId, partitionId).catch(() => {});
             return [];
           }
-          opened.leases.set(pluginId, lease);
+          if (opened.leases.has(pluginId)) lease.release();
+          else opened.leases.set(pluginId, lease);
           this.failures.delete(key);
           const startedPlatform = this.assembly.started(pluginId, partitionId)?.platform;
           const startedState = startedPlatform?.supervisor.state(pluginId);

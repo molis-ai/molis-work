@@ -957,3 +957,94 @@ test("D11 host-08 same-UUID sandboxed replacement with changed databases.partiti
   assert.deepEqual(starts, ["draft-1", "draft-2", "draft-3"]);
   await secondRuntime.stop(installed.install_id);
 });
+
+/** An executor that counts the stops of each revision and can hold one revision's start until released. */
+function countingExecutor(hold?: { readonly version: string; readonly entered: PromiseWithResolvers<void>; readonly release: PromiseWithResolvers<void> }) {
+  const stops: string[] = [];
+  const executor = Object.assign(new NativePluginExecutor(), {
+    async start(definition: PluginDefinition, context: PluginStartContext) {
+      if (hold && definition.manifest.summary === "Revision " + hold.version) { hold.entered.resolve(); await hold.release.promise; }
+      return { actor_id: context.actor_id, contribution: await definition.start(context) };
+    },
+    async stop(definition: PluginDefinition) { stops.push(definition.manifest.summary!.replace("Revision ", "")); },
+  });
+  return { executor, stops };
+}
+
+test("a start whose record cannot be written is let go before the crash is recorded", async () => {
+  let closed = false;
+  // The library closed under the start (a project closed while it ran): no write reaches it.
+  const repository = Object.assign(new MemoryPluginRuntimeRepository(), {});
+  const save = repository.save.bind(repository);
+  repository.save = (record, manifest) => { if (closed) throw new Error("database is closed"); save(record, manifest); };
+  const { executor, stops } = countingExecutor();
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+  const installId = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  await assert.rejects(runtime.start(installId, { assertCurrent: () => {}, beforeEffect: async () => { closed = true; } }), { message: "database is closed" });
+  assert.deepEqual(stops, ["1.0.0"], "the started activation stops although neither running nor crashed could be written");
+});
+
+test("a live instance stops with the code it started with after another runtime moved the shared record to other content", async () => {
+  const repository = new MemoryPluginRuntimeRepository();
+  const { executor, stops } = countingExecutor();
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+  const installId = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  await runtime.start(installId);
+  // Another partition's runtime replaced the content in the Home's one install table; this one never registered that code.
+  repository.save({ ...repository.get(installId)!, manifest_digest: digestOf(probe("2.0.0")) });
+  await runtime.stop(installId, { preserve_enabled: true }).catch(() => {});
+  assert.deepEqual(stops, ["1.0.0"]);
+});
+
+test("an upgrade under way when the plugin is revoked stops the release it started, and settle waits for that", async () => {
+  const hold = { version: "2.0.0", entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+  const { executor, stops } = countingExecutor(hold);
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  assert.deepEqual((await supervisor.start([{ definition: probe("1.0.0"), grants: [] }])).failed, []);
+  const installId = supervisor.state(ID)!.install_id!;
+  const upgrading = supervisor.upgrade(ID, probe("2.0.0"));
+  await hold.entered.promise;
+  // A close at this point finds no running record (the old code stopped, the new one has not started) and only revokes.
+  assert.notEqual(runtime.get(installId).state, "running");
+  supervisor.revoke(ID);
+  const settled = supervisor.settle(ID);
+  hold.release.resolve();
+  await settled;
+  assert.notEqual(runtime.get(installId).state, "running", "the release started for nobody does not keep running");
+  assert.deepEqual(stops, ["1.0.0", "2.0.0"]);
+  assert.equal((await upgrading).code, "plugin.revoked");
+});
+
+test("a revoke that comes while an enable waits for the gate stands", async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const starts: string[] = [];
+  const executor = Object.assign(new NativePluginExecutor(), {
+    async stop() { entered.resolve(); await release.promise; },
+  });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  assert.deepEqual((await supervisor.start([{ definition: probe("1.0.0", { starts }), grants: [] }])).failed, []);
+  const installId = supervisor.state(ID)!.install_id!;
+  supervisor.revoke(ID);
+  await entered.promise;
+  const enabling = supervisor.enable(ID);
+  supervisor.revoke(ID);
+  release.resolve();
+  assert.equal((await enabling).code, "plugin.revoked");
+  await supervisor.settle(ID);
+  assert.notEqual(runtime.get(installId).state, "running");
+  assert.deepEqual(starts, ["1.0.0"], "the earlier enable does not start it again");
+});
+
+test("a start the runtime committed stays supervised when its caller turned stale, so a later close still stops it", async () => {
+  const { executor, stops } = countingExecutor();
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  // The caller turns stale right after the runtime committed the start (its record reads running).
+  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale"); };
+  await assert.rejects(supervisor.start([{ definition: probe("1.0.0"), grants: [] }], { assertCurrent: stale }), { code: "actions.provider_replaced" });
+  const installId = supervisor.state(ID)?.install_id;
+  assert.ok(installId, "the supervisor still knows the installation it started");
+  supervisor.revoke(ID);
+  await supervisor.settle(ID);
+  assert.notEqual(runtime.get(installId).state, "running");
+  assert.deepEqual(stops, ["1.0.0"]);
+});

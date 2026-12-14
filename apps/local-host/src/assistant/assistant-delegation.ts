@@ -116,7 +116,7 @@ export class AssistantDelegations {
   readonly #continuing = new Map<string, { withdrawn: boolean }>();
   /** Continuations whose automatic start failed here: given back, they stay for the person's round (or the next Host). */
   readonly #refused = new Set<string>();
-  #listening?: () => void;
+  #listening?: (() => void) | null;
   constructor(private readonly ports: DelegationPorts) {}
 
   /** The delegation tools of a round of `parent`; none for a work that was itself delegated (one level deep). */
@@ -373,7 +373,14 @@ export class AssistantDelegations {
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */
-  async attach(): Promise<void> { this.#listen(await this.#graphs()); this.ports.subtaskReports?.attach(); }
+  async attach(signal?: AbortSignal): Promise<void> {
+    const graphs = await this.#graphs();
+    if (signal?.aborted || this.#listening === null) return;
+    this.#listen(graphs);
+    this.ports.subtaskReports?.attach();
+  }
+
+  close(): void { this.#listening?.(); this.#listening = null; }
 
   /** A hand-back round that could not start leaves the work waiting: said once per work graph until one of its rounds starts again. */
   #continued(ready: { taskboard_id: string; request_key: string }): Promise<void> {
@@ -381,6 +388,8 @@ export class AssistantDelegations {
   }
 
   #listen(graphs: AgentConversationBoardPort): void {
+    // A delegation already starting when the service closed can reach this outside attach().
+    if (this.#listening === null) return;
     this.#listening ??= graphs.onReady(ready => void this.#continued(ready));
   }
 

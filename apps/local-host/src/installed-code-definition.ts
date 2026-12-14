@@ -132,7 +132,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
   // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
-  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !instance.retiring && !!instance.loaded && !!instance.host?.running(instance.key);
+  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !instance.retiring && !!instance.contribution && !!instance.host?.running(instance.key);
 
   function verifyEventTypes(loaded: PluginDefinition): void {
     if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) {
@@ -188,11 +188,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   function endWorker(instance: Instance): Promise<void> {
     return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
-      if (canDefer) {
-        if (latest === instance.loaded) latest = [...instances.values()].find(other => other !== instance && live(other))?.loaded;
-        instance.loaded = undefined;
-        instance.contribution = undefined;
-      }
+      if (latest === instance.loaded) latest = [...instances.values()].find(other => other !== instance && live(other))?.loaded;
+      instance.loaded = undefined;
+      instance.contribution = undefined;
       instance.releaseAccess?.();
       instance.releaseAccess = undefined;
       instance.revokeNetwork = undefined;
@@ -220,6 +218,8 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const loaded = await loadWorker(instance);
       assertWorkerLive(instance);
       verifyEventTypes(loaded);
+      // Holding the declarations can publish this worker's skills before start succeeds.
+      instance.loaded = loaded;
       if (!held.has(instance)) {
         latest = loaded;
         held.set(instance, ports.hold?.(definition, instance.context.install_id));
@@ -229,7 +229,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
       if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
       if (canDefer) host.unloadWhenIdle(instance.key, () => retireWorker(instance));
-      instance.loaded = latest = loaded;
+      latest = loaded;
       instance.contribution = contribution;
       instance.firstLoadFailed = undefined;
     } catch (error) {
@@ -395,12 +395,17 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
     async preparePartitionSync() {
       if (!needsPassiveWorker || (passiveLoaded && passiveHost?.running(passiveKey))) return;
-      passiveLoading ??= (async () => {
-        passiveHost ??= await ports.host();
-        if (passiveLoaded && passiveHost.running(passiveKey)) return;
-        passiveLoaded = await passiveHost.load(passiveKey, entry, about, { passive: true });
-      })().finally(() => { passiveLoading = undefined; });
-      return passiveLoading;
+      if (passiveLoading) return passiveLoading;
+      // The Home's current host, never a cached one: a host stopped with its Home does not start again (a reopened Home has a new one).
+      const loading = Promise.resolve(ports.host()).then(async host => {
+        if (passiveLoading !== loading) throw pluginStopped(manifest.plugin_uuid);
+        passiveHost = host;
+        const loaded = await host.load(passiveKey, entry, about, { passive: true });
+        if (passiveLoading !== loading) throw pluginStopped(manifest.plugin_uuid);
+        passiveLoaded = loaded;
+      }).finally(() => { if (passiveLoading === loading) passiveLoading = undefined; });
+      passiveLoading = loading;
+      return loading;
     },
     ...(needsPassiveWorker ? {
       syncProjection(id, context) {
@@ -437,10 +442,11 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       finally {
         await instance.retiring;
         await endWorker(instance);
-        if (instances.size === 0 && passiveHost?.running(passiveKey)) {
-          const unloaded = passiveHost.unload(passiveKey);
+        if (instances.size === 0) {
+          // Cancel only this discovery: a closed partition can still request its own projection later.
+          passiveLoading = undefined;
           passiveLoaded = undefined;
-          await unloaded;
+          if (passiveHost?.running(passiveKey)) await passiveHost.unload(passiveKey);
         }
         held.get(instance)?.();
         held.delete(instance);

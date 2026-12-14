@@ -646,7 +646,19 @@ type ExternalSeen = ExternalPlace & { plugin_id: string; runtime_id: string; too
  * does, so saved references never silently run a different tool.
  */
 export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalHost; homeDirectory?: string }) {
-  const registered = new Map<string, ReturnType<typeof createRegistrationSet>>();
+  let closed = false;
+  type Registration = { assertCurrent: () => void; set?: ReturnType<typeof createRegistrationSet>; restoring?: Promise<void> };
+  const registered = new Map<string, Registration>();
+  // Both pending and live registrations belong to one opening, even when the next uses the same storage key.
+  const currentEntry = (key: string) => {
+    const entry = registered.get(key);
+    if (!entry) return;
+    try { entry.assertCurrent(); return entry; }
+    catch (error) {
+      if (!(error instanceof ActionError) || error.code !== "host.project_closing") throw error;
+      registered.delete(key);
+    }
+  };
   /** A registration's handlers hold the library they were made with, so another library is another registration. */
   const libraries = new WeakMap<object, number>();
   let libraryCount = 0;
@@ -680,22 +692,23 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
       hostLog.warn("connections", "mcp_restart_copy_unwritten", error);
     }
   };
-  const restoring = new Map<string, Promise<void>>();
 
   /**
    * Re-registers the tools of `owner`'s servers, and no one else's: an unchanged tool keeps its registration, so syncing twice
    * changes nothing. `check` (the call's final authority check) runs after the reads, before the directory or the copy is written.
    */
   async function sync(place: ExternalPlace, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check?: () => void): Promise<void> {
-    if (!library.tools || !library.call || !library.live) return;
+    if (closed || !library.tools || !library.call || !library.live) return;
     const pluginId = owner.plugin_id, key = JSON.stringify([place.project_id, pluginId]);
     if (!lastSeen.has(key)) {
       const saved = readSeen(place.project_id)[key];
       if (saved) lastSeen.set(key, saved.tools);
     }
     const live = await library.tools(owner);
+    if (closed) return;
     // A server still configured but not connected keeps what it offered, so references and the directory say why it cannot run.
     const servers = new Map((await library.list(owner)).map(server => [server.id, server]));
+    if (closed) return;
     const configured = new Set(servers.keys());
     const connected = new Set([...servers.values()].filter(server => server.health === "connected").map(server => server.id));
     const tools = [...live, ...(lastSeen.get(key) ?? []).filter(tool => configured.has(tool.server) && !connected.has(tool.server))];
@@ -739,10 +752,13 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     }
     // The server's tools are registered one by one: a refresh that finds a tool unchanged leaves its registration alone, so a
     // call in flight on it is not withdrawn; a tool that changed or vanished is replaced or withdrawn.
-    const set = registered.get(key) ?? createRegistrationSet();
-    registered.set(key, set);
-    set.retain(new Set(next.flatMap(({ entries }) => entries.map(entry => entry.definition.capability_id))));
     const registry = options.localHost.actionRegistry(place);
+    let set = currentEntry(key)?.set;
+    if (!set) {
+      set = createRegistrationSet();
+      registered.set(key, { set, assertCurrent: options.localHost.holdAuthorizationProject(place) });
+    }
+    set.retain(new Set(next.flatMap(({ entries }) => entries.map(entry => entry.definition.capability_id))));
     for (const { server, label, entries } of next) {
       for (const { definition, tool, contract } of entries) {
         set.ensure(
@@ -801,27 +817,35 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
      * configuration on demand, under the original project and the current caller's authority.
      */
     async restore(reference: ExternalPlace, libraryFor: (runtimeId: string) => Promise<AgentMcpLibrary | undefined>): Promise<void> {
+      if (closed) return;
       const pending = Object.entries(readSeen(reference.project_id))
-        .filter(([key, entry]) => entry.project_id === reference.project_id && entry.storage_key === reference.storage_key && !registered.has(key));
+        .filter(([, entry]) => entry.project_id === reference.project_id && entry.storage_key === reference.storage_key);
       await Promise.all(pending.map(([key, entry]) => {
-        const run = restoring.get(key) ?? (async () => {
+        const current = currentEntry(key);
+        if (current) return current.restoring;
+        const registration: Registration = { assertCurrent: options.localHost.holdAuthorizationProject(reference) };
+        registered.set(key, registration);
+        registration.restoring = (async () => {
           try {
             const library = await libraryFor(entry.runtime_id);
-            if (library && !registered.has(key)) await sync(entry, entry.runtime_id, library, { project_id: entry.project_id, plugin_id: entry.plugin_id });
+            if (library && registered.get(key) === registration) {
+              await sync(entry, entry.runtime_id, library, { project_id: entry.project_id, plugin_id: entry.plugin_id }, registration.assertCurrent);
+            }
           } catch (error) {
             // The directory stays as it is and the next list of the servers catches up; the failed restore is written.
             hostLog.warn("connections", "mcp_restore_failed", error, { runtime_id: entry.runtime_id });
           } finally {
-            restoring.delete(key);
+            if (registered.get(key) === registration) registered.delete(key);
           }
         })();
-        restoring.set(key, run);
-        return run;
+        return registration.restoring;
       }));
     },
     close() {
-      for (const set of registered.values()) set.clear();
+      closed = true;
+      for (const { set } of registered.values()) set?.clear();
       registered.clear();
+      lastSeen.clear();
     },
   };
 }

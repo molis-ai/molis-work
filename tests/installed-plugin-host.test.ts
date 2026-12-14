@@ -22,7 +22,8 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { existingPartitionPluginHost, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { installedPluginManifest } from '../apps/local-host/dist/plugin-installation-directory.js';
+import { existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
@@ -352,6 +353,76 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
     expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
   return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
+
+test('a failed initial membership read withdraws the installation directory reader', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-read-failure-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const { databasePath, projectId, install } = await publishedFixture(home, 'project');
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    const failure = new Error('catalog unavailable');
+    const options = { store, projectId, homeDirectory: home };
+    await assert.rejects(ensureInstalledPlugins({ ...options, membership: async () => { throw failure; } }), error => error === failure);
+    const manifest = t.mock.method(PluginSupervisor.prototype, 'manifest');
+    const lookup = () => installedPluginManifest(store.db, install.install_id)?.manifest.plugin_uuid;
+    assert.equal(lookup(), install.plugin_id, 'the stored manifest remains readable');
+    assert.equal(manifest.mock.callCount(), 0, 'the failed platform no longer participates in lookups');
+    const reopened = await ensureInstalledPlugins({ ...options, membership: async () => ({ state: 'known', value: { plugins: [], disabled: [] } }) });
+    manifest.mock.resetCalls();
+    assert.equal(lookup(), install.plugin_id);
+    assert.equal(manifest.mock.callCount(), 1);
+    assert.equal(manifest.mock.calls[0]?.this, reopened.platform.supervisor);
+  } finally { await releaseBoard(store, projectId); store.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test('concurrent package restore and partition refresh leave only one open lease', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-refresh-lease-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project'), { projectId, release: { pluginId } } = fixture;
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const { revision, plugins } = catalog.projectPluginMembershipWithRevision(projectId);
+    catalog.setPartitionPlugins(projectId, 'test-user', { expected_revision: revision, changes: plugins.map(plugin_id => ({ plugin_id, enabled: false })) });
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const rig = await hostWithProject(home, fixture);
+  const attached = Promise.withResolvers<void>(), acquiring = Promise.withResolvers<boolean>();
+  let concurrent = false;
+  try {
+    const host = existingPartitionPluginHost(home)!;
+    const assembly = host.assembly, attach = assembly.attach.bind(assembly), acquire = assembly.acquire.bind(assembly);
+    // Let the refresh ask for the same instance before the restore stores its open lease.
+    t.mock.method(assembly, 'attach', async (...args: Parameters<typeof attach>) => {
+      const result = await attach(...args);
+      if (args[0] === pluginId) { attached.resolve(); concurrent = await acquiring.promise; }
+      return result;
+    });
+    t.mock.method(assembly, 'acquire', (...args: Parameters<typeof acquire>) => {
+      if (args[0] === pluginId) acquiring.resolve(true);
+      return acquire(...args);
+    });
+    // The package joins between opening the partition and reading its installed packages.
+    const restoring = rig.host.withProject(fixture.ref, runtime => ensureInstalledPlugins({
+      store: runtime.store, projectId, homeDirectory: home, actorId: LOCAL_PERSON_ACTOR_ID,
+      membership: async () => ({ state: 'known', value: { plugins: (await rig.member(true)).plugins, disabled: [] } }),
+    }));
+    await Promise.race([attached.promise, restoring]);
+    const refreshing = host.refresh(projectId).finally(() => acquiring.resolve(false));
+    await restoring;
+    assert.deepEqual(await refreshing, []);
+    assert.ok(concurrent, 'the refresh requested the package while its restore was pending');
+    const instance = assembly.started(pluginId, projectId);
+    assert.ok(instance);
+    assert.equal(instance.platform.supervisor.state(pluginId)?.status, 'running');
+    // A failed disable keeps the instance for a later stop, but releases the partition's lease.
+    const failure = new Error('disable failed');
+    t.mock.method(instance, 'stop', async () => { throw failure; }, { times: 1 });
+    await assert.rejects(host.stopPlugin(pluginId, projectId), error => error === failure);
+    assert.equal(assembly.started(pluginId, projectId), instance);
+    t.mock.timers.tick(PARTITION_PLUGIN_IDLE_MS);
+    await assembly.sweep();
+    assert.equal(assembly.hasActiveOrStarting(pluginId, projectId), false, 'the idle instance can be collected');
+  } finally { acquiring.resolve(false); await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
 
 test('a disabled installation switches versions and stays disabled, before and after a restart, and enable starts the version it is on', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-disabled-upgrade-'));

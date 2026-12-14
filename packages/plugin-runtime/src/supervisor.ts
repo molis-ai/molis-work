@@ -355,6 +355,19 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   /**
+   * Waits until no start, restart, upgrade or stop of the Plugin is under way. A revoke does not wait for one already running: that one
+   * rolls itself back when it sees the revoke, and a close waits here for it to have done so.
+   */
+  async settle(pluginId: string): Promise<void> {
+    for (let gate = this.#gates.get(pluginId); gate; ) {
+      await gate;
+      const next = this.#gates.get(pluginId);
+      if (next === gate) return;
+      gate = next;
+    }
+  }
+
+  /**
    * Enable a Plugin again after `revoke`. Already-enabled Plugins keep their
    * generation and are not restarted. Blocked Plugins stay blocked.
    */
@@ -382,6 +395,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
       this.#finish(pluginId, attempt);
       return await attempt;
     }
+    // Revoked while this enable waited for the gate: that revoke came later and stands.
+    if (this.#epochs.get(pluginId) !== epoch) return this.#revokedState(pluginId);
     this.#revoked.delete(pluginId);
     if (!this.#generations.has(pluginId)) {
       this.#generation += 1;
@@ -477,7 +492,14 @@ export class PluginSupervisor implements PluginHostLifecycle {
         deployment: entry.deployment ?? "local",
         ...(grants ? { grants } : {}), assertCurrent,
       });
-      const receipt = off ? await move() : await this.#startingWith(pluginId, grants ?? current.grants, move);
+      const moved = (async () => {
+        const receipt = off ? await move() : await this.#startingWith(pluginId, grants ?? current.grants, move);
+        // Revoked while it moved (a close that found no running record): the release it started runs for nobody, so it stops as a restart's does.
+        if (!off && this.#revoked.has(pluginId)) await this.#rollback(receipt.install.install_id);
+        return receipt;
+      })();
+      this.#track(pluginId, moved);
+      const receipt = await moved;
       assertCurrent?.();
       this.#activeEntries.set(pluginId, { ...entry, grants: receipt.install.grants });
       if (off) { this.revoke(pluginId); return this.#revokedState(pluginId, receipt.install.install_id); }
@@ -564,7 +586,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     if (enable && (enable.plugin_id !== pluginId || entry.definition.package_digest !== enable.package_digest
       || entry.definition.manifest.plugin_uuid !== enable.plugin_id
       || pluginManifestDigest(entry.definition.manifest) !== enable.manifest_digest)) throw enableReplaced();
-    let installId = enable?.install_id ?? this.#states.get(pluginId)?.install_id ?? null, enabledCommit = false;
+    let installId = enable?.install_id ?? this.#states.get(pluginId)?.install_id ?? null, committed = false;
     const assertStarting = enable ? () => {
       assertCurrent?.();
       const now = this.#runtime.get(enable.install_id);
@@ -588,18 +610,20 @@ export class PluginSupervisor implements PluginHostLifecycle {
         try { await control?.beforeEffect(); assertCurrent?.(); } catch (error) { refusal = { error }; }
         const current = this.#runtime.get(installId);
         if (!sameRelease(receipt.install, enable) || !sameRelease(current, enable) || current.state !== "running") throw enableReplaced();
-      } else assertCurrent?.();
+      }
       if (!sameEpoch() || !enable && this.#revoked.has(pluginId)) {
         await this.#rollback(receipt.install.install_id);
         return this.#revokedState(pluginId, receipt.install.install_id);
       }
-      // Runtime already committed this exact start. Keep it supervised for shutdown even if the person can no longer adopt its result.
-      if (enable) { this.#revoked.delete(pluginId); enabledCommit = true; }
+      // Runtime already committed this exact start. Keep it supervised for shutdown even if the caller can no longer adopt its result.
+      if (enable) this.#revoked.delete(pluginId);
+      committed = true;
       const state = this.#running(pluginId, receipt.install, !refusal);
       if (refusal) throw refusal.error;
+      if (!enable) assertCurrent?.();
       return state;
     } catch (error) {
-      if (enabledCommit || enable && error instanceof ActionError && error.code === "actions.provider_replaced") throw error;
+      if (committed || enable && error instanceof ActionError && error.code === "actions.provider_replaced") throw error;
       assertCurrent?.();
       if (enable && this.#runtime.get(enable.install_id).state === "disabled") throw error;
       if (!sameEpoch() || !enable && this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
@@ -617,13 +641,17 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   #finish(pluginId: string, operation: Promise<unknown>): void {
-    const settled = operation.finally(() => {
+    this.#track(pluginId, operation.finally(() => {
       const left = (this.#pending.get(pluginId) ?? 1) - 1;
       if (left <= 0) this.#pending.delete(pluginId);
       else this.#pending.set(pluginId, left);
-    });
+    }));
+  }
+
+  /** Adds an operation to the Plugin's gate (`enable`, `settle`) without counting it as a start in `state`. */
+  #track(pluginId: string, operation: Promise<unknown>): void {
     const previous = this.#gates.get(pluginId) ?? Promise.resolve();
-    this.#gates.set(pluginId, previous.then(() => settled.then(() => undefined, () => undefined)));
+    this.#gates.set(pluginId, previous.then(() => operation.then(() => undefined, () => undefined)));
   }
 
   async #rollback(installId: string): Promise<void> {

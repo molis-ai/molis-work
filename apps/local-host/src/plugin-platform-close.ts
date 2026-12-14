@@ -21,6 +21,9 @@ type ClosingPlatform = Pick<PluginPlatform, "runtime" | "supervisor">;
 export async function closePlugin(platform: ClosingPlatform, pluginId: string, installId: string | null, failures: unknown[]): Promise<void> {
   if (installId) await shutdownStop(platform, installId, failures);
   platform.supervisor.revoke(pluginId);
+  // A start, recovery or upgrade already under way (an input's first delivery can begin one) sees the revoke when it ends and stops
+  // what it started; the close waits for that, so nothing it started outlives the platform.
+  await platform.supervisor.settle(pluginId);
 }
 
 /**

@@ -87,6 +87,8 @@ export interface StudioSandboxPreviewHandle {
   ): Promise<StudioSandboxCall | null>;
 }
 
+interface DraftQueue { tail: Promise<unknown> }
+
 interface Running {
   /** This start's own staged code and temporary partition: a reset removes these and nothing a later start made. */
   readonly instanceId: string;
@@ -177,7 +179,8 @@ class StudioSandbox implements StudioSandboxPort {
   /** A draft's sandbox from the moment its start begins: reset and close reach a start or a call that never returns. */
   readonly #running = new Map<string, Running>();
   /** Starts and calls queue per draft; reset and close never wait in this queue. */
-  readonly #queues = new Map<string, Promise<unknown>>();
+  readonly #queues = new Map<string, DraftQueue>();
+  #closed = false;
 
   constructor(home: string, private readonly options: StudioSandboxOptions) {
     this.#home = realpathSync(home);
@@ -191,31 +194,31 @@ class StudioSandbox implements StudioSandboxPort {
     return this.#dataRoot ??= realpathSync(mkdtempSync(join(this.#tempParent, this.#prefix)));
   }
 
-  /** Where one draft's staged code and temporary partition are. The id is a UUID before it is a path segment (C-03). */
-  folders(buildUuid: string): { code: string; data: string } {
+  /** The id must be a UUID before it is a path segment (C-03). */
+  #checkBuildUuid(buildUuid: string): void {
     if (!isUuid(buildUuid)) throw new ActionError("plugin_builder.draft_missing", "没有这份草稿", { kind: "not_found" });
-    return { code: join(this.#codeRoot, buildUuid), data: join(this.#data(), buildUuid) };
   }
 
-  #queued<T>(buildUuid: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.#queues.get(buildUuid) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(work);
-    this.#queues.set(buildUuid, next);
-    void next.finally(() => { if (this.#queues.get(buildUuid) === next) this.#queues.delete(buildUuid); }).catch(() => undefined);
+  #queued<T>(buildUuid: string, work: (queue: DraftQueue) => Promise<T>): Promise<T> {
+    if (this.#closed) return Promise.reject(stopped());
+    this.#checkBuildUuid(buildUuid);
+    const queue = this.#queues.get(buildUuid) ?? { tail: Promise.resolve() };
+    const next = queue.tail.catch(() => undefined).then(() => work(queue));
+    queue.tail = next;
+    this.#queues.set(buildUuid, queue);
+    void next.finally(() => { if (this.#queues.get(buildUuid)?.tail === next) this.#queues.delete(buildUuid); }).catch(() => undefined);
     return next;
   }
 
   start(draft: Parameters<StudioSandboxPort["start"]>[0], signal?: AbortSignal): Promise<StudioSandboxReport> {
-    this.folders(draft.build_uuid);
-    return raced(this.#queued(draft.build_uuid, () => this.#start(draft)), signal);
+    return raced(this.#queued(draft.build_uuid, queue => this.#start(draft, queue, signal)), signal);
   }
 
   invoke(draft: Parameters<StudioSandboxPort["invoke"]>[0], call: Parameters<StudioSandboxPort["invoke"]>[1], signal?: AbortSignal): Promise<StudioSandboxCall> {
-    this.folders(draft.build_uuid);
-    return raced(this.#queued(draft.build_uuid, async () => {
+    return raced(this.#queued(draft.build_uuid, async queue => {
       signal?.throwIfAborted();
-      if (!this.#running.get(draft.build_uuid)?.contribution) {
-        const report = await this.#start(draft);
+      if (this.#queues.get(draft.build_uuid) !== queue || !this.#running.get(draft.build_uuid)?.contribution) {
+        const report = await this.#start(draft, queue, signal);
         if (!report.ok) return { ok: false, error: report.problems[0] ?? { code: "not-started", text: "The build did not start in the sandbox." }, invalidated: [] };
       }
       signal?.throwIfAborted();
@@ -226,13 +229,12 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   preview(draft: Parameters<StudioSandboxPort["preview"]>[0], signal?: AbortSignal): Promise<StudioSandboxPreview> {
-    this.folders(draft.build_uuid);
-    return raced(this.#queued(draft.build_uuid, async () => {
+    return raced(this.#queued(draft.build_uuid, async queue => {
       signal?.throwIfAborted();
-      let current = this.#running.get(draft.build_uuid);
+      let current = this.#queues.get(draft.build_uuid) === queue ? this.#running.get(draft.build_uuid) : undefined;
       const nextDigest = existsSync(draft.build) ? stagedBuildDigest(draft.build) : null;
       if (!current?.contribution || !current.active || nextDigest === null || current.buildDigest !== nextDigest) {
-        const report = await this.#start(draft);
+        const report = await this.#start(draft, queue, signal);
         if (!report.ok) {
           return {
             ok: false,
@@ -336,14 +338,19 @@ class StudioSandbox implements StudioSandboxPort {
    * only those, so a start that began while this reset waited keeps its own.
    */
   async reset(buildUuid: string): Promise<void> {
-    const { code, data } = this.folders(buildUuid);
+    this.#checkBuildUuid(buildUuid);
+    // A later start gets its own queue even if an old call has not returned.
+    this.#queues.delete(buildUuid);
     const running = this.#running.get(buildUuid);
-    if (!running) return;
-    this.#running.delete(buildUuid);
+    if (running) await this.#remove(buildUuid, running);
+  }
+
+  async #remove(buildUuid: string, running: Running): Promise<void> {
+    if (this.#running.get(buildUuid) === running) this.#running.delete(buildUuid);
     await this.#stop(running);
     this.#discard(running);
-    removeEmpty(code);
-    removeEmpty(data);
+    removeEmpty(dirname(running.code));
+    removeEmpty(dirname(running.data));
   }
 
   #discard(running: Pick<Running, "code" | "data">): void {
@@ -360,6 +367,8 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** Stops every sandbox and removes everything they left: the Host is closing. */
   async close(): Promise<void> {
+    this.#closed = true;
+    this.#queues.clear();
     await Promise.all([...this.#running.keys()].map(id => this.reset(id).catch(() => undefined)));
     this.clearLeftovers();
   }
@@ -378,10 +387,18 @@ class StudioSandbox implements StudioSandboxPort {
     this.#dataRoot = undefined;
   }
 
-  async #start(draft: Parameters<StudioSandboxPort["start"]>[0]): Promise<StudioSandboxReport> {
-    await this.reset(draft.build_uuid);
-    const base = this.folders(draft.build_uuid);
+  async #start(draft: Parameters<StudioSandboxPort["start"]>[0], queue: DraftQueue, signal?: AbortSignal): Promise<StudioSandboxReport> {
     const failed = (problem: StudioSandboxProblem): StudioSandboxReport => ({ ok: false, problems: [problem], actions: [], views: [] });
+    const reset = () => failed({ code: "reset", text: "The sandbox was reset while the build was starting." });
+    signal?.throwIfAborted();
+    if (this.#queues.get(draft.build_uuid) !== queue) return reset();
+    const previous = this.#running.get(draft.build_uuid);
+    if (previous) {
+      await this.#remove(draft.build_uuid, previous);
+      signal?.throwIfAborted();
+      if (this.#queues.get(draft.build_uuid) !== queue) return reset();
+    }
+    const base = { code: join(this.#codeRoot, draft.build_uuid), data: join(this.#data(), draft.build_uuid) };
     let result: { ok?: unknown } | undefined;
     try { result = JSON.parse(readFileSync(join(draft.build, "build-result.json"), "utf8")) as { ok?: unknown }; }
     catch { return failed({ code: "build-missing", text: "There is no build to start yet: build the draft first." }); }
@@ -443,17 +460,14 @@ class StudioSandbox implements StudioSandboxPort {
       const contribution = await definition.start(context);
       // Reset while it was starting: what it started is stopped and nothing of it is kept.
       if (this.#running.get(draft.build_uuid) !== current) {
-        await this.#stop(current);
-        this.#discard(current);
-        return failed({ code: "reset", text: "The sandbox was reset while the build was starting." });
+        await this.#remove(draft.build_uuid, current);
+        return reset();
       }
       Object.assign(current, { contribution });
       return { ok: true, problems: [], actions: (contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (contribution.views ?? []).map(view => view.descriptor.contribution_id) };
     } catch (error) {
-      if (this.#running.get(draft.build_uuid) === current) this.#running.delete(draft.build_uuid);
-      await this.#stop(current);
-      this.#discard(current);
+      await this.#remove(draft.build_uuid, current);
       return failed(problemOf("start-failed", error));
     }
   }

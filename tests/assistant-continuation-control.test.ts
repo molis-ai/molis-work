@@ -2,7 +2,8 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,77 @@ import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-respo
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { attachWebAssistant } from "../apps/local-host/dist/web-assistant.js";
+
+async function scheduledAssistant(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "assistant-schedule-close-"));
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.schedule-close", appVersion: "1.0.0" }, storageRoot: home,
+    modelConfiguration: async () => null, resolveCredential: () => null });
+  host.register(adapter);
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let holding = false;
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"],
+    host: async () => { if (holding) { entered.resolve(); await release.promise; } return host; },
+    authority: async () => { throw new Error("No round should start"); } }, "user");
+  t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const events: string[] = [], boards = adapter.collaboration!.boards!;
+  t.mock.method(boards, "onJobEnded", () => { events.push("jobs"); return () => events.push("off jobs"); });
+  t.mock.method(boards, "onReady", () => { events.push("ready"); return () => events.push("off ready"); });
+  return { home, service, events, hold: () => { holding = true; }, entered: entered.promise, release: release.resolve };
+}
+
+test("assistant web shutdown while the schedule loads leaves no job or delegation subscribers", async t => {
+  const f = await scheduledAssistant(t), server = createServer();
+  const attached = Promise.withResolvers<boolean>();
+  const attach = f.service.notices.attachSchedule.bind(f.service.notices);
+  t.mock.method(f.service.notices, "attachSchedule", (...args: Parameters<typeof attach>) => {
+    f.hold();
+    const pending = attach(...args);
+    attached.resolve(pending);
+    return pending;
+  });
+  attachWebAssistant(server, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en");
+  await f.entered;
+  server.emit("close");
+  f.release();
+  await attached.promise;
+  assert.deepEqual(f.events, []);
+  assert.equal(await f.service.followUps.claim(), null);
+});
+
+for (const step of ["jobs", "delegations"]) {
+  test(`assistant close while loading ${step} prevents late graph subscriptions`, async t => {
+    const f = await scheduledAssistant(t);
+    if (step === "jobs") {
+      const schedule = f.service.notices.schedule.bind(f.service.notices);
+      t.mock.method(f.service.notices, "schedule", async () => { const value = await schedule(); f.hold(); return value; });
+    } else {
+      t.mock.method(f.service.followUps, "attach", async () => { f.hold(); });
+    }
+    const attaching = f.service.notices.attachSchedule();
+    await f.entered;
+    f.service.close();
+    f.release();
+    await attaching;
+    assert.deepEqual(f.events, step === "jobs" ? [] : ["jobs", "off jobs"]);
+  });
+}
+
+test("assistant concurrent schedule attachments share subscriptions and close withdraws both", async t => {
+  const f = await scheduledAssistant(t);
+  f.hold();
+  const pending = Promise.all([f.service.notices.attachSchedule(), f.service.notices.attachSchedule()]);
+  await f.entered;
+  f.release();
+  assert.deepEqual(await pending, [true, true]);
+  assert.deepEqual(f.events, ["jobs", "ready"]);
+  f.service.close();
+  f.service.close();
+  assert.deepEqual(f.events.slice(2).sort(), ["off jobs", "off ready"]);
+});
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);

@@ -36,6 +36,7 @@ import { PLUGIN_PACKAGE_FILES, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, pluginErrors,
 import type { PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSettingsActions, overviewRows, partitionDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
+import { partitionPluginMembershipChanged } from "../apps/local-host/dist/partition-plugin-host.js";
 
 const PLUGIN = "ca40ecb6-778e-44c1-948d-8f419406872e";
 const declaration: PluginDatabaseDeclaration = { version: 1, schema: "CREATE TABLE notes (note_id TEXT PRIMARY KEY, partition_id TEXT NOT NULL);",
@@ -896,6 +897,65 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   assert.equal(running().includes(here.project_id), true, "the restored project runs its plugin again");
   assert.deepEqual(dueIn(), [here.project_id, synced.project_id].sort());
 });
+
+test("partition release joins a failing disable without restoring its stopped instance", async () => withPartitions(async (home, a) => {
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const failure = new Error("stop failed");
+  let starts = 0, stops = 0;
+  const assembly = new PartitionPluginAssembly({ home, partitioned: () => true, members: () => [PLUGIN], installation: () => record,
+    async start() {
+      starts++;
+      return { async stop() {
+        stops++;
+        if (stops === 1) { entered.resolve(); await finish.promise; throw failure; }
+      } };
+    } });
+  try {
+    (await assembly.acquire(PLUGIN, a, "due")).release();
+    const disabling = assembly.stopPlugin(PLUGIN, a);
+    await entered.promise;
+    let released = false;
+    const closing = assembly.stopPartition(a).finally(() => { released = true; });
+    const disabled = assert.rejects(disabling, error => error === failure);
+    await new Promise(resolve => setImmediate(resolve));
+    const early = released;
+    finish.resolve();
+    await Promise.all([disabled, closing]);
+    assert.equal(early, false, "the store cannot close while its instance is still stopping");
+    assert.equal(stops, 1);
+    assert.equal(assembly.started(PLUGIN, a), undefined);
+    (await assembly.acquire(PLUGIN, a, "open")).release();
+    assert.equal(starts, 2, "reopening starts a fresh instance");
+  } finally { finish.resolve(); await assembly.close(); }
+}));
+
+test("removing a sleeping partition member invalidates the due wake's pending catalog read", async () => withPartitions(async (home, a) => {
+  const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const read = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let pause = false;
+  try {
+    const catalog = local.configurePersonalPlanning(home, async (options, operation) => {
+      const result = await withMolisWorkProjectCatalog(options, operation);
+      if (pause) { pause = false; read.resolve(); await resume.promise; }
+      return result;
+    });
+    const member = (enabled: boolean) => catalog({ homeDirectory: home }, current => current.setProjectPlugin(a, "local-person", {
+      plugin_id: DATASET, enabled, expected_revision: current.projectPluginMembershipWithRevision(a).revision,
+    }));
+    await member(true);
+    const host = existingPartitionPluginHost(home)!;
+    assert.equal(host.isPartitionOpen(a), false);
+    pause = true;
+    const waking = host.assembly.acquire(DATASET, a, "due");
+    await read.promise;
+    await member(false);
+    partitionPluginMembershipChanged(home, DATASET, a, false);
+    resume.resolve();
+    await assert.rejects(waking.then(lease => lease.release()), unavailable);
+    assert.equal(host.platform(DATASET, a), undefined);
+    assert.equal(local.projects().some(project => project.project_id === a), false, "no runtime was opened");
+  } finally { resume.resolve(); await local.close(); }
+}));
 
 test("UPP-21 idle sweeps and unrelated stops leave a pending membership read valid", async () => withPartitions(async (home, a, b) => {
   const gate = Promise.withResolvers<void>();

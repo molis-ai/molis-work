@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { BrowserHost } from "@molis-ai/molis-work-app-local-host";
+import { browserTransport } from "./fixtures/surface-transport.js";
 
 /*
  * BL-side-browser-stale-frame-after-resize, without a real Chrome: the page drives a stand-in connection that answers like
@@ -91,6 +95,70 @@ class StandInHost extends BrowserHost {
 }
 
 const listener = () => ({ state: () => undefined, frame: () => undefined });
+
+test("browser shutdown collects a launch that began during an idle restart", async t => {
+  const { host, holdNext } = await browserTransport(t);
+  const barrier = holdNext("Target.setDiscoverTargets");
+  const restarting = host.restart();
+  const starting = host.browser();
+  await restarting;
+  await barrier.reached;
+  const closing = host.close();
+  barrier.release();
+  const { child, cdp } = await starting;
+  try {
+    await closing;
+    assert.equal(cdp.closed, true);
+    assert.ok(child.exitCode !== null || child.signalCode !== null);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  }
+});
+
+test("browser launch reaps the child when the PID file cannot be written", async t => {
+  const home = await mkdtemp(join(tmpdir(), "browser-pid-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, "browser", "browser.pid"), { recursive: true });
+  const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: "stand-in", name: "Fixture" }) });
+  const child = Object.assign(new EventEmitter(), {
+    pid: 42, exitCode: null, signalCode: null,
+    kill() { setImmediate(() => child.emit("exit")); },
+  });
+  let exited = false;
+  child.once("exit", () => { exited = true; });
+  const spawn = t.mock.method(childProcess, "spawn", () => child);
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(host.browser(), { code: "EISDIR" });
+    assert.equal(exited, true);
+  } finally { spawn.mock.restore(); syncBuiltinESMExports(); await host.close(); }
+});
+
+for (const failure of ["Target.attachToTarget", "Page.enable"]) {
+  test(`browser page closes its unowned target on ${failure} failure before retry`, async t => {
+    const home = await mkdtemp(join(tmpdir(), "browser-target-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const cdp = new StandInCdp(), page = new StandInHost(home, cdp).page("project-1");
+    const send = cdp.send.bind(cdp), failed = new Error("CDP failed");
+    const targets = new Set<string>();
+    let created = 0;
+    cdp.send = async (method, params, sessionId) => {
+      if (method === "Target.createTarget") {
+        const targetId = `page-${++created}`;
+        targets.add(targetId);
+        return { targetId };
+      }
+      if (created === 1 && method === failure) throw failed;
+      if (method === "Target.closeTarget") targets.delete(String(params?.targetId));
+      return send(method, params, sessionId);
+    };
+    await assert.rejects(page.ensure(), error => error === failed);
+    assert.equal(targets.size, 0);
+    const next = await page.ensure();
+    assert.deepEqual([...targets], [next.targetId]);
+    assert.ok(page.owns(next.targetId));
+  });
+}
 
 test("decision 91: copying a long browser selection keeps the entire CDP result", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-browser-selection-"));

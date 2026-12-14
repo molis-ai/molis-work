@@ -47,6 +47,8 @@ export interface ForwarderStart {
 }
 
 export interface NetworkForwarderOptions {
+  /** A listening forwarder ended; its port and socket can no longer be used by the Home's network tiers. */
+  readonly onExit?: () => void;
   /** Host-only option to listen on a Unix socket as well, for Linux sandboxes; it lives under `forwarderSocketRoot()`. */
   readonly unixSocket?: boolean;
   /**
@@ -117,9 +119,11 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
   });
 
   const fail = (error: Error) => {
-    ended ??= error;
+    if (ended) return;
+    ended = error;
     for (const answer of waiting.values()) answer({ t: "failed", error: error.message });
     waiting.clear();
+    options.onExit?.();
   };
   child.on("message", (reply: ForwarderReply) => {
     if (!("id" in reply)) {
@@ -163,10 +167,11 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     revoke,
     close: () => closing ??= (async () => {
       accepting = false;
-      if (ended) return;
+      // An IPC error ends requests before the child itself has necessarily exited.
+      if (child.exitCode !== null || child.signalCode !== null) return;
       const exited = new Promise<void>(done => child.once("exit", () => done()));
-      await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      if (!ended) await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);
+      if (child.exitCode === null && child.signalCode === null) child.kill(ended ? "SIGTERM" : "SIGKILL");
       await exited;
     })(),
   };

@@ -101,8 +101,9 @@ export class BrowserHost {
 
   private async stopProcess(): Promise<void> {
     const running = this.current ?? await this.running?.catch(() => null) ?? null;
+    // A launch or another stop may have taken ownership while this one waited.
+    if (!running || this.current !== running) return;
     this.running = null; this.current = null;
-    if (!running) return;
     // Asked to quit, the browser first writes its cookies and site data (so sign-ins last); a signal can cut that short.
     await Promise.race([running.cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
     running.cdp.close();
@@ -134,7 +135,10 @@ export class BrowserHost {
       "about:blank",
     // A program the platform names and starts itself: the person's environment without the Host's own variables (S-103).
     ], { stdio: ["ignore", "ignore", "pipe"], env: hostChildEnvironment(process.env) });
-    if (child.pid !== undefined) fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 });
+    if (child.pid !== undefined) {
+      try { fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 }); }
+      catch (error) { await terminate(child); throw error; }
+    }
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";
       const timer = setTimeout(() => fail(browserErrors.start_failed("浏览器启动超时，请重试")), this.options.launchTimeoutMs ?? 20_000);

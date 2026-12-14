@@ -104,7 +104,7 @@ const keyOf = (pluginId: string, partitionId: string) => JSON.stringify([pluginI
 export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = PartitionPluginHandle> {
   private readonly running = new Map<string, Running<Handle>>();
   /** Instances whose stop has begun and not finished: a new instance of the same pair starts only after it (two never overlap). */
-  private readonly stopping = new Map<string, Promise<void>>();
+  private readonly stopping = new Map<string, { scope: PartitionPluginScope; done: Promise<void>; restoreOnFailure: boolean }>();
   /** Only a stop of the same plugin or partition can invalidate a pending membership read. */
   private readonly reads = new Set<{ plugin_id: string; partition_id: string; stale: boolean }>();
   private closed = false;
@@ -134,7 +134,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         const members = await this.options.members(partitionId);
         if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
         const stopping = this.stopping.get(key);
-        if (stopping) await stopping.catch(() => {});
+        if (stopping) await stopping.done.catch(() => {});
         if (read.stale || this.closed) continue;
         return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
       }
@@ -161,7 +161,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
       const stopping = this.stopping.get(key);
       if (stopping) {
-        await stopping.catch(() => {});
+        await stopping.done.catch(() => {});
         continue;
       }
       const existing = this.running.get(key);
@@ -310,13 +310,26 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
 
   async close(): Promise<void> {
     this.closed = true;
-    await this.stopEntries([...this.running.values()], "close");
-    await Promise.all([...this.stopping.values()].map(stop => stop.catch(() => {})));
+    await this.stopMatching(() => true, "close");
   }
 
-  private stopMatching(matches: (scope: Pick<PartitionPluginScope, "plugin_id" | "partition_id">) => boolean, reason: PartitionStopReason) {
+  private async stopMatching(matches: (scope: Pick<PartitionPluginScope, "plugin_id" | "partition_id">) => boolean, reason: PartitionStopReason) {
     for (const read of this.reads) if (matches(read)) read.stale = true;
-    return this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason);
+    const pending: Promise<void>[] = [];
+    if (reason === "partition" || reason === "close") {
+      for (const stop of this.stopping.values()) {
+        if (!matches(stop.scope)) continue;
+        // A concurrent disable must not restore an instance whose partition is releasing its store.
+        stop.restoreOnFailure = false;
+        pending.push(stop.done);
+      }
+    }
+    try {
+      await this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason);
+    } finally {
+      // Stops already in progress report failures to the callers that started them.
+      if (pending.length) await Promise.allSettled(pending);
+    }
   }
 
   private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason): Promise<number> {
@@ -340,16 +353,26 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         try {
           await handle.stop();
         } catch (error) {
-          // A plugin disable whose stop failed still owns live resources/actions; keep it tracked so the next reconcile retries stopping it.
-          if (reason === "plugin" && !this.closed && !this.running.has(entry.key)) this.running.set(entry.key, entry);
           this.tell(entry.scope, "stop", reason, began, error);
           throw error;
         }
         this.tell(entry.scope, "stop", reason, began);
       })();
-      const tracked = stop.finally(() => { if (this.stopping.get(entry.key) === tracked) this.stopping.delete(entry.key); });
+      const tracked = {
+        scope: entry.scope,
+        restoreOnFailure: reason === "plugin",
+        done: stop.then(
+          () => { if (this.stopping.get(entry.key) === tracked) this.stopping.delete(entry.key); },
+          error => {
+            if (this.stopping.get(entry.key) === tracked) this.stopping.delete(entry.key);
+            // A failed disable still owns resources until the next reconcile or partition release.
+            if (tracked.restoreOnFailure && !this.closed && !this.running.has(entry.key)) this.running.set(entry.key, entry);
+            throw error;
+          },
+        ),
+      };
       this.stopping.set(entry.key, tracked);
-      stops.push(tracked.catch(error => { failures.push(error); }));
+      stops.push(tracked.done.catch(error => { failures.push(error); }));
     }
     await Promise.all(stops);
     if (failures.length === 1) throw failures[0];

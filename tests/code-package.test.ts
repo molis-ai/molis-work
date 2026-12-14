@@ -7,7 +7,7 @@ import { createHash, createHmac } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -399,6 +399,89 @@ test("an instance stopped while its start was still reaching the ExtensionHost l
   reached.resolve();
   await assert.rejects(starting, { code: "extension_host.plugin_stopped" });
   assert.equal(loads.mock.callCount(), 0, "no worker was loaded for the stopped instance");
+});
+
+function lifecycleHost(t: TestContext) {
+  const workerHost = new ExtensionHost({ launch: {
+    command: process.execPath, args: confinedNodeArgs(extensionHostCodeRoots(home)), cwd: EXTENSION_HOST_DIRECTORY,
+  } });
+  t.after(() => workerHost.stop());
+  return workerHost;
+}
+
+const syncing = manifest({ sync: { protocol_version: 1, collections: [{
+  id: "notes", title: "Notes", schema_version: 1, requires: [],
+  adapter: { projection: "owner", conflict: "keep-both", availability: "passive" },
+}] } });
+const syncCode = 'export default { start() { return {}; }, syncProjection() { return { aggregates: [] }; } };';
+
+test("a cached passive host cannot restart after stop", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(syncCode, syncing, { host: async () => workerHost });
+  const here = context("active");
+  await definition.start(here);
+  t.after(() => definition.stop!(here));
+  await definition.preparePartitionSync();
+  await workerHost.stop();
+  await assert.rejects(definition.preparePartitionSync(), { code: "extension_host.plugin_stopped" });
+});
+
+test("the last instance stop cancels passive discovery awaiting its host", async t => {
+  const workerHost = lifecycleHost(t);
+  const reached = Promise.withResolvers<void>(), resume = Promise.withResolvers<ExtensionHost>();
+  let pause = false;
+  const definition = await installed(syncCode, syncing, { host: async () => {
+    if (!pause) return workerHost;
+    reached.resolve();
+    return resume.promise;
+  } });
+  const here = context("active");
+  await definition.start(here);
+  pause = true;
+  const pending = definition.preparePartitionSync();
+  await reached.promise;
+  await definition.stop!(here);
+  pause = false;
+  const loads = t.mock.method(workerHost, "load");
+  resume.resolve(workerHost);
+  await assert.rejects(pending, { code: "extension_host.plugin_stopped" });
+  assert.equal(loads.mock.callCount(), 0);
+  // A fresh discovery can serve a closed partition with no active instance.
+  await definition.preparePartitionSync();
+  const project = () => definition.syncProjection!("notes", { projectId: "closed", spaceId: "personal", authorize() {} });
+  assert.deepEqual(project().aggregates, []);
+  await definition.start(here);
+  await definition.stop!(here);
+  assert.throws(project, { code: "extension_host.plugin_stopped" });
+});
+
+const withSkills = `export default {
+  agent_skills: [{ skill_id: "count", name: "Count", summary: "Count notes", tools: [], body: crypto.randomUUID() }],
+  start({ project_id }) { if (project_id === "failed") throw Object.assign(new Error(), { code: "counter.failed" }); return {}; },
+};`;
+
+test("a non-deferred definition drops stopped workers and keeps the remaining partition's skills", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(withSkills, view, { host: async () => workerHost });
+  const first = context("first"), second = context("second");
+  const packaged = definition.agent_skills;
+  await definition.start(first);
+  const firstBody = definition.agent_skills?.[0].body;
+  assert.ok(firstBody);
+  await definition.start(second);
+  assert.notEqual(definition.agent_skills?.[0].body, firstBody);
+  await definition.stop!(second);
+  assert.equal(definition.agent_skills?.[0].body, firstBody);
+  await definition.stop!(first);
+  assert.equal(definition.agent_skills, packaged);
+});
+
+test("a non-deferred definition drops a worker whose start failed after publishing its skills", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(withSkills, view, { host: async () => workerHost });
+  const packaged = definition.agent_skills;
+  await assert.rejects(definition.start(context("failed")), { code: "counter.failed" });
+  assert.equal(definition.agent_skills, packaged);
 });
 
 test("a code package's instance that stopped answering is started again on its next use; the hanging call is not repeated", async () => {

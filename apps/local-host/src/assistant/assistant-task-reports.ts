@@ -8,6 +8,7 @@ import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-hos
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantErrors } from "./assistant-errors.js";
+import { followedJobKey } from "./assistant-jobs.js";
 import { reportedTask } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -230,6 +231,11 @@ interface ReportRoundPorts {
  * found ended. A job some conversation started and follows is that conversation's news, not reported here.
  */
 export class AssistantReportRounds {
+  /** Exact `(provider_id, job_id)` ownership key used by `followed` deduplication. */
+  static followedKey(providerId: string, jobId: string): string {
+    return followedJobKey(providerId, jobId);
+  }
+
   constructor(private readonly ports: ReportRoundPorts) {}
 
   #finish(work: StoredWork, tasks: ReportNotice[]): void {
@@ -280,7 +286,7 @@ export class AssistantReportRounds {
     if (!unseen.length) return noticed ? "noticed" : "none";
     // A job a conversation started and follows returns to it (assistant-jobs.ts): its provider may not know who started it.
     const followed = await this.ports.followed(report.project_id);
-    const news = unseen.filter(task => !followed.has(task.row.subject.id));
+    const news = unseen.filter(task => !followed.has(AssistantReportRounds.followedKey(task.row.source.provider_id, task.row.subject.id)));
     if (!news.length) return noticed ? "noticed" : "none";
     // The conversation is the report's own, titled by what this batch reports. Like any conversation whose first round did not start,
     // one opened for an earlier try (busy, refused, or the Host stopped before it began) stays as it was and the next try goes on in

@@ -143,13 +143,17 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
     assert.deepEqual([opened.length, started.at(-1)!.work], [2, opened[1]!.work_id], "the retry goes on in the conversation opened for it, not another");
     assert.equal(store.get("user", opened[1]!.work_id).title, "核对发票");
     assert.deepEqual(store.list("user").map(work => work.work_id).sort(), [opened[0]!.work_id, opened[1]!.work_id].sort());
-    // PWA-155: a job a conversation started and follows is that conversation's news, whatever its row says.
-    followed.add("t7");
+    // PWA-155: a job a conversation started and follows is that conversation's news, matched by exact (provider_id, job_id).
+    followed.add(AssistantReportRounds.followedKey("plugin:demo", "t7"));
     assert.equal(await reportRounds.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t7" } }), end: "done" }] }, P), "none");
     assert.deepEqual([started.length, notices().length, opened.length], [2, 2, 2], "nothing opened, started or told");
+    // Same job_id under a different provider_id belongs to that other provider and must still be reported.
+    const foreignRow = backgroundTaskRow(task({ subject: { kind: "demo_task", id: "t7" }, title: "另一插件同号任务" }), { capability_id: "other.tasks", provider_id: "plugin:other" }, ORIGIN, ["demo_task"])!;
+    assert.equal(await reportRounds.report({ project_id: "p", tasks: [{ row: foreignRow, end: "done" }] }, P), "reported");
+    assert.deepEqual([started.length, notices().length, opened.length], [3, 3, 3], "cross-provider task with colliding subject.id is reported");
     // Restarted: the same end is not reported again.
     assert.equal(await rounds(new AssistantStore(db)).report(report, P), "none");
-    assert.deepEqual([started.length, notices().length, opened.length], [2, 2, 2]);
+    assert.deepEqual([started.length, notices().length, opened.length], [3, 3, 3]);
   } finally { db.close(); }
 });
 
@@ -567,6 +571,8 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
   const store = new AssistantStore(db);
   let failGraphRead = false;
   let oldestWorkId = "";
+  const releaseFollow = Promise.withResolvers<void>();
+  let followedNode = "";
   const host = {
     adapter: () => ({
       readSession: async () => ({ latest_run: null }),
@@ -574,16 +580,25 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
         boards: {
           read: async (graphId: string) => {
             if (failGraphRead) throw new Error("graph read failed");
+            if (graphId === "graph-other" && followedNode) {
+              return [{ taskboard_id: graphId, node_id: followedNode, job: { job_id: "job-claimed" } }];
+            }
             if (graphId === "graph-oldest") {
               return [{
                 taskboard_id: "graph-oldest",
-                node_id: `job.${oldestWorkId}.0123456789abcdef`,
+                node_id: `job.${oldestWorkId}.${AssistantReportRounds.followedKey("plugin:demo", "job-oldest")}`,
                 title: "旧后台任务",
                 state: "done",
                 job: { action: SOURCE, job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
               }];
             }
             return [];
+          },
+          follow: async ({ key, job_id }: { key: string; job_id: string }) => {
+            if (job_id === "job-unclaimed") throw new Error("graph follow failed");
+            await releaseFollow.promise;
+            followedNode = `job.${key}`;
+            return { node_id: followedNode };
           },
         },
       },
@@ -597,6 +612,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
   }, "user");
   const started: string[] = [];
   service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => {
+    roundIn(store, args[0], args[1]);
     started.push(args[1]);
     return {} as never;
   };
@@ -609,14 +625,40 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       origin: null,
     });
     oldestWorkId = oldest.work_id;
-    store.update("user", oldest.work_id, null, { taskboard_id: "graph-oldest" });
-    // Corrupt card JSON on a historical work must never break report deduplication (followedJobIds skips cards storage).
+    store.update("user", oldest.work_id, null, { taskboard_id: "graph-oldest", archived: true });
+    // Pre-graph work (no taskboard_id yet): a background job finishing before the work opens its graph must still be deduplicated.
+    const preGraph = store.create({
+      actor_id: "user",
+      title: "建图前对话",
+      scope: "p",
+      project_ref: { project_id: "p", storage_key: "memory:p" },
+      origin: null,
+    });
+    const bgActionView = {
+      capability_id: "demo.start",
+      operation: "command",
+      provider: { provider_id: "plugin:demo", kind: "plugin", title: "Demo" },
+      availability: { available: true },
+      action: {
+        title: "发起后台任务",
+        background_job: {
+          status: { capability_id: "demo.status" },
+          id: "job_id",
+          input: "id",
+          state: "state",
+          done: ["done"],
+          failed: ["failed"],
+        },
+      },
+    } as unknown as ActionView;
+    assert.equal(await service.jobs.follow(preGraph, bgActionView, { job_id: "job-pregraph" }), null, "work has no graph yet");
+    // Corrupt card JSON on a historical work must never break report deduplication (followedJobKeys skips cards storage).
     db.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?, ?, 1, 'running', ?, '{corrupt')").run(
       "card-corrupt",
       oldest.work_id,
       new Date().toISOString(),
     );
-    // Create 55 more works so the oldest work falls past the default LIMIT 50.
+    // Create 55 more works so both oldest (archived) and preGraph fall past the default 50-work first page.
     for (let i = 0; i < 55; i++) {
       store.create({
         actor_id: "user",
@@ -628,17 +670,30 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     }
     const taskReport: TaskReport = {
       project_id: "p",
-      tasks: [{ row: ended("job-oldest"), end: "done" }],
+      tasks: [{ row: ended("job-oldest"), end: "done" }, { row: ended("job-pregraph"), end: "done" }],
     };
-    assert.equal(await service.reports.report(taskReport, P), "none", "oldest work beyond 50 is still found in followed via real AssistantJobs.followedJobIds");
+    assert.equal(await service.reports.report(taskReport, P), "none", "archived >50 work and pre-graph work are both found in followed");
     assert.equal(started.length, 0);
 
-    // Unfollowed task still reports normally despite the corrupt card row on the historical work.
+    // Same job IDs from a different provider_id are NOT owned by plugin:demo's follow-up and report normally.
+    const crossProviderRow = backgroundTaskRow(
+      task({ subject: { kind: "demo_task", id: "job-oldest" }, title: "跨插件同号任务" }),
+      { capability_id: "other.tasks", provider_id: "plugin:other" },
+      ORIGIN,
+      ["demo_task"],
+    )!;
+    assert.equal(await service.reports.report({
+      project_id: "p",
+      tasks: [{ row: crossProviderRow, end: "done" }],
+    }, P), "reported", "cross-provider task with same subject.id is reported");
+    assert.equal(started.length, 1);
+
+    // Unfollowed task under plugin:demo still reports normally despite the corrupt card row on the historical work.
     assert.equal(await service.reports.report({
       project_id: "p",
       tasks: [{ row: ended("job-unfollowed"), end: "done" }],
     }, P), "reported", "corrupt cards on another work do not block reporting");
-    assert.equal(started.length, 1);
+    assert.equal(started.length, 2);
 
     // Real work-graph read error propagates instead of being swallowed inside AssistantJobs.
     failGraphRead = true;
@@ -646,7 +701,29 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       project_id: "p",
       tasks: [{ row: ended("job-other"), end: "done" }],
     }, P), /graph read failed/);
-    assert.equal(started.length, 1, "work-graph read error never misreports");
+    assert.equal(started.length, 2, "work-graph read error never misreports");
+    failGraphRead = false;
+
+    // A failed registration left no job step. The general report is the only remaining delivery path.
+    const withGraph = store.update("user", preGraph.work_id, null, { taskboard_id: "graph-other" });
+    await assert.rejects(service.jobs.follow(withGraph, bgActionView, { job_id: "job-unclaimed" }), /graph follow failed/);
+    assert.equal(await service.reports.report({
+      project_id: "p",
+      tasks: [{ row: ended("job-unclaimed"), end: "done" }],
+    }, P), "reported", "a rejected graph registration cannot claim the task");
+    assert.equal(started.length, 3);
+
+    // A completion can arrive while the graph is still registering the follow.
+    const registration = service.jobs.follow(withGraph, bgActionView, { job_id: "job-claimed" });
+    const duringRegistration = service.reports.report({
+      project_id: "p",
+      tasks: [{ row: ended("job-claimed"), end: "done" }],
+    }, P);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    releaseFollow.resolve();
+    await registration;
+    assert.equal(await duringRegistration, "none", "a successfully registered job returns to its own work");
+    assert.equal(started.length, 3);
   } finally {
     service.continuations.close();
     db.close();

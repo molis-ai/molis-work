@@ -141,3 +141,71 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   assert.deepEqual(moved, { plugin_id: ID });
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
 });
+
+test("BL-b47 ④ multi-Home concurrent generation of >64 install preview sheets isolates per-Home FIFO quotas without cross-Home eviction", { timeout: 120_000 }, async t => {
+  const homeA = await sheetHome(t);
+  const homeB = await sheetHome(t);
+  const pageA = await homeA.open();
+  const pageB = await homeB.open();
+  // A declarative Skill pack (`entrypoints: []`) goes through the exact same `/api/host/plugin-page-install` preview + confirm path
+  // without spawning an ExtensionHost worker, so confirmation succeeds on every OS and sandbox environment.
+  const skillPack = codeBundle(packageAuthor(), (files, manifest) => {
+    for (const key of Object.keys(files)) delete files[key];
+    files["skills/proofread/SKILL.md"] = "逐条核对可验证的事实。";
+    const { actions: _actions, ...rest } = manifest;
+    return {
+      ...rest,
+      entrypoints: [],
+      permissions: [],
+      methods: [{
+        skill_id: "proofread",
+        name: "校对",
+        summary: "逐项核对事实",
+        tools: [],
+        description: "用户要校对时使用。",
+        applies_to: "assistant",
+        body: "skills/proofread/SKILL.md",
+      }],
+    };
+  }, { pluginId: ID });
+
+  // Home A opens 1 preview sheet before Home B floods >64 previews.
+  const firstHomeA = await previewed(await homeA.sheet(pageA, { operation: "preview", bundle: skillPack }));
+
+  // Home B concurrently/burst generates 70 (> 64 MAX_SHEETS) preview sheets.
+  const homeBPreviews: View[] = [];
+  for (let batch = 0; batch < 7; batch++) {
+    const chunk = await Promise.all(
+      Array.from({ length: 10 }, () => homeB.sheet(pageB, { operation: "preview", bundle: skillPack }).then(previewed)),
+    );
+    homeBPreviews.push(...chunk);
+  }
+  assert.equal(homeBPreviews.length, 70);
+
+  // Cross-Home confirmation is always rejected without consuming Home A's preview.
+  await refusedWith(
+    await homeB.sheet(pageB, { operation: "confirm", preview_id: firstHomeA.preview_id }),
+    404,
+    "host.package_install.preview_unknown",
+  );
+
+  // Home B's own 64-entry FIFO evicted its oldest 6 previews (0..5) at the sheet route before reaching the install provider.
+  for (let i = 0; i < 6; i++) {
+    await refusedWith(
+      await homeB.sheet(pageB, { operation: "confirm", preview_id: homeBPreviews[i]!.preview_id }),
+      404,
+      "host.package_install.preview_unknown",
+    );
+  }
+  // Entry 6 (the 64th newest in Home B) is still held by Home B's 64-entry sheet FIFO (passes `host.package_install` and reaches `plugin.preview_unknown`).
+  const sixtyFourth = await homeB.sheet(pageB, { operation: "confirm", preview_id: homeBPreviews[6]!.preview_id });
+  assert.notEqual((await sixtyFourth.json() as { code?: string }).code, "host.package_install.preview_unknown");
+
+  // Home A's preview was NOT evicted by Home B's 70 previews and confirms cleanly with 200 OK on Home A's page.
+  const confirmedA = await homeA.sheet(pageA, { operation: "confirm", preview_id: firstHomeA.preview_id });
+  assert.equal(confirmedA.status, 200, await confirmedA.clone().text());
+
+  // Home B's latest preview also confirms cleanly with 200 OK in Home B.
+  const confirmedB = await homeB.sheet(pageB, { operation: "confirm", preview_id: homeBPreviews[69]!.preview_id });
+  assert.equal(confirmedB.status, 200, await confirmedB.clone().text());
+});

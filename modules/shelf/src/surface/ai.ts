@@ -99,14 +99,14 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
     let content: string;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html") {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), bytes },
-        { signal: control.signal, pdfMode: "text", textFormat: "markdown", timeoutMs: 60_000, limits: { maxBytes: 32 * 1024 * 1024 } });
+        { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
       if (!content.trim()) throw shelfErrors.no_text(`${display} 没有可提取的正文，请先识别文字，或换一份有文字的材料`);
     } else {
       // Generic source files use the same strict text decoder (including BOM support), not a second parser.
       const extracted = await materials.extract({ file_name: "source.txt", bytes }, {
-        signal: control.signal, textFormat: "text", timeoutMs: 60_000,
+        signal: control.signal, textFormat: "text",
         limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 },
       });
       if (extracted.coverage.truncated) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");

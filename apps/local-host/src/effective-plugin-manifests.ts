@@ -1,6 +1,6 @@
 import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isFrozenRegisteredManifest, readInstalledManifest, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { isFrozenRegisteredManifest, readInstalledManifest, readPluginRuntimeRecord, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
@@ -118,6 +118,46 @@ export function exportablePluginDeclarations(home: string) {
 
 export function installedPluginDeclarations(home?: string): PluginDeclaration[] {
   return [...readPluginDeclarations(home, "installed").values()];
+}
+
+/** Single-key installation declaration read for `pluginId`, avoiding a full `plugin_runtime_installs` table scan. */
+export function installedPluginDeclaration(home: string | undefined, pluginId: string): PluginDeclaration | undefined {
+  const builtin = shippedParts().find(({ manifest }) => manifest.plugin_uuid === pluginId);
+  const shipped: PluginDeclaration | undefined = builtin
+    ? {
+        plugin_id: builtin.manifest.plugin_uuid,
+        manifest: builtin.manifest,
+        source: "builtin",
+        confirmedGrants: builtin.manifest.permissions.map(item => item.permission),
+      }
+    : undefined;
+  if (!home) return shipped;
+  let resolved: PluginDeclaration | undefined = shipped;
+  withReadOnlyHomePluginStore(home, db => {
+    const record = readPluginRuntimeRecord(db, pluginId);
+    if (!record || record.install_id !== record.plugin_id) return;
+    if (shipped && hasStoredPackage(record)) {
+      resolved = { plugin_id: record.plugin_id, record, source: "installed" };
+      return;
+    }
+    if (record.state === "uninstalled") {
+      resolved = shipped ? { ...shipped, confirmedGrants: undefined } : undefined;
+      return;
+    }
+    if (shipped) {
+      resolved = { ...shipped, record };
+      return;
+    }
+    const confirmed = readInstalledManifest(db, record) ?? new PluginPackageStore(home).installedManifest(record);
+    resolved = {
+      plugin_id: record.plugin_id,
+      manifest: confirmed,
+      record,
+      source: "installed",
+      confirmedGrants: confirmed && heldPermissions(confirmed, record.grants),
+    };
+  });
+  return resolved;
 }
 
 /** Installations and declarations selected together, including withdrawn rows needed for data retention. */

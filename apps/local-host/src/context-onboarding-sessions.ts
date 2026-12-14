@@ -98,7 +98,12 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
       if (cursor && cursors.has(cursor)) throw new Error("会话清单未能继续翻页");
       if (cursor) cursors.add(cursor);
     } while (cursor);
-  } catch (error) { const refused = sessionReadRefusal(error); if (refused) return { refused }; throw error; }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const refused = sessionReadRefusal(error);
+    if (refused) return { refused };
+    throw error;
+  }
   if (!rows.length) return { refused: "这个项目还没有 AI 能读的外部会话：先在「外部会话」里把会话归到这个项目。" };
   const files: ImportFile[] = [], titles: Record<string, string> = {};
   let notice: string | undefined;

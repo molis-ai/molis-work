@@ -805,7 +805,8 @@ export interface MemoryLedgerPort {
   /** Newest first. Only records visible in the requested work and session count toward the limit. */
   changes(actorId: string, limit: number, filter?: {
     work_id?: string;
-    include(identity: Pick<MemoryChangeRecord, "scope" | "owner" | "memory_id">): boolean;
+    scopes: ReadonlyArray<{ scope: MemoryScope; owner: string }>;
+    include?(identity: Pick<MemoryChangeRecord, "scope" | "owner" | "memory_id">): boolean;
   }): MemoryChangeRecord[];
   /** Every change recorded for one memory, newest first. */
   changesOf(memoryId: string): MemoryChangeRecord[];

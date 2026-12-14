@@ -83,6 +83,9 @@
 | **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/public-https.ts`（`sendPublicHttps`） | 公网 HTTPS 回答的传输正文与解压后正文各 1 MiB | 连接槽与 OAuth 的文本接口在宿主内存整块缓冲；超出拒绝，防止内存耗尽和解压炸弹。随调用取消 |
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 | **`L5-16`（宿主整块缓冲）** | `apps/local-host/src/connectors/mcp-transport.ts`、`connectors/cli.ts` | MCP 单消息 16 MiB；CLI 版本探测 64,000 字节、账号读取 512,000 字节、API 响应 3 MiB | 第三方消息或子进程输出须整块缓冲；超限拒绝本次读取，不按总时长截断。 |
+| **`L5-16`（宿主整块缓冲）** | `apps/local-host/src/sessions-ports.ts`（`COMMAND_MAX_BUFFER_BYTES`、`VERSION_MAX_BUFFER_BYTES`） | 外部工具只读会话命令输出 8 MiB；可执行文件版本探测输出 256 KiB | 宿主整块缓冲外部 CLI 子进程输出后再解析；超出明确拒绝本次读取，无固定墙钟，仅随调用方 `AbortSignal` 取消。 |
+| **`L5-16`（宿主材料提取缓冲）** | `apps/local-host/src/material-extraction.ts`、`material-pdf-worker.ts` | 常规提取输入默认 25 MiB，最高 32 MiB。单次正文 2,000,000 个 UTF-16 单位、8,000,000 字节。PDF 文本层每段默认且最多 200 页 | 工作线程一次返回正文、逐页结果与问题列表。即使是空白页，逐页对象也占内存。调用方用 `startPage` 续读，按原页码和覆盖信息判断后续范围。引导读取全文另走整份读取入口。 |
+| **`L5-16`（活动诊断缓冲）** | `horizontal/agent-host/src/adapters/prologue-stream.ts`、`prologue-run-store.ts` | 每条工具活动输出或审批镜像故障诊断最多 16,384 个 UTF-16 单位 | 每次运行在内存中保留逐条活动并向界面发布。超出标明 `output_truncated`。只限活动记录中的副本，不改原始输入和动作结果。 |
 | **`L5-16`（宿主整块缓冲）** | `horizontal/agent-host/src/model-list.ts` | 模型列表响应每页 4 MiB | 宿主整页缓冲第三方 JSON 再解析。超过时明确拒绝该页，可手填模型名。分页数不限，调用方可取消。 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：

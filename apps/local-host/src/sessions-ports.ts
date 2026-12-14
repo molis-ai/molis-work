@@ -47,22 +47,27 @@ import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
 import { createHostSessionFilesPort } from "./sessions-file-roots.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
-const COMMAND_TIMEOUT_MS = 15_000;
+// R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
-const VERSION_TIMEOUT_MS = 8_000;
+// R8 L5-16: execFile buffers the external tool version probe's stdout/stderr whole in host memory.
 const VERSION_MAX_BUFFER_BYTES = 256 * 1024;
 
 /**
- * `execFile` with stdin closed. Without this a tool that reads stdin waits for the timeout; the declared read-only commands are
- * non-interactive, so an inherited open pipe is never what the caller wants.
+ * `execFile` with stdin closed and no wall-clock timeout: cancellation follows only the caller's `AbortSignal`. Without closing
+ * stdin a tool that reads stdin would wait forever; the declared read-only commands are non-interactive.
  */
 function execFileWithClosedStdin(
   binary: string,
   argv: readonly string[],
-  options: { timeout: number; maxBuffer: number; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal; windowsHide: boolean },
+  options: { maxBuffer: number; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal; windowsHide: boolean },
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(binary, [...argv], { ...options, encoding: "utf8" }, (error, stdout, stderr) => {
+    const child = execFile(binary, [...argv], { ...options, killSignal: "SIGKILL", encoding: "utf8" }, (error, stdout, stderr) => {
+      if (options.signal.aborted) {
+        try { child.kill("SIGKILL"); } catch { /* process may already have exited */ }
+        reject(options.signal.reason ?? error);
+        return;
+      }
       if (!error) {
         resolve({ stdout, stderr, exitCode: 0 });
         return;
@@ -197,15 +202,11 @@ async function resolveVerifiedToolBinary(
     let versionOut = "";
     try {
       const res = await execFileWithClosedStdin(realBinary, [...tool.detect.version_argv], {
-        timeout: VERSION_TIMEOUT_MS, maxBuffer: VERSION_MAX_BUFFER_BYTES, cwd: homeRoot, env: childEnv, signal, windowsHide: true,
+        maxBuffer: VERSION_MAX_BUFFER_BYTES, cwd: homeRoot, env: childEnv, signal, windowsHide: true,
       });
       versionOut = `${res.stdout}\n${res.stderr}`;
-    } catch (error) {
+    } catch {
       signal.throwIfAborted();
-      const err = error as { killed?: boolean; code?: string | number };
-      if (err.killed || err.code === "ETIMEDOUT") {
-        throw sessionSourceFailure("timed_out", `检查 ${tool.display_name} 版本超时`, true);
-      }
       throw sessionSourceFailure("version_mismatch", `无法读取 ${tool.display_name} 版本信息`, false);
     }
     if (!new RegExp(tool.detect.version_pattern, "u").test(versionOut)) {
@@ -225,15 +226,12 @@ async function runExecFileCapture(
   signal.throwIfAborted();
   try {
     const res = await execFileWithClosedStdin(binary, argv, {
-      timeout: COMMAND_TIMEOUT_MS, maxBuffer: COMMAND_MAX_BUFFER_BYTES, cwd, env, signal, windowsHide: true,
+      maxBuffer: COMMAND_MAX_BUFFER_BYTES, cwd, env, signal, windowsHide: true,
     });
     return { stdout: res.stdout, stderr: res.stderr, exit_code: res.exitCode };
   } catch (error) {
     signal.throwIfAborted();
-    const err = error as { code?: string | number; killed?: boolean; stdout?: string; stderr?: string };
-    if (err.killed || err.code === "ETIMEDOUT") {
-      throw sessionSourceFailure("timed_out", "外部工具命令执行超时", true);
-    }
+    const err = error as { code?: string | number; stdout?: string; stderr?: string };
     if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
       throw sessionSourceFailure("read_error", "外部工具命令输出超出大小上限", false);
     }

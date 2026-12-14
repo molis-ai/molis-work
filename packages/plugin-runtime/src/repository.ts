@@ -28,6 +28,13 @@ export function readPluginRuntimeRecords(db: Pick<PluginRuntimeDatabase, "prepar
   return readRecords(db, "plugin_runtime_installs");
 }
 
+/** Read one existing installation record by primary key without scanning the table. */
+export function readPluginRuntimeRecord(db: Pick<PluginRuntimeDatabase, "prepare">, installId: string): PluginInstanceRecord | null {
+  const row = db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE install_id = ?").get(installId) as
+    { record_json: string } | undefined;
+  return row ? (JSON.parse(row.record_json) as PluginInstanceRecord) : null;
+}
+
 interface CachedInstalledManifest {
   readonly raw: string;
   readonly digest: string;

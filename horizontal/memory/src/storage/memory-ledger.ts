@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS memory_changes (
 );
 CREATE INDEX IF NOT EXISTS memory_changes_actor ON memory_changes(actor_id, at);
 CREATE INDEX IF NOT EXISTS memory_changes_memory ON memory_changes(memory_id);
+CREATE INDEX IF NOT EXISTS memory_changes_work ON memory_changes(actor_id, json_extract(body, '$.work.work_id'), at);
+CREATE INDEX IF NOT EXISTS memory_changes_scope ON memory_changes(actor_id, json_extract(body, '$.scope'), json_extract(body, '$.owner'), at);
 CREATE TABLE IF NOT EXISTS memory_prefs (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, key)
 );
@@ -174,8 +176,10 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       assertCurrent: () => { if (closed) throw new Error("记忆账本已经关闭"); } }) : undefined;
   } catch (error) { db.close(); throw error; }
   const retention = createMemoryLedgerRetention(db, work => ledger.transaction(work), () => ledger.forgetting.read());
-  const visibleChange = ({ trigger_evidence, ...record }: MemoryChangeRecord): MemoryChangeRecord => record.memory_id && retention.isForgotten(record.memory_id)
-    ? { ...record, text: "", reason: null, undoable: false, undo: null } : { ...record, ...(trigger_evidence !== undefined ? { trigger_evidence } : {}) };
+  const visibleChange = ({ trigger_evidence, ...record }: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
+    record.memory_id && retention.isForgotten(record.memory_id, facts)
+      ? { ...record, text: "", reason: null, undoable: false, undo: null }
+      : { ...record, ...(trigger_evidence !== undefined ? { trigger_evidence } : {}) };
   const proposalWrites = new Map<string, Promise<void>>();
   const ledger: MemoryLedgerPort = {
     async withProposalIntake(scope, owner, submit) {
@@ -222,22 +226,39 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     }),
     dropCandidate: candidateId => { db.prepare("DELETE FROM memory_candidates WHERE candidate_id=?").run(candidateId); },
     changes(actorId, limit, filter) {
-      const work = filter?.work_id;
-      const select = db.prepare(`SELECT body FROM memory_changes WHERE actor_id=?
-        ${work === undefined ? "" : "AND json_extract(body, '$.work.work_id')=?"} ORDER BY at DESC, rowid DESC`);
-      // One SQLite cursor, stopped as soon as this visible page is full. Forgetting uses -1 for all records.
+      if (limit === 0 || filter?.scopes.length === 0) return [];
+      const where = ["actor_id=?"];
+      const values = [actorId];
+      if (filter?.work_id !== undefined) {
+        where.push("json_extract(body, '$.work.work_id')=?");
+        values.push(filter.work_id);
+      }
+      if (filter) {
+        // A single bound array keeps each authorized scope and owner paired, regardless of the number of characters.
+        where.push(`(json_extract(body, '$.scope'), json_extract(body, '$.owner')) IN
+          (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`);
+        values.push(JSON.stringify(filter.scopes.map(({ scope, owner }) => [scope, owner])));
+      }
+      const select = db.prepare(`SELECT body FROM memory_changes WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC`);
+      // Stop the cursor after the requested number of visible records. Forgetting uses -1 for all records.
       const result: MemoryChangeRecord[] = [];
-      if (limit === 0) return result;
-      for (const row of select.iterate(actorId, ...(work === undefined ? [] : [work]))) {
+      let facts: MemoryForgettingFacts | undefined;
+      for (const row of select.iterate(...values)) {
         const change = JSON.parse(String(row.body)) as MemoryChangeRecord;
-        if (filter && !filter.include(change)) continue;
-        result.push(visibleChange(change));
+        if (filter?.include && !filter.include(change)) continue;
+        result.push(visibleChange(change, change.memory_id ? (facts ??= ledger.forgetting.read()) : undefined));
         if (result.length === limit) break;
       }
       return result;
     },
-    changesOf: memoryId => db.prepare("SELECT body FROM memory_changes WHERE memory_id=? ORDER BY at DESC, rowid DESC").all(memoryId)
-      .map(row => visibleChange(JSON.parse(String(row.body)) as MemoryChangeRecord)),
+    changesOf: memoryId => {
+      const rows = db.prepare("SELECT body FROM memory_changes WHERE memory_id=? ORDER BY at DESC, rowid DESC").all(memoryId);
+      let facts: MemoryForgettingFacts | undefined;
+      return rows.map(row => {
+        const record = JSON.parse(String(row.body)) as MemoryChangeRecord;
+        return visibleChange(record, record.memory_id ? (facts ??= ledger.forgetting.read()) : undefined);
+      });
+    },
     change: changeId => {
       const record = parse<MemoryChangeRecord>(db.prepare("SELECT body FROM memory_changes WHERE change_id=?").get(changeId));
       return record ? visibleChange(record) : null;

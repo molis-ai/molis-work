@@ -353,13 +353,17 @@ async function grantedActions(source: SupportedActionSource): Promise<AgentActio
   return source.authority.actions(source.runtimeId, source.validateCharacter, source.session, source.skillRound, source.memory);
 }
 
-/** The per-action tools the round picked, each found in the directory now, offered to the Agent, and within the role and Character. */
-export async function frozenActions(source: ActionSource, actionRefs: readonly ExactActionReference[], character: AgentFrozenCharacter | undefined): Promise<FrozenRole["actions"]> {
+/**
+ * The per-action tools the round picked, each found in the directory now, offered to the Agent, and within the role and Character.
+ * `roleSkillReads` are the catalog reads the Host added for the role's Skills: they are not the Character's tool picks.
+ */
+export async function frozenActions(source: ActionSource, actionRefs: readonly ExactActionReference[], character: AgentFrozenCharacter | undefined,
+  roleSkillReads: readonly ExactActionReference[] = []): Promise<FrozenRole["actions"]> {
   if (!actionRefs.length) return undefined;
   const { execution, validateCharacter } = source;
   assertActionsSupported(source);
   const key = (ref: { capability_id: string; provider_id: string }) => JSON.stringify([ref.capability_id, ref.provider_id]);
-  if (character?.action_tools && actionRefs.some(ref => !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
+  if (character?.action_tools && actionRefs.some(ref => !roleSkillReads.includes(ref) && !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
     throw agentErrors.role_execution_exceeded("所选能力超出了这个 Character 的工具范围");
   }
   const client = frozenActionClient(await grantedActions(source), validateCharacter);

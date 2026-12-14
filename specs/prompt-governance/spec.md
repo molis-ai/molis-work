@@ -54,7 +54,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | 用户自建 Character 的指令 | 模型 | 用户（`user-owned`） | `horizontal/prompts` 存与解析；`modules/characters` 管身份、成员、技能与工具清单 | 用户自定 |
 | 用户对提示词的改写 | 模型 | 用户 | `horizontal/prompts` | 用户自定，一份覆盖所有语言 |
 | 系统技能与开发技能的正文 | 模型与人 | 技能包 | 技能目录（AgentDefinitions） | 英文单份 |
-| 平台场景技能（项目资料用法、后台命令与检查器、Shelf 配方等，见 3.14；任务板规则已由 113 收口为唯一 `internal` 系统提示词，不拆 `board-wait` Skill） | 模型 | 统一内容技能包（`plugins/content`，`113-5` `D3-06` 吸收原 `packages/system-skills`） | 技能目录 | 英文单份 |
+| 平台场景技能（项目资料用法、服务接入、技能写法、Shelf 方法等，见 3.14；后台命令与检查器归 Coding 的 `methods`；任务板规则已由 113 收口为唯一 `internal` 系统提示词，不拆 `board-wait` Skill） | 模型 | 平台模块自己登记（`host-methods.ts`），技能目录列为宿主自带内容 | 技能目录 | 英文单份 |
 | 插件场景技能（Pages 写作方法、Todo 整理方法等） | 模型 | 插件（Manifest `methods`） | 技能目录 | 官方插件英文；第三方自定 |
 | 用户自建技能 | 模型 | 用户 | 技能目录 | 用户自定 |
 | `/命令`（`~/.molis/commands` 等处的 `.md`） | 模型 | 用户的磁盘文件 | 宿主只读读取（`S-prompt-commands`），不进新包 | 用户自定 |
@@ -313,7 +313,7 @@ flowchart TB
 1. **角色提示词只写身份、职责、工作方式和硬规则。** 场景知识一律搬出去做成 Skill。角色提示词因此变短、变稳定，缓存命中更好。
 2. **硬规则不进 Skill。** 安全边界、不能做的事、确认方式、输出必须满足的结构，留在 ① 或 ②。Skill 要模型自己去读，读不读不保证。
 3. **一份正文只写一处。** 同一种方法既要给 Agent 用、又要给代码按钮调一次（比如 Shelf 的总结、翻译），正文写成 Skill；④ 那条路的指令只写调用说明，并引用同一份 Skill 正文。引用由 `apps/local-host` 的装配层从技能目录取正文、交给 `resolve()`；`horizontal/prompts` 不反向依赖技能目录。
-4. **装配走 Character，官方与第三方一样。** 平台的场景技能放统一内容技能包 `plugins/content`（`113-5` `D3-06` 已将原 `packages/system-skills` 并入），插件的场景技能用 Manifest 的 `methods` 声明；Character 用 `skills: [{ pack, skill_id }]` 引用。个人助理、Coding 的角色、114 的创作台成员、用户自建 Character 都用同一种方式装配。
+4. **装配走角色与 Character，官方与第三方一样。** 平台模块的场景方法由主人自己登记（`apps/local-host/src/agent-definitions/host-methods.ts`：个人助理的在 `apps/local-host/methods/`，Shelf 的在 `modules/shelf/methods/`），技能目录把它们列为宿主自带内容，平台代码不点名任何内容包；插件的场景技能用 Manifest 的 `methods` 声明。插件角色（`agent.roles[].skills`）和 Character（`skills`）都用 `SkillRef`（`{ source, skill_id }`）引用。个人助理、Coding 的角色、114 的创作台成员、用户自建 Character 都用同一种方式装配（2026-12-13 用户拍板，127-3 落地）。
 
 **对现有提示词的影响**：附录 B 逐条归类。主要动作有三件：
 

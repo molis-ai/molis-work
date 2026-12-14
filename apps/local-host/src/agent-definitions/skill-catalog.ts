@@ -14,6 +14,7 @@ import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type S
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
+import { hostMethodInstallId } from "./host-methods.js";
 import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
@@ -312,8 +313,11 @@ export class SkillCatalog {
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
         usage: used ? { kind: "recent" as const, count: used.count, last_at: used.last_at, kept: { rows_per_key: USES_KEPT } } : { kind: "none" as const },
         export: exportable.has(skill.ref.install_id) ? "package" as const : "reference" as const, skill,
-        source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, install_id: skill.ref.install_id,
-          publisher_label: skill.pack.publisher_label }, pack: `plugin:${skill.ref.install_id}` };
+        // A platform module's own methods are Molis Work's, in its built-in pack; every other Skill is its package's.
+        ...(skill.ref.install_id === hostMethodInstallId(skill.pack.plugin_id)
+          ? { source: { kind: "system" as const, module: skill.pack.plugin_id, title: skill.pack.title }, pack: "system:builtin" as const }
+          : { source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, install_id: skill.ref.install_id,
+            publisher_label: skill.pack.publisher_label }, pack: `plugin:${skill.ref.install_id}` }) };
     }), scenes: active };
   }
 
@@ -358,17 +362,14 @@ export class SkillCatalog {
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))
       throw skillErrors.settings_locked("请先恢复技能所在的插件", { reason: availability.reason });
     const store = this.ports.definitions.skills, scope = scopeOf(scoped);
-    // The person's own off is kept, never folded into the default: it masks a personal setting under a partition, and it closes a Skill a
-    // role carries (`skill_round.assembled`), which the default state does not.
-    const keepOff = true;
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;
-    store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id, keepOff);
+    store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id);
     const result = entry(skill, store.effectiveSettings(scope).get(skillUseKey(skill.ref)), scope);
     try { record?.(result, previous?.state); }
     catch (error) {
       // The local write cannot yield between committing its revision, recording it and restoring it on a receipt failure.
-      store.set(scope, input.install_id, input.skill_id, previous?.state ?? "inherit", caller.actor_id, keepOff);
+      store.set(scope, input.install_id, input.skill_id, previous?.state ?? "inherit", caller.actor_id);
       throw error;
     }
     return result;

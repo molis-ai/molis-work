@@ -161,9 +161,9 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
   if (role.execution === "operate" && role.workspace !== "business") {
     problems.push(`Agent 角色 ${role.role_id} 的 operate 执行方式只用于业务角色`);
   }
-  if (role.workspace === "none" && ((role.execution ?? "read-only") !== "read-only" || role.host_tools?.length
+  if (role.workspace === "none" && ((role.execution ?? "read-only") !== "read-only" || role.host_tools?.length || role.skills?.length
     || role.subagent_workspaces || agent.subagents?.parent_role_ids.includes(role.role_id))) {
-    problems.push(`无工作区角色 ${role.role_id} 必须为不使用工具或子任务的只读推理`);
+    problems.push(`无工作区角色 ${role.role_id} 必须为不使用工具、技能或子任务的只读推理`);
   }
   // A role must resolve to at least one prompt: either the ones it names, or
   // — for a role that names none — a prompt sharing its id. A role running

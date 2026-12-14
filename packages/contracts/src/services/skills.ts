@@ -501,7 +501,7 @@ export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   connector_categories: { type: "array", items: text }, runs_scripts: { type: "boolean" }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   pack: object({ plugin_id: text, title: text, publisher_label: text, authored_here: { const: true }, scope },
     ["plugin_id", "title", "publisher_label", "scope"]),
-  state, local_state: state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability,
+  state, local_state: state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability, assembled: { const: true },
   last_used: object({ at: text, caller: pickConsumer, run_ref: text }, ["at", "caller"]),
   recent_uses: { type: "object", propertyNames: pickConsumer, additionalProperties: count },
   based_on: object({ source: sourceRef }),

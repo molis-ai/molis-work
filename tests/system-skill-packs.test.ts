@@ -103,7 +103,8 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         assert.equal(entries.length, ids.length);
         for (const entry of entries) {
           const prefix = "shelf.skill." + entry.ref.skill_id;
-          assert.equal(entry.pack.title, messages[shelfManifest.name_text!.key]);
+          const owner = shelfManifest.name_text!;
+          assert.equal(entry.pack.title, "key" in owner ? messages[owner.key] : owner.literal);
           assert.deepEqual([entry.name, entry.description, entry.when_to_use, entry.when_not_to_use],
             [messages[prefix + ".name"], messages[prefix + ".description"], messages[prefix + ".when-to-use"], messages[prefix + ".when-not-to-use"]]);
         }
@@ -123,7 +124,7 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         assert.deepEqual(button.skill, { source: skill.source, skill_id: skill.skill_id });
         assert.ok(button.choices.some(choice => choice.id === button.default_choice));
         for (const { id } of button.choices) {
-          const selected = button.instructions.filter(entry => !entry.options || entry.options.includes(id));
+          const selected: readonly { prompt_id: string }[] = button.instructions.filter(entry => !entry.options || entry.options.includes(id));
           assert.equal(selected.length, 1, `${button.recipe}/${id}`);
           const prompt = manifest.prompts!.find(entry => entry.prompt_id === selected[0]!.prompt_id);
           assert.ok(prompt && prompt_bodies![prompt.prompt_id]?.trim());
@@ -161,7 +162,11 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         const { source, ...fields } = declared.find(item => item.name === result.ref.skill_id)!;
         const markdown = text(result);
         assert.partialDeepStrictEqual(skillDeclarationFromFrontmatter(markdown), fields);
-        assert.equal(stripSkillFrontmatter(markdown), stripSkillFrontmatter(readFileSync(join(root, source), "utf8")), source);
+        // The pack ships without the repository: its links keep only their words, or name the pack's Skill they point to.
+        const words = (body: string) => body.replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/ \(Skill `[a-z0-9-]+`\)/g, "");
+        const shipped = stripSkillFrontmatter(markdown);
+        assert.ok(![...shipped.matchAll(/\]\(([^)\s]+)\)/g)].some(([, target]) => !/^(?:[a-z]+:|#)/i.test(target!)), `${source}: no repository link`);
+        assert.equal(words(shipped), words(stripSkillFrontmatter(readFileSync(join(root, source), "utf8"))), source);
       }
     });
 

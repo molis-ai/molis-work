@@ -5,7 +5,7 @@
 //   apps/local-host/dist/bundled-plugins/<plugin_uuid>.json for the release directory.
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtempDisposable, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertPluginPackagePath } from "@molis-ai/molis-work-plugin-runtime";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
@@ -21,15 +21,29 @@ async function stageSystemPack(directory, sources, stage) {
     await cp(join(directory, entry), join(stage, entry), { recursive: true });
   }
   await mkdir(join(stage, "skills"));
-  for (const { source, ...fields } of JSON.parse(await readFile(sources, "utf8"))) {
+  const entries = JSON.parse(await readFile(sources, "utf8"));
+  const skillOf = new Map(entries.map(entry => [normalize(entry.source), entry.name]));
+  for (const { source, ...fields } of entries) {
     assertPluginPackagePath(source);
     assertPluginPackagePath(fields.name);
     const folder = join(stage, "skills", fields.name);
     const header = Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n");
-    const body = stripSkillFrontmatter(await readFile(join(root, source), "utf8"));
+    const body = shippedLinks(stripSkillFrontmatter(await readFile(join(root, source), "utf8")), source, skillOf);
     await mkdir(folder);
     await writeFile(join(folder, "SKILL.md"), `---\n${header}\n---\n\n${body}`);
   }
+}
+
+/**
+ * The pack ships without the repository: a link to another source of the pack names that Skill, a link to any other repository file
+ * keeps only its words. Web links and in-page anchors stay as written.
+ */
+function shippedLinks(body, source, skillOf) {
+  return body.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, words, target) => {
+    if (/^(?:[a-z]+:|#)/i.test(target)) return link;
+    const skill = skillOf.get(normalize(join(dirname(source), target.split("#")[0])));
+    return skill ? `${words} (Skill \`${skill}\`)` : words;
+  });
 }
 
 async function pruneStaleEntries(directory, keep) {

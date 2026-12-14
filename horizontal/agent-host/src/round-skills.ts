@@ -21,9 +21,13 @@ export interface AgentRoundSkillCatalog {
   readonly workspaceConsumer: string;
   list(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillSelection[]): Promise<SkillCatalogEntry[]>;
   readBodies(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillSelection[]): Promise<SkillBodyReadResult[]>;
-  /** The Skills the round's role works with (`ActionSkillRound.assembled`) that the round may read now, as the round's own view lists them. */
-  assembled(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillRef[]): Promise<SkillCatalogEntry[]>;
 }
+
+/**
+ * The catalog as the round's own `system.skills` reads list it, given the Skills its role works with (`ActionSkillRound.assembled`). A round
+ * not offered the catalog (not registered, switched off or not granted to its caller) lists none; any other failure refuses the round.
+ */
+export type AgentRoleSkillList = (consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillRef[]) => Promise<readonly SkillCatalogEntry[]>;
 
 /** The parts of a `SkillSelection` that name an installation: the starting plugin's own one, as the Host read it from the installation record. */
 export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;

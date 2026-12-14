@@ -24,7 +24,7 @@ import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
 import { planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
-import { parseExactActionReferences, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
   AgentManifest,
@@ -33,7 +33,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { freezeRoundSkills, type AgentRoundSkillCatalog, type AgentSkillSource } from "./round-skills.js";
+import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog, type AgentSkillSource } from "./round-skills.js";
 import type {
   AgentActionClient,
   AgentSessionOwner,
@@ -78,7 +78,7 @@ export { hostSupplement, supplementMaterial } from "./supplement-context.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
-export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
+export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export type { AgentHostWorktree } from "./run-start.js";
 export { emptyCapabilityMatrix } from "./capabilities.js";
 import { WORK_POLICIES } from "./work-policies.js";
@@ -277,6 +277,8 @@ export interface AgentStartAuthority {
   skill_source?: AgentSkillSource;
   /** The shared Skill catalog for this round, bound by the Host (`system.skills`); absent, only the Plugin's own Skills can be frozen. */
   skillCatalog?: AgentRoundSkillCatalog;
+  /** Lists the Skills the round's role works with, read as the round's own `system.skills` calls are; absent, the round lists none. */
+  roleSkills?: AgentRoleSkillList;
   /** Whose MCP servers a round of this Plugin may use: this project's, this Plugin's. */
   mcp_owner?: AgentSkillOwner;
   /**
@@ -534,14 +536,16 @@ export class AgentHost implements AgentHostApi {
     // The Skills the round's role works with (its declaration's, then its Character's): listed for the round to read when its task
     // needs one, under the same catalog rules as its own picks. A round the person asked to run without automatic Skills lists none.
     const assembled = assembledSkills(role.skills, character?.skills);
-    const roleSkills = assembled.length && request.auto_skills !== false && authority.skillCatalog
-      ? await authority.skillCatalog.assembled(skillConsumer, assembled) : [];
+    const roleSkills = assembled.length && request.auto_skills !== false && authority.roleSkills
+      ? (await authority.roleSkills(skillConsumer, assembled)).filter(entry => entry.assembled && entry.availability.available) : [];
+    // The catalog reads the Host adds for them are not a Character's tool picks, so its tool list does not refuse them; the catalog decides each read.
+    const roleSkillReads: ExactActionReference[] = [];
     if (roleSkills.length) {
       if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
       const listed = roleSkillsMaterial(roleSkills, resolve.inForce(ROLE_SKILLS_PROMPT.owner_id, ROLE_SKILLS_PROMPT.prompt_id, ROLE_SKILLS_PROMPT), dispatch.tagMaterial);
       resolvedTextMaterials.push(listed.material);
       if (!request.action_gateway) for (const ref of listed.actions) {
-        if (!actionRefs.some(item => item.capability_id === ref.capability_id && item.provider_id === ref.provider_id)) actionRefs.push(ref);
+        if (!actionRefs.some(item => item.capability_id === ref.capability_id && item.provider_id === ref.provider_id)) { actionRefs.push(ref); roleSkillReads.push(ref); }
       }
     }
     assertMaySuggest(characterTools, execution);
@@ -553,7 +557,7 @@ export class AgentHost implements AgentHostApi {
       // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
     const source = { adapter, runtimeId, authority, session: session.session, validateCharacter, execution, skillRound, memory };
-    const actions = await frozenActions(source, actionRefs, character);
+    const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     const gateway = request.action_gateway ? await frozenGateway(source, workspace) : undefined;
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const { compaction, endingReview } = frozenSidePrompts(adapter, promptAuthority);

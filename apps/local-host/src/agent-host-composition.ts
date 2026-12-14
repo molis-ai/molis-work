@@ -43,7 +43,7 @@ import { memoryForAgentRun } from "./memory/memory-host.js";
 import { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
 import { modelRoundLocale, replyLanguage } from "./reply-language.js";
 import { workAuthorityCheck } from "./agent-work-authority.js";
-import { currentNamedSkills, ownSkillSource, roundSkillCatalog } from "./agent-round-skills.js";
+import { currentNamedSkills, ownSkillSource, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-service-permissions.js";
@@ -473,7 +473,7 @@ async function startAuthority(
     skills: declared?.skills ?? [],
     // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
     // named are read as the person who named them. The named list is the one the Host bound to this call, never anything in its input.
-    ...(caller && record ? { skill_source: ownSkillSource(record), skillCatalog: roundSkillCatalog({ client: localHost.actionClient(reference),
+    ...(caller && record ? { skill_source: ownSkillSource(record), ...roundSkills({ client: localHost.actionClient(reference),
       plugin: { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
         // What the installation holds now, as the permission service answers it in its space (perm-11b).
         permissions: carriedPermissions(record.grants, permission => servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null)(record, permission)),
@@ -664,4 +664,9 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   await beforeEffect();
   const identity = createHash("sha256").update(JSON.stringify([original.created, id, worktree, directory])).digest("hex");
   return { assertCurrent, beforeEffect, identity };
+}
+
+/** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */
+function roundSkills(readers: RoundSkillReaders) {
+  return { skillCatalog: roundSkillCatalog(readers), roleSkills: roundRoleSkills(readers) };
 }

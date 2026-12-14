@@ -166,11 +166,10 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     permissions: ["model:invoke", ...(skills ? [SKILLS_READ_PERMISSION] : [])] };
   // The round works in the output; its writer works in one of the Host's worktrees of it (plan A).
   const authority: AgentStartAuthority = { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root],
-    ...(skills ? { skillCatalog: { named: [], workspaceConsumer: "coding", list: async () => [], readBodies: async () => [],
-      assembled: async (_consumer: string, refs: readonly SkillRef[]) => refs.flatMap(ref => {
-        const found = skills.get(ref.skill_id);
-        return found ? [{ ref: { ...ref, install_id: "i" }, name: found.name, description: found.description, resources: [], availability: { available: true }, assembled: true } as unknown as SkillCatalogEntry] : [];
-      }) } } : {}),
+    ...(skills ? { roleSkills: async (_consumer: string, refs: readonly SkillRef[]) => refs.flatMap(ref => {
+      const found = skills.get(ref.skill_id);
+      return found ? [{ ref: { ...ref, install_id: "i" }, name: found.name, description: found.description, resources: [], availability: { available: true }, assembled: true } as unknown as SkillCatalogEntry] : [];
+    }) } : {}),
     worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],
     // The plugin instance that started the round: the real one throws this once the instance stops (apps/local-host/src/plugin-host-services.ts).
     beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); },

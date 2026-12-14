@@ -31,19 +31,24 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  */
 export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller" | "methods"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
   const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, ...call } = request;
-  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name, methods: refs => followedSkills(homeDirectory, refs) });
+  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name, methods: refs => followedSkills(homeDirectory, call.owner_id, refs) });
 }
 
 /**
- * The bodies of the Skills an instruction follows, as they are now: a platform module's own method, a system pack's, or a plugin's registered one. Neither the person's
- * Skill settings nor a round's choice applies: the call names the method it runs. One that is not there refuses the call.
+ * The bodies of the Skills an instruction follows, as they are now: a platform module's own method, a system pack's, or the instruction's
+ * own plugin's registered one. Neither the person's Skill settings nor a round's choice applies: the call names the method it runs, so it
+ * may name only methods that are its owner's or the platform's; another plugin's Skill is read through the catalog, under `skills:read`.
+ * One that is not there, or not the caller's to follow, refuses the call before anything is sent.
  */
-function followedSkills(homeDirectory: string, refs: readonly SkillRef[]): string[] {
+function followedSkills(homeDirectory: string, ownerId: string, refs: readonly SkillRef[]): string[] {
   const definitions = homeAgentDefinitions(homeDirectory);
   return refs.map(ref => {
     const pack = systemSkillPacks().find(item => item.manifest.plugin_uuid === ref.source.plugin_id);
-    const body = hostMethod(ref.source.plugin_id, ref.skill_id)?.body
-      ?? (pack ? pack.bodies.find(item => item.entry_id === ref.skill_id)?.body : definitions.method(ref.source.plugin_id, ref.skill_id)?.body);
+    const platform = hostMethod(ref.source.plugin_id, ref.skill_id)?.body ?? pack?.bodies.find(item => item.entry_id === ref.skill_id)?.body;
+    if (platform === undefined && !pack && ref.source.plugin_id !== ownerId) {
+      throw skillErrors.read_refused(`An instruction follows only its own plugin's or the platform's Skills, not ${ref.skill_id}.`, { reason: "not_named" });
+    }
+    const body = platform ?? (pack ? undefined : definitions.method(ref.source.plugin_id, ref.skill_id)?.body);
     if (!body?.trim()) throw skillErrors.read_refused(`The Skill ${ref.skill_id} this call follows is not available.`, { reason: "not_current" });
     return stripSkillFrontmatter(body).trim();
   });

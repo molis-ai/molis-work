@@ -48,6 +48,9 @@ export interface PromptInForce {
   readonly use: PromptUse;
 }
 
+/** Values the Host computes for an internal body's `{{name}}` places; a person's revision is never filled. */
+export type PromptParams = Readonly<Record<string, string | number>>;
+
 export interface PromptRequest extends MaterialNotices {
   readonly owner_id: string;
   readonly prompt_id: string;
@@ -60,8 +63,6 @@ export interface PromptRequest extends MaterialNotices {
   readonly internal?: readonly OwnedPrompt[];
   /** More of the same owner's instruction prompts, sent first, in order. */
   readonly before?: readonly string[];
-  /** Values the program computes for the bodies' `{{name}}` places. */
-  readonly params?: Readonly<Record<string, string | number>>;
   /**
    * The bodies of the Skills the instruction follows (`PromptDeclaration.skills`), in the order declared, read by the caller: this register
    * does not know the Skill catalog. Required when the instruction declares any.
@@ -89,7 +90,7 @@ export interface PreparedPrompt extends ResolvedPrompt {
   /** Record a fixed clause used by an adapter without appending a second copy to system. */
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
-  withInternal(prompt: OwnedPrompt, params?: PromptRequest["params"]): string;
+  withInternal(prompt: OwnedPrompt, params?: PromptParams): string;
   /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
   holdForRecipient(): () => void;
   recordUse(call_id?: string): void;
@@ -266,7 +267,7 @@ export class PromptRegister {
     for (const { text } of parts) {
       if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call");
     }
-    const selectInternal = (prompt: OwnedPrompt, params?: PromptRequest["params"]) => {
+    const selectInternal = (prompt: OwnedPrompt, params?: PromptParams) => {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
       const text = params ? fillPrompt(body, params) : body;
@@ -300,7 +301,7 @@ export class PromptRegister {
     const followed = own.prompt.skills?.length ? request.methods?.(own.prompt.skills) : [];
     if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", { key: promptKey(request.owner_id, request.prompt_id) });
     const instructions = [...parts.map(({ prompt, text }) => ({
-      body: request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body,
+      body: text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
     })), ...followed.map(body => ({ body }))];
     const tail: InstructionPart[] = [];
@@ -312,7 +313,7 @@ export class PromptRegister {
     const additional = new Map<string, string>();
     const instructionParts = () => [...instructions, ...[...additional.values()].map(body => ({ body })), ...tail];
     const systemText = () => composePrompt("", ...instructionParts().map(part => part.body));
-    const withInternal = (prompt: OwnedPrompt, params: PromptRequest["params"] = {}) => {
+    const withInternal = (prompt: OwnedPrompt, params: PromptParams = {}) => {
       const { body, key } = selectInternal(prompt, params);
       if (!parts.some(part => part.text.use.key === key)) additional.set(key, body);
       return systemText();

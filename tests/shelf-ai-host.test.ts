@@ -183,7 +183,7 @@ test("a missing recipe Skill refuses the model call before dispatch", async () =
   const port = createPluginModelPort(pluginHomeFor(f.home), () => declared);
   await assert.rejects(async () => port.complete(SHELF_PLUGIN_ID, { prompt_id: id, data: "Source" }, {
     origin: { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS },
-    params: { option: "short" }, system: ["shelf.preamble"], signal: new AbortController().signal,
+    system: ["shelf.preamble"], signal: new AbortController().signal,
     beforeDispatch: async () => assert.fail("a missing method reached dispatch"),
   }), { code: "skills.read_refused" });
   assert.equal(f.requests.length, 0);

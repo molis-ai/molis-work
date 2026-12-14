@@ -221,8 +221,8 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const homeActions = h.f.host.homeActionClient();
   const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
-  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"]);
-  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists both enabled methods");
+  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-find-work", "todo-organize"]);
+  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists every enabled method");
   assert.deepEqual(new Set(entriesOf(withTodo, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
   const refs = todoSkills.map(skill => skill.ref);
   const { results } = await homeActions.invoke(home, skillCatalogActions.readBodies, { refs }) as { results: SkillBodyReadResult[] };

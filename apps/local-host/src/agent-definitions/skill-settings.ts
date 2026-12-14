@@ -73,12 +73,13 @@ export class SkillSettingsStore {
   }
 
   /**
-   * Sets one Skill's state in one scope immediately (decision 70: no single-user CAS conflict refusal, latest write wins). `keepOff` preserves an explicit override; otherwise `off` deletes
-   * the row; enabling from `off` records when and by whom, and switching between `auto` and `manual` keeps that.
+   * Sets one Skill's state in one scope immediately (decision 70: no single-user CAS conflict refusal, latest write wins). `off` is kept as
+   * the person's own, never folded into the default: it masks a personal setting under a partition and closes a Skill a role carries; only
+   * `inherit` removes the row. Enabling from `off` records when and by whom, and switching between `auto` and `manual` keeps that.
    * SQLite allocates the new revision before the upsert, so a removed setting never reuses an active revision.
    */
-  set(scopeRef: string, installId: string, skillId: string, state: SkillSettingsSetRequest["state"], actorId: string, keepOff = false): void {
-    if (state === "inherit" || (state === "off" && !keepOff)) {
+  set(scopeRef: string, installId: string, skillId: string, state: SkillSettingsSetRequest["state"], actorId: string): void {
+    if (state === "inherit") {
       this.db.prepare("DELETE FROM skill_settings WHERE scope_ref = ? AND install_id = ? AND skill_id = ?").run(scopeRef, installId, skillId);
       return;
     }

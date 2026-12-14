@@ -33,7 +33,8 @@ export interface KitSystemReporter {
  * by their contract types; a provider named here is believed only when the Host registered it (no plugin installation behind it).
  */
 export const KIT_SYSTEM_REPORTERS: Readonly<Record<string, KitSystemReporter>> = {
-  [SKILLS_PROVIDER_ID]: { kinds: ["skill"], sources: ["plugin"], packs: ["plugin"], scenes: true },
+  // Skills come from packages, and the platform modules' own methods from Molis Work itself.
+  [SKILLS_PROVIDER_ID]: { kinds: ["skill"], sources: ["plugin", "system"], packs: ["plugin", "system:builtin"], scenes: true },
   [KIT_AGENT_DEFINITIONS_PROVIDER_ID]: { kinds: ["prompt", "role"], sources: ["plugin", "system"], packs: ["plugin", "system:builtin"] },
   [KIT_AGENT_TOOLS_PROVIDER_ID]: { kinds: ["tool"], sources: ["runtime", "system"], packs: ["system:builtin"] },
   [CHARACTER_PLUGIN_ID]: { kinds: ["role"], sources: ["character"], packs: ["system:characters"] },

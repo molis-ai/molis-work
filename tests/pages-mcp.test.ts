@@ -98,7 +98,8 @@ test("official stdio MCP client queries, imports, edits and generates with actua
       const before = (await call(reader, "pages.get", { id: document.id })).document;
       const failed = await restarted.callTool({ name: tool("pages.promote"), arguments: { id: document.id } });
       assert.equal(failed.isError, true);
-      assert.match(JSON.stringify(failed.content), /UNIQUE constraint failed/);
+      assert.match(JSON.stringify(failed.content), /actions\.execution_failed/);
+      assert.doesNotMatch(JSON.stringify(failed.content), /UNIQUE|constraint|molis_fixed_versions/, "the database's own words do not reach an MCP client (C-02)");
       const unchanged = (await call(reader, "pages.get", { id: document.id })).document;
       assert.deepEqual(unchanged, before);
       assert.deepEqual(db.prepare("SELECT version_uuid FROM molis_fixed_versions WHERE object_id = ?").all(document.id), []);

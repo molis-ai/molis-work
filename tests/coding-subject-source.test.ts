@@ -66,7 +66,7 @@ test("A4-K changing next intent invalidates the source atomically; a failed writ
   assert.match(material.content, /下一轮方式：discuss/);
   fail = true;
   const failed = await f.call("/sessions/s1", { configuration: config("review") }, "PATCH");
-  assert.equal(failed!.status, 400); assert.match(JSON.stringify(failed!.body), /configuration write fault/); fail = false;
+  assert.equal(failed!.status, 500); assert.doesNotMatch(JSON.stringify(failed!.body), /configuration write fault/, "an internal fault is not quoted to the page (C-02)"); fail = false;
   assert.deepEqual(f.sessions.get(pid, "s1"), first, "the transaction's timestamp rolls back");
   assert.deepEqual(await read(), material, "the same actual SQLite transaction rolls back the private configuration write too");
   const original = await f.sessions.inputs.write(noEffect, "s1", 0, { draft: "保留原稿" });

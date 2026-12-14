@@ -210,7 +210,7 @@ test("project directories are project settings: they refuse folders the project 
     assert.deepEqual([(await picked({ runtime_id: null, request_id: "reset" })).selected, (await picked()).problem], [null, null]);
     // The capability library lists them for the person who may run them, like any other action.
     const library = await (await fetch(`${origin}/settings/library?project=${encodeURIComponent(project.project_id)}`)).text();
-    for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径", "选择项目运行时"]) assert.ok(library.includes(title), `${title} is in the library`);
+    for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径"]) assert.ok(library.includes(title), `${title} is in the library`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });

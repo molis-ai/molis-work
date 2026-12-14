@@ -246,7 +246,7 @@ test("AC-07 a next round that cannot start leaves the answer queued and says why
   const fixture = await parkedWork(t, "refused");
   const host = fixture.current().host, start = host.start.bind(host);
   let refuse = true;
-  t.mock.method(host, "start", async (...args: Parameters<typeof host.start>) => { if (refuse) throw new Error("模型服务暂时不可用"); return start(...args); });
+  t.mock.method(host, "start", async (...args: Parameters<typeof host.start>) => { if (refuse) throw new ActionError("actions.unavailable", "模型服务暂时不可用"); return start(...args); });
   const calls = fixture.bodies.length;
   const view = await fixture.answer();
   assert.equal(view.problem?.message, "已回答，下一轮没能开始：模型服务暂时不可用", "the answer was taken; the round was not");

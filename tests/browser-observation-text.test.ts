@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { ROUND_TEXT_READER, TEXT_READ_UNITS, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -88,7 +88,7 @@ async function readAll(read: (offset: number) => Promise<TextRange>, start: numb
 
 test("viewport and page previews mark omissions and page their frozen text in the original round", async t => {
   const f = await fixture(t), decoder = new TextDecoder(), control = surfaceContext("reader");
-  const read = (id: string, offset: number) => f.surface.readObservationText!(id, offset, TEXT_READ_UNITS, control);
+  const read = (id: string, offset: number) => f.surface.readObservationText!(id, offset, undefined, control);
   const outline = decoder.decode(await observeSurface(f.surface, "accessibility-tree", control));
   const tree = continuation(outline);
   assert.ok(!outline.includes(label) && !outline.includes(tail));

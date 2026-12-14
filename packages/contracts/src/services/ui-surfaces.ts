@@ -102,7 +102,7 @@ export interface HostSurfaceDriver {
   /** Looks at the page under the original round's control; that round is shown as the one using the page. */
   observe(kind: HostSurfaceObservationKind, context: HostSurfaceContext, expected: HostSurfaceExpectedTarget): Promise<Uint8Array>;
   /** Browser: reads a range of text retained by an observation in this exact round. */
-  readObservationText?(id: string, offset: number, length: number, context: HostSurfaceContext): Promise<TextRange>;
+  readObservationText?(id: string, offset: number, length: number | undefined, context: HostSurfaceContext): Promise<TextRange>;
   /**
    * Performs one action. Refuses while the person has taken the page over.
    * A desktop step returns the accessibility tree from after it; a browser step returns nothing.

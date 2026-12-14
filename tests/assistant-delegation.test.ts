@@ -1,8 +1,6 @@
 import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
-import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -805,7 +803,6 @@ test("a long child report reaches the parent with a readable reference bound to 
     f.service.subtaskReports.kick(child.work_id);
     await f.service.subtaskReports.idle();
     const range = { work_id: child.work_id, request_id, run_id: continued.run_id!, offset: 0 };
-    const marker = truncateForModel(report, TEXT_READ_UNITS, `check-delegated-work ${JSON.stringify({ report: range })}`);
     const before = f.parentBodies.length;
     const requestReport = (report: typeof range) => () => reply({ name: "check-delegated-work", input: { report } });
     script[before] = requestReport({ ...range, run_id: binding.run.run_id });
@@ -815,9 +812,8 @@ test("a long child report reaches the parent with a readable reference bound to 
     await f.service.send({ work_id: root.work_id, text: "核对更新", request_id: "long-report-read" }, { project_ref: f.project });
     await until(() => f.parentBodies.length >= before + 5, "the parent reads the tail through the report tool");
     const first = roundParts(f.parentBodies[before]!).data;
-    assert.ok(notices.some(notice => notice.includes(marker)));
-    assert.ok(first.includes(range.run_id) && first.includes("追加説明"));
-    assert.ok(!first.includes("原稿の終わり"));
+    assert.ok(notices.some(notice => notice.includes(report)), "the whole report goes with the notice");
+    assert.ok(first.includes(range.run_id) && first.includes("追加説明") && first.includes("原稿の終わり"));
     const registry = homePrompts(f.home);
     for (const [index, code, id] of [
       [1, "assistant.not_found", "no-report"], [2, "assistant.scope", "delegate-scope"], [3, "assistant.invalid", "report-range"],
@@ -833,14 +829,14 @@ test("a long child report reaches the parent with a readable reference bound to 
     const read = f.service.delegation(root)!.readReport!;
     let whole = "", offset: number | null = 0;
     do {
-      const page = await read({ ...range, offset, length: TEXT_READ_UNITS });
+      const page = await read({ ...range, offset });
       whole += page.text;
       offset = page.next;
     } while (offset !== null);
     assert.equal(whole, report);
-    await assert.rejects(read({ ...range, run_id: binding.run.run_id, length: TEXT_READ_UNITS }), { code: "assistant.not_found" });
+    await assert.rejects(read({ ...range, run_id: binding.run.run_id }), { code: "assistant.not_found" });
     const other = f.store.create({ actor_id: "web-user", title: "他の仕事", scope: root.scope.project_id, project_ref: f.project, origin: null });
-    await assert.rejects(f.service.delegation(other)!.readReport!({ ...range, length: TEXT_READ_UNITS }), { code: "assistant.scope" });
+    await assert.rejects(f.service.delegation(other)!.readReport!({ ...range }), { code: "assistant.scope" });
   } finally { await f.close(); }
 });
 

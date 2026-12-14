@@ -68,7 +68,7 @@ export interface SurfaceAttachment {
   /** Which surfaces are attached this round, so the guidance can name the browser, the desktop, or both. */
   readonly surfaces: readonly ("browser" | "desktop")[];
   /** Range reads use only this round's browser binding. */
-  readonly readObservationText?: (id: string, offset: number, length: number) => Promise<TextRange>;
+  readonly readObservationText?: (id: string, offset: number, length?: number) => Promise<TextRange>;
   /** The desk's target id when the desktop is attached, so the round's record knows its calls are desktop steps. */
   readonly desktop_target?: string;
   /** Bound to this exact attachment, not the session's later current round. */

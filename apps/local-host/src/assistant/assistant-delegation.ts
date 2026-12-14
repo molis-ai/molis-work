@@ -4,7 +4,6 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { numberArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { delegationError, whenThere } from "./assistant-errors.js";
@@ -369,7 +368,7 @@ export class AssistantDelegations {
     const host = await this.ports.host(), back = await this.#back(host, work);
     if (!back.length) return [];
     const results = await Promise.all(back.map(({ child, state }) => handback(this.ports, child, state)));
-    return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) }, TEXT_READ_UNITS)];
+    return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) })];
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */

@@ -13,8 +13,9 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   backgroundPerSession: 4,
   // OpenAI-style endpoints refuse a request with more than 128 tools; below that every tool goes out with its schema.
   eagerToolSchemas: 128,
-  observationLines: 1000,
-  observationBytes: 64 * 1024,
+  // A tool's output shows this much in context; the rest stays whole in a resource the model reads on demand (as Claude Code, OpenCode, Gemini CLI do).
+  observationLines: 2000,
+  observationBytes: 128 * 1024,
   imagesPerResponse: 4,
   untrustedChars: 20_000,
   instructionChars: 64_000,

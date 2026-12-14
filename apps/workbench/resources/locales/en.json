@@ -38,8 +38,6 @@
     "workbench.capability-library.platform--agent-write-checkers-list.description": "List the user-configured checks and their revisions for each authorized workspace in this project.",
     "workbench.capability-library.platform--agent-write-checkers-save.title": "Save checks after file writes",
     "workbench.capability-library.platform--agent-write-checkers-save.description": "Replace the full list of post-write checks in one authorized workspace. Local saves apply to the latest state. The optional expected_version is informational only.",
-    "workbench.capability-library.platform--projects-settings-runtime-select.title": "Select the project runtime",
-    "workbench.capability-library.platform--projects-settings-runtime-select.description": "Select an agent runtime for this project or clear the choice to use the default. If the selected runtime is unavailable, refuse new sessions and turns without switching runtimes.",
     "workbench.capability-library.plugin-install--skills-authored-draft.title": "Draft a skill",
     "workbench.capability-library.plugin-install--skills-authored-draft.description": "Use the configured text model to draft the name, use and exclusion criteria, audience and body from the person's request. Return editable fields without saving. If no text model is configured, direct the person to settings.",
     "workbench.capability-library.plugin-install--skills-authored-remove.title": "Delete a personal skill",

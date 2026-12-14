@@ -38,8 +38,6 @@
     "workbench.capability-library.platform--agent-write-checkers-list.description": "このプロジェクトの許可済みの各作業場所について、ファイル書き込み後に実行する本人設定のチェックと版を表示します。",
     "workbench.capability-library.platform--agent-write-checkers-save.title": "書き込み後のチェックを保存",
     "workbench.capability-library.platform--agent-write-checkers-save.description": "許可済みの作業場所のチェック一覧を置き換えます。ローカルの保存は最新の状態に適用され、任意の expected_version は参照用です。",
-    "workbench.capability-library.platform--projects-settings-runtime-select.title": "プロジェクトの実行環境を選択",
-    "workbench.capability-library.platform--projects-settings-runtime-select.description": "実行環境を選ぶか、指定を解除して既定に戻します。選んだ環境を利用できない間は他の環境に切り替えず、新規セッションと新しいターンを拒否します。",
     "workbench.capability-library.plugin-install--skills-authored-draft.title": "スキルを下書き",
     "workbench.capability-library.plugin-install--skills-authored-draft.description": "本人の依頼から名前、利用条件、除外条件、対象者、本文を下書きして編集画面に戻します。保存せず、モデルがなければ設定先を案内します。",
     "workbench.capability-library.plugin-install--skills-authored-remove.title": "自作スキルを削除",

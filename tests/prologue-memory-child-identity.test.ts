@@ -12,7 +12,7 @@ const { createRuntime, isTerminalEventType, createConservativeCounter } = await 
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 const APP = { appId: "prologue.memory-run-facts", appVersion: "1.0.0" };
 const OWNER = { scope: "project", owner: "facts-project" }, OTHER = { scope: "app", owner: APP.appId };
-const FACTS = { plugins: ["coding"], objectKinds: ["code"], goals: ["ship"] };
+const FACTS = { tags: { plugin: ["coding"], "object-kind": ["code"], goal: ["ship"] } };
 const BODY = 'amber matching convention: quote "alpha", slash \\, newline\n下一行。' + " bounded identity".repeat(5);
 const BUDGET = 160;
 type Wire = { messages: { role: string; content?: string }[] };
@@ -57,7 +57,7 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
       if (requests.length === 1) { firstRequest.resolve(); await releaseDispatch.promise; }
       const delta = requests.length === 1 ? { tool_calls: [{ index: 0, id: "child-call", type: "function", function: {
         name: "dispatch-subagent", arguments: JSON.stringify({ instruction: "amber conventions CHILD_IDENTITY", idempotencyKey: "child", tools: [], character: "child",
-          ...(forged ? { memory: { facts: { plugins: ["mail"] } } } : {}) }),
+          ...(forged ? { memory: { facts: { tags: { plugin: ["mail"] } } } } : {}) }),
       } }] } : { content: answer };
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`);
@@ -74,7 +74,7 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
     const scopeAllowed = (target: { scope: string; owner: string }) => scopes.some(scope => scope.scope === target.scope && scope.owner === target.owner);
     runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent",
       network: { model: true, loopback: true }, posture: { sandbox: "read-only" }, rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
-      config: { memory: { version: 1, preset: "manual", taxonomy: { version: 1,
+      config: { memory: { preset: "manual", taxonomy: {
         scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
         kinds: { values: [{ id: "convention", label: "Convention" }], default: "convention" },
         lifecycles: { values: [{ id: "long-term", label: "Long term", retention: "persistent" }], default: "long-term" } },
@@ -88,8 +88,8 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
       } });
     const saved = await runtime.memory.write({ ...OWNER, text: BODY, origin: "person", meta: { appliesWhen: FACTS } });
     const excluded: Array<{ ref: { id: string } }> = [];
-    for (const [text, owner, appliesWhen] of [["amber wrong plugin", OWNER, { plugins: ["mail"] }],
-      ["amber wrong object", OWNER, { objectKinds: ["message"] }], ["amber wrong goal", OWNER, { goals: ["later"] }],
+    for (const [text, owner, appliesWhen] of [["amber wrong plugin", OWNER, { tags: { plugin: ["mail"] } }],
+      ["amber wrong object", OWNER, { tags: { "object-kind": ["message"] } }], ["amber wrong goal", OWNER, { tags: { goal: ["later"] } }],
       ["amber outside scope", OTHER, FACTS]] as const) excluded.push(await runtime.memory.write({ ...owner, text, origin: "person", meta: { appliesWhen } }));
     let parentCharacter;
     for (const [id, recall] of [["parent", true], ["child", childRecall]] as const) {
@@ -116,7 +116,7 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
     const started = await starting, parent = observe(started.run);
     await firstRequest.promise;
     assert.equal(children.length, 0, "the first parent dispatch response is still held; no child has started");
-    facts.plugins[0] = "mail"; // Accepted recipe is frozen; child dispatch has not yet been released.
+    facts.tags.plugin[0] = "mail"; // Accepted recipe is frozen; child dispatch has not yet been released.
     releaseDispatch.resolve();
     assert.equal((await parent.done).type, "completed");
     const child = children[0];
@@ -125,7 +125,7 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
     assert.ok(child); assert.equal((await child.done).type, "completed"); assert.equal(requests.length, 3);
     assert.notEqual(child.run.ref.id, parent.run.ref.id); assert.notEqual(childSession, session.ref.id);
     const childReads = reads.filter(one => one.action === "read" && one.context.sessionRef?.id === childSession);
-    if (parentRecall && childRecall) { assert.ok(childReads.length > 1); for (const one of childReads) assert.deepEqual({ ...one.context.facts as object }, FACTS); }
+    if (parentRecall && childRecall) { assert.ok(childReads.length > 1); for (const one of childReads) assert.deepEqual(structuredClone(one.context.facts), FACTS); }
     else assert.deepEqual(childReads, []);
     assert.ok(reads.every(one => !JSON.stringify(one.context.facts ?? {}).includes("mail")), "no recall ever runs under the forged or later-edited facts");
     const verify = (observation: ReturnType<typeof observe>, wires: Wire[], expected: boolean) => {

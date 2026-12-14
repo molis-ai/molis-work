@@ -327,7 +327,7 @@ async function queuedLearning(t: test.TestContext) {
   const backend = prologueMemoryBackend(async () => adapter.memory!), ports = { backend, ledger, projectTitle: async () => "Q4 plan" };
   service = new MemoryService(ports);
   const outcomes: Awaited<ReturnType<typeof learnFromQueuedWork>>[] = [];
-  const failures: Array<{ formation?: AgentMemoryFormationResult; recording_error?: { code: string } }> = [];
+  const failures: Array<{ code: string; formation?: AgentMemoryFormationResult; recording_error?: { code: string } }> = [];
   const failed = Promise.withResolvers<void>();
   let inModel: () => Promise<void> = async () => {}, afterLearning: () => void = () => {}, projectExists = true;
   let duringReceiptSourceCheck: (() => Promise<void>) | undefined;
@@ -345,7 +345,7 @@ async function queuedLearning(t: test.TestContext) {
           projectExists: async () => { if (formed) { const check = duringReceiptSourceCheck; duringReceiptSourceCheck = undefined; await check?.(); } return projectExists; } }));
       afterLearning();
     } catch (error) {
-      if (error instanceof ActionError) failures.push(error.details ?? {});
+      if (error instanceof ActionError) failures.push({ ...error.details, code: error.code });
       failed.resolve(); throw error;
     }
   });
@@ -586,7 +586,8 @@ for (const when of ["before-model", "during-model", "sdk-write"] as const) test(
   assert.equal(settled.state, when === "before-model" ? "done" : "failed");
   if (when === "sdk-write") {
     assert.equal(intercepted, true);
-    assert.equal(settled.last_failure, "记忆形成尚未全部记账，请携原操作重试");
+    assert.equal(settled.last_failure, "QUEUE_RUNNER_FAILED");
+    assert.equal(fixture.failures[0]?.code, "memory.conflict");
     assert.deepEqual(fixture.outcomes, [], "the SDK source gate refused before a candidate result existed");
   }
   assert.equal(fixture.modelCalls, when === "before-model" ? 0 : 1); await fixture.empty();
@@ -613,7 +614,8 @@ test("MEM-SOURCE-06: an original archived after model checks is re-read at the a
   fixture.attach(); await fixture.enqueue(first.task);
   const settled = await fixture.settled(first.task.key);
   assert.equal(settled.state, "failed"); assert.equal(fixture.modelCalls, 1); assert.equal(intercepted, true);
-  assert.equal(settled.last_failure, "记忆形成尚未全部记账，请携原操作重试");
+  assert.equal(settled.last_failure, "QUEUE_RUNNER_FAILED");
+  assert.equal(fixture.failures[0]?.code, "memory.conflict");
   assert.deepEqual(fixture.outcomes, [], "archive invalidation reaches the SDK source gate before its commit");
   await fixture.empty(); await fixture.restart(); await fixture.empty();
 });
@@ -630,7 +632,8 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
   const settled = await fixture.settled(first.task.key);
   assert.equal(intercepted, true); assert.equal(fixture.modelCalls, 1);
   assert.equal(settled.state, "failed");
-  assert.equal(settled.last_failure, "记忆形成尚未全部记账，请携原操作重试");
+  assert.equal(settled.last_failure, "QUEUE_RUNNER_FAILED");
+  assert.equal(fixture.failures[0]?.code, "memory.conflict");
   assert.deepEqual(fixture.outcomes, [], "the final guard refuses the candidate rather than reporting learning success");
   assert.deepEqual(fixture.notes(), []);
   await fixture.empty(); await fixture.restart(); await fixture.empty();

@@ -16,6 +16,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
+import { roundCatalogResult, roundPointers } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -50,7 +51,16 @@ test("an Assistant round on the real Host finds the capability, searches unopene
 
   const requests: any[] = [];
   const script: Array<(body: any) => Response> = [
-    () => reply({ name: "find-capabilities", input: {} }),
+    body => {
+      assert.ok(roundPointers(JSON.stringify(body)).has("capabilities"));
+      return reply({ name: "read-round-text", input: { id: "capabilities", offset: 0 } });
+    },
+    body => {
+      const directory = JSON.parse(roundCatalogResult(JSON.stringify(body), "capabilities"));
+      assert.ok(directory.available.some((row: { provider_id: string; capability_ids: string[] }) =>
+        row.provider_id === SEARCH_PROVIDER_ID && row.capability_ids.includes("search.query")));
+      return reply({ name: "find-capabilities", input: {} });
+    },
     body => {
       assert.ok(JSON.stringify(body.messages).includes("search.query"), "search is found in the Assistant's directory");
       return reply({ name: "read-capability", input: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID, input: { query: "营业执照" } } });
@@ -70,7 +80,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // A growing installed directory can trigger real compaction between tool calls. The compactor keeps the passage the next step needs:
     // the round's capability directory before the search, the search result after it. It must still reach the next foreground turn.
-    const selection = compactionAnswer(body, turn <= 1 ? "search.query" : "供应商准入问卷", { context: true });
+    const selection = compactionAnswer(body, turn <= 2 ? "search.query" : "供应商准入问卷", { context: true });
     if (selection !== undefined) { compactions++; return reply(undefined, selection); }
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
@@ -91,9 +101,9 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     assert.equal(done.work.state, "completed", JSON.stringify(done.rounds.at(-1)?.activity));
     const steps = done.rounds[0]!.activity;
     assert.deepEqual(steps.filter(item => item.verb === "compact").map(item => item.state), Array(compactions).fill("completed"));
-    assert.deepEqual(steps.filter(item => item.verb !== "compact").map(item => `${item.verb}:${item.state}`), ["lookup:completed", "read:completed", "read:completed"]);
+    assert.deepEqual(steps.filter(item => item.verb !== "compact").map(item => `${item.verb}:${item.state}`), ["read-round-text:completed", "lookup:completed", "read:completed", "read:completed"]);
     assert.equal(done.reviews.length, 0, "searching and reading ask the person nothing");
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, script.length);
   } finally {
     service.continuations.close(); await adapter.close();
     await local.close();

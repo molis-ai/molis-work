@@ -1,8 +1,9 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { roundMaterial, roundMaterialText } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundMaterial } from "./fixtures/round-parts.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -32,6 +33,7 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
   const home = await openTestHome(t), project = await home.createProject("资料");
   const prefix = `/projects/${project.project_id}`;
   const model = await connectorAssistantModel(t, home.home, () => "好。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  const knowledge = observeRoundCatalog(t, ensureSystemAgentService(home.host, home.home).agentHost, "knowledge");
   const ask = async (work_id?: string) => {
     const before = work_id ? (await home.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${work_id}`)).rounds.length : 0;
     const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { ...(work_id ? { work_id } : {}), text: "库房着火第一步做什么？", request_id: crypto.randomUUID() });
@@ -41,7 +43,7 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
     }, "the round completes");
     const messages = JSON.stringify(model.requests.at(-1)?.messages);
     const tools = (model.requests.at(-1)?.tools ?? []) as Array<{ name: string; description?: string; input_schema?: unknown }>;
-    return { work_id: sent.work.work_id, situation: roundMaterial(messages, "situation"), catalog: roundMaterialText(messages, "knowledge"), tools };
+    return { work_id: sent.work.work_id, situation: roundMaterial(messages, "situation"), catalog: knowledge(messages), tools };
   };
 
   const empty = await ask();

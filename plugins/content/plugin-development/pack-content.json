@@ -1,0 +1,24 @@
+{
+  "plugin_uuid": "cc7c9cdf-4bc1-46a9-a563-db3afa45314f",
+  "name": "插件开发",
+  "summary": "从选择插件能力到编写、测试和打包，涵盖 Manifest、SDK、外部服务、界面设计与多语言支持。",
+  "publisher_id": "molis-work",
+  "name_text": {
+    "key": "plugin-development.directory.name"
+  },
+  "summary_text": {
+    "key": "plugin-development.directory.summary"
+  },
+  "locales": {
+    "default": "zh",
+    "text_prefix": "plugin-development",
+    "available": [
+      "zh",
+      "en",
+      "ja"
+    ]
+  },
+  "system": {
+    "default_state": "manual"
+  }
+}

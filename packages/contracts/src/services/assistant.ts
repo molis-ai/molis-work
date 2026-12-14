@@ -4,7 +4,7 @@ export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskR
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
-import type { SkillSelection } from "./agent-definitions.js";
+import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
@@ -884,3 +884,7 @@ export interface AssistantReplyDelivery {
   run_id: string;
   body: string;
 }
+
+/** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
+export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
+  ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });

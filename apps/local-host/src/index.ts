@@ -541,3 +541,4 @@ export {
   pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
   seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
 } from "./navigation-pins-store.js";
+export { HOST_METHOD_OWNERS } from "./agent-definitions/host-methods.js";

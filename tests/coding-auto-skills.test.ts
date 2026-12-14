@@ -258,7 +258,8 @@ test("SKP-10: a selected method and skill are available directly, while turning 
   for (const ref of [codingAuto, bothAuto]) await setState(ref, "off");
   const plain = await startRound("普通一轮");
   assert.ok(!plain.frozen.text_materials.some(item => item.material_id === "coding-auto-skills"), "no automatic Skills, no material");
-  assert.ok(!plain.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id), "and no Skill read tool");
+  assert.equal(plain.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id) ?? false,
+    plain.frozen.text_materials.some(item => item.material_id === "role-skills"), "a Skill read tool is left only for the role's own Skills");
 });
 
 test("SKP-10: the model reads an automatic Skill through the round's own tool; an unnamed manual Skill is refused", { timeout: 120_000 }, async t => {

@@ -9,7 +9,7 @@ import type {
 } from "../contract.js";
 import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
+import { isHttpUrl, shelfErrors, SHELF_BUTTONS } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
 import { isDirectShelfHuman } from "./direct-human.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
@@ -68,7 +68,7 @@ function jobDefinition<const S extends ActionSchema>(name: keyof typeof ACTION_T
     object({ job, result: { anyOf: [item, { type: "null" }] }, origin_hash: text }), permissions, SHARED);
   return { ...definition, action: { ...definition.action, execution: { cost } } };
 }
-const AI_RECIPES = [...SHELF_RECIPES, SHELF_SHORTCUT_RECIPE].filter(recipe => recipe.requires_agent).map(recipe => recipe.recipe);
+const AI_RECIPES = [...SHELF_BUTTONS.filter(button => button.requires_agent).map(button => button.recipe), "shortcut"] as const;
 
 export type { ShelfAdmitActionInput };
 export interface ShelfTextView { item_id: string; title: string; text: string; content_hash: string; fingerprint: string }

@@ -249,6 +249,10 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     parsed.methods,
   ));
   problems.push(...inspectSkillDeclarations(parsed.methods));
+  // A role's Skills are read from the shared catalog by its rounds, under the Plugin's own grant.
+  if (parsed.agent?.roles?.some(role => role.skills?.length) && !declaredPermissions.has("skills:read")) {
+    problems.push("角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限");
+  }
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
   problems.push(...fileHandlerDeclarationProblems(parsed));

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createDesktopWebCore, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -104,6 +104,8 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
     assert.equal((await list()).items.length, 0, "no business write before approval");
     assert.ok(JSON.stringify(review.reviews[0]).includes(input.title));
     assert.ok(JSON.stringify(requests).includes(issuesActions.create.action.description), "the agent discovers the action's own description");
+    // The Assistant's role carries the platform's methods (127-3): listed in the personal space too, for the round to read when needed.
+    assert.ok(ASSISTANT_AGENT.roles.flatMap(role => role.skills ?? []).every(ref => JSON.stringify(requests).includes(ref.skill_id)), "the round lists its role's Skills");
     await decide(sent.work.work_id, review, "approve");
     await state(sent.work.work_id, view => view.work.state === "completed");
     const saved = (await list()).items[0]!;

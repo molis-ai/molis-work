@@ -170,13 +170,47 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
 // G3, the path half (specs/plugin-specials-demotion §8, user 2026-11-24 「106 先加路径半」): a platform loop over partitions takes them from
 // `listPartitions()` (the personal space first, its root from `partitionRoot()`), never by listing the `projects/` directory itself or by
 
-/** Plugin names per platform source file: { file: count }, only files with at least one. */
+// The platform's own interface words (decision 97, user 2026-12-14): a sentence there says what a plugin does without naming one. A plugin
+// is named by its display name in each language, read from its own dictionary (`<prefix>.directory.name`); the short ids that are
+// generic words are left out as in code. This list only makes the guardrail stricter (decision 90).
+const PLATFORM_DICTIONARY = /^apps\/workbench\/resources\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
+const PLUGIN_DICTIONARY = /^plugins\/(?:native|official-integrations|content)\/([a-z0-9-]+)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
+const messagesOf = (text) => {
+  try { return JSON.parse(text ?? "{}").messages ?? {}; } catch { return {}; }
+};
+
+/** Each plugin's display name per locale: { locale: [names] }. Exported for tests. */
+export const pluginDisplayNames = (files, read) => {
+  const names = {};
+  for (const file of files) {
+    const match = PLUGIN_DICTIONARY.exec(file);
+    if (!match || GENERIC_PLATFORM_WORDS.has(match[1])) continue;
+    for (const [key, value] of Object.entries(messagesOf(read(file)))) {
+      if (key.endsWith(".directory.name") && typeof value === "string" && value.trim()) (names[match[2]] ??= []).push(value.trim());
+    }
+  }
+  return names;
+};
+
+/** How many words of one platform dictionary name a plugin; a Latin name counts as a whole word. Exported for tests. */
+export const countDictionaryPluginNames = (text, names) => {
+  const patterns = names.map((name) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return /^[\x20-\x7e]+$/.test(name) ? new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`) : new RegExp(escaped);
+  });
+  return Object.values(messagesOf(text)).filter((value) => typeof value === "string" && patterns.some((pattern) => pattern.test(value))).length;
+};
+
+/** Plugin names per platform source file and platform dictionary: { file: count }, only files with at least one. */
 export function measurePlatformPluginNames(snapshot, isSource) {
-  const ids = pluginIdsOf(snapshot.files, (file) => snapshot.read(file));
+  const read = (file) => snapshot.read(file);
+  const ids = pluginIdsOf(snapshot.files, read);
+  const names = pluginDisplayNames(snapshot.files, read);
   const counts = {};
   for (const file of snapshot.files) {
-    if (!isSource(file) || !PLATFORM_SOURCE.test(file)) continue;
-    const count = countPlatformPluginNames(file, snapshot.read(file), ids);
+    const dictionary = PLATFORM_DICTIONARY.exec(file);
+    const count = dictionary ? countDictionaryPluginNames(read(file), names[dictionary[1]] ?? [])
+      : isSource(file) && PLATFORM_SOURCE.test(file) ? countPlatformPluginNames(file, read(file), ids) : 0;
     if (count) counts[file] = count;
   }
   return counts;

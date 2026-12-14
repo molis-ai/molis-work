@@ -17,6 +17,7 @@
   },
   "files": [
     "prompts",
+    "methods",
     "dist",
     "README.md",
     "native/materials/bin",

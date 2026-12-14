@@ -215,9 +215,10 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- | --- |
 | 技能包身份与安装状态 | Plugin Runtime / Host 包存储 | 当前安装记录（UUID 加整包摘要）与留存的包；同一 UUID 内容不同由本人确认替换；没有第二份 Skill 注册表 |
 | 技能声明和正文 | 提供技能的插件 | Manifest 的 `methods` 和已校验正文/资源（无运行期签名、无技能版本号、无 `SKILL_LIMITS` 业务条数上限，仅守 `[L5]` 物理护栏）；内置声明由原注册提供 |
+| 平台模块的场景方法 | 各平台模块（个人助理、Shelf） | 主人在 `apps/local-host/src/agent-definitions/host-methods.ts` 自己登记，正文在 `apps/local-host/methods/`、`modules/shelf/methods/`；技能目录列为宿主自带内容（`host:<owner>`，默认仅手动）；角色装配与单次指令按 `SkillRef` 引用 |
 | 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；manual 只认宿主冻结点名 |
 | 技能自动/仅手动状态、接受后的使用记录 | apps/local-host 的 Agent definitions | `<Home>/home/home.db`（`AGENT_DEFINITIONS_HOME_TABLES`，幂等建表无版本升级段）的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage`；用户 2026-12-11 裁定，推翻 R22；设置按分区（含个人空间）优先、本人 `home` 次之、包默认值最后，使用记录按调用分区记；卸载删除状态、保留历史 |
-| 随系统自带的技能包 | 宿主构建产物 | `plugins/content/<包>/pack-content.json` 写 `system.default_state`（第 113 批 SLIM-09 统一归入 `plugins/content/`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录 |
+| 随系统自带的技能包 | 宿主构建产物 | `plugins/content/<包>/pack-content.json` 写 `system.default_state`（第 113 批 SLIM-09 统一归入 `plugins/content/`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录。`plugin-development` 包的正文由 `skills/` 经 `skill-sources.json` 在构建时生成，正文只在 `skills/` 改 |
 | 自己写的技能 | 每范围一个内容包 | 两个固定 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS.project`／`.home`，`packages/contracts/src/services/skills.ts`）；正文与声明在内容包，`skill_settings` 只存状态；认主只看 UUID，谁能修改由统一权限服务的 `asset:edit:skill:<id>` 决定（本人可以，Agent 与插件不能） |
 
 助理和 Coding 都只读这一份目录（第 09 批）：Coding 旧的方法发现、安装和 Prologue 存储里的 `molis-coding-method` 已删，不迁移。

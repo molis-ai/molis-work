@@ -16,7 +16,7 @@ import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-co
 export type Item = ShelfItemRecord;
 export type Child = ShelfFolderChild;
 export type Clip = ShelfClipboardRecord;
-export type Recipe = ShelfRecipeAvailability;
+export type Recipe = ShelfRecipeAvailability<string>;
 export type Shortcut = ShelfShortcutAction;
 
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what this page uses of it. */
@@ -43,7 +43,7 @@ export interface Snapshot {
   materials: readonly Item[];
   results: readonly Item[];
   clipboard: readonly Clip[];
-  recipes: readonly Recipe[];
+  recipes: readonly ShelfRecipeAvailability[];
   current_clip_id: string | null;
   image_text?: boolean;
   ai?: ShelfAiStatus;

@@ -1,7 +1,7 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfRecipeId, ShelfRunJobInput } from "../contract.js";
-import { isHttpUrl, shelfErrors, shelfRecipeSpec } from "../index.js";
+import { isHttpUrl, SHELF_BUTTONS, shelfErrors } from "../index.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { shelfPreferences } from "./device-preferences.js";
@@ -120,12 +120,9 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         return { ...failure, body: { ...failure.body, snapshot: await snapshot() } };
       };
       // Validate required recipe & materials synchronously BEFORE enqueuing an async job or returning 202.
-      let spec: ReturnType<typeof shelfRecipeSpec>;
-      try {
-        if (!recipe) throw shelfErrors.recipe_unavailable("这个动作不存在");
-        spec = shelfRecipeSpec(recipe);
-      } catch {
-        return failWithShelf(shelfErrors.recipe_unavailable("这个动作不存在"));
+      const button = recipe && recipe !== "shortcut" ? SHELF_BUTTONS.find((entry) => entry.recipe === recipe) : undefined;
+      if (!recipe || (recipe !== "shortcut" && !button)) {
+        return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", undefined, { key: "shelf.recipe.unsupported-kind" }));
       }
       if (recipe === "shortcut" && !shortcutId) {
         return failWithShelf(shelfErrors.recipe_unavailable("这个快捷动作已经不在了"));
@@ -134,8 +131,9 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       if (!selectedIds.length) {
         return failWithShelf(shelfErrors.empty_selection("请先选择一份材料"));
       }
-      if (selectedIds.length < spec.minimum_count) {
-        return failWithShelf(shelfErrors.recipe_unavailable(`「${spec.short_title}」至少要两份材料`));
+      const minimumCount = button?.minimum_count ?? 1;
+      if (selectedIds.length < minimumCount) {
+        return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, undefined, { key: "shelf.bar.combine-needs-at-least-two" }));
       }
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
       const jobInput: ShelfRunJobInput = {

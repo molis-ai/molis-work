@@ -19,7 +19,6 @@
     "coding.agent-prompt.coding-auto-skill-catalog.purpose": "Codingのターンで自動選択できるスキルの一覧と読み取りルールを説明します",
     "coding.agent-prompt.coding-auto-skill-catalog.title": "自動スキルの案内",
     "coding.agent-prompt.coding-auto-skill-catalog.used-by-1": "Coding の自動スキル",
-    "coding.agent-prompt.coding-background.title": "ビルダー",
     "coding.agent-prompt.coding-base.title": "基本制約",
     "coding.agent-prompt.coding-builder.title": "コード実装",
     "coding.agent-prompt.coding-commit-draft.purpose": "保存済みの変更内容から、確認・編集できるGitコミットメッセージの下書きを作成します",
@@ -2488,6 +2487,14 @@
     "coding.worktrees.review-removal": "下のカードで削除を確認してください。承認するまでディレクトリは残ります。",
     "coding.worktrees.removed": "ワークツリーを削除しました",
     "coding.agent-prompt.coding-session-title.title": "会話のタイトル",
-    "coding.agent-prompt.coding-session-title.purpose": "最初の依頼からコーディング会話に変更可能なタイトルを付けます。元の文はそのまま残ります"
+    "coding.agent-prompt.coding-session-title.purpose": "最初の依頼からコーディング会話に変更可能なタイトルを付けます。元の文はそのまま残ります",
+    "coding.skill.background-commands.name": "バックグラウンドコマンドとチェッカー",
+    "coding.skill.background-commands.description": "時間のかかるテスト・ビルド・サービスをバックグラウンドで実行して結果を待ち、外部の結果はチェッカーで待ちます。繰り返し確認はしません。",
+    "coding.skill.background-commands.when-to-use": "テスト・ビルド・サービスに時間がかかるとき、または他のプログラムが作るファイルや状態に依存するとき。",
+    "coding.skill.background-commands.when-not-to-use": "すぐ終わるコマンド。本人の判断や主観的な評価を待つとき。",
+    "coding.skill.commit-messages.name": "コミットメッセージ",
+    "coding.skill.commit-messages.description": "Git のコミットメッセージを書く：簡潔な件名と、何をなぜ変えたかの箇条書き。",
+    "coding.skill.commit-messages.when-to-use": "コミットメッセージを書く・確認するとき。",
+    "coding.skill.commit-messages.when-not-to-use": "コミット・プッシュ・マージするかどうかを決めるとき（「納品を準備」を使う）。"
   }
 }

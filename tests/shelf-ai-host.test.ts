@@ -1,4 +1,9 @@
 import { MATERIALS_NOTICE, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
+import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -16,7 +21,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 
 import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
-import { createExtractablePdf, openShelfStore, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfStore } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
@@ -90,7 +95,7 @@ async function fixture(run: (f: {
 
 test("Shelf Action -> registered prompt override -> shared Prologue -> result and truthful receipt", async () => fixture(async f => {
   const definitions = agentDefinitionsFor(f.home, builtinRegistrations);
-  const prompt = shippedPrompts(createShelfPart()).find(row => row.prompt_id === "shelf.summarize.short")!;
+  const prompt = shippedPrompts(createShelfPart()).find(row => row.prompt_id === "shelf.summarize")!;
   const key = `${SHELF_PLUGIN_ID}/${prompt.prompt_id}`;
   const { item } = await f.actions.invoke(a.admit, { text: "周五交付，预算 12 万元。", title: "计划"});
   // Shelf's instructions are registered by its running definition (PG-051): the person edits them once it runs.
@@ -109,64 +114,86 @@ test("Shelf Action -> registered prompt override -> shared Prologue -> result an
   assert.deepEqual(saved.jobs[0].execution, JSON.parse(JSON.stringify(outcome.job.execution)));
 }));
 
-test("every recipe reaches its registered instruction and uses its chosen file format", async () => fixture(async f => {
-  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source"});
-  const second = (await f.actions.invoke(a.admit, { text: "Another source", title: "second"})).item;
+test("each Shelf option sends one preamble, its selected instruction, the Agent's method and only the requested reply language", async () => fixture(async f => {
+  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const second = (await f.actions.invoke(a.admit, { text: "Another source", title: "second" })).item;
   const register = agentDefinitionsFor(f.home, builtinRegistrations).prompts;
-  const preamble = `${SHELF_PLUGIN_ID}/shelf.preamble`, combine = `${SHELF_PLUGIN_ID}/shelf.combine`;
-  const translations = new Map([["en", "English"], ["zh", "Simplified Chinese"], ["ja", "Japanese"], ["ko", "Korean"]]);
-  const targets = new Set<string>();
-  for (const spec of SHELF_RECIPES.filter(spec => spec.requires_agent)) for (const choice of spec.choices) {
-    const recipe = spec.recipe, option = choice.id;
-    f.answer(() => option === "json" ? '{"amount":120000}' : "# 交付正文\n\n材料来自 source。");
-    const out = await f.actions.invoke(a.generate, { recipe, item_ids: recipe === "combine" ? [item.item_id, second.item_id] : [item.item_id], option_id: option });
-    assert.equal(out.job.status, "succeeded");
-    const sent = systemText(f.requests.at(-1)!);
-    assert.equal(sent.split("Use only the materials supplied").length - 1, 1, recipe + "/" + option);
-    const follows = recipe === "combine" || recipe === "summarize" || recipe === "extract_structure" && !["json", "quotes"].includes(option);
-    assert.equal(sent.split("Reply language:").length - 1, Number(follows), `${recipe}/${option} reply language`);
-    if (recipe === "translate") {
-      targets.add(option);
-      assert.ok(sent.includes(`Translate into ${translations.get(option)}`), option);
-    }
-    const key = `${SHELF_PLUGIN_ID}/shelf.${recipe.replaceAll("_", "-")}.${option}`;
-    const receipt = register.uses(key)[0]!;
-    assert.ok(receipt.call_id);
-    assert.equal(register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`)
-      .filter(use => use.call_id === receipt.call_id).length, 1, "the material boundary belongs to the request that actually used it");
-    assert.equal(register.uses(preamble)[0]?.call_id, receipt.call_id, "shared and selected instructions have the same dispatch");
-    if (recipe === "combine") {
-      assert.equal(register.uses(combine)[0]?.call_id, receipt.call_id);
-      assert.equal(sent.split("Combine the materials into one Markdown document").length - 1, 1);
-      assert.ok(sent.includes(option === "page" ? "about one page" : "a complete document"));
-    } else {
-      assert.doesNotMatch(sent, /Combine the materials into one Markdown document/);
-    }
-    if (recipe === "extract_structure") {
-      assert.equal(out.result?.name.endsWith(option === "json" ? ".json" : ".md"), true);
-      if (option === "json") assert.deepEqual(JSON.parse(openTestShelfStore(f.home).readFile(out.result!.item_id).bytes.toString()), { amount: 120000 });
+  const prompts = shippedPrompts(createShelfPart());
+  const shipped = (id: string) => prompts.find(row => row.prompt_id === id)!.body;
+  const preamble = `${SHELF_PLUGIN_ID}/shelf.preamble`;
+  const reply = replyLanguageLine(replyLanguage("ja").name);
+  const cases = [
+    ["summarize", ["short", "medium", "long", "outline"]],
+    ["extract_structure", ["points", "todos", "quotes", "json"]],
+    ["translate", ["zh", "en", "ja", "ko"]],
+    ["redact", ["contact", "ids", "all"]],
+    ["to_markdown", ["structure", "body", "toc"]],
+    ["combine", ["page", "full"]],
+  ] as const;
+  for (const [recipe, choices] of cases) {
+    const method = recipe.replaceAll("_", "-");
+    const body = readFileSync(new URL(`../modules/shelf/methods/${method}.md`, import.meta.url), "utf8").trim();
+    for (const option of choices) {
+      const source = recipe === "extract_structure" && (option === "quotes" || option === "json");
+      const follows = recipe === "combine" || recipe === "summarize" || recipe === "extract_structure" && !source;
+      // Each redaction scope is its own instruction, so only the chosen scope is sent.
+      const id = source ? "shelf.extract-structure.source" : recipe === "redact" ? `shelf.redact.${option}` : `shelf.${method}`;
+      const instruction = shipped(id);
+      const count = f.requests.length;
+      f.answer(() => option === "json" ? '{"amount":120000}' : "# 交付正文\n\n材料来自 source。");
+      const item_ids = recipe === "combine" ? [item.item_id, second.item_id] : [item.item_id];
+      const out = await runWithLocale("ja", () => f.actions.invoke(a.generate, { recipe, item_ids, option_id: option }));
+      assert.equal(out.job.status, "succeeded");
+      assert.equal(f.requests.length, count + 1);
+      const expected = [shipped("shelf.preamble"), instruction, body];
+      if (follows) expected.push(reply);
+      const sent = systemText(f.requests[count]!);
+      assert.ok(sent.startsWith(expected.join("\n\n")), `${recipe}/${option}`);
+      for (const part of [shipped("shelf.preamble"), instruction, body]) assert.equal(sent.split(part).length, 2);
+      assert.equal(sent.split(reply).length - 1, Number(follows));
+      if (recipe === "redact") for (const other of choices.filter(scope => scope !== option)) assert.ok(!sent.includes(shipped(`shelf.redact.${other}`)), `${option} sends no other scope`);
+      const receipt = register.uses(`${SHELF_PLUGIN_ID}/${id}`)[0]!;
+      assert.ok(receipt.call_id);
+      assert.equal(register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`)
+        .filter(use => use.call_id === receipt.call_id).length, 1);
+      assert.equal(register.uses(preamble)[0]?.call_id, receipt.call_id);
+      if (recipe === "extract_structure") {
+        assert.ok(out.result?.name.endsWith(option === "json" ? ".json" : ".md"));
+        if (option === "json") assert.deepEqual(JSON.parse(openTestShelfStore(f.home).readFile(out.result!.item_id).bytes.toString()), { amount: 120000 });
+      }
     }
   }
-  assert.deepEqual(targets, new Set(translations.keys()), "each target is a distinct operation");
   assert.throws(() => register.save(preamble, "discard attribution", allowedEditor("owner")), { code: "prompts.internal" });
-  const invoke = async (option_id: "page" | "full") => {
+  const combine = `${SHELF_PLUGIN_ID}/shelf.combine`;
+  const edit = "Keep the board’s questions together.";
+  register.save(combine, edit, allowedEditor("owner"));
+  for (const option_id of ["page", "full"]) {
     await f.actions.invoke(a.generate, { recipe: "combine", item_ids: [item.item_id, second.item_id], option_id });
-    return systemText(f.requests.at(-1)!);
-  };
-  const short = `${combine}.page`, full = `${combine}.full`;
-  const editor = allowedEditor("owner");
-  register.save(short, "Only the board’s questions.", editor);
-  register.save(full, "Preserve all appendices.", editor);
-  const compact = await invoke("page");
-  assert.match(compact, /Only the board’s questions/);
-  assert.doesNotMatch(compact, /Preserve all appendices|about one page/);
-  assert.equal(compact.split("Combine the materials into one Markdown document").length - 1, 1);
-  const long = await invoke("full");
-  assert.match(long, /Preserve all appendices/);
-  assert.doesNotMatch(long, /Only the board’s questions|a complete document/);
-  register.reset(short, editor);
-  assert.match(await invoke("page"), /about one page/);
-  assert.equal(await invoke("full"), long, "resetting one length leaves the other untouched");
+    const request = f.requests.at(-1)!;
+    assert.ok(systemText(request).includes(edit));
+    assert.ok(request.messages.some(row => row.role === "user" && JSON.stringify(row.content).includes(option_id)));
+  }
+  register.reset(combine, allowedEditor("owner"));
+}));
+
+test("a missing recipe Skill refuses the model call before dispatch", async () => fixture(async f => {
+  await f.actions.invoke(a.snapshot, {});
+  const prompts = shippedPrompts(createShelfPart());
+  const id = "shelf.summarize";
+  const declared = prompts.map(row => row.prompt_id === id
+    ? { ...row, skills: [{ ...row.skills![0]!, skill_id: "missing-method" }] } : row);
+  const port = createPluginModelPort(pluginHomeFor(f.home), () => declared);
+  await assert.rejects(async () => port.complete(SHELF_PLUGIN_ID, { prompt_id: id, data: "Source" }, {
+    origin: { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS },
+    system: ["shelf.preamble"], signal: new AbortController().signal,
+    beforeDispatch: async () => assert.fail("a missing method reached dispatch"),
+  }), { code: "skills.read_refused" });
+  assert.equal(f.requests.length, 0);
+  assert.equal(agentDefinitionsFor(f.home, builtinRegistrations).prompts.uses(`${SHELF_PLUGIN_ID}/${id}`).length, 0);
+}));
+
+test("Shelf keeps custom shortcuts in user messages and retains brief model replies", async () => fixture(async f => {
+  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
   const bar = await f.actions.invoke(a.settings, {});
   await f.setPreference("shelf.action_bar", { shortcuts: [{ id: "custom", name: "提炼", prompt: "CUSTOM_USER_TASK", kinds: ["markdown", "text"] }],
     action_order: [...bar.action_order, "shortcut:custom"], hidden_actions: [...bar.hidden_actions] });

@@ -2,7 +2,6 @@ import path from "node:path";
 import type {
   ShelfAiPorts,
   ShelfAiStatus,
-  ShelfDeviceSettings,
   ShelfJobRecord,
   ShelfMaterialPorts,
   ShelfRecipeId,
@@ -14,20 +13,20 @@ import { now, requireItem, saveCatalog, type ShelfCatalogAccess, type StoredItem
 import { contentHash } from "./copy-checks.js";
 import { appendEvent, copyTree, freezeReadOnly } from "./copy-tree.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
-import { extractionNote, extractionText, markdownFromExtract } from "./extract.js";
+import { extractionNote, extractionText, markdownFromExtract, resultNameForExtract } from "./extract.js";
 import { diskName, uniqueName } from "./item-names.js";
 import { ocrMarkdown, ocrMissingText } from "./ocr.js";
-import { resolvedChoiceId, shelfRecipeOutputName, shelfRecipeSpec, type ShelfRecipeSpec } from "./recipes.js";
+import { SHELF_BUTTONS } from "./buttons.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
 export const noAi: ShelfAiStatus = { available: false, selected: null, choices: [], reason: "请在设置中配置 AI 模型，再为置物架选择可用模型" };
 
 /** What a run was asked to do, settled before anything is copied: the recipe, the chosen shortcut, the materials and the model. */
 export interface JobPlan {
-  spec: ShelfRecipeSpec;
-  settings: ShelfDeviceSettings;
+  spec: { recipe: ShelfRecipeId; requires_agent: boolean };
   shortcut: ShelfShortcutAction | undefined;
   actionName: string;
+  outputName: string;
   items: StoredItem[];
   optionId: string | null;
   ai: ShelfAiStatus;
@@ -50,17 +49,8 @@ export interface JobOutcomeState {
   coverage?: readonly string[];
 }
 
-export function requireRecipe(recipe: ShelfRecipeId): ShelfRecipeSpec {
-  try {
-    return shelfRecipeSpec(recipe);
-  } catch {
-    throw shelfErrors.recipe_unavailable("这个动作不存在");
-  }
-}
-
 /** Every check that needs no copy to be made: nothing is written until the request is known to be one this shelf can run. */
 export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, ports: { materials: ShelfMaterialPorts; ai?: ShelfAiPorts }): JobPlan {
-  const spec = requireRecipe(input.recipe);
   const catalog = access.read();
   const settings = normalizeShelfSettings(catalog.settings);
   const shortcut = input.recipe === "shortcut"
@@ -69,7 +59,10 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
   if (input.recipe === "shortcut" && !shortcut) {
     throw shelfErrors.recipe_unavailable("这个快捷动作已经不在了");
   }
-  const accepts = shortcut ? shortcut.kinds : spec.accepts;
+  const spec = shortcut
+    ? { recipe: "shortcut" as const, label: shortcut.name, accepts: shortcut.kinds, minimum_count: 1, requires_agent: true }
+    : SHELF_BUTTONS.find(button => button.recipe === input.recipe);
+  if (!spec) throw shelfErrors.recipe_unavailable("Unknown Shelf action", undefined, { key: "shelf.recipe.unsupported-kind" });
   const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
   if (!itemIds.length) throw shelfErrors.empty_selection("请先选择一份材料");
   const items = itemIds.map((id) => requireItem(catalog, id));
@@ -81,19 +74,25 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
     if (item.reference_only) {
       throw shelfErrors.invalid("仅保存引用的大文件不支持此处理");
     }
-    if (!accepts.includes(item.kind)) {
-      throw shelfErrors.recipe_unavailable(`选中的材料不能用「${shortcut ? shortcut.name : spec.short_title}」`);
+    if (!spec.accepts.includes(item.kind)) {
+      if (shortcut) throw shelfErrors.recipe_unavailable(`选中的材料不能用「${shortcut.name}」`);
+      throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, undefined, { key: "shelf.recipe.unsupported-kind" });
     }
   }
   if (items.length < spec.minimum_count) {
-    throw shelfErrors.recipe_unavailable(`「${spec.short_title}」至少要两份材料`);
+    throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, undefined, { key: "shelf.bar.combine-needs-at-least-two" });
   }
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
   if (spec.requires_agent && (!ai.available || !ai.selected)) throw shelfErrors.no_model(ai.reason ?? noAi.reason!);
   if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("材料提取服务不可用，请从 Molis Work 打开置物架后重试");
   if (!spec.requires_agent && items.some(item => item.kind === "image") && !(ports.materials.imageTextAvailable?.() ?? false)) throw shelfErrors.no_ocr(ocrMissingText());
-  const optionId = spec.choices.length ? resolvedChoiceId(spec.recipe, input.option_id) : null;
-  return { spec, settings, shortcut, actionName: shortcut ? shortcut.name : spec.label, items, optionId, ai };
+  const optionId = spec.recipe === "shortcut" ? null
+    : input.option_id && (spec.recipe === "extract_text" || spec.choices.some(choice => choice.id === input.option_id))
+      ? input.option_id : spec.default_choice;
+  const outputName = spec.recipe === "shortcut" ? shortcutOutputName(items[0].name, spec.label)
+    : spec.recipe === "extract_text" ? resultNameForExtract(items[0].kind)
+    : spec.recipe === "extract_structure" && optionId !== "json" ? "extracted.md" : spec.output_file;
+  return { spec, shortcut, actionName: spec.recipe === "shortcut" ? spec.label : spec.label.key, outputName, items, optionId, ai };
 }
 
 export function localActor(kind: StoredItem["kind"]): string {
@@ -108,13 +107,10 @@ export async function stageJob(
   jobId: string,
   control?: { readonly signal?: AbortSignal; assertCurrent?(): void },
 ): Promise<StagedJob> {
-  const { spec, items, shortcut, optionId } = plan;
+  const { spec, items, outputName, optionId } = plan;
   const jobRoot = `jobs/${jobId}`;
   const inputRoot = `${jobRoot}/input`;
   const outputRoot = `${jobRoot}/output`;
-  const outputName = shortcut
-    ? shortcutOutputName(items[0].name, shortcut.name)
-    : shelfRecipeOutputName(spec.recipe, items[0].kind, optionId);
   const running: ShelfJobRecord = {
     job_id: jobId,
     recipe: spec.recipe,

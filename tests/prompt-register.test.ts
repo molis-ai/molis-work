@@ -226,10 +226,11 @@ test("P1-18: an editable scope cannot overwrite an internal prompt across scopes
   assert.throws(() => second.save(key, "override", allowedEditor(ACTOR)), code("prompts.internal"));
   assert.equal(second.inForce(PLUGIN, "gate").body, "Internal second.");
 
-  // Omitting `params` on prepare() still checks placeholders so literal `{{rounds}}` never leaks to the model.
+  // Shipped defaults with unfilled `{{rounds}}` placeholders never leak to the model; user edits stay verbatim.
   register.register(owner([prompt("templated", { body: "Run at most {{rounds}} rounds." })]), "scope-template");
   assert.throws(() => register.prepare(call("templated")), code("prompts.invalid"));
-  assert.match(register.prepare(call("templated", "DATA", { params: { rounds: 3 } })).system, /Run at most 3 rounds\./);
+  register.save(`${PLUGIN}/templated`, "User literal {{rounds}} stays verbatim.", allowedEditor(ACTOR));
+  assert.match(register.prepare(call("templated")).system, /User literal \{\{rounds\}\} stays verbatim\./);
 });
 
 test("overflow after dispatch adds the reader exactly once to the same receipt and keeps the language last", t => {

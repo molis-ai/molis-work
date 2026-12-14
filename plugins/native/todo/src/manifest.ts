@@ -25,6 +25,7 @@ export const todoManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
+    { permission: "skills:read", reason: "待办整理师按需读取它装配的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => permission === "artifact:write"
       ? { permission, reason: "将所选内容固定为可发布的版本", reason_text: { key: "todo.permission.artifact-write.reason" } }
       : { permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),

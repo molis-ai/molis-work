@@ -446,6 +446,11 @@
     "todo.organize.dates-differ": "不同材料里的“{phrase}”对应不同日期（{dates}），请确认",
     "todo.organize.day-estimated": "“{phrase}”没有写具体哪天，{date} 只是估计",
     "todo.organize.due-guessed": "原文没有写明截止日期，这是推测的日期",
-    "todo.organize.owner-unstated": "原文没有写明由谁负责"
+    "todo.organize.owner-unstated": "原文没有写明由谁负责",
+    "todo.skill.todo-find-work.name": "从材料里找出待办",
+    "todo.skill.todo-find-work.description": "分辨邮件、会议记录、文件或消息里哪些是交给本人的事、本人的承诺、在等别人的事或只是背景，并读懂其中的日期。",
+    "todo.skill.todo-find-work.when-to-use": "从材料中找出待办、承诺、等待事项或截止日期，包括检查有没有遗漏。",
+    "todo.skill.todo-find-work.when-not-to-use": "推进一件已有的待办（用「推进待办」）；只是查看或修改待办。",
+    "todo.permission.skills-read.reason": "待办整理师按需读取它装配的整理方法"
   }
 }

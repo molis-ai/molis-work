@@ -18,4 +18,15 @@ export const pagesSkills: readonly PluginMethodDefinition[] = [
     applies_to: "assistant",
     body: methodBody("meeting-notes"),
   },
+  {
+    skill_id: "pages-writing",
+    name: "Writing commands in a document",
+    summary: "How to carry out each writing command on a passage: rewrite, translate, summarize, compare, merge, proofread, expand, reader, coach and counter.",
+    tools: [],
+    description: "Use when rewriting, translating, summarizing, comparing, merging, proofreading or commenting on a passage of a document, so each command does what its name says.",
+    when_to_use: "A passage of a document is to be rewritten, translated, summarized, compared, merged, proofread, expanded or critiqued.",
+    when_not_to_use: "Drafting a whole new document from materials; organizing meeting notes (use Organize meeting notes).",
+    applies_to: "assistant",
+    body: methodBody("pages-writing"),
+  },
 ];

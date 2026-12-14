@@ -106,7 +106,7 @@ test("a method a Plugin offers for business work is declared with business tools
     const installed = registry.installation(PAGES_ID, "pages-install")?.methods?.find(item => item.skill_id === declared.skill_id);
     assert.ok(installed);
     assert.equal(installed.body, pages.methods!.find(item => item.skill_id === declared.skill_id)!.body);
-    assert.equal(registry.diagnostics().owners.find(owner => owner.owner_id === PAGES_ID)?.methods, 1);
+    assert.equal(registry.diagnostics().owners.find(owner => owner.owner_id === PAGES_ID)?.methods, pages.manifest.methods!.length);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

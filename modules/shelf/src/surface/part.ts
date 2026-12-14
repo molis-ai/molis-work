@@ -86,7 +86,7 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, ava
       if (!snapshot.image_text || !ocrLanguages || !snapshot.materials.some(item => item.kind === "image")) return withOriginState(snapshot, projects);
       const tags = await ocrLanguages();
       const recipes = snapshot.recipes.map(recipe => recipe.recipe === "extract_text"
-        ? { ...recipe, choices: [...recipe.choices, ...tags.map(id => ({ id, title: id }))] } : recipe);
+        ? { ...recipe, choices: [...recipe.choices, ...tags.map(id => ({ id, title: { literal: id } }))] } : recipe);
       return withOriginState({ ...snapshot, recipes }, projects);
     },
     settings: () => remember(store().settings()),

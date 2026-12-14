@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 import { definePlatformPrompt, internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
@@ -25,7 +26,7 @@ export const ONBOARDING_PROPOSAL = definePlatformPrompt({
 export const SKILL_DRAFT = definePlatformPrompt({
   owner_id: "system:skills", prompt_id: "skills.draft", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-skills-prompt.skills-draft.title" }, purpose: { key: "workbench.agent-skills-prompt.skills-draft.purpose" },
-  used_by: [{ key: "workbench.agent-skills-prompt.skills-draft.used-by-1" }],
+  used_by: [{ key: "workbench.agent-skills-prompt.skills-draft.used-by-1" }], skills: [assistantMethod("skill-authoring")],
   body: promptBody("skills.draft"),
 });
 
@@ -52,7 +53,7 @@ export const SKILL_TRIAL_JUDGE = definePlatformPrompt({
 export const SKILL_REVISE = definePlatformPrompt({
   owner_id: "system:skills", prompt_id: "skills.revise", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-skills-prompt.skills-revise.title" }, purpose: { key: "workbench.agent-skills-prompt.skills-revise.purpose" },
-  used_by: [{ key: "workbench.agent-skills-prompt.skills-revise.used-by-1" }],
+  used_by: [{ key: "workbench.agent-skills-prompt.skills-revise.used-by-1" }], skills: [assistantMethod("skill-authoring")],
   body: promptBody("skills.revise"),
 });
 

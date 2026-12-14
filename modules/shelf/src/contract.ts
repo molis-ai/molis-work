@@ -1,4 +1,4 @@
-import type { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PLATFORM_RECEIVE_STATION, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -194,18 +194,17 @@ export interface ShelfClipboardRecord {
 
 export type ShelfRecipeTone = "slate" | "blue" | "ochre" | "plum" | "clay";
 
-/** One option row on the confirmation drawer: 篇幅 / 抽取 / 译成 / 范围 / 版式. */
-export interface ShelfRecipeChoice {
+export interface ShelfRecipeChoice<Words = TextRef> {
   readonly id: string;
-  readonly title: string;
+  readonly title: Words;
 }
 
-export interface ShelfRecipeAvailability {
+export interface ShelfRecipeAvailability<Words = TextRef> {
   readonly recipe: ShelfRecipeId;
   readonly available: boolean;
-  readonly label: string;
-  readonly short_title: string;
-  readonly blurb: string;
+  readonly label: Words;
+  readonly short_title: Words;
+  readonly blurb: Words;
   readonly tone: ShelfRecipeTone;
   readonly reason: string | null;
   readonly accepts: readonly ShelfItemKind[];
@@ -213,9 +212,9 @@ export interface ShelfRecipeAvailability {
   readonly needs_network: boolean;
   readonly requires_agent: boolean;
   readonly minimum_count: number;
-  readonly choice_label: string;
-  readonly choice_hint: string;
-  readonly choices: readonly ShelfRecipeChoice[];
+  readonly choice_label: Words;
+  readonly choice_hint?: Words;
+  readonly choices: readonly ShelfRecipeChoice<Words>[];
   readonly default_choice: string;
 }
 

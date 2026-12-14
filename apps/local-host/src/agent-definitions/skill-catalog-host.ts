@@ -22,6 +22,7 @@ import type { CatalogSkill } from "./skill-catalog.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
 import { systemPackInstallId, systemSkillPacks, type SystemSkillPack } from "./system-skill-packs.js";
+import { HOST_METHOD_OWNERS, hostMethodInstallId } from "./host-methods.js";
 
 /** A system pack's name and what it is, in the caller's language: its own words, as an installed package's are read. */
 export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: string): { name: string; summary?: string } {
@@ -143,6 +144,17 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },
             skill_id: declaration.skill_id, install_id: systemPackInstallId(manifest.plugin_uuid) },
           pack: { plugin_id: manifest.plugin_uuid, title, publisher_label: "Molis Work", scope: "home" },
+          assertCurrent: () => {} });
+      }
+    }
+    // The platform's own methods, registered by their owner (`host-methods.ts`): the Host's content too, with no pack and no installation.
+    for (const owner of HOST_METHOD_OWNERS) {
+      const locale = caller.locale ?? activeLocale();
+      for (const method of owner.methods) {
+        const { body, ...declaration } = method;
+        result.push({ declaration, display: owner.display(method, locale), body, availability: { available: true }, default_state: "manual",
+          ref: { source: { kind: "plugin", plugin_id: owner.owner_id }, skill_id: method.skill_id, install_id: hostMethodInstallId(owner.owner_id) },
+          pack: { plugin_id: owner.owner_id, title: owner.title(locale), publisher_label: "Molis Work", scope: "home" },
           assertCurrent: () => {} });
       }
     }

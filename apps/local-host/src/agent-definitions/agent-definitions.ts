@@ -136,6 +136,12 @@ export class AgentDefinitions {
     return registration && cloneAgentRegistration(registration);
   }
 
+  /** One method an owner registered, as its current declaration has it: the body an instruction that follows it sends (`PromptDeclaration.skills`). */
+  method(ownerId: string, skillId: string): AgentSkillRegistration | undefined {
+    const method = this.owners.get(ownerId)?.methods?.find(item => item.skill_id === skillId);
+    return method && structuredClone(method);
+  }
+
   /**
    * Methods running owners declare for business work, one per declaring installation for an installed package's. Not a reference: who may
    * read one, and its exact `SkillSelection`, are the shared catalog's (`skills.catalog.list@1`), which reads the bodies with `installation`.

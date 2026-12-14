@@ -4,9 +4,21 @@ import { isIP } from "node:net";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 
+/** Environment variables governing system proxy selection and custom CA trust for upstream HTTPS proxies. */
+export const SYSTEM_PROXY_ENV_NAMES = [
+  "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+] as const;
+
+export type SystemProxyChoice =
+  | { readonly kind: "direct" }
+  | { readonly kind: "proxy"; readonly url: URL }
+  | { readonly kind: "socks" }
+  | { readonly kind: "invalid" };
+
 /** Select on the site's name before replacing it with the vetted IP. Both names can be exempted by NO_PROXY. */
-function systemProxy(url: URL, address: string): string | undefined {
-  const env = process.env, host = url.hostname.toLowerCase(), ip = isIP(address) === 6 ? `[${address}]` : address;
+export function selectSystemProxy(url: URL, address: string, env: NodeJS.ProcessEnv = process.env): SystemProxyChoice {
+  const host = url.hostname.toLowerCase(), ip = isIP(address) === 6 ? `[${address}]` : address;
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
   const exempt = (env.no_proxy ?? env.NO_PROXY ?? "").toLowerCase().split(/[\s,]+/u).some(entry => {
     if (!entry) return false;
@@ -17,14 +29,22 @@ function systemProxy(url: URL, address: string): string | undefined {
     return [host, ip].some(candidate => name.startsWith(".") || name.startsWith("*.")
       ? candidate.endsWith(name.replace(/^\*/u, "")) : candidate === name);
   });
-  if (exempt || isLoopbackHostname(address)) return undefined;
+  if (exempt || isLoopbackHostname(address)) return { kind: "direct" };
   const proxy = (url.protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY) || env.all_proxy || env.ALL_PROXY;
-  if (!proxy) return undefined;
+  if (!proxy) return { kind: "direct" };
   const parsed = URL.parse(proxy.includes("://") ? proxy : `http://${proxy}`);
-  if (parsed && ["http:", "https:"].includes(parsed.protocol)) return parsed.href;
+  if (parsed && ["http:", "https:"].includes(parsed.protocol)) return { kind: "proxy", url: parsed };
+  if (parsed && ["socks:", "socks4:", "socks4a:", "socks5:", "socks5h:"].includes(parsed.protocol)) return { kind: "socks" };
+  return { kind: "invalid" };
+}
+
+function systemProxy(url: URL, address: string): string | undefined {
+  const choice = selectSystemProxy(url, address);
+  if (choice.kind === "direct") return undefined;
+  if (choice.kind === "proxy") return choice.url.href;
   // Node ignores unsupported schemes. Report the setting before creating a request.
   const reason = { reason: "proxy_configuration" };
-  if (parsed && ["socks:", "socks4:", "socks4a:", "socks5:", "socks5h:"].includes(parsed.protocol)) {
+  if (choice.kind === "socks") {
     throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", reason, { key: "common.error.socks-proxy" });
   }
   throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", reason, { key: "common.error.http-proxy-configuration" });

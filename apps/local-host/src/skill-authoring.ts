@@ -5,13 +5,10 @@
  * with every other Skill as it was, and takes effect at once (decision 70: only the latest is kept, same-name skills allowed);
  * taking the last one away takes the package off. Only text: no resources, no scripts.
  */
-import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { fencedMaterials, type OwnedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
-import type { PreparedPrompt } from '@molis-ai/molis-work-service-prompts';
-import { promptRequest } from './agent-definitions/instructions.js';
+import type { SkillModel } from './agent-definitions/skill-workshop.js';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { SKILL_LIMITS, type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import { type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
@@ -21,7 +18,7 @@ import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
 import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
-import { textModelRequired, type HostTextForCommit, type HostTextRequestOptions } from './host-complete-text.js';
+import { textModelRequired, type HostTextRequestOptions } from './host-complete-text.js';
 import { hostLog } from './host-log.js';
 import type { SkillImportPorts } from './skill-import.js';
 
@@ -54,7 +51,7 @@ const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId
 
 /**
  * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 91). Only structural
- * emptiness, a single-line name and Prologue's body budget are checked (A7).
+ * emptiness and a single-line name are checked. Delivery budgets never restrict saving.
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
@@ -64,7 +61,6 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
   if (!description) refuse('description', '请写什么时候用它');
   if (!body) refuse('body', '请写怎么做');
-  if (body.length > SKILL_LIMITS.bodyChars) refuse('body', `正文限 ${SKILL_LIMITS.bodyChars} 字`);
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
@@ -166,15 +162,13 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
  * 70, D-34): nothing is cut to the form's limits, and an answer that is not the fields as JSON opens as the body of an empty form,
  * marked `json_invalid`. Only a cancel or a withdrawn model connection (C-09) ends it without an answer.
  */
-export async function draftSkill(intent: string, complete: HostTextForCommit | undefined, authority: HostTextRequestOptions | undefined,
-  resolve: (prompt: OwnedPrompt, data: string) => PreparedPrompt,
+export async function draftSkill(intent: string, complete: SkillModel | undefined, authority: HostTextRequestOptions | undefined,
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
   if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
-  const prompt = resolve(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')));
-  const answer = await complete(prompt.user, promptRequest(prompt, { ...authority, structured: SKILL_DRAFT_OUTPUT }));
+  const answer = await complete(SKILL_DRAFT, { intent: asked }, { ...authority, structured: SKILL_DRAFT_OUTPUT });
   await authority?.beforeDispatch?.();
   answer.validateResult();
   const truncated = answer.kept === 'truncated';

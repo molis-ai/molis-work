@@ -78,6 +78,10 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **切语言与存盘引用。** 切语言时平台先让每个框存草稿，再整页重新加载，插件按新语言从头渲染，不需要也没有语言变化事件；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（搜索、筛选等瞬时输入不接）；插件自己已在每次输入时存下的字段，在它或容器上写 `data-draft-kept`，切语言就不会为它多问一次；自己停手一会儿才存的输入，在 `document` 上听 `molis-work:draft-flush`，收到就立即存，并把这次保存交给 `event.detail.waitUntil(...)`（`UiDraftFlushDetail`；SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 就做这件事），平台等它落定才判断哪些字没保住（截止时间只由顶层页面定，最多等 10 秒，到点按没存下处理：切语言问一次、确定后照常切换，切换账号与退出登录也先问一次「有的字还没存好，离开当前账号后会丢」、取消就留在当前账号，之后再落定的结果不算；自己不必再设计时器）；插件框里的 `host.drafts` 在框回话之前一直开着：监听里发起的写、以及某次草稿调用落定后接着发起的写（先读后写、冲突后重做）都会等它落定，回话之后的写一律拒绝；等计时器或自己另发请求之后才写的看不到，要交给 `waitUntil`；回话前框会逐键读回自己最后写的值，被别的视图改掉就按没保住处理（仍是启发式），写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」；存失败就去掉 `data-draft-kept`（统一输入框已自带）。禁止在闭包里缓存译文字符串，也禁止裸拼接半句（如 `t("prefix") + kind` 须改为带 `{kind}` 的整句键）或写死中文顿号 `.join("、")`、固定区域 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")` 与 `<html lang="zh-CN">`。存下来稍后显示的通知、状态或错误记录使用 `OwnedTextRef`（键 + 参数），不在业务表或逻辑中存储/比较译文。
 
+`DOCUMENT_GENERATION_PROTOCOL` 中生成请求和生成记录支持可选 `mode`。按 `DOCUMENT_GENERATION_MODE` 和 `DOCUMENT_GENERATION_REQUIREMENTS` 声明字段和分支。`compose` 表示整理成文稿，`verify` 表示列出核查清单，`synthesize` 表示合成新文档。未改过的预填用 `mode` 加空的 `instructions` 传递，界面恢复时再查词条。人一旦编辑就只存本人要求，非空的 `instructions` 优先，不能比较译文来判断是否编辑过。两者都没有时拒绝。请求标识绑定选项或原文与材料选择，重试恢复同一选项和材料快照。提供方用登记正文解释选项，资料带来源进入 `materials`。
+
+划选推荐的 `fragment_offer_choices[]` 按 `offer_id` 区分。同一动作有多个选项时，每个选项各写一条 `hint` 交给模型，官方用英文，第三方保留原文。`title` 和 `hint` 仍必填。可选的 `title_text`、`hint_text` 与创建入口共用同名的无参词条引用。宿主只在绘制推荐栏时使用译文。准备参数不会自动执行该动作。
+
 **清单与提供方展示字段本地化。** 现行合同统一支持 `name_text`、`summary_text`、视图 `title_text`、成果 `title_text`、创建入口与连接服务 `TextRef`，以及可选的 `permissions[].reason_text`、`read_groups[].title_text/description_text` 与 `actions[].action.title_text/description_text`（内置、创作台与第三方插件同等开放；静态无参短句与字数上限由 `packages/plugin-sdk` 统一校验）。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（各参数各自绑定归属主人的 `OwnedTextRef`，如 `{ plugin }` 绑定插件的 `name_text`）在展示与能力包汇总时按读者语言解析，缺词时回退 `title`；插件提供方由 Plugin Runtime 自动将 Manifest 的 `name_text` 绑定到 `provider.title_text`。
 
 **开发和安装。** `molis-work plugin dev --locale <语言>` 选择预览语言；不传用 Manifest 的 `default`。请求的语言不在 `available`，或插件未声明 `ui.locales`，会报 `actions.input_invalid`。开发预览只在渲染时提供文字上下文。随应用和外部安装的插件沿同一声明路径。打包自动带上声明的语言文件，整包摘要覆盖这些文件。安装会拒绝不一致、缺文件或夹带未声明语言文件的包。
@@ -378,9 +382,19 @@ Before opening an existing library, the Host checks its owner UUID and declared 
 
 ## 统一动作与消费场景
 
+`action.description` 和输入字段说明描述给模型的行为、条件与后果。官方动作使用稳定英文，提供者身份和权限使用合同里的标识。标题和给人看的说明由 `title_text`、`description_text` 提供三语词条。`services.actions.directory.discover()` 和 `discoverOne()` 在用户入口由宿主按提供者解析显示文字，模型入口保留登记的含义。引用、幂等和授权判断始终用结构化标识。
+
+工具搜索的结果也会送入下一轮。官方插件的 `manifest.summary` 用英文描述用途，界面从 `summary_text` 取翻译。工作区的权限提示和按钮标题不要带进模型回执。`modelReadsAction(caller)` 只区分文案的读者。`actionAvailabilityReason(caller, availability)` 在可用时返回空值，不可用时分别返回给模型的原因代码、给人的说明。授权仍由动作服务判定。自定义提供者的名称和没有显示词条的自写说明保留原文。
+
+返回判断规则列表时，从 `@molis-ai/molis-work-contracts/platform/actions` 使用 `judgmentViewForCaller(caller, view)`。界面词条由宿主目录统一解析。只有规则来源、键、名称和说明都与声明一致，才向人展示默认译名。Agent 和 MCP 读取官方英文默认规则、系统提供者编号和当前配置位置的名称。个人改写、第三方自写内容和用户命名的位置保留原文。授权、运行和撤销始终使用原始引用。
+
+`agent_scenario.title` 是作者给场景指令写的标题，和 `instructions` 一起送给模型。官方场景使用固定英文，第三方场景保留作者原文。`review.title` 和复核字段标签只负责把本次操作展示给人。
+
 普通动作沿用平台[工作记录](../horizontal/observation.md#integration)。只有插件自己能证明的结果，例如异步任务完成或交付后撤销，按需使用[插件上报示例](../../skills/molis-plugin-dev/elements.md#work-records)。内置、创作台生成和外装插件都走同一个入口。
 
 动作可在 `action.result_view` 声明用户可读结果：固定 `summary`、指向原返回值的 `title_pointer` / `text_pointer`（JSON Pointer），以及 `link: { label, href_template }`。链接模板只允许站内路径，支持 `{project_id}` 和 `{/输出字段}` 标量替换，值由平台编码；不执行模板代码，也不修改输入输出合同。工作流保存当次摘要到原步骤历史，默认折叠技术详情；未声明的动作只确认已返回，仍可查看原结果。长正文显示有界节选并明确提示，不能把摘要当完整业务返回值。提供方负责目标页的通用对象深链处理，不在 Host 或工作流按插件 ID 添加分支。示例见 [Plugin SDK README](../../packages/plugin-sdk/README.md)。
+
+提供配置位置的 `action_scenes` 会生成查看位置、启用和停用三个动作。默认标题使用英文操作名和稳定的 `scene_id`。宿主用平台词条和插件的 `title_text` 显示这些操作。未改写的 `default_rule` 用 `name_text` 和 `description_text` 显示。三项都是可选的无参单行 `TextRef`，缺省时保留作者的原文。模型使用原有规则正文，权限和版本检查由原场景处理。
 
 新能力使用 `actions` 与 `action_scenes`，由 Kernel/Plugin Runtime 注册执行。SDK `defineAction` 提供定义与 handler 配对；场景必须兑现 `bindings`、`bind`、`consume`。用 `event_schema`/`prepare` 分离触发事件、函数输入和私有对象快照；可选 `failed` 负责明确的失败消费，同样接受绑定、权限、生命周期和对象检查。`required_scene` 让 Host 依据实际绑定计算触发入口状态。
 
@@ -464,11 +478,18 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 插件发给模型的要求（指令 Prompt）和 Agent 的角色 Prompt 一样，由 Host 统一登记，用户在设置“Prompt 与 Character”里能看到、修改、恢复默认，也能看到最近一次用的是默认版还是自己的版本。
 
 - 在 Manifest 顶层 `prompts` 里声明每一段：`prompt_id`、`kind`（`agent` 是角色的一部分，`instruction` 是直接调模型的指令）、`class`（一般写 `editable`；不该给用户看和改的写 `internal`）、`reply_language`（给人读的写 `follow`，结构化抽取写 `none`）、`title`、`purpose`、`used_by`（词条键 `{ key, args? }` 或原文 `{ literal }`，按读者语言解析）。正文只有一份，用英文写在 `prompts/<prompt_id>.md`，不写版本号：正文的哈希就是它的版本。内置插件惯例是把声明放在 `src/prompts.ts`，由 Manifest 引用，正文由构建收进 `prompt_bodies`。
-- 调用时传 `{ prompt_id, data }`：指令只写要求，用户材料、本次参数放在 `data` 里。平台把指令作为系统提示词、`data` 作为用户消息分开发送，需要回复语言时由平台统一补一句。模型端口类型写 `PromptCall`，不收裸字符串。
+- 模型端口接收 `PromptCall`。传 `{ prompt_id, data, materials }` 时，`data` 放本次任务或参数。仅有资料时传空字符串。`materials` 放带来源的可序列化资料，如 `{ source: "document", text }`。没有资料就省略这个字段。插件须显式区分任务和证据，运行时不会扫描用户文字猜测来源。
+- 运行时在首次等待前调用 `fencedMaterials`，把资料序列化成随机边界内的一行 JSON。任务和资料都走用户通道。宿主只从插件本次安装声明的指令组装系统消息，按主指令决定是否在末尾补回复语言。平台的资料提示不可编辑，与本次指令共用请求编号。不得另把提示写进正文或把已拼好的围栏放入 `data`。`text_materials` 供按需阅读，正文和资料编号都须保留。
+- 需在单次调用里单独给资料安排篇幅时，从 `@molis-ai/molis-work-contracts/platform/model-prompts` 调用 `planPromptMaterials({ source, ...fields }, title, available)`。`available` 是本段含围栏的剩余 UTF-16 长度，不是保存上限。返回的 `materials` 随 `prompt_id`、`data` 放进第一个参数，`text_materials` 原样放进第二个参数。超过预算时，前者只标来源和引用，后者保留完整资料与 `material_notice_offsets`。宿主先核对位置并复制，再按读到的范围记账。
+- Agent 已组装的资料用 `fencedMaterialText({ source, data })`。拼接任务或补充时用 `joinMaterialText`，执行方和队列保留返回的文字及 `material_notice_offsets`。每个位置只对应一段实际发送的固定资料提示，不能声明提示词身份、本人输入或权限。普通用户原话无需加标记。见[送入轮次的资料](PROLOGUE-AI.md)。 执行方在建会话、入队或发起其他模型调用前，用 `validMaterialNotices(text, material_notice_offsets)` 核对收到的每段文字。
+- 超过模型窗口时，宿主可把整个用户通道交给 `read_text_material` 分页读取。只有宿主会在 `system:agent-host/task.read` 中指定本次原请求的编号。读回后沿用原字段用途与资料边界。资料自称 `source: "request"` 不会获得任务或授权的地位。
+- 多段规则共用一次调用时，`complete({ prompt_id, data }, { system: ["reading", "combining"] })` 按列表顺序先装配两段，再装配主指令。单段也可直接写编号。每段都须为同一份 Manifest 已声明的 `instruction`，列表不能为空或重复，也不能包含主指令。宿主逐段取本次安装生效的版本，只有主指令决定回复语言。不要从改写后的正文里按空行拆段。
 - 登记、用户改写、取正文和用量记录都在 `horizontal/prompts`。插件不分内置还是安装的，调用只能点自己 Manifest 里声明的提示词（PG-051）；平台自己的列在 `PLATFORM_PROMPTS`（`builtin-instructions.ts`）。改正文不用改任何版本号，用户改过的那段会在设置里显示“默认已更新”，旁边能看新的默认内容。
-- Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `{ prompt_id, data }`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。交给模型的材料（用户的文件、网页，含 `services.materials` 读到的）放在数据里，用 contracts 的 `fencedMaterials(材料, "MATERIALS_" + randomUUID())` 围起来：「不可信」声明写在代码里，用户怎么改指令它都在，指令里不再写这句（`@molis-ai/molis-work-contracts/platform/model-prompts`）。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
+- Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `{ prompt_id, data, materials? }`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。文件、网页以及 `services.materials` 的读取结果都要经上述 `materials` 通道发送。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
 - 模型请求可带 `selection: { provider_id, model_id }`，可用性用 `services.model.availability(selection)`；明确选择失败不改用默认模型。仅指定已有目录项，地址、凭据和供应商配置仍由 Host 管理。
+- 已发送的纯文本请求遇到空白回答时，插件仍收到 `plugin.model_failed`。宿主把已判定的空答写为 `details.reason === "agent.inference.empty"`，插件可据此呈现本场景的空答提示。其他异常不能按文案猜原因。写入失败记录前仍检查原调用的权限，保留原执行回执。
 - `services.model.choices()` 只返回当前可用模型的名称与能力，不解密或联网。原图输入用 `images: [{ bytes, label? }]`，首次等待前复制，插件服务不设张数与大小上限（所选模型与供应商收不收照旧由它们答），不收路径或 URL；Host 临时副本和 SDK intake 各自清理。成功结果带真实 `execution` 回执和同步 `validateResult()`，失败及 JSON 解码失败在已有推理事实时也保留回执；未知用量保持未知。写业务前先 `await caller.beforeEffect()`，随后立即 `result.validateResult()` 再同步提交；失败记账用相同检查，不能借另一动作或新模型绑定提交旧结果。细节与示例见 Prologue AI 手册第 4 节。
+- 对于付费回答已经生成、临时保存失败后能从原卡重试的操作，生成时可指定 `retain_for_retry: true`。只在当次插件运行的内存中保留回答、原输入和 `result.retry`。同一人原样重试，先 `await retry.recheck()`，再在写前执行本次 `await caller.beforeEffect()` 并核对业务对象。复核失败不得写入或自动重新生成。成功、换答案或原卡失效后调用 `retry.release()`。原来的 `validateResult()` 仍只对原调用有效。
 - 门禁 `tests/prompt-registration.test.ts`：没登记的指令、收裸字符串的端口、绕开登记直接调模型的 Host 模块都会失败；确需过渡的写进清单并写明原因。
 - 设置“Prompt 与 Character”底部的“开发者诊断”列出每个来源登记了什么、哪些没有生效及原因。
 
@@ -483,7 +504,44 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 与 `agent.skills` 的区别：`agent.skills` 是插件自己的 Agent 用的方法；`methods` 给别的 Agent 用。
 - 装上以后进这个范围的技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.settings.set` 等），每项以唯一标识引用最新版正文（无多版本冻结；修改权由 `UnifiedPermissionService` 的 `asset:edit:skill:<id>` 控制）。默认关，本人在「设置 › 能力包」里选自动（助理、Coding 按适用条件自己选用，只把名称和说明放进每轮）或仅手动（只有本人点名那一轮用：助理里 `/`，Coding 里「选择方法」）。助理交活给 Coding 时，这一轮点名的技能随委派带过去。
 - 技能 `scripts/` 里的脚本今天不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）。
-- 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由用户确认。
+- 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由统一权限服务按实际操作决定授权或确认。
+
+### 场景声明的判断规则
+
+`action_scenes[].default_rule` 已经声明了选项、条件和正文。宿主用 `sceneRulePrompt` 把指令登记为本插件的内部指令，键为 `judgment.` 加 `function_key`（下划线换为短横线）。请不要另放同名 `prompts/*.md`。例如 `choose_one` 对应 `judgment.choose-one`。给用户的选项名称放在 `recommendation_labels`，选项含义由 `options[].description` 提供。官方预置的指令和选项含义用英文，TypeSafe 仍按原有结构化协议求值，没有回复语言段。
+
+宿主在派发前核对已登记的来源和正文，发出后按本次调用登记使用。设置中另存的副本由用户维护，沿用判断规则自己的编辑与执行路径。导入外部角色时，角色的初始说明来自 `system:characters/import.initial-instructions`。保存后由该角色独立持有，外部规则和用户自行修改的说明保留原文。
+
+<a id="skill-frontmatter"></a>
+### SKILL.md 文件头
+
+以 [SDK 读取器](../../packages/plugin-sdk/src/skill-frontmatter.ts) 的 `skillDeclarationFromFrontmatter` 和 `skillFromFolder` 为准。文件头由两行 `---` 包围，每个字段占一行，列表写作 `[a, b]`。字段名用下划线。正文、引用和附件各只有一份。官方文件头里的模型文案和正文用英文，导入时保持作者原文。
+
+| 键 | 必选性与含义 |
+| --- | --- |
+| `name` | 必填。既是 `skill_id` 也是文件导入时的模型名，与技能目录同名。 |
+| `description` | 必填。告诉模型在什么情形下使用。 |
+| `applies_to` | 打包必填。适用于 `assistant`、已声明的场景或 `both`。仅在导入时可由用户选择补齐。原文已有则以原文为准。 |
+| `summary` | 可选。模型目录短说明，最长 300 个 UTF-16 单元。省略时从 description 生成目录摘要，原文保留。 |
+| `when_to_use` | 可选。适合的任务和触发条件。 |
+| `when_not_to_use` | 可选。不适用的情形。 |
+| `user_invocable` | 可选。布尔值，默认可由用户点名。 |
+| `argument_hint` | 可选。点名时提供哪些参数。 |
+| `native_only_reason` | 可选。只能在原环境运行的原因。 |
+| `tools` | 可选。使用的业务工具列表，缺省为空，不能获得额外权限。 |
+| `connector_categories` | 可选。方法所需的连接类别列表，缺省无要求。 |
+
+资源路径、字节数和摘要由打包器核对实际文件生成，`body` 由目录确定。不要另写一个文件头解析器。宿主读 Manifest，预览与表单共用 SDK 去文件头，原始方法正文完整保留。超过单次模型预算的材料分段取用。包体、单文件字节数与 UTF-8 检查照常执行。62-0 负责窗口 B 上游解析、内联和调用事件，接入时沿用这些键及行为。
+
+`skills.catalog.list` 默认给界面读当前语言的名称、用法和参数提示。`view: "model"` 取声明原文，保持同一安装、场景、开关和权限。插件在 `ui.locales` 提供 `<prefix>.skill.<skill_id>.name` 以及 `description`、`when-to-use`、`when-not-to-use`、`argument-hint`。请勿按语言打包方法正文。
+
+对模型使用 SDK 的 `skillChoiceRow` 生成目录行。`resources` 保存声明中的完整相对路径，读参考文件时将同一轮的技能引用和选中的路径交给 `skills.resource.read`。点名的技能仍可读它声明的附件，即使这次停用了自动选择。宿主每次核对安装、权限和文件摘要。读取附件与正文都返回同一技能的 `ref` 和 `name`，轮次按首次成功读取的顺序记录，每项只记一次。只列目录、读取失败或续读同一结果不会增加记录。
+
+`skills.body.read` 原样返回作者正文，包括 `~~project tracker` 等已声明的类别占位符。`connections` 在正文之外给出匹配的类别、占位符、可选账号和选择状态。在支持提问的工作中，多账号待选时还会有 `question_id`。账号显示名只作为本轮资料，不能拼回方法或用作授权。自动选择的文本预算同时计算正文与账号资料。
+
+重新提问只能在工作空闲时开启新的一轮。要是另一轮仍在运行，保留原草稿，等它结束后再试。不能把重新提问当作补充、打断、排队或回答。先按会话、轮次和问题核对原卡已关闭。用 SDK 的 `questionDraftMaterial` 从已保存的卡片生成只读资料，启动时传 `reask: true`、`task: QUESTION_REASK.task`，把资料放在 `text_materials`。宿主选用 `system:agent-host/question.reask`。草稿未提交、未确认，不构成本人输入证明或授权。显示文字从词条读取，不能代替任务。
+
+`agent.work_policies: true` 表示角色和委派角色使用宿主登记的五段可改写工作策略。宿主逐段解析，按完整主人和标识记录使用。插件无需复制它们，声明也不授予任务板或其他工具权限。
 
 ## 能力包：插件在里面怎样出现
 

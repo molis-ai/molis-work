@@ -18,12 +18,12 @@ export interface GoalsLifecycleActionPorts {
 const notForPlugins = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, plugin: false } });
 export const goalsLifecycleActions = {
   active: goalEntryActions.active,
-  archive: affectsGoalSlices(goalAction<ReturnType<GoalsLifecycleApi["setArchived"]>>()("goals.archive.set", "设置目标归档状态", "任何状态的目标都可以归档，也可恢复归档；归档清除匹配的当前目标，保留原有事实和全部历史", "local_write",
+  archive: affectsGoalSlices(goalAction<ReturnType<GoalsLifecycleApi["setArchived"]>>()("goals.archive.set", "设置目标归档状态", "Archive or restore a goal in any state. Archiving clears its active selection and preserves all facts and history.", "local_write",
     archiveInput, goalArchiveResultSchema), "home", "search", "mainline"),
   // Trashed Goals can be restored; it stays out of generated plugins because it needs the person's confirmation.
-  trash: affectsGoalSlices(notForPlugins(goalAction<ReturnType<GoalsLifecycleApi["setTrashed"]>>()("goals.trash.set", "移入或恢复回收站", "移入回收站会停用它的关系并清除当前目标标记，之后可恢复；恢复时只恢复两端可用的关系，保留未恢复关系和完整历史", "local_write",
+  trash: affectsGoalSlices(notForPlugins(goalAction<ReturnType<GoalsLifecycleApi["setTrashed"]>>()("goals.trash.set", "移入或恢复回收站", "Move a goal to trash or restore it. Trashing deactivates links and clears active selection. Restore only links with both endpoints available and preserve the others in history.", "local_write",
     trashInput, goalTrashResultSchema)), "home", "search", "mainline"),
-  trashed: goalAction<Page<GoalRecord> & { observed_event_cursor: number }>()("goals.trash.list", "读取回收站", "读取当前项目回收站中的完整目标与事件游标；不会修改状态或打开页面", "query",
+  trashed: goalAction<Page<GoalRecord> & { observed_event_cursor: number }>()("goals.trash.list", "读取回收站", "Lists goals in this project’s trash along with their latest record position. Read-only.", "query",
     object(pageFields, []), object({ ...pageSchema(goalRecordSchema).properties, observed_event_cursor: count })),
 } as const;
 

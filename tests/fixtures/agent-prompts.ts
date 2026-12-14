@@ -38,3 +38,26 @@ export const declaredPrompts = {
 
 /** Someone the Home lets change every prompt: for a test of what an edit does, not of who may make it. */
 export const allowedEditor = (actor_id: string): PromptEditor => ({ actor_id, mayEdit: () => true });
+
+/** Resolve a granted action in an actual SDK request. Display titles and mentions in prose cannot identify it. */
+export function offeredAction(tools: readonly { name: string; description?: string }[] | undefined, provider: string, capability: string) {
+  const identity = `[${provider} / ${capability}]`;
+  return tools?.find(tool => tool.name.startsWith("molis-action-") && tool.description?.split("\n", 1)[0]?.endsWith(identity));
+}
+
+/** Find a child by the tools the real SDK request offers, independent of the page's language. */
+export function offeredChild(system: unknown, accepts: (tools: string[]) => boolean) {
+  const blocks = Array.isArray(system) ? system : [system];
+  for (const block of blocks) {
+    for (const line of String(block?.text ?? block).split("\n")) {
+      if (!line.startsWith("{")) continue;
+      let data;
+      try { data = JSON.parse(line); } catch { continue; }
+      if (!Array.isArray(data?.roles)) continue;
+      for (const role of data.roles) {
+        if (role.character && role.duty && Array.isArray(role.tools) && accepts(role.tools)) return String(role.character);
+      }
+    }
+  }
+  throw new Error("No matching role in the SDK request");
+}

@@ -1,9 +1,9 @@
-import { codingPrompts } from "./shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -25,13 +25,13 @@ export interface ToolUse { readonly name: string; readonly input: unknown }
 /** A tool as the model was offered it: its input schema when the request declared it, none when it is only listed by name. */
 export interface OfferedTool { readonly name: string; readonly description: string; readonly schema?: unknown }
 export function offeredTools(tools: readonly { name: string; description?: string; input_schema?: unknown }[]): OfferedTool[] {
-  // Tools whose shapes were left out are listed by name in find-tools' description: "- <name>: <provider> · <effect> · <title> …".
+  // Tools whose shapes were left out are listed by name in find-tools' description: "- <name>: <effect> [<provider id> / <capability id>] <description> …".
   const deferred = [...(tools.find(tool => tool.name === "find-tools")?.description ?? "").matchAll(/^- (molis-action-[\w-]+): (.*)$/gm)];
   return [...tools.map(tool => ({ name: tool.name, description: tool.description ?? "", schema: tool.input_schema })), ...deferred.map(row => ({ name: row[1]!, description: row[2]! }))];
 }
 
-/** The name of the offered action tool with this title: what the model sees and calls, never a hash built here. */
-export const toolTitled = (tools: readonly OfferedTool[], title: string) => tools.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes(` · ${title}`))?.name ?? `no tool titled ${title}`;
+/** These fixture descriptions use the English job names. Match what the model actually sees, including the deferred roster. */
+export const toolTitled = (tools: readonly OfferedTool[], title: string) => tools.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes("[b3596e29-a4af-47c7-be6f-c26022b0e278 / fixture.jobs.") && tool.description.split("]").at(1)?.trim() === title)?.name ?? `no tool titled ${title}`;
 
 /** What a streamed Anthropic-compatible reply said, as text. */
 const textOf = (stream: string) => stream.split("\n").filter(line => line.startsWith("data:")).map(line => {
@@ -82,8 +82,8 @@ export const until = async (what: string, check: () => Promise<boolean> | boolea
 };
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect: "read" | "local_write" = operation === "query" ? "read" : "local_write", permissions: string[] = []): ActionDefinition => ({
-  capability_id, operation, action: { title, description: title, kind, effect, ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
+const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect: "read" | "local_write" | "external_send" = operation === "query" ? "read" : "local_write", permissions: string[] = []): ActionDefinition => ({
+  capability_id, operation, action: { title: `显示 · ${title}`, description: title, kind, effect, ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
     input_schema: { type: "object", properties: { job: { type: "string" } }, required: ["job"] },
     output_schema: { type: "object", properties: { state: { type: "string" } }, required: ["state"] } },
 });
@@ -93,7 +93,7 @@ export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot",
   "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "xray", "yankee", "zulu"];
 
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
-  more: { readonly lookups?: number; readonly eagerToolSchemas?: number } = {}) {
+  more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"] } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
   // A writers round needs one authorized directory per write subtask, apart from the main one.
@@ -123,7 +123,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "p", storage_key: "memory:p" };
   const provider = { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin" as const, title: "Jobs" };
-  const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job"),
+  const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job", more.cancelEffect),
     // A judgment asks a model; it is declared a command, even one that only reads.
     judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "read"),
     // A query that only reads but asks a model for its answer: it declares model:invoke.
@@ -134,7 +134,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     { ...cancel, handle() { calls.cancel++; return { state: "cancelled" }; } },
     { ...judge, handle() { calls.judge++; return { state: "good" }; } },
     { ...summary, handle() { calls.summary++; return { state: "done" }; } },
-    ...lookups.map(one => ({ ...one, handle() { calls.lookups[one.action.title] = (calls.lookups[one.action.title] ?? 0) + 1; return { state: "found" }; } })),
+    ...lookups.map(one => ({ ...one, handle() { calls.lookups[one.action.description] = (calls.lookups[one.action.description] ?? 0) + 1; return { state: "found" }; } })),
   ] });
   const ref = (definition: ActionDefinition): ExactActionReference => ({ capability_id: definition.capability_id, provider_id: provider.provider_id });
   // The round holds model:invoke, so only the checker's own rule keeps the model-backed query out.
@@ -162,13 +162,16 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   });
   const open = () => createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, ...(more.eagerToolSchemas ? { eagerToolSchemas: more.eagerToolSchemas } : {}) }, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: live?.model ?? "fixture", credential_ref: live ? "live:minimax" : "fixture" }),
-    resolveCredential: () => live ? live.key() : "test-only", checks: { directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
+    resolveCredential: () => live ? live.key() : "test-only", checks: { owned: more.owned, directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.
       workAuthority: async () => ({ actions: { client: await authority.actions!("prologue") } }) } });
   const adapter = await open();
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
   t.after(async () => { await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); await rm(writer, { recursive: true, force: true }); });
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const home = await mkdtemp(join(tmpdir(), "molis-external-prompts-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const session = await adapter.createSession({ ...owner, directory, title: "Waits outside" });
   const start = async (task: string, extra: object = {}, roundMs = live ? 300_000 : 30_000) => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task, session_title: "Waits outside", ...extra } as never, authority);
@@ -193,11 +196,11 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
    */
   const wake = async (task: string, extra: object = {}, ms = 10_000) => {
     const ready = (await readyWithin(adapter.collaboration!, "p", ms)).filter(view => view.session_id === session.session_id);
-    const started = [];
+    const started: Awaited<ReturnType<typeof start>>[] = [];
     while (started.length < ready.length) started.push(await start(task, extra));
     return started;
   };
-  return { root, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
+  return { root, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
     writerWorkspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] };
 }
 

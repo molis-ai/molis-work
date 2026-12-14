@@ -1,6 +1,6 @@
 ---
 name: industry-games
-summary: "Beyond core play, cover content production, economy, community, platform and live operations. Industry; for: Commercial games, Online games, Live service games. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+summary: "Beyond core play, cover content production, economy, community, platform and live operations."
 description: "Beyond core play, cover content production, economy, community, platform and live operations. Industry; for: Commercial games, Online games, Live service games. Use it when breaking this kind of goal into results with dependencies and completion evidence."
 when_to_use: "You want a goal of the kind “Games” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
@@ -58,4 +58,4 @@ For: Commercial games, Online games, Live service games.
 
 ## How to use this method
 
-Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

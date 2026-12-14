@@ -44,3 +44,11 @@ test("TypeSafe errors remain actionable without exposing credentials or raw prov
     assert.doesNotMatch((failure as Error).message, /private|fixture-key/); return true;
   });
 });
+
+test("a declared scene cannot make its own stored text count as a registered rule", async () => {
+  const record = { ...base, primitive: "choice", criteria: [{ key: "yes", description: "yes" }], declared_by: "owner" } as unknown as JudgmentRuleRecord;
+  let attempts = 0;
+  const provider = createTypeSafeProvider(async () => { attempts++; return { answers: { decision: { choice: "yes" } } }; });
+  await assert.rejects(provider.evaluate("key", record, "state"), { code: "functions.provider_failed" });
+  assert.equal(attempts, 0);
+});

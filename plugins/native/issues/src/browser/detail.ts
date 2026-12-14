@@ -3,7 +3,6 @@ import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { kindLabel } from "./list.js";
 import { isPending } from "./page.js";
-import { issueNoteModels, issueNoteText } from "./note.js";
 import type { Issue, IssuesPage } from "./types.js";
 
 const t = globalThis.t;
@@ -105,7 +104,7 @@ export function installDetail(page: IssuesPage): void {
       state.current = item;
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
-      page.flag(issueNoteText(item.note, item.missingShots), issueNoteModels(item.note));
+      page.flag(item.note, item.missingShots);
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();

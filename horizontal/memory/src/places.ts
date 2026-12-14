@@ -30,7 +30,7 @@ export function visibleTo(caller: MemoryCaller, meta: MemoryMetaRecord): boolean
   return !meta.plugin_id || caller.person === true || (caller.consumer === "plugin" && caller.plugin_id === meta.plugin_id);
 }
 
-export function isExpired(meta: MemoryMetaRecord, now: Date): boolean {
+export function isExpired(meta: Pick<MemoryMetaRecord, "expires_at">, now: Date): boolean {
   return !!meta.expires_at && Date.parse(meta.expires_at) <= now.getTime();
 }
 

@@ -14,8 +14,6 @@ export interface PluginAgentBody {
   name: string;
   purpose: string;
   body: string;
-  /** A method's declared translations (`AgentSkillDeclaration.locales`), by language. */
-  body_by_locale?: Readonly<Record<string, string>>;
 }
 
 /** A content pack being assembled before its manifest file is written. */

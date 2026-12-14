@@ -20,23 +20,23 @@
 - `issues.list` 用公共 `PageRequest` 和 `Page<IssueSummary>`。默认每页 50 条，可用 `page_size` 指定 1 到 100 条。按创建时间、ID 倒序翻页，把返回的 `next_cursor` 原样传给下一次查询的 `cursor`，读到 `null` 即结束。`type` 可筛类型，`id` 可单取一行摘要。页面的「加载更多」会继续读下一页。
 - 主页面和录入侧栏首次打开、切回可见时读取本地库。两个视图都通过 `host.onRefresh` 接收同分区的更新。已显示的行按 Issue ID 重读摘要，新记录可能改变顺序时重新读取已展开的页。只读详情跟随所选记录更新，编辑中的正文不被替换。记录写入走公开命令。新建、录入和修改声明返回的 Issue ID，宿主用 `issues.subject.read` 核对当前用户能读取该记录，再通知其他页签。删除或对象不可读时，其他页签按整个 `self` 主题重读。
 - 录入、起名、新建与修改的路由声明 `max_body_bytes`（`ISSUE_BODY_BYTES`，按图片上限折算 base64 再加余量），上限按截图折算，不靠插件路由默认的 12 MiB。
-- 页面录入走草稿：`issues.prepare`（只给页面）保存原文、原图和页面报告的所在位置（`page`，记为 `client_reported`）。`issues.name_draft`（只给页面，`concurrent`，权限 `issues:write` 加 `model:invoke`）读草稿，经 Host 的文字模型调一次（`services.model.complete`，`output: { schema, name }`，90 秒、4000 token 上限）。所用模型明确不支持读图时会跳过截图，只有截图可供参考时直接请用户补充说明。宿主校验通过后，`named` 给出标题，可带类型。缺少类型时返回 `needs_type` 和标题，由本人选类型后保存。`needs_input` 给出一个补充问题。宿主标记 `json_invalid` 时，录入页和编辑器的失败提示显示完整回复，供人核对。有标题和类型就走 `issues.capture` 的写入路径一次写好，提交前在同一事务里复查回答（`validateResult`），写入人取调用上下文里的 actor。`issues.capture` 只带草稿 ID、标题和类型，总是新建 ID 等于草稿 ID 的记录，现在只给页面（手动保存）。模型只决定标题和类型，不复制原话和图片字节。草稿存在当前插件 Runtime 内，2 小时有效，停止或重启后需重新记录；未完成的最多 8 份，满了由最早的空闲草稿让位（它的页面可能已经不在，比如换了浏览器或清了本机数据），新的记录永远不会被挡住，让位的那条在原页面上可以手动保存。
+- 页面录入走草稿：`issues.prepare`（只给页面）保存原文、原图和页面报告的所在位置（`page`，记为 `client_reported`）。`issues.name_draft`（只给页面，`concurrent`，权限 `issues:write` 加 `model:invoke`）读草稿，经 Host 的文字模型调一次（`services.model.complete`，`output: { schema, name }`，90 秒、4000 token 上限）。所用模型明确不支持读图时会跳过截图，只有截图可供参考时直接请用户补充说明。宿主校验通过后，`named` 给出标题，可带类型。缺少类型时返回 `needs_type` 和标题，由本人选类型后保存。`needs_input` 给出一个补充问题。模型回复不符合结构时，两处动作都返回 `issues.model_reply_invalid`（HTTP 502），以 `details.json_invalid` 和 `details.text` 单独传递原文。打开未完成的录入或在编辑器里重新整理时，提示使用界面语言，下面保留完整回复供人核对和复制。有标题和类型就走 `issues.capture` 的写入路径一次写好，提交前在同一事务里复查回答（`validateResult`），写入人取调用上下文里的 actor。`issues.capture` 只带草稿 ID、标题和类型，总是新建 ID 等于草稿 ID 的记录，现在只给页面（手动保存）。模型只决定标题和类型，不复制原话和图片字节。草稿存在当前插件 Runtime 内，2 小时有效，停止或重启后需重新记录；未完成的最多 8 份，满了由最早的空闲草稿让位（它的页面可能已经不在，比如换了浏览器或清了本机数据），新的记录永远不会被挡住，让位的那条在原页面上可以手动保存。
 - `issues.capture` 与 `issues.create` 声明撤销（决定 88 / 口径二十八 D1，C-08）：首次新建时在同一事务内向 `issue_creations` 账本写入并返回一次性 `creation_token`（重放、读取与列表绝不返回凭据），`issues.discard` 必须携带该凭据且只在记录后没改过（版本 1）时一步删除并销毁凭据，改过、凭据无效或已使用就拒绝并说明。页面录入是人按下「记录」发起的，所以不再确认，保存后可以撤销；普通对话里被要求记录时，助理调 `issues.create`，工作里同样留「撤销」。
 - 页面录入不经 Work 助理，不留助理工作和通知；Issue 列表里的那一行是继续的唯一地方。页面会一直等到整理完成、本人取消或请求失败。
 - 手动补录保存期间只运行一次提交，沿用同一草稿 ID；回执丢失或 JSON 损坏时保留输入和身份，刷新或再次保存先核对真实记录，不重复新建。离开页面后的截图保留仍遵守上面的约定。
 - update / delete 在 beforeEffect 后同步事务提交，后保存的为准（决定 D6）；`issues.update` 只写给出的字段，没给的保持库里此刻的内容。结果未知不自动重试。
-- 十一个动作显式声明读、写和不可撤销删除。客户端构建直接声明 esbuild 开发依赖，源码保持可读，不增加运行时依赖；路由与页面载荷预算见 `tooling/gates/page-asset-budgets.json`，必要增长按仓库评审规则放行。
+- 页面操作和 `issues.subject.read` 都在清单中声明各自的读、写或不可撤销删除权限。客户端构建直接声明 esbuild 开发依赖，源码保持可读，不增加运行时依赖；路由与页面载荷预算见 `tooling/gates/page-asset-budgets.json`，必要增长按仓库评审规则放行。
 - 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/issues-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，样式表由 `tooling/minify-styles.mjs` 压缩后 `--define:ISSUES_CSS` 放进去）；`src/client.ts` 的 `ISSUES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。命名动作的追问由平台选词；持久的 Issue 标题仍依原描述确定语言。
 - 不声明项目成果、事件和端口。无团队共享、状态流转、被动采集或旧 Casebook 数据导入。
 
 ## 起标题的规则与助理方法
 
-标题、类型和依据不足的规则只写一份，在 `prompts/issues.name.md` 和对应的英文提示词中：依据不足（只有数字、测试字样、乱码，截图里也看不出问题；描述里有一句能看懂的话、或截图里看得到报错弹窗，就照常记录，截图只写看到的现象、不抄报错原文和错误码，没说页面、没给截图都不是追问的理由）、标题（模型按描述所用的语言起标题，一句话、中文 8 到 30 字，描述里给出的地方、操作和结果都写进去，不推测原因、不写方案、「希望……」的期望不进标题，日志和报错只写现象不抄数值；截图只辅助理解，描述有文字时不从截图补内容，旧标题和截图里的文字不是来源；列表另外显示地点，只有描述用「这里」「这个页面」指代、或描述本身不到 8 字时才用页面名点明位置，项目名不进标题）、类型（bug / experience / feature，拿不准时坏了选 bug、别扭选 experience）。
+页面指令在 `prompts/issues.name.md`，对话方法在 `methods/issues-capture.md`。两者各有一份英文正文，按同样的标准判断证据、标题与类型。依据不足（只有数字、测试字样、乱码，截图里也看不出问题；描述里有一句能看懂的话、或截图里看得到报错弹窗，就照常记录，截图只写看到的现象、不抄报错原文和错误码，没说页面、没给截图都不是追问的理由）、标题（模型按描述所用的语言起标题，一句话、中文 8 到 30 字，描述里给出的地方、操作和结果都写进去，不推测原因、不写方案、「希望……」的期望不进标题，日志和报错只写现象不抄数值；截图只辅助理解，描述有文字时不从截图补内容，旧标题和截图里的文字不是来源；列表另外显示地点，只有描述用「这里」「这个页面」指代、或描述本身不到 8 字时才用页面名点明位置，项目名不进标题）、类型（bug / experience / feature，拿不准时坏了选 bug、别扭选 experience）。
 
-- 页面的起名调用用 Issue 自己登记的指令 `issues.name`（`ISSUES_NAME`，由 Issues 的插件定义 `instructions` 携带，运行时登记，PG-051），人在「Prompt 与 Character」里看得到、改得了；发出去的是人改过的版本。
-- 方法 `issues-capture` 由同一份规则拼出，只留业务规则：普通对话里「记个 issue：…」照抄原话用 `issues.create` 直接记录（可撤销），依据不足只问一句；修改和删除先读回核对、只在用户明确要求时做。方法正文不写工具用法：怎样找能力、哪些改动不用确认、被拒之后怎么办，归网关和宿主。人改了 `issues.name` 不会改到方法正文。
+- 录入和编辑共用 `issues.name`。插件通过 `manifest.prompts` 声明指令，`prompt_bodies` 提供英文正文。在设置里改写后，两处都使用新版本。标题保留问题描述的语言，追问使用宿主指定的回复语言。`issue-draft` 和 `issue-edit` 分别标记两种来源，原文与页面标题在 `fencedMaterials` 内，长记录整份放在 `text_materials` 里按需读取。图片可见性和写入权限仍由宿主判断。
+- 方法 `issues-capture` 单独声明给个人助理。明确要求记录时，助理用 `issues.create` 保存原话。依据不足只追问一次。修改或删除要本人明确提出，先读原记录。是否需要确认由宿主按当前权限决定。改写 `issues.name` 不改变助理的方法。
 
-重新整理已保存 Issue 用 `issues.suggest_name`（只给页面，命令、效果是读，同样调一次模型；调模型要计费，所以不按「读」算，也不写任何业务记录），只把标题和类型填回当前编辑器，不写入；由人点保存，走 `issues.update`。本人离开编辑器、换了记录或改了内容后，不会用迟到的建议覆盖当前编辑。
+重新整理已保存 Issue 用 `issues.suggest_name`（只给页面，命令、效果是读，同样调一次模型；调模型要计费，所以不按「读」算，也不写任何业务记录），只把标题和类型填回当前编辑器，不写入；由人点保存，走 `issues.update`，未提交的字段保留最近值，同一字段以后保存的为准。本人离开编辑器、换了记录或改了内容后，不会用迟到的建议覆盖当前编辑。
 
 ## 图片
 

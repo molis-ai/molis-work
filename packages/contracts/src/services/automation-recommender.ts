@@ -91,12 +91,12 @@ export type AutomationReportSaveResult = AutomationSavedReport | {
 };
 export const automationRecommendationActions = {
   scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan",
-    "查看项目自动化建议", "query", inputSchemaFor<Record<string, never>>()(closed({}))),
+    "Review project automation suggestions", "query", inputSchemaFor<Record<string, never>>()(closed({}))),
   preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set",
-    "保存项目建议偏好", "command", inputSchemaFor<AutomationPreferenceInput>()(closed({ save_token: uuid, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    "Save project suggestion preferences", "command", inputSchemaFor<AutomationPreferenceInput>()(closed({ save_token: uuid, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
       choice: { enum: ["ignored", "already-have", "hidden", "show"] } }))),
   save: action<{ save_token: string; plugin_uuid?: PluginUuid }, AutomationReportSaveResult>("automation.recommendations.report.save",
-    "将项目建议保存为文稿", "command", inputSchemaFor<{ save_token: string; plugin_uuid?: PluginUuid }>()({ type: "object", properties: { save_token: uuid, plugin_uuid: uuid }, required: ["save_token"] }), { anyOf: [
+    "Save project suggestions as a document", "command", inputSchemaFor<{ save_token: string; plugin_uuid?: PluginUuid }>()({ type: "object", properties: { save_token: uuid, plugin_uuid: uuid }, required: ["save_token"] }), { anyOf: [
       closed({ document_id: { type: "string" }, open: closed({ surface: { type: "string" }, id: { type: "string" }, title: { type: "string" } }) }),
       closed({ status: { const: "selection_required" }, candidates: { type: "array", items: closed({ plugin_uuid: uuid, name: { type: "string" } }) } }),
     ] }),
@@ -106,11 +106,11 @@ export const automationRecommendationActions = {
    * nothing. Asked as the person opens the project; a look within the last minutes is not repeated.
    */
   offer: action<Record<string, never>, AutomationOfferResult>("automation.recommendations.offer",
-    "让助理说说项目里新的可加项", "command", inputSchemaFor<Record<string, never>>()(closed({}))),
+    "Ask the assistant what's new for this project", "command", inputSchemaFor<Record<string, never>>()(closed({}))),
   offers: action<Record<string, never>, AutomationOffersSetting>("automation.recommendations.offers.get",
-    "查看助理是否主动说项目建议", "query", inputSchemaFor<Record<string, never>>()(closed({}))),
+    "Check proactive project suggestions", "query", inputSchemaFor<Record<string, never>>()(closed({}))),
   setOffers: action<AutomationOffersSetting, AutomationOffersSetting>("automation.recommendations.offers.set",
-    "设置助理是否主动说项目建议", "command", inputSchemaFor<AutomationOffersSetting>()(closed({ enabled: { type: "boolean" } }))),
+    "Set proactive project suggestions", "command", inputSchemaFor<AutomationOffersSetting>()(closed({ enabled: { type: "boolean" } }))),
 };
 /** Why the Assistant said nothing this time: switched off, looked recently, no folder, nothing it has not said, or no Assistant here. */
 export const AUTOMATION_QUIET_REASONS = ["off", "recent", "no-workspace", "nothing-new", "no-assistant"] as const;
@@ -168,19 +168,19 @@ const adoption = (name: string, title: string, description: string, input_schema
     input_schema, output_schema, ...extra },
 });
 export const automationAdoptionActions = {
-  adopt: adoption("automation.adoption.adopt", "开启所选建议",
-    "本人在这个项目里开启助理卡片列出的建议：技能按所选方式开启，连接准备好后在卡里接上；勾了「以后别再提」的不再出现。只认这个项目最近一次列出的建议。",
+  adopt: adoption("automation.adoption.adopt", "Enable selected suggestions",
+    "Apply only the latest suggestions shown to the person in this project. Enable selected skills in the chosen mode, connect accounts from the card once ready, and suppress items the person dismissed permanently.",
     inputSchemaFor<AutomationAdoptInput>()({ type: "object", properties: {
-      adopt: { ...suggestionIds, title: "开启这些" }, never: { ...suggestionIds, title: "以后别再提" },
-      skill_state: { title: "技能怎么用", oneOf: [{ const: "auto", title: "适用时自动用" }, { const: "manual", title: "只在点名时用" }] },
+      adopt: { ...suggestionIds, title: "Enable these" }, never: { ...suggestionIds, title: "Do not suggest again" },
+      skill_state: { title: "Skill activation", oneOf: [{ const: "auto", title: "Use automatically when applicable" }, { const: "manual", title: "Only when requested by name" }] },
     }, required: ["adopt", "never", "skill_state"] }),
     { type: "object", properties: { adoption_id: { type: "string", format: "uuid" }, kit_section: { const: "kit" }, summary: { type: "string" }, enabled: named, hidden: named,
       authorization_id: { type: "string", format: "uuid" } }, required: ["summary", "enabled", "hidden"] },
     { undo: { capability_id: "automation.adoption.undo", input: { adoption_id: "adoption_id" } },
       result_view: { summary: "已处理所选建议", text_pointer: "/summary",
         link: { label: "在能力包里看", href_template: "/settings/{/kit_section}?project={project_id}" }, pending_connection: { authorization_pointer: "/authorization_id" } } }) as ActionDefinition<AutomationAdoptInput, AutomationAdoptResult>,
-  undo: adoption("automation.adoption.undo", "撤销开启的建议",
-    "本人撤销一次开启：把那次开的技能关回原来的状态；之后被别人改过的保持现状并说明。",
+  undo: adoption("automation.adoption.undo", "Undo adopted suggestions",
+    "Undo the person's selection by restoring the previous skill settings. Preserve and report later edits by others.",
     inputSchemaFor<{ adoption_id: string }>()({ type: "object", properties: { adoption_id: uuid }, required: ["adoption_id"] }),
     { type: "object", properties: { adoption_id: { type: "string" }, summary: { type: "string" }, restored: { type: "array", items: { type: "string" } },
       kept: { type: "array", items: { type: "object", properties: { title: { type: "string" }, reason: { type: "string" } }, required: ["title", "reason"] } } },

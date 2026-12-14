@@ -10,7 +10,7 @@ interface InboxPagesPorts {
   generation(requestId: string, caller: ActionCallContext): Promise<InboxPagesGeneration | null>;
   generations(caller: ActionCallContext): Promise<InboxPagesGeneration[]>;
   readDocument(id: string, caller: ActionCallContext): Promise<InboxPagesDocument>;
-  generate(input: Pick<InboxPagesGeneration, "request_id" | "request_hash" | "inputs" | "title" | "instructions">, caller: ActionCallContext): Promise<{ document: InboxPagesDocument; replayed: boolean }>;
+  generate(input: Pick<InboxPagesGeneration, "request_id" | "request_hash" | "inputs" | "title" | "instructions" | "mode">, caller: ActionCallContext): Promise<{ document: InboxPagesDocument; replayed: boolean }>;
   generateReference?(caller: ActionCallContext): Promise<ActionReference>;
   readMaterial(entryKey: string, caller: ActionCallContext): InboxPagesInputSnapshot | Promise<InboxPagesInputSnapshot>;
   /** Before the document is kept: the material's source is still there and still allowed; the entry's state and version are not asked. */
@@ -20,7 +20,7 @@ interface InboxPagesPorts {
 /** The identity of a request: the entries and what was asked, not the version of their material (the generation records that). */
 export function inboxPagesRequestHash(input: InboxPagesInput): string {
   return createHash("sha256").update(JSON.stringify({ entryKeys: [...new Set(input.entry_keys)].sort(),
-    instructions: input.instructions.trim(), title: input.title.trim() })).digest("hex");
+    mode: input.instructions ? undefined : input.mode, instructions: input.instructions.trim(), title: input.title.trim() })).digest("hex");
 }
 
 /** Inbox owns material selection; Pages owns generation, persistence and recovery. */
@@ -41,15 +41,15 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       try { material = await ports.readMaterial(input.subject.id, caller); }
       catch (error) { caller.signal?.throwIfAborted(); if (error instanceof ActionError) return null; throw error; }
       return { request_id: `inbox-pages:${createHash("sha256").update(JSON.stringify([input.request_id, input.subject.id])).digest("hex")}`,
-        entry_keys: [material.entry_id], title: "",
-        instructions: "围绕所选材料整理一份简洁的综合工作稿，区分事实、作者自述、推断和待核查。每个主要结论标明材料编号，不把多条材料的差异抹平成共识。正文不重复标题。" };
+        entry_keys: [material.entry_id], title: "", mode: "compose", instructions: "" };
     },
     pagesResults: async (caller: ActionCallContext) => (await ports.generations(caller))
       .map(({ inputs, ...record }) => ({ ...record, entry_keys: inputs.map(item => item.entry_id) })),
     generatePages: async (input: InboxPagesInput, caller: ActionExecutionContext) => {
       const entryKeys = [...new Set(input.entry_keys)].sort();
       const instructions = input.instructions.trim(), title = input.title.trim();
-      if (!instructions) throw inboxErrors.invalid("请填写处理要求");
+      const mode = input.instructions ? undefined : input.mode;
+      if (!instructions && !mode) throw inboxErrors.invalid("请填写处理要求");
       const request_hash = inboxPagesRequestHash(input);
       const existing = await ports.generation(input.request_id, caller);
       if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("材料或要求已改变，请重新生成");
@@ -68,7 +68,7 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       } };
       if (ports.generateReference) await guarded.validate_authority!(await ports.generateReference(caller));
       let result: Awaited<ReturnType<InboxPagesPorts["generate"]>>;
-      try { result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title }, guarded); }
+      try { result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title, ...(mode ? { mode } : {}) }, guarded); }
       catch (error) {
         // A provider can commit a recoverable failure. A refusal, or a failure before any new receipt, changes no Inbox view.
         const kind = actionErrorKind(error);

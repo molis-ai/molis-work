@@ -120,7 +120,7 @@ export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
 export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
 
 export function defineBackgroundTasksAction(capabilityId: string, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "List background tasks in this project that are running or waiting for the person. Used by the background tasks panel, work line and home title bar. Read only. Never run a task action.",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions, subject_kinds: kinds,
     input_type: BACKGROUND_TASKS_INPUT_TYPE, output_type: BACKGROUND_TASKS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };
@@ -140,8 +140,8 @@ export interface TaskServesBindInput { task: ActionSubject; event: ActionSubject
 export interface TaskServesResult { serves: ActionSubject[] }
 const servesResult = { type: "object", properties: { serves: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["serves"] };
 const SERVES_WORDS: Record<TaskServesRole, string> = {
-  list: "读取一个后台任务此刻为哪些事件办；只读。", bind: "把一个后台任务改为只为给定的事件办；不改任务的授权、预算与数据范围，任务不停、不重做。",
-  release: "让一个后台任务不再属于任何事件；任务照常进行。", create: "把一个后台任务登记成线上的一个新事件；任务照常进行。",
+  list: "List the events this background task currently serves. Read only.", bind: "Bind a running background task exclusively to the supplied events. Do not change grants, budget or data scope, stop the task or rerun it.",
+  release: "Remove all event links from a background task and let the task keep running.", create: "Register the background task as a new work line event and let the task keep running.",
 };
 export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabilityId: string, kinds: string[], title: string, permissions: string[]):
   ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult> {

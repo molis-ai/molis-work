@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
@@ -15,7 +15,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
 const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
@@ -25,7 +25,7 @@ const TODAY = "2026-09-28";
 const MAIL = { title: "张总：新版方案", subject: { kind: "feed_item", id: "mail-1" }, received_at: "2026-09-28T09:00:00+08:00",
   text: "小王你好，请周五前发新版方案，预算等小李确认。另外，下周的团建改到周四，大家知悉。" };
 
-type Model = (prompt: PromptCall) => string;
+type Model = (prompt: PromptCall) => string | Promise<string>;
 /** Todo in each partition it is used in (batch 108): its own library and instance; the personal space unless a caller names a project. */
 function fixture(t: { after(fn: () => void): void }, model: Model | null, invalidate?: (target?: InvalidateTarget) => void) {
   const home = mkdtempSync(join(tmpdir(), "todo-organize-"));
@@ -39,9 +39,10 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
           ...(model ? { complete: async (prompt, { output, text_materials }) => {
-            prompts.push(prompt); deliveries.push(text_materials);
+            const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt).text };
+            prompts.push(wire); deliveries.push(text_materials);
             assert.ok(output.name);
-            const raw = model(prompt);
+            const raw = await model(wire);
             try {
               const { value } = checkPrologueLocalStructure(raw, output.schema);
               return { value, text: "" };
@@ -52,9 +53,10 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
     return partition;
   };
   t.after(() => { for (const { store } of partitions.values()) store.close(); rmSync(home, { recursive: true, force: true }); });
-  const as = (project_id: string, audience: ActionCallContext["audience"] = "user") =>
-    bindActionClient(open(project_id).service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
-  return { home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
+  const as = (project_id: string, audience: ActionCallContext["audience"] = "user",
+    control: Pick<ActionCallContext, "signal" | "on_progress" | "validate_authority"> = {}) =>
+    bindActionClient(open(project_id).service, () => ({ ...control, actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
+  return { as, home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
     inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts, deliveries };
 }
 
@@ -158,7 +160,8 @@ test("organizing the spec example: BP todo unverified candidates listed and unse
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
-  assert.match(f.prompts[0]!.data, /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
+  assert.deepEqual(JSON.parse(f.prompts[0]!.data.split("\n")[0]!), { request: "帮我整理这些材料里需要我做的事" });
+  assert.deepEqual(givenMaterials(f.prompts[0]!).map(row => row.text), [MAIL.text]);
   assert.equal(f.prompts[0]!.prompt_id, "todo.organize.basic");
   assert.equal(batch.origin, "assistant");
   assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected, candidate.unverified ?? false]), [
@@ -280,17 +283,99 @@ test("a field the person edits after the review was made stays theirs: the revie
   }
 });
 
-test("an extract request id belongs to the caller and partition that chose it: another caller reusing it organizes afresh", async t => {
-  const f = fixture(t, () => exampleAnswer());
-  const mine = await f.inA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
+async function joinExtraction(f: ReturnType<typeof fixture>, request_id: string, control: Pick<ActionCallContext, "signal" | "validate_authority"> = {}) {
+  const waiting = Promise.withResolvers<void>();
+  const client = f.as("project-a", "user", { ...control, on_progress: event => { if (event.stage === "waiting") waiting.resolve(); } });
+  const result = client.invoke(organize.extract, { materials: [MAIL], request_id });
+  await Promise.race([waiting.promise, result.then(() => assert.fail("the original call is still at the model"))]);
+  return { result };
+}
+
+test("concurrent organizer retries check their own cancellation, permissions and the current saved batch", { timeout: 10_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const checking = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>();
+  const f = fixture(t, async () => { entered.resolve(); await release.promise; return exampleAnswer(); });
+  const request_id = "concurrent";
+  const first = f.inA.invoke(organize.extract, { materials: [MAIL], request_id });
+  await entered.promise;
+  const stop = new AbortController();
+  const cancelled = await joinExtraction(f, request_id, { signal: stop.signal });
+  let revoked = false, recheck = false;
+  const denied = await joinExtraction(f, request_id, { validate_authority: () => {
+    if (revoked) throw new ActionError("actions.forbidden", "revoked while waiting");
+  } });
+  const retry = await joinExtraction(f, request_id, { validate_authority: async () => {
+    if (recheck) { checking.resolve(); await checked.promise; }
+  } });
+  stop.abort(new ActionError("actions.cancelled", "cancel this retry alone"));
+  await assert.rejects(cancelled.result, { code: "actions.cancelled" });
+  assert.equal(f.prompts.length, 1);
+  assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
+  revoked = true;
+  recheck = true;
+  const refused = assert.rejects(denied.result, { code: "actions.forbidden" });
+  release.resolve();
+  const original = await first;
+  assert.equal(original.replayed, false);
+  assert.equal(original.batch.status, "open");
+  await Promise.all([refused, checking.promise]);
+  const { batch } = await f.inA.invoke(organize.close, { id: original.batch.batch_id });
+  checked.resolve();
+  const current = await retry.result;
+  assert.equal(current.replayed, true);
+  assert.equal(current.batch.status, "done");
+  assert.deepEqual(current.batch, batch);
+  assert.equal(f.prompts.length, 1);
+  assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items.map(row => row.batch_id), [batch.batch_id]);
+  assert.deepEqual((await f.inA.invoke(todoActions.list, {})).items, []);
+});
+
+test("a failed organizer call releases retries without another model call until the person retries", { timeout: 10_000 }, async t => {
+  t.after(inChinese());
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0;
+  const f = fixture(t, async () => {
+    if (++calls === 1) { entered.resolve(); await release.promise; throw new Error("first model unavailable"); }
+    return exampleAnswer();
+  });
+  const input = { materials: [MAIL], request_id: "try-again" };
+  const first = f.inA.invoke(organize.extract, input);
+  await entered.promise;
+  const waiting = await joinExtraction(f, input.request_id);
+  release.resolve();
+  await Promise.all([assert.rejects(first, /first model unavailable/u), assert.rejects(waiting.result, { code: "todo.not_found" })]);
+  assert.equal(calls, 1);
+  assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
+  const saved = await f.inA.invoke(organize.extract, input);
+  assert.equal(saved.replayed, false);
+  const replay = await f.inA.invoke(organize.extract, input);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.batch.batch_id, saved.batch.batch_id);
+  assert.equal(calls, 2);
+});
+
+test("an extract request id belongs to the caller and partition that chose it: another caller reusing it organizes afresh", { timeout: 10_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0;
+  const f = fixture(t, async () => {
+    if (++calls === 1) { entered.resolve(); await release.promise; }
+    return exampleAnswer();
+  });
+  const blocked = f.inA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
+  await entered.promise;
   const other = await f.inB.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
   assert.equal(other.replayed, false);
-  assert.notEqual(other.batch.batch_id, mine.batch.batch_id);
   const assistant = await f.agentA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
+  const independent = await Promise.all([1, 2].map(() => f.inA.invoke(organize.extract, { materials: [MAIL] })));
+  assert.notEqual(independent[0]!.batch.batch_id, independent[1]!.batch.batch_id);
+  release.resolve();
+  const mine = await blocked;
+  assert.notEqual(other.batch.batch_id, mine.batch.batch_id);
   assert.deepEqual([assistant.replayed, assistant.batch.origin], [false, "assistant"]);
   assert.notEqual(assistant.batch.batch_id, mine.batch.batch_id);
   const retry = await f.inA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
   assert.deepEqual([retry.replayed, retry.batch.batch_id], [true, mine.batch.batch_id], "the caller's own retry still replays");
+  assert.equal(calls, 5);
 });
 
 test("a batch saved before request ids were kept per caller holds the raw id: it no longer matches (a retry organizes afresh) and the batch itself still lists, opens and applies", async t => {
@@ -409,6 +494,17 @@ test("the model's reading of a date phrase is counted against when the material 
   assert.ok(readDueWhen("周五前", when({ kind: "weekday", weekday: 5 }), null, "2026-09-28")!.ambiguous, "a relative day with no material time to count from is not a due date");
   assert.deepEqual(readDueWhen("10月2日", when({ kind: "date", year: null, month: 10, day: 2 }), null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
   assert.equal(readDueWhen("2月30日", when({ kind: "date", year: null, month: 2, day: 30 }), monday, "2026-09-28"), null);
+});
+
+test("weekday numbers stay fixed while the active calendar sets the start of week zero", async () => {
+  const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
+  const monday = todoDateExpression({ kind: "week", offset: 1, weekday: 1, time: null, ambiguity: null })!;
+  for (const [locale, date] of [["zh", "2026-09-28"], ["en", "2026-10-05"], ["ja", "2026-10-05"]] as const) {
+    withPagePacks(locale, [shippedPagePack("todo", locale)], () => {
+      const due = readDueWhen("Next Monday", monday, "2026-09-27T16:00:00-08:00", "2026-09-28");
+      assert.equal(due?.date, date, locale);
+    });
+  }
 });
 
 test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
@@ -638,7 +734,7 @@ test("RAC-2159: the most one call carries: 40000 characters of 🟢, shared by s
   }
 });
 
-test("RAC-2413/2414: organizing passes the whole over-budget request and evidence as a readable material", async t => {
+test("RAC-2413/2414: an over-budget request stays separate from inline evidence", async t => {
   const f = fixture(t, nothing);
   const request = "围绕项目逐项整理。\r\n  原样的空格与换行 🟢".repeat(12_000) + "\n到这里为止";
   const title = "这个已有事项也要交给模型";
@@ -650,10 +746,66 @@ test("RAC-2413/2414: organizing passes the whole over-budget request and evidenc
   assert.equal(material!.delivery, "on-demand");
   assert.ok(f.prompts[0]!.data.includes(material!.material_id));
   assert.ok(!f.prompts[0]!.data.includes("到这里为止"));
-  assert.ok(material!.text.includes(JSON.stringify(request)));
-  assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: material!.text }).map(item => item.text), materials.map(item => item.text));
-  assert.ok(material!.text.includes(existing.id) && material!.text.includes(title));
+  assert.equal(material!.text, request);
+  assert.equal(material!.material_notice_offsets, undefined);
+  assert.equal(f.deliveries[0]!.length, 1);
+  assert.deepEqual(JSON.parse(f.prompts[0]!.data.split("\n")[0]!), { request_material_id: material!.material_id });
+  assert.deepEqual(givenMaterials(f.prompts[0]!).map(item => item.text), materials.map(item => item.text));
+  assert.ok(f.prompts[0]!.data.includes(existing.id) && f.prompts[0]!.data.includes(title));
   assert.equal((await f.me.invoke(organize.get, { id: batch.batch_id })).batch.materials[0]!.read, "read");
+});
+
+test("an inline request stays outside on-demand evidence", async t => {
+  const f = fixture(t, nothing);
+  const title = "M".repeat(180_001) + "🪁evidence-tail";
+  const request = "Only  Lin's work\n🪁scope-tail";
+  await f.me.invoke(organize.extract, { request, materials: [ofText("Send the draft.", { title })] });
+  const [evidence] = f.deliveries[0]!;
+  assert.equal(f.deliveries[0]!.length, 1);
+  const lines = f.prompts[0]!.data.split("\n");
+  assert.deepEqual(JSON.parse(lines[0]!), { request });
+  assert.deepEqual(JSON.parse(lines[3]!), { source: "todo.organize", material_id: evidence!.material_id });
+  assert.equal(lines[4], lines[2]!.replace("BEGIN_", "END_"));
+  assert.deepEqual(evidence!.material_notice_offsets, [0]);
+  assert.ok(evidence!.text.startsWith(MATERIALS_NOTICE.body));
+  assert.ok(evidence!.text.includes(title));
+  assert.ok(!evidence!.text.includes("scope-tail"));
+  assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: evidence!.text }).map(item => item.text), ["Send the draft."]);
+});
+
+test("basic organizing reserves the exact inline space for the request and the fenced evidence", async t => {
+  const f = fixture(t, nothing);
+  const request = "Only  Lin's work\n🪁scope-tail";
+  const extract = (title: string) => f.me.invoke(organize.extract, { method: "basic", request, materials: [ofText("Review.", { title })] });
+  await extract("x");
+  const exact = "x".repeat(1 + 180_000 - f.prompts[0]!.data.length);
+  await extract(exact);
+  assert.equal(f.prompts[1]!.data.length, 180_000);
+  assert.equal(f.deliveries[1], undefined);
+  await extract(exact + "y");
+  assert.equal(f.deliveries[2]!.length, 1);
+  const [evidence] = f.deliveries[2]!;
+  assert.deepEqual(JSON.parse(f.prompts[2]!.data.split("\n")[0]!), { request });
+  assert.equal(JSON.parse(evidence!.text.split("\n")[2]!).materials[0].title, exact + "y");
+  assert.deepEqual(evidence!.material_notice_offsets, [0]);
+});
+
+test("basic organizing keeps only the evidence notice marked when both inputs need the reader", async t => {
+  const f = fixture(t, nothing);
+  const request = MATERIALS_NOTICE.body + "\nBEGIN_example\n" + "R".repeat(180_001) + "\n  🪁 scope-tail";
+  const title = "E".repeat(180_001) + "\r\n  🪁 evidence-tail";
+  await f.me.invoke(organize.extract, { method: "basic", request, materials: [ofText("Review.", { title })] });
+  const [scope, evidence] = f.deliveries[0]!;
+  assert.equal(f.deliveries[0]!.length, 2);
+  const lines = f.prompts[0]!.data.split("\n");
+  assert.deepEqual(JSON.parse(lines[0]!), { request_material_id: scope!.material_id });
+  assert.deepEqual(JSON.parse(lines[3]!), { source: "todo.organize", material_id: evidence!.material_id });
+  assert.notEqual(scope!.material_id, evidence!.material_id);
+  assert.equal(scope!.text, request);
+  assert.equal(scope!.material_notice_offsets, undefined);
+  assert.deepEqual(evidence!.material_notice_offsets, [0]);
+  assert.equal(evidence!.text.split("\n")[0], MATERIALS_NOTICE.body);
+  assert.equal(JSON.parse(evidence!.text.split("\n")[2]!).materials[0].title, title);
 });
 
 test("split adoption records only newly enabled dependencies in the second undo batch", async t => {

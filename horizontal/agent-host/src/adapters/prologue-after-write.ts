@@ -1,4 +1,7 @@
 import { posix } from "node:path";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import type { PackTool, ToolRunner } from "@prologue/sdk";
 import type { AgentWriteCheckNote, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -38,6 +41,8 @@ interface AfterWriteRound {
   /** The project's workspace at this directory, authorized with its real path verified now; none when it is not (any more). */
   workspaceAt(projectId: string, path: string): Promise<string | undefined>;
   readonly store: AgentWriteCheckerStore;
+  /** The executor can be shared with children. Charge only the run that receives the write result. */
+  selectPrompt(runId?: string): SelectPrompt | undefined;
   /** The round's own check before anything leaves for it (its plugin instance, its Character); absent for a trusted Host start. */
   readonly beforeDispatch?: () => void | Promise<void>;
   /**
@@ -59,16 +64,17 @@ export function afterWriteExecutor(round: AfterWriteRound): ToolRunner {
   let checks = 0;
   return async (call) => {
     const about = call.afterWriteCheck;
-    if (!about) throw new Error("写后检查只由 SDK 在写入之后发起");
+    const select = round.selectPrompt(about?.run?.id);
+    if (!about) throw new Error(toolReply(TOOL_PROMPTS.checksOrigin, select));
     const unchecked = (why: string) => JSON.stringify({ unchecked: why });
-    if (checks >= CHECKS_PER_ROUND) return unchecked(`这一轮已检查 ${CHECKS_PER_ROUND} 次`);
-    try { await round.beforeDispatch?.(); } catch { return unchecked("这一轮的授权已收回"); }
+    if (checks >= CHECKS_PER_ROUND) return unchecked(fillPrompt(toolReply(TOOL_PROMPTS.checksLimit, select), { limit: CHECKS_PER_ROUND }));
+    try { await round.beforeDispatch?.(); } catch { return unchecked(toolReply(TOOL_PROMPTS.checksRound, select)); }
     const workspace = await round.workspaceAt(round.projectId, round.rootPath);
-    if (!workspace) return unchecked("工作区授权已撤回");
+    if (!workspace) return unchecked(toolReply(TOOL_PROMPTS.checksWorkspace, select));
     const path = posix.normalize(String(call.args.path)).replace(/^\.\//, ""), extension = posix.extname(path);
     const { version, checkers } = await round.store.read(round.projectId, workspace);
     const checker = checkers.find(each => each.applies_to.includes(extension) && inside(each.cwd, path));
-    if (!checker) return unchecked(`没有适用于 ${extension || "无扩展名文件"} 的检查器`);
+    if (!checker) return unchecked(`${toolReply(TOOL_PROMPTS.checksMissing, select)} ${JSON.stringify({ extension: extension || null })}`);
     // Relative to where the command runs, and never read as an option (`-rf.js` is `./-rf.js`).
     const relative = checker.cwd === "." ? path : posix.relative(checker.cwd, path), file = relative.startsWith("-") ? `./${relative}` : relative;
     // Stopped or given up on by now: nothing is kept, and the SDK does not use this answer.

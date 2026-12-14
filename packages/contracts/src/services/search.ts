@@ -153,7 +153,9 @@ const metadata = {
  * workbench shows the result in its own search palette, so nothing is written and the person opens what they choose.
  */
 export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
-  { offer_id: "find", title: "在项目里查找", intent: "understand", apply: "result", hint: "在本项目与个人资料里查找这个词还出现在哪里",
+  { offer_id: "find", title: "Find in project", intent: "understand", apply: "result",
+    hint: "Find other occurrences of the selected word in this project and personal materials.",
+    title_text: { key: "workbench.contextual.find.title" }, hint_text: { key: "workbench.contextual.find.hint" },
     action: { capability_id: "search.query" }, granularities: ["word"] },
 ];
 
@@ -161,14 +163,14 @@ export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
 export function prepareSearchFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const word = input.fragment.granularity === "word" ? (input.fragment.targets[0]?.text ?? "").trim() : "";
   if (!word) return [];
-  return [{ offer_id: "find", title: "在项目里查找", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
+  return [{ offer_id: "find", title: "Search this project", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
 }
 
 /** Registered once by the Host as `system.search`; every entry reaches them through the shared directory. */
 export const searchActions = {
-  fragmentOffers: defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的词可以查找的地方", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
+  fragmentOffers: defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "Find actions for a selection", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
   query: { capability_id: "search.query", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
-    title: "搜索内容", description: "在当前项目与个人范围里搜索已接入插件的真实内容，返回对象引用、所属插件、摘要与打开位置；只返回调用者当前可读取的来源。",
+    title: "Search content", description: "Search actual content from connected plugins within the project and personal scope. Return references, owning plugins, summaries and opening locations only for sources the caller can currently read.",
     input_schema: inputSchemaFor<SearchQueryRequest>()({ type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
       kinds: { type: "array", items: token }, plugins: { type: "array", items: token }, cursor: nullableText,
       limit: { type: "integer", minimum: 1 } }, required: ["query"] }),
@@ -176,7 +178,7 @@ export const searchActions = {
       projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, searched: { type: "boolean" } }, required: ["project_id", "title", "searched"] } } },
       required: ["status", "hits", "next_cursor", "sources"] } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
   open: { capability_id: "search.open", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
-    title: "打开搜索结果", description: "按原提供方重新核对搜索结果的对象仍存在且可读，返回当前打开位置；对象已删除时说明并移出索引。不修改业务数据。",
+    title: "Open a search result", description: "Ask the original provider to check that a search result still exists and remains readable. Return its current destination. Report deleted objects and remove them from the index. Do not change business data.",
     input_schema: inputSchemaFor<SearchOpenRequest>()({ type: "object", properties: { hit_id: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["hit_id"] }),
     output_schema: { anyOf: [
       { type: "object", properties: { state: { const: "ok" }, hit_id: text, subject: ACTION_SUBJECT_SCHEMA, open: { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] }, title: text, revision: text },
@@ -185,18 +187,18 @@ export const searchActions = {
     ] } } } as ActionDefinition<SearchOpenRequest, SearchOpenResponse>,
   references: { capability_id: "search.references", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     audiences: ["user", "plugin"] as ("user" | "plugin")[],
-    title: "查找可引用的对象", description: "按种类在当前项目里查找调用者现在能读取的对象，供回答需要对象的问题时挑选；每一个都已向对象所属插件重新读取过。只读。",
+    title: "Find referenceable objects", description: "Find readable objects by type in the current project for the person to choose when answering a question. Recheck each object with its owning plugin. Read only.",
     input_schema: inputSchemaFor<SearchReferencesRequest>()({ type: "object", properties: { kinds: { type: "array", minItems: 1, uniqueItems: true, items: token },
       query: { type: "string", minLength: 1, pattern: "\\S" }, limit: { type: "integer", minimum: 1 } }, required: ["kinds", "query"] }),
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, candidates: { type: "array", items: { type: "object",
       properties: { kind: text, id: text, label: text, revision: text, plugin_title: text, snippet: text }, required: ["kind", "id", "label", "revision", "plugin_title", "snippet"] } } },
       required: ["status", "candidates"] } } } as ActionDefinition<SearchReferencesRequest, SearchReferencesResponse>,
   status: { capability_id: "search.status", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
-    title: "搜索索引状态", description: "查看当前范围内各插件的索引状态：已就绪、首次索引中、读取失败或已停用。",
+    title: "View indexing status", description: "Inspect each plugin's indexing state in the current scope, including ready, initial indexing, read failure or disabled.",
     input_schema: inputSchemaFor<{ scope?: SearchScope }>()({ type: "object", properties: { scope } }),
     output_schema: { type: "object", properties: { sources }, required: ["sources"] } } } as ActionDefinition<{ scope?: SearchScope }, SearchStatusResponse>,
   rebuild: { capability_id: "search.rebuild", operation: "command", action: { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user"] as ("user")[],
-    permissions: [SEARCH_MANAGE_PERMISSION], title: "重建搜索索引", description: "删除当前范围的搜索索引并按各插件原数据重新建立；不修改任何业务数据。",
+    permissions: [SEARCH_MANAGE_PERMISSION], title: "Rebuild the search index", description: "Delete the index for the current scope and rebuild it from plugin sources. Do not change business data.",
     input_schema: inputSchemaFor<SearchRebuildRequest>()({ type: "object", properties: { scope } }),
     output_schema: { type: "object", properties: { cleared: { type: "integer", minimum: 0 }, sources }, required: ["cleared", "sources"] } } } as ActionDefinition<SearchRebuildRequest, SearchRebuildResponse>,
 };

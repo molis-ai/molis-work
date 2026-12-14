@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { feedbackFor } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { toolField } from "./fixtures/connector-assistant-model.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -33,6 +36,9 @@ test("a refused account query reaches the person through change-capability and s
   const sent: { url: string; body: string; header?: string }[] = [];
   oauthNetwork(t, (url, { headers, body }) => {
     sent.push({ url, body, header: headers["notion-version"] ?? headers["dropbox-api-arg"] });
+    if (url.endsWith("/query")) return Response.json({ results: [{ id: "row", url: "https://example.test",
+      properties: { notes: "a".repeat(40_000) + "original middle value" + "b".repeat(40_000) + "original last value" },
+    }], has_more: false });
     if (url.endsWith("/download")) return new Response("original");
     if (url.endsWith("/graphql")) return Response.json({ data: { issue: { id: "task", identifier: "A-1", title: "Plan", url: "https://example.org/task" } } });
     return Response.json({ results: [], has_more: false, next_cursor: null });
@@ -41,13 +47,15 @@ test("a refused account query reaches the person through change-capability and s
   const owner = { project_id: project.project_id, plugin_id: "caller", install_id: "original", actor_id: "person", role_id: "reader" };
   const observations: string[] = [];
   type Call = { name: string; input: unknown };
-  let script: ((tools: string[]) => Call)[] = [];
+  let script: ((tools: string[], messages: unknown) => Call | undefined)[] = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     observations.push(JSON.stringify(request.messages.at(-1)));
-    return reply(script.shift()?.(request.tools.map((tool: { name: string }) => tool.name)));
+    return reply(script.shift()?.(request.tools.map((tool: { name: string }) => tool.name), request.messages));
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), runner = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const usage: string[] = [];
+  const runner = new AgentHost({ reviews: queue, prompts: { ...declaredPrompts, recordUse: use => { usage.push(use.key); } } });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.test.query", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
@@ -70,18 +78,37 @@ test("a refused account query reaches the person through change-capability and s
         invoke: (action, fields, signal, _, review) => client.invoke({ ...agent, signal, reviewed_account: review?.reviewedAccount }, action, fields) }),
     };
     observations.length = 0;
+    usage.length = 0;
     script = [tools => fixed ? { name: tools.find(name => name.startsWith("molis-action-"))!, input }
       : { name: "read-capability", input: { ...ref, input } }];
     if (retry !== "none") script.push(tools => ({ name: tools.find(name => name === "change-capability")!,
       input: { ...ref, input: retry === "same" ? input : { query: "different" } } }));
+    if (capability_id === "notion.data-source.query") {
+      let result: { id: string; units: number } | undefined;
+      const read = (offset: number) => result && { name: "read-round-text", input: { id: result.id, offset, length: 500 } };
+      script.push((_, messages) => {
+        const id = toolField(messages, "id"), units = toolField(messages, "units");
+        if (typeof id !== "string" || typeof units !== "number") return;
+        result = { id, units };
+        return read(Math.floor(units / 2) - 200);
+      }, () => result && read(result.units - 300), () => {
+        grant([]); // Change the selection that authorized the original query before another page is read.
+        return read(39_950);
+      });
+    }
     const run = await runner.start("prologue", { ...owner, ...workspace, session, task: "Query",
       ...fixed ? { action_tools: [ref] } : { action_gateway: true } }, authority);
-    const done = async () => ["completed", "failed", "cancelled"].includes((await adapter.read(run.ref)).phase);
+    const done = async () => isTerminalAgentPhase((await adapter.read(run.ref)).phase);
     const pending = () => queue.list(project.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id);
     const finish = async () => {
       await until(done);
       assert.equal((await adapter.read(run.ref)).phase, "completed", JSON.stringify(observations));
       assert.equal(pending(), undefined);
+      const accountReplies = usage.filter(key => key.startsWith("system:agent-host/tool.feedback.account-"));
+      assert.deepEqual(accountReplies, retry === "none" ? [] : [
+        "system:agent-host/tool.feedback.account-review",
+        ...(retry === "changed" ? ["system:agent-host/tool.feedback.account-read-first"] : []),
+      ], "the SDK continuation used only the applicable account instructions");
     };
     if (retry !== "same") { await finish(); return; }
     const review = await until(async () => {
@@ -92,7 +119,7 @@ test("a refused account query reaches the person through change-capability and s
     for (const value of ["service.review_required", "change-capability", capability_id, ref.provider_id]) {
       assert.ok(observations[1]?.includes(value), JSON.stringify(observations));
     }
-    assert.deepEqual(sent, []);
+    assert.deepEqual([...sent], []);
     if (review.document.kind !== "tool-operation") assert.fail("Expected the account review card");
     const fields = review.document.fields;
     const site = fields.find(field => field.key === "site")!.value;
@@ -119,19 +146,32 @@ test("a refused account query reaches the person through change-capability and s
     } }, view, input, { control, view, tool: "change-capability", args: JSON.stringify(input),
       assertChoiceCurrent() {}, automatic: () => undefined, keepLateResult() { kept = true; } });
     return "";
-  });
+  }, feedbackFor());
   await assert.rejects(cancelled, { code: "CANCELLED" });
   assert.ok(reviewed);
   assert.equal(kept, false);
   grant(["insert_content"]);
   await start(search, input, "changed");
   assert.ok(observations.at(-1)?.includes("actions.gateway_mismatch"), JSON.stringify(observations));
-  assert.deepEqual(sent, []);
+  assert.ok(observations.at(-1)?.includes("service.review_required"));
+  assert.deepEqual([...sent], []);
 
   const file = { path: "/note.txt" }, download = "https://content.dropboxapi.com/2/files/download";
   const fixedCard = await start("dropbox.file.read", file, "same", true);
   assert.deepEqual(fixedCard, { site: "POST " + download + "\nDropbox-API-Arg: " + JSON.stringify(file), body: "" });
   assert.deepEqual(sent.splice(0), [{ url: download, body: "", header: JSON.stringify(file) }]);
+
+  for (const fixed of [false, true]) {
+    grant(["insert_content"]);
+    await start("notion.data-source.query", { data_source_id: "sales" }, "same", fixed);
+    assert.deepEqual(sent.splice(0), [{ url: "https://api.notion.com/v1/data_sources/sales/query", body: "{}", header: "2026-12-01" }]);
+    assert.ok(observations[2]?.includes("read-round-text"), "approved read supplies a round reference");
+    assert.ok(observations[3]?.includes("original middle value"), "the SDK can read the omitted middle");
+    assert.ok(observations[4]?.includes("original last value"), "the SDK can read the end");
+    const denied = observations[5] ?? "";
+    assert.match(denied, /account_unavailable/);
+    assert.ok(!denied.includes("original middle value"), "a stale review cannot serve pages");
+  }
 
   grant([]);
   await start(search, input, "none");

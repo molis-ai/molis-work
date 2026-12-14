@@ -36,28 +36,52 @@ const ai = { capability_id: "pages.ai" } as const;
 const text = ["word", "range", "block"] as const;
 const passages = ["range", "block", "blocks"] as const;
 
-export const PAGES_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
-  { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "说明这个词或这段话的意思、背景和隐含前提", action: ai, granularities: [...text] },
-  { offer_id: "counter", title: "提出反例", intent: "question", apply: "result", hint: "针对一个观点或判断给出反例、反驳或风险", action: ai, granularities: [...passages] },
-  { offer_id: "reader", title: "读者视角", intent: "question", apply: "result", hint: "从读者角度指出不清楚、没说服力或缺依据的地方", action: ai, granularities: [...passages] },
-  { offer_id: "coach", title: "写作教练", intent: "question", apply: "result", hint: "从写作上给出具体的修改建议：结构、论证和用词", action: ai, granularities: [...passages, "object"] },
-  { offer_id: "expand", title: "展开论述", intent: "expand", apply: "insert_after", hint: "把简短的观点或要点展开成完整的论述", action: ai, granularities: ["range", "block"] },
-  { offer_id: "continue", title: "接着写", intent: "expand", apply: "insert_after", hint: "顺着正在写的内容往下写一段", action: ai, granularities: ["range", "block"] },
-  { offer_id: "actions", title: "拆成行动项", intent: "organize", apply: "insert_after", hint: "把计划、安排或决定拆成可以执行的待办步骤", action: ai, granularities: [...passages] },
-  { offer_id: "bullets", title: "提炼要点", intent: "organize", apply: "insert_after", hint: "把较长的内容压缩成几条要点", action: ai, granularities: [...passages] },
-  { offer_id: "summarize", title: "总结", intent: "organize", apply: "insert_after", hint: "把这部分或整篇概括成几句话", action: ai, granularities: [...passages, "object"] },
-  { offer_id: "outline", title: "列出大纲", intent: "organize", apply: "insert_after", hint: "按层级列出结构提纲", action: ai, granularities: [...passages, "object"] },
-  { offer_id: "concise", title: "改得更简洁", intent: "rewrite", apply: "replace", hint: "删去冗余，意思不变", action: ai, granularities: [...passages] },
-  { offer_id: "elaborate", title: "改得更展开", intent: "rewrite", apply: "replace", hint: "意思不变，写得更充分、更具体", action: ai, granularities: [...passages] },
-  { offer_id: "formal", title: "改得更正式", intent: "rewrite", apply: "replace", hint: "改成适合正式文档或对外沟通的措辞", action: ai, granularities: [...passages] },
-  { offer_id: "casual", title: "改得更口语", intent: "rewrite", apply: "replace", hint: "改成自然、好读的口语表达", action: ai, granularities: [...passages] },
-  { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "在中英文之间翻译", action: ai, granularities: [...text, "blocks"] },
-  { offer_id: "compare", title: "比较异同", intent: "combine", apply: "result", hint: "并排比较两段、几段内容或几份材料的相同点、不同点和冲突", action: ai, granularities: ["blocks", "objects"] },
-  { offer_id: "merge", title: "合并成一段", intent: "combine", apply: "replace", hint: "把几段内容合并成一段连贯的文字", action: ai, granularities: ["blocks"] },
-  { offer_id: "synthesize", title: "合成新文档", intent: "combine", apply: "record", hint: "把几份材料提炼整合成一篇新文档，原材料不变", action: { capability_id: "pages.generate" }, granularities: ["objects"] },
-  { offer_id: "proofread", title: "全文校对", intent: "rewrite", apply: "replace", hint: "检查整篇的错别字、语病和标点，给出改好的全文", action: ai, granularities: ["object"] },
-  { offer_id: "translate_new", title: "整篇翻译成新文档", intent: "rewrite", apply: "result", hint: "把整篇翻译成另一种语言，确认后存为新文档，原文不变", action: ai, granularities: ["object"] },
+const choices: readonly FragmentOfferChoice[] = [
+  { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "Explain the meaning, background and unstated assumptions of this word or passage.",
+    hint_text: { key: "pages.offer.explain.hint" }, action: ai, granularities: [...text] },
+  { offer_id: "counter", title: "提出反例", intent: "question", apply: "result", hint: "Challenge a claim with counterexamples, objections or risks.",
+    hint_text: { key: "pages.offer.counter.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "reader", title: "读者视角", intent: "question", apply: "result", hint: "Flag points a reader may find unclear, unconvincing or unsupported.",
+    hint_text: { key: "pages.offer.reader.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "coach", title: "写作教练", intent: "question", apply: "result", hint: "Suggest specific improvements to structure, reasoning and wording.",
+    hint_text: { key: "pages.offer.coach.hint" }, action: ai, granularities: [...passages, "object"] },
+  { offer_id: "expand", title: "展开论述", intent: "expand", apply: "insert_after", hint: "Develop a short claim or key point into a full argument.",
+    hint_text: { key: "pages.offer.expand.hint" }, action: ai, granularities: ["range", "block"] },
+  { offer_id: "continue", title: "接着写", intent: "expand", apply: "insert_after", hint: "Write the next paragraph in the flow of the current text.",
+    hint_text: { key: "pages.offer.continue.hint" }, action: ai, granularities: ["range", "block"] },
+  { offer_id: "actions", title: "拆成行动项", intent: "organize", apply: "insert_after", hint: "Turn a plan, arrangement or decision into actionable steps.",
+    hint_text: { key: "pages.offer.actions.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "bullets", title: "提炼要点", intent: "organize", apply: "insert_after", hint: "Condense a longer passage into a few key points.",
+    hint_text: { key: "pages.offer.bullets.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "summarize", title: "总结", intent: "organize", apply: "insert_after", hint: "Summarize this passage or the whole document in a few sentences.",
+    hint_text: { key: "pages.offer.summarize.hint" }, action: ai, granularities: [...passages, "object"] },
+  { offer_id: "outline", title: "列出大纲", intent: "organize", apply: "insert_after", hint: "Outline the structure as a hierarchy.",
+    hint_text: { key: "pages.offer.outline.hint" }, action: ai, granularities: [...passages, "object"] },
+  { offer_id: "concise", title: "改得更简洁", intent: "rewrite", apply: "replace", hint: "Remove redundancy without changing the meaning.",
+    hint_text: { key: "pages.offer.concise.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "elaborate", title: "改得更展开", intent: "rewrite", apply: "replace", hint: "Express the same idea more fully and concretely.",
+    hint_text: { key: "pages.offer.elaborate.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "formal", title: "改得更正式", intent: "rewrite", apply: "replace", hint: "Use wording suitable for a formal document or external communication.",
+    hint_text: { key: "pages.offer.formal.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "casual", title: "改得更口语", intent: "rewrite", apply: "replace", hint: "Rewrite in natural, conversational language.",
+    hint_text: { key: "pages.offer.casual.hint" }, action: ai, granularities: [...passages] },
+  { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "Translate between Chinese and English.",
+    hint_text: { key: "pages.offer.translate.hint" }, action: ai, granularities: [...text, "blocks"] },
+  { offer_id: "compare", title: "比较异同", intent: "combine", apply: "result", hint: "Compare two or more passages or sources for agreements, differences and conflicts.",
+    hint_text: { key: "pages.offer.compare.hint" }, action: ai, granularities: ["blocks", "objects"] },
+  { offer_id: "merge", title: "合并成一段", intent: "combine", apply: "replace", hint: "Combine the passages into one coherent paragraph.",
+    hint_text: { key: "pages.offer.merge.hint" }, action: ai, granularities: ["blocks"] },
+  { offer_id: "synthesize", title: "合成新文档", intent: "combine", apply: "record", hint: "Combine findings from several sources into a new document. Keep the originals unchanged.",
+    hint_text: { key: "pages.offer.synthesize-instructions" }, action: { capability_id: "pages.generate" }, granularities: ["objects"] },
+  { offer_id: "proofread", title: "全文校对", intent: "rewrite", apply: "replace", hint: "Correct spelling, grammar and punctuation throughout the document and return the full corrected text.",
+    hint_text: { key: "pages.offer.proofread.hint" }, action: ai, granularities: ["object"] },
+  { offer_id: "translate_new", title: "整篇翻译成新文档", intent: "rewrite", apply: "result", hint: "Translate the whole document. Save the translation as a new document on confirmation and keep the original unchanged.",
+    hint_text: { key: "pages.offer.translate-new.hint" }, action: ai, granularities: ["object"] },
 ];
+
+export const PAGES_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = choices.map(choice => ({
+  ...choice, title_text: { key: OFFER_TITLE_KEYS[choice.offer_id]! },
+}));
 
 const COMMAND: Readonly<Record<string, Pick<PagesAiRequest, "command" | "style">>> = {
   explain: { command: "explain" }, counter: { command: "counter" }, reader: { command: "reader" }, coach: { command: "coach" },
@@ -85,7 +109,7 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
     && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role))))
     .map(choice => ({
       offer_id: choice.offer_id,
-      title: OFFER_TITLE_KEYS[choice.offer_id] ? localized(OFFER_TITLE_KEYS[choice.offer_id]!, choice.title) : choice.title,
+      title: localized(OFFER_TITLE_KEYS[choice.offer_id]!, choice.title),
       action: { ...choice.action, ...(providerId ? { provider_id: providerId } : {}) },
       input: choice.offer_id === "synthesize" ? synthesizeInput(input)
         : { id: fragment.object.id, ...COMMAND[choice.offer_id], text: joined },
@@ -112,6 +136,5 @@ function synthesizeInput(input: FragmentOffersInput): PagesGenerate {
   const title = titles.length
     ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })
     : localized("pages.offer.synthesize-untitled", "综合文稿");
-  return { request_id: input.request_id, request_hash: input.request_id, inputs, title,
-    instructions: localized("pages.offer.synthesize-instructions", "提炼这些材料的共同结论、分歧和可执行建议，写成一篇结构清楚的新文档；引用时注明出自哪份材料。") };
+  return { request_id: input.request_id, request_hash: input.request_id, inputs, title, mode: "synthesize", instructions: "" };
 }

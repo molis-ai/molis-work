@@ -1,3 +1,4 @@
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -15,7 +16,7 @@ import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_P
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { reply } from "./fixtures/fixture-replies.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundParts, roundEvent, roundMaterial } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -65,7 +66,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const modelFetch = answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, said = JSON.stringify(body.messages);
-    const child = said.includes("委托的子任务");
+    const child = roundEvent(said)?.source === "delegation";
     requests.push({ child, tools: (body.tools ?? []).map(tool => tool.name), raw });
     if (child) await Promise.race([released.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
     if (child && said.includes("起草「页脚」")) return reply(undefined, "页脚：一行字。");
@@ -73,7 +74,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
     return parentStep < parentScript.length ? parentScript[parentStep++]!() : reply(undefined, "已核对子任务的结果。");
   });
   const modelEndpoint = await loopbackModel(t, (url, init) => modelFetch(url, init));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "4d1dec48-f36e-46c7-9a1a-c416c26df93c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -87,17 +88,19 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const parentId = sent.work.work_id;
   await until(async () => { const view = await service.read(parentId); return view.work.state === "completed" && view.delegated?.length === 2; }, "the delegating round ended with both sub-tasks under way");
   released.resolve();
-  const done = await until(async () => { const view = await service.read(parentId); return view.delegated?.length === 2 && view.delegated.every(child => child.state === "completed") && view.rounds.length >= 2 && view.work.state === "completed" && requests.some(request => !request.child && request.raw.includes("「定价页」：已完成")) ? view : undefined; }, "both sub-tasks handed back");
+  const done = await until(async () => { const view = await service.read(parentId); return view.delegated?.length === 2 && view.delegated.every(child => child.state === "completed") && view.rounds.length >= 2 && view.work.state === "completed" && requests.some(request => !request.child && roundMaterial(request.raw, "handed-back")?.results.some((item: { title: string; state: string }) => item.title === "定价页" && item.state === "completed")) ? view : undefined; }, "both sub-tasks handed back");
   const pricing = store.get("web-user", done.delegated!.find(child => child.title === "定价页")!.work_id), footer = store.get("web-user", done.delegated!.find(child => child.title === "页脚")!.work_id);
 
   // Handed over: the requirements are the sub-task's own object's, numbered by the Host, and its brief names them.
   assert.equal(pricing.delegated_by?.requirements, 3);
   assert.equal(footer.delegated_by?.requirements, undefined, "a sub-task handed none carries none");
   const brief = requests.find(request => request.child && request.raw.includes("起草「定价页」"))!;
-  assert.match(brief.raw, /r1：有三档价格/);
-  assert.match(brief.raw, /r2：年付有折扣（预期：年付八折）/);
-  assert.match(brief.raw, /r3：文案由本人看过［要用户本人认可］/);
-  // The report tool is the sub-task's that was handed requirements, and nobody else's.
+  assert.deepEqual(roundEvent(brief.raw)?.requirements, [
+    { id: "r1", statement: "有三档价格", requires_person: false },
+    { id: "r2", statement: "年付有折扣", expected: "年付八折", requires_person: false },
+    { id: "r3", statement: "文案由本人看过", requires_person: true },
+  ]);
+  assert.match(roundParts(brief.raw).role, /report-delivery/);
   assert.ok(brief.tools.includes("report-delivery"));
   assert.ok(!requests.find(request => request.child && request.raw.includes("起草「页脚」"))!.tools.includes("report-delivery"), "a sub-task without requirements has no report tool");
   assert.ok(requests.filter(request => !request.child).every(request => !request.tools.includes("report-delivery")), "the delegating work has no report tool");
@@ -113,7 +116,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.equal(afterFirst.round, 1, "the refused report left no delivery behind");
   const told = requests.filter(request => request.child).map(request => request.raw);
   assert.ok(!told.some(raw => raw.includes("does not accept")), "the object a report names is dropped, not argued about");
-  assert.ok(told.some(raw => raw.includes("清单里没有「r9」这一项")), "a report of a requirement that is not on the list is refused");
+  assert.ok(told.some(raw => raw.includes("requirements do not include one of these IDs")), "a report of a requirement that is not on the list is refused");
   assert.deepEqual((await readOf(OTHER)).requirements, [], "nothing was written on the object the report named");
   assert.deepEqual(afterFirst.requirements.map(item => [item.id, item.statement, item.requires_person]), [["r1", "有三档价格", false], ["r2", "年付有折扣", false], ["r3", "文案由本人看过", true]]);
   // D-35: r1 was reported as supports without tier downgrading; r2 contradicts; r3 was not reported and requires_person.
@@ -122,11 +125,13 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.equal(afterFirst.complete, false, "a finished round completes nothing");
 
   // The delegating work's hand-back round is told the platform's record, item by item.
-  const handBack = requests.filter(request => !request.child).map(request => request.raw).find(raw => raw.includes("「定价页」：已完成"));
-  assert.ok(handBack, "the sub-task's result reached the delegating work: " + JSON.stringify(requests.filter(request => !request.child).map(request => roundParts(request.raw).data.slice(0, 600))));
-  assert.match(handBack, /逐项要求（平台的记录，交付版本 v1）：核验通过 1\/3；等用户本人看的 2 项里已认可 0 项/);
-  assert.match(handBack, /r2「年付有折扣」：子任务自己报告没有达到/);
-  assert.match(handBack, /r3「文案由本人看过」：子任务没有报告这一项/);
+  const returned = requests.filter(request => !request.child).flatMap(({ raw }) => roundMaterial(raw, "handed-back")?.results ?? []);
+  const handBack = returned.find(result => result.title === "定价页");
+  assert.equal(handBack?.state, "completed");
+  assert.equal(handBack.platform_record.version, "v1");
+  assert.deepEqual(handBack.platform_record.counts, afterFirst.counts);
+  assert.deepEqual(handBack.platform_record.items.map(({ id, reported, gap }: {id:string; reported:boolean; gap:unknown}) => [id, reported, gap]),
+    [["r1", true, null], ["r2", true, "contradicted"], ["r3", false, "evidence_missing"]]);
   // And so is its check tool.
   const delegation = service.delegation(store.get("web-user", parentId))!;
   const checked = (await delegation.status({ work_ids: [pricing.work_id] }))[0]!;
@@ -173,8 +178,16 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.deepEqual(v2Review.requirements.find(req => req.id === "r3")?.evidence.find(ev => ev.kind === "person_decision")?.decision,
     { reference: v1Review.reference, decision_id: v1Decided.record.decision_id });
   assert.equal(v2Review.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.kind === "person_decision"), false);
-  const refused = requests.filter(request => request.child).map(request => request.raw).find(raw => raw.includes("这不是第一次交付"));
+  const refused = requests.filter(request => request.child).map(request => request.raw).find(raw => raw.includes("include touched on a later delivery"));
   assert.ok(refused, "the sub-task was told why its first report of the round wrote nothing");
+  const receipts = requests.filter(request => request.child).map(request => request.raw);
+  assert.ok(receipts.some(raw => raw.includes("Checks recorded: 1. Submitted checks skipped because their requirements were unchanged: 1.")));
+  assert.ok(!receipts.some(raw => /这不是第一次交付|清单里没有「r9」|已记下交付版本/.test(raw)));
+  const prompts = homePrompts(home);
+  for (const [id, count] of [["tool.delivery", 2], ["tool.feedback.delivery-recorded", 2],
+    ["tool.feedback.delivery-requirement", 1], ["tool.feedback.delivery-touched", 1]] as const) {
+    assert.equal(prompts.uses(`system:agent-host/${id}`).length, count, id);
+  }
 });
 
 test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only on its own required object", { timeout: 90_000 }, async t => {
@@ -189,7 +202,7 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
   const script = [() => reply({ name: "delegate-work", input: { title: "清单", brief: "起草「清单」。", acceptance: "两条", requirements: [{ statement: "列出两件事" }] } }), () => reply(undefined, "已交给子任务。")];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, child = JSON.stringify(body.messages).includes("委托的子任务");
+    const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, child = roundEvent(JSON.stringify(body.messages))?.source === "delegation";
     requests.push({ child, tools: (body.tools ?? []).map(tool => tool.name), raw });
     if (child && !reported) {
       reported = true;
@@ -198,7 +211,7 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
     }
     return child ? reply(undefined, "清单：两件事。") : step < script.length ? script[step++]!() : reply(undefined, "好了。");
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "6f59641e-24aa-4a90-b554-3d7207ae09cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -225,6 +238,6 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
   assert.deepEqual(parentReport!.requirements, []);
   assert.equal(parentReport!.version, null);
   const brief = requests.find(request => request.child)!;
-  assert.match(brief.raw, /r1：列出两件事/);
+  assert.deepEqual(roundEvent(brief.raw)?.requirements, [{ id: "r1", statement: "列出两件事", requires_person: false }]);
   assert.ok(brief.tools.includes("report-delivery"));
 });

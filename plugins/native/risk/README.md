@@ -30,7 +30,7 @@
 - 不变量：
   - 只读写自己分区库里的四张表（`risk_items`、`risk_links`、`risk_events`，以及同步用的 `risk_editor_versions`）；别的对象经它主人的读取器、以调用者身份读（`actions:delegate`）。
   - 本机写以最后一次保存为准，不比对 `revision`（多端冲突由同步层的冲突出口处理）；已关闭的风险改字段或关联报 `risk.closed`。
-  - `risk.status.set` 与 `risk.review.cancel` 均声明 `effect: "destructive"`（C-08）：关闭风险或取消复查都会经 `schedule.tasks.delete` 永久删除 Schedule 中对应的复查任务和对话记录，不可恢复。
+  - `risk.status.set` 与 `risk.review.cancel` 均声明 `effect: "destructive"`（C-08）：取消复查成功后，`schedule.tasks.delete` 永久删除对应的任务和对话记录。风险转为关闭后，再按调用者的权限尝试删除复查任务。无权列出任务时，即使没有返回 `review_left`，复查也可能保留。用 `risk.review.get` 核查，若 Schedule 不可用，就说明无法确认清理结果。
   - 进展只存取值、字段名和人写的原话，不存译好的句子。
   - 失败都是 `ActionError`，码是 `risk.<原因>`（`riskErrors`）。
 - 改动后必跑：`node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule-one-off-tasks.test.ts`（复查委托 Schedule 的一次性对象任务）

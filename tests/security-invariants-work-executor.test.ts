@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -74,7 +75,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
   const executor = executorPlugin();
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [executor.definition] } });
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
-  const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ reviews });
+  const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ prompts: declaredPrompts, reviews });
   const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),

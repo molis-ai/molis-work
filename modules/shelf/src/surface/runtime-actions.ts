@@ -27,9 +27,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
   results: define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
-    "列出本项目可放进 Shelf 的成果与过程项", "query", object({}),
+    "List project artifacts and intermediate results that can be added to the Shelf.", "query", object({}),
     object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]),
-  preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
+  preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "Preview the text and fingerprint of a pinned artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
   receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "把项目成果放进 Shelf",

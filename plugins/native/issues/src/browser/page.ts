@@ -3,6 +3,7 @@ import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { isAbort, required } from "./dom.js";
 import { issuesRequest } from "./request.js";
+import { issueNoteText, type IssueNote } from "./note.js";
 import type { Current, EditorData, Issue, IssuesHost, IssuesPage, IssuesState, Pending } from "./types.js";
 
 const t = globalThis.t;
@@ -80,11 +81,20 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
       ok.textContent = label;
       return host.confirmBox(dialog, ok, run);
     },
-    flag: (text = "", models = false) => {
+    flag: (note?: IssueNote, missingShots?: boolean) => {
       const box = $("flag");
+      const text = issueNoteText(note, missingShots);
       box.hidden = !text;
       box.textContent = text;
-      if (models) box.insertAdjacentHTML("beforeend", ` <a href="/settings/models">${esc(t.text("issues.models-link"))}</a>`);
+      if (typeof note !== "object") return;
+      if (note.models) box.insertAdjacentHTML("beforeend", ` <a href="/settings/models">${esc(t.text("issues.models-link"))}</a>`);
+      if (note.reply) {
+        const reply = document.createElement("span");
+        reply.className = "issues-reply";
+        reply.dir = "auto";
+        reply.textContent = note.reply;
+        box.append(document.createElement("br"), t.text("issues.naming.reply"), reply);
+      }
     },
     pick: (type = "") => {
       editor.dataset.type = type;

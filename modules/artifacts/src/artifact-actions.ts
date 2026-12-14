@@ -23,7 +23,7 @@ const selection = { selected: nullable(record), requested: nullable(reference), 
 const browser = object({ versions: array(record), ...selection });
 const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } });
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
-const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
+const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "pinned artifact", read);
 export interface ArtifactImportResult { version_uuid: string; artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean }
@@ -43,7 +43,7 @@ const bindInput = object({ reference, plugin_id: id, port: id, restore: { type: 
 const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plugin_title: text, port: text,
   source: { enum: ["this", "another-version", "plugin", "none"] }, source_title: nullable(text) })) });
 /** System search: the newest available version of each Artifact, by title and the text inside its payload. */
-const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "项目成果", read);
+const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "project artifacts", read);
 /** The side panel's file tab (specs/archive/side-panel): the newest available version of each Artifact; previews read `subject`. */
 const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts" }], "项目成果", read);
 /**
@@ -69,33 +69,33 @@ function payloadText(value: unknown, title: string, fields: ReadonlySet<string>,
 }
 export const artifactsActions = {
   /** An imported file as the 成果库 and side panel show it (artifact-positioning A4): its text, or its original bytes. */
-  preview: defineArtifactPreviewAction("artifacts.documents.preview", "导入的文件", read),
+  preview: defineArtifactPreviewAction("artifacts.documents.preview", "imported file", read),
   subject,
   searchEntries,
   fileEntries,
-  browser: define<ArtifactBrowserView>()("browse", "浏览项目成果", "读取当前项目全部成果版本及指定的固定版本；保留原生产方、正文和可用状态", "query",
+  browser: define<ArtifactBrowserView>()("browse", "浏览项目成果", "Read project artifact versions, including specified pinned revisions. Preserve each producer, body and availability status.", "query",
     object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser),
-  read: define<Omit<ArtifactBrowserView, "versions">>()("read", "读取固定成果版本", "按版本编号读取成果及兼容性，不自动替换成最新版本；插件自己保存的版本只答它的信息，with_content 为真时连正文一起读出", "query",
+  read: define<Omit<ArtifactBrowserView, "versions">>()("read", "读取固定成果版本", "Read an artifact and compatibility by exact version ID. Never silently substitute the latest revision. Plugin-owned versions return metadata only unless with_content is true.", "query",
     object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" } }, ["reference"]), object(selection)),
-  export: define<{ filename: string; mime: string; content: string }>()("export", "导出成果版本", "导出原成果记录为 JSON，不注册新版本或改变发布状态", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
-  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactImportResult>()("import.file", "导入本地文件", "把任何本地文件存为个人成果：Markdown、TXT、HTML 读出正文，其他文件保存原件（随请求附上最多 6 MB，交给宿主的原件不限大小）；同内容重复导入重用原版本", "local_write",
+  export: define<{ filename: string; mime: string; content: string }>()("export", "导出成果版本", "Export the original artifact record as JSON. Leave versions and publication status unchanged.", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
+  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactImportResult>()("import.file", "导入本地文件", "Save a local file as a personal artifact. Extract text from Markdown, TXT and HTML. Keep other files intact. Inline attachments are limited to 6 MB. Originals handed to the host have no such request limit. Reuse the original version for identical content.", "local_write",
     fileImportInput, imported, write, "concurrent") },
-  importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "使用当前 Home 已连接的文档账号读取链接，保存个人快照；不写回来源，不自动同步", "local_write",
+  importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
     externalImportInput, imported, [...write, "connectors:document:read"], "concurrent"),
-  importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "查看文档导入支持来源是否已连接，不返回凭据", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA })), connections: array({ type: "object", additionalProperties: true }) })),
-  subjectEmbeds: define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "读取插件对象在 Ledger 里明确关联的输入和输出及固定版本，保留失效引用，不猜测关系", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
+  importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA })), connections: array({ type: "object", additionalProperties: true }) })),
+  subjectEmbeds: define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, view: browser })) })),
-  links: define<ArtifactReferences>()("links", "这一版被谁引用", "按声明链接种类的插件分组，列出把这一版作为输入或产出（含提议的）的对象，以及其他引用的数量；不修改数据",
+  links: define<ArtifactReferences>()("links", "这一版被谁引用", "Group links by the plugin that declares each link type. List objects using this revision as input or output, including proposals, and count other references. Read only.",
     "query", object({ reference }), object({ plugins: array(object({ plugin_id: id, plugin_title: text, objects: array(object({ id, title: text,
       role: { enum: ["input", "output"] }, proposal: { type: "boolean" }, open: object({ surface: id, id }) })) })), other: { type: "integer", minimum: 0 } }),
     read),
   pluginInputs: define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs", "可以接这一版的插件输入",
-    "列出已启用插件里能接收这一版类型的输入端口，以及它们现在读的是什么；不修改数据", "query", object({ reference }), pluginInputsOutput),
+    "List input ports of enabled plugins that accept this revision's type and what each currently reads. Do not change bindings.", "query", object({ reference }), pluginInputsOutput),
   // Changing what another plugin reads is the person's own choice (artifact-positioning, 2026-10-04).
   bindPluginInput: onlyPeople(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs.bind",
     "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "local_write",
     bindInput, pluginInputsOutput, write)),
-  projectReference: define<{ filename: string; content_base64: string }>()("references.open", "打开项目结果引用", "通过受限读取器读取当前工作区里的 project:// 或相对路径引用；不接受调用者提供目录", "query",
+  projectReference: define<{ filename: string; content_base64: string }>()("references.open", "打开项目结果引用", "Use the restricted reader to open a project:// or relative reference within the current workspace. A caller-supplied root directory is not accepted.", "query",
     projectReferenceInput, object({ filename: text, content_base64: text }), [...read, "workspace:read"]),
 };
 /**

@@ -1,6 +1,6 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PLUGIN_ID } from "./identity.js";
-import { bindActionHandler, retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { findGoalPromotionProvider, type FeedGoalPromotionInput, type promoteFeedItemToGoal } from "./goal-promotion.js";
 import { admitToInbox } from "./inbox-admission.js";
@@ -29,14 +29,14 @@ export const feedItemActions = {
     { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition" } },
     { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore" } },
   ]),
-  read: define<FeedItemResult>()("read", "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  inbox: define<FeedItemResult>()("inbox", "加入 Inbox", "把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
+  read: define<FeedItemResult>()("read", "标为已读", "Mark one Feed item as read without changing its destination.", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  inbox: define<FeedItemResult>()("inbox", "加入 Inbox", "Send this item to Inbox and apply the current Inbox rules to decide the next step.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
-  disposition: define<FeedItemResult>()("disposition", "保存或忽略", "把消息保存为资料（saved）或忽略（archived），以最后一次操作为准",
+  disposition: define<FeedItemResult>()("disposition", "保存或忽略", "Save the item as material (saved) or ignore it (archived). The last choice takes effect.",
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
-  restore: define<FeedItemResult>()("restore", "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
+  restore: define<FeedItemResult>()("restore", "恢复到 Feed", "Return an ignored or processed item to Feed.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  promote: define<FeedPromoteResult>()("promote", "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
+  promote: define<FeedPromoteResult>()("promote", "转为目标", "Create a goal with this item as reference input or reuse a valid linked goal. Only direct action by the person confirms a new goal. Requests by assistants, AI, workflows or external tools await that person's confirmation.",
     closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
     ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: Object.values(WORK_ITEM_PROMOTION_PROTOCOL) }),
@@ -61,17 +61,18 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
   const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id });
   return [
     bindActionHandler(feedItemActions.offers, async (input, caller) => {
-      if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息");
+      const model = modelReadsAction(caller);
+      if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息", { text_key: "common.error.invalid" });
       let current: FeedItemRecord;
-      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed 消息已不存在"); }
+      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed 消息已不存在", { text_key: "common.error.not-found" }); }
       const at = { item_id: current.item_id };
-      if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: "恢复到 Feed", action: ref(feedItemActions.restore), input: at }] };
+      if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : "恢复到 Feed", action: ref(feedItemActions.restore), input: at }] };
       const offers: SubjectActionOffer[] = [];
-      if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: "加入 Inbox", action: ref(feedItemActions.inbox), input: at });
-      if (current.disposition !== "saved") offers.push({ offer_id: "feed.save", title: "保存为资料", action: ref(feedItemActions.disposition), input: { ...at, disposition: "saved" } });
+      if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: model ? "Add to Inbox" : "加入 Inbox", action: ref(feedItemActions.inbox), input: at });
+      if (current.disposition !== "saved") offers.push({ offer_id: "feed.save", title: model ? "Save as material" : "保存为资料", action: ref(feedItemActions.disposition), input: { ...at, disposition: "saved" } });
       // The entry follows the action behind it: where Goals cannot be written through for this caller, promotion is not offered.
-      if (!current.linked_goal_id && ports.promote && await ports.promoteAvailable?.(caller) !== false) offers.push({ offer_id: "feed.promote", title: "转为目标", action: ref(feedItemActions.promote), input: at });
-      offers.push({ offer_id: "feed.archive", title: "忽略", action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
+      if (!current.linked_goal_id && ports.promote && await ports.promoteAvailable?.(caller) !== false) offers.push({ offer_id: "feed.promote", title: model ? "Create a goal" : "转为目标", action: ref(feedItemActions.promote), input: at });
+      offers.push({ offer_id: "feed.archive", title: model ? "Dismiss" : "忽略", action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
       return { offers };
     }),
     bindActionHandler(feedItemActions.read, input => ({ item: feed.markRead(board, input.item_id) })),

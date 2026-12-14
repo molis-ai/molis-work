@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -58,7 +59,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
       // Another project's board: not its to read.
       if (turn === 1) {
         character = system.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)![0];
-        mine = (messages + system).match(/本对话的任务板：([^。\s"\\]+)。/)![1]!;
+        mine = (messages + system).match(/Conversation board: (\S+)\. Project board:/)![1]!;
         return response("", { name: "board-read", input: { board: other.board } });
       }
       // Holding no step, it reports on nothing.
@@ -99,7 +100,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2b24ce82-7aff-432f-b1f9-200d7102c6fc", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   /** Until the round ends; the person approves anything it asks. */
   const ended = async (ref: AgentRunRef): Promise<AgentRunView> => {
     for (const deadline = Date.now() + 30_000; ;) {
@@ -172,7 +173,7 @@ test("PA-09: 协作 started with a confirmed plan is not refused; its session ho
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "68b06ed2-1e53-4608-aaaf-7be40a88faf4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   try {
     const session = await adapter.createSession({ ...owner, directory, title: "协作" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "按计划执行。",

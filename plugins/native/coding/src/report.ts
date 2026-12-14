@@ -1,5 +1,6 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { materialLabel, methodLabel } from "./material-labels.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
@@ -99,8 +100,8 @@ export function createCodingExecutionReport(input: {
     throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
   }
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
-  // The round's own request as Coding recorded it (without the digest or the files it carried), then what was said after it.
-  const task = [roundRequest(run), ...run.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(1).map(turn => turn.text)].join("\n\n");
+  // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
+  const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {
@@ -189,10 +190,10 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-model", { model: frozen.model_id }),
         codingText("coding.report.doc.config-role", { role: frozen.role_id }),
         codingText("coding.report.doc.config-prompts", { prompts: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`)) }),
-        codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(s => s.name)) }),
+        codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
         codingText("coding.report.doc.config-mcp", { tools: listed(frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`)) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
-        codingText("coding.report.doc.config-materials", { materials: listed(frozen.text_materials.map(m => m.title || (m.source_version_uuid ? codingText("coding.turn.material") : m.material_id))) }),
+        codingText("coding.report.doc.config-materials", { materials: listed(frozen.text_materials.map(m => materialLabel(m) || (m.source_version_uuid ? codingText("coding.turn.material") : m.material_id))) }),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

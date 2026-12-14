@@ -1,6 +1,8 @@
+import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { codingData } from "./model-data.js";
 import { codingArtifacts } from "./artifacts.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { roundRequest, roundTask, type CodingRunView } from "./rounds.js";
+import { readRound, roundRequest, roundTask, type CodingRunView } from "./rounds.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
@@ -8,10 +10,28 @@ import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./p
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { codingFailure, codingLocalFailure } from "./words.js";
 
+interface PlanningInput {
+  readonly task: string;
+  readonly notes?: readonly string[];
+  /** The local round holds its evidence, never a portable plan or an editable task. */
+  readonly evidence_run_id?: string;
+}
+
+export function validPlanningInput(source: PlanningInput): boolean {
+  return typeof source.task === "string"
+    && (source.notes === undefined || Array.isArray(source.notes) && source.notes.every(note => typeof note === "string"))
+    && (source.evidence_run_id === undefined || typeof source.evidence_run_id === "string" && !!source.evidence_run_id);
+}
+
+export function planningFields(source: PlanningInput): PlanningInput {
+  return { task: source.task, ...(source.notes ? { notes: source.notes } : {}),
+    ...(source.evidence_run_id ? { evidence_run_id: source.evidence_run_id } : {}) };
+}
+
 export interface CodingPlanDraft {
   revision: number;
   content: CodingPlanContent;
-  source: { session_id: string; run_id: string; task: string; workspace_path: string };
+  source: PlanningInput & { session_id: string; run_id: string; workspace_path: string };
   confirmed: ArtifactReference | null;
 }
 /** A confirmed fact can travel; the planning Runtime's directory and authority cannot. */
@@ -20,7 +40,7 @@ export type CodingFixedPlan = Omit<CodingPlanDraft, "source"> & {
 };
 export function portableCodingPlan(draft: CodingPlanDraft): Omit<CodingFixedPlan, "confirmed"> {
   return { revision: draft.revision, content: draft.content,
-    source: { session_id: draft.source.session_id, run_id: draft.source.run_id, task: draft.source.task } };
+    source: { session_id: draft.source.session_id, run_id: draft.source.run_id, ...planningFields(draft.source) } };
 }
 /**
  * The task a plan serves. A plan worked out over several planning rounds belongs to the request that started them;
@@ -28,17 +48,28 @@ export function portableCodingPlan(draft: CodingPlanDraft): Omit<CodingFixedPlan
  * (specs/ai-input-receipts G14). A resumed round adds nothing of its own. `chain` runs oldest first and ends with the
  * round the proposal came from.
  */
-export function planTask(chain: readonly CodingRunView[]): string {
+export function planTask(chain: readonly CodingRunView[]): PlanningInput {
   const [root, ...later] = chain;
-  const notes = later.filter(run => !run.round?.continues).map(run => roundRequest(run).trim()).filter(Boolean);
-  return roundTask(root!).trim() + (notes.length ? "\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n" + notes.map(text => "- " + text).join("\n") : "");
+  const task = root && roundTask(root);
+  if (!task) throw codingLocalFailure("coding.turn.request-unavailable", "这轮没有可核对的任务原文，请重新输入。");
+  const notes = later.filter(run => !run.round?.continues && !run.round?.resumes).map(roundRequest).filter(Boolean);
+  return { task, ...(notes.length ? { notes } : {}), ...(root.round?.model_origin ? { evidence_run_id: root.ref.run_id } : {}) };
+}
+
+/** Only execution assembles the input. A fixed plan never brings authority to read a different session. */
+export function planExecutionTask(context: PluginStartContext, runtimeSession: string | null, source: PlanningInput): MaterialText {
+  const stored = source.evidence_run_id && runtimeSession
+    ? readRound(context.services?.storage, { session_id: runtimeSession, run_id: source.evidence_run_id }) : undefined;
+  if (source.evidence_run_id && (!stored?.model_origin || stored.origin_task !== source.task)) throw codingFailure("coding.server.plan-source-mismatch");
+  const original = stored?.model_origin ?? { text: source.task };
+  return source.notes?.length ? joinMaterialText(original, "\n\n", codingData("planning_notes", source.notes)) : original;
 }
 export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner") throw codingLocalFailure("coding.server.plan-wait-turn", "请等待规划轮次完成，再查看提案");
   if (!run.frozen.directory) throw codingLocalFailure("coding.server.plan-need-workspace", "代码计划需要原授权工作区");
   const content = parseSubmittedPlan(run);
   if (!content) throw codingLocalFailure("coding.server.plan-answer-invalid", "规划轮次没有提交有效计划");
-  return { content, source: { session_id: sessionId, run_id: run.ref.run_id, task: planTask([...earlier, run]), workspace_path: run.frozen.directory.canonical_path } };
+  return { content, source: { session_id: sessionId, run_id: run.ref.run_id, ...planTask([...earlier, run]), workspace_path: run.frozen.directory.canonical_path } };
 }
 export function planLine(sessionId: string, revision: number): string {
   return `coding-plan:${sessionId}:${revision}`;
@@ -52,7 +83,7 @@ export function confirmedPlan(context: PluginStartContext, sessionId: string, re
   const plan = record.payload as Omit<CodingFixedPlan, "confirmed"> | null;
   if (!plan || !Number.isSafeInteger(plan.revision) || plan.revision < 1 || (revision !== undefined && revision !== plan.revision)
     || record.artifact_id !== planLine(sessionId, plan.revision) || plan.source?.session_id !== sessionId || typeof plan.source?.run_id !== "string" || !plan.source.run_id
-    || typeof plan.source.task !== "string" || Object.keys(plan.source).sort().join() !== "run_id,session_id,task"
+    || !validPlanningInput(plan.source) || Object.keys(plan.source).some(key => !["run_id", "session_id", "task", "notes", "evidence_run_id"].includes(key))
     || Object.keys(plan).sort().join() !== "content,revision,source") throw codingLocalFailure("coding.server.plan-source-mismatch", "计划来源与当前会话不一致");
   const content = parseCodingPlan(plan.content);
   if (content.blockers) throw codingLocalFailure("coding.server.plan-blocked", "计划仍有未解决阻塞");
@@ -73,7 +104,7 @@ export function planMaterial(plan: CodingPlanDraft | CodingFixedPlan): AgentText
   if (!plan.confirmed) throw codingLocalFailure("coding.server.plan-confirm-version", "请先确认这个计划版本");
   const ref = plan.confirmed;
   const material = { material_id: ref.version_uuid, source_version_uuid: ref.version_uuid,
-    subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: `确认计划 / ${plan.content.title} / 修订 ${plan.revision}`,
-    text: `以下是用户确认的固定计划。按有序步骤核对实际完成条件；如发现阻塞或需要实质变更，说明证据并等待调整计划，不自行扩大范围。确认不批准任何文件修改或命令，不代表步骤已完成；执行、检查与用户验收分别报告。${plan.content.steps.some(step => step.after) ? "步骤里的 after 是它等待的更早步骤编号：没写就等上一步，[] 表示不等任何步骤。" : ""}\n\n${JSON.stringify({ revision: plan.revision, ...plan.content }, null, 2)}` };
+    subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: plan.content.title,
+    ...codingData("confirmed_plan", { revision: plan.revision, ...plan.content, grants_permissions: false, steps_verified: false }) };
   return planTextMaterial(material);
 }

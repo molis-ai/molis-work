@@ -5,7 +5,7 @@ import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
-import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formErrors } from "./error.js";
@@ -42,30 +42,30 @@ export const formActions = {
   artifactCompare: defineArtifactCompareAction("form.artifacts.compare", "问卷", read),
   /** 「从这一版继续」 (A4b): a new 问卷 with the content of a pinned version; the version itself is unchanged. */
   artifactContinue: refreshMetadata(defineArtifactContinueAction("form.artifacts.continue", "问卷", write, { item_kind: "form", artifact_types: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION }] }), afterWrite),
-  list: define<Page<FormRecord & { fixed_ordinal: number }> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "问卷列表", "按游标读取当前项目问卷和 AI 加题可用性", "query", object(pageFields, []),
+  list: define<Page<FormRecord & { fixed_ordinal: number }> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "问卷列表", "Read a page of forms and AI drafting availability. Each form includes fixed_ordinal, its latest fixed version number or 0 if none. Pass next_cursor as cursor to continue.", "query", object(pageFields, []),
     object({ items: array(object({ ...recordFields, source_text: text, fixed_ordinal: count }, [...Object.keys(recordFields), "fixed_ordinal"])), ...pageResult, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
-  get: define<{ form: FormRecord; fixed_ordinal: number }>()("get", "读取问卷", "读取题目、选项、收集状态、编辑版本和最新固定版号", "query", object({ id }), object({ form: record, fixed_ordinal: count })),
-  create: define<{ form: FormRecord }>()("create", "新建问卷", "在当前项目新建一份草稿问卷（可带标题）并返回它；只创建草稿，不会固定成成果版本。添加题目用「编辑问卷」", "local_write", createInput, changed),
-  update: define<{ form: FormRecord }>()("update", "编辑问卷", "替换指定字段或题目列表。先读后改时带上读到的版本（read_version）和改过的题目（edited）：别处在那之后加的、改的题目会留下，同一道题两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", updateInput, changed),
-  publish: define<{ form: FormRecord }>()("publish", "开始收集答卷", "开始在这台电脑上收集答卷：本机填写页可以提交，也可以导出填写页文件发给别人，对方生成的答卷文件导回结果；收集中才接受助理、MCP、流程和插件的提交与答卷文件导入；不会生成外网链接，也不发布成果", "local_write", object(identity, ["id"]), changed),
-  delete: define<{ ok: true }>()("delete", "删除问卷", "删除问卷和答卷，已固定的题目版本仍保留", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
-  generate: define<{ form: FormRecord }>()("questions.add", "按题目加题", "本地追加一题填空，以输入作为题目，不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
+  get: define<{ form: FormRecord; fixed_ordinal: number }>()("get", "读取问卷", "Read the form with its questions, options, collection status and current edit version. The separate fixed_ordinal is its latest fixed version number or 0 if none.", "query", object({ id }), object({ form: record, fixed_ordinal: count })),
+  create: define<{ form: FormRecord }>()("create", "新建问卷", "Create and return a draft form in this project, optionally with a title. Use form.update to add questions. This does not pin an Artifact.", "local_write", createInput, changed),
+  update: define<{ form: FormRecord }>()("update", "编辑问卷", "Replace selected fields or the question list. Send read_version and edited question IDs to retain concurrent changes. If both sides edited one question, both versions are kept. With read_version alone, all differences count as edits.", "local_write", updateInput, changed),
+  publish: define<{ form: FormRecord }>()("publish", "开始收集答卷", "Start collecting responses locally. While collecting, the fill page, assistant, workflows, plugins and MCP can submit responses or import response files. This creates no public link or Artifact.", "local_write", object(identity, ["id"]), changed),
+  delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  generate: define<{ form: FormRecord }>()("questions.add", "按题目加题", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */
-  draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "按要求拟几道题追加到问卷；信息不够时先返回几个选择题（needs_input），用户回答后带着 interaction 再调一次接着生成。调用当前文字模型，失败时不写入；问卷在生成期间被改动时，仍按最新问卷追加这些题目",
+  draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, keep the original prompt and return the person's answers in interaction. After a temporary save failure, resubmit the same card and answers to retry the write. Changing answers requests a new generation. Append to the latest form even if it changed during drafting. If a follow-up returns actions.configuration_changed, stop and ask before starting a new paid request. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
     "local_write", FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema(record), [...write, "model:invoke"], { cost: "metered" }),
-  submit: define<{ submission: FormSubmissionRecord }>()("submit", "提交答卷", "按题号提交文字答案，落在问卷此刻的题目上：填写期间题目措辞被改过时，答案按新措辞存，答卷记下提交时的题目；答案对不上此刻的题目（对应的题已删掉、选的选项已不在或不合现在的题型）时以 form.invalid 拒绝，不写答卷；多选以换行分隔选项文字。request_id 用于同一次提交恢复。来源按调用方记录：只有本机界面的填写页和试填可以用 source 自称 fill 或 preview，助理、MCP、流程和插件的答卷一律记为各自的来源，source 对它们无效。问卷在收集中才接受提交；草稿或已停止收集时，只有本人在本机界面的试填可以提交，填写页和助理、MCP、流程、插件的提交以 form.closed 拒绝，不写任何答卷", "local_write", submitInput, object({ submission }), ["form:read", "form:submit"]),
-  results: define<Page<FormSubmissionRecord> & { analysis: ResultAnalysis }>()("results", "读取答卷", "按游标读取答卷及其题目快照，首屏附全部答卷的逐题统计", "query",
+  submit: define<{ submission: FormSubmissionRecord }>()("submit", "提交答卷", "Submit answers by question ID. Use newline-separated option labels for multiple selections and the same request_id for retries. Answers use current wording. If an answer no longer fits, form.invalid rejects the whole submission. The caller determines the source. Only the local user's own preview can submit while collection is closed.", "local_write", submitInput, object({ submission }), ["form:read", "form:submit"]),
+  results: define<Page<FormSubmissionRecord> & { analysis: ResultAnalysis }>()("results", "读取答卷", "Read a page of responses with question snapshots and a total count. The first page includes per-question statistics across all responses. Pass next_cursor as cursor to continue.", "query",
     object({ id, ...pageFields }, ["id"]), object({ items: array(submission), ...pageResult, analysis: object({ form_id: id, submission_count: count,
       statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, type: questionFields.type, title: text, value: text, count })) }) }, ["form_id", "submission_count"]) })),
-  promote: define<{ form: FormRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "问卷存为成果", "将当前问卷固定为成果，答卷不纳入，问卷仍可编辑", "local_write", object(identity, ["id"]), object({ form: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
-  close: define<{ form: FormRecord }>()("close", "停止收集答卷", "停止收集：本机填写页和助理、MCP、流程、插件的提交与答卷文件导入都不再被接受（本人的试填和导入除外），已有答卷保留；之后可以重新开始收集", "local_write", object(identity, ["id"]), changed),
+  promote: define<{ form: FormRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "问卷存为成果", "Save the form's design as a fixed version without responses. Reuse the latest unwithdrawn fixed version if its content matches. Return artifact.version_uuid and the display ordinal. The original stays editable.", "local_write", object(identity, ["id"]), object({ form: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
+  close: define<{ form: FormRecord }>()("close", "停止收集答卷", "Stop collecting responses and keep existing ones. The local user can still test the form or import files. Collection can resume later.", "local_write", object(identity, ["id"]), changed),
   importAnswers: define<{ imported: number; skipped: number; rejected: { name: string; reason: string }[] }>()("answers.import", "导入答卷文件",
-    "导入别人用填写页生成的答卷文件；同一份只算一次，属于其他问卷或内容无效的会列出原因、不写入。导入的答卷来源一律记为 file，不论谁导入。问卷在收集中才接受助理、MCP、流程和插件的导入；草稿或已停止收集时，只有本人在本机界面可以导入，其余以 form.closed 拒绝整次调用，不写任何答卷", "local_write",
+    "Import response files from exported fill pages. Count duplicates once, report invalid or unrelated files and record file as the source. Outside collection, only the local user can import files. Other callers receive form.closed without writes.", "local_write",
     importAnswersInput,
     object({ imported: { type: "integer", minimum: 0 }, skipped: { type: "integer", minimum: 0 }, rejected: array(object({ name: text, reason: text })) }), ["form:read", "form:submit"]),
-  csv: define<{ filename: string; mime_type: "text/csv" | "application/json"; content: string; count: number }>()("results.csv", "导出答卷表格", "全部答卷按题目成列的 CSV（UTF-8，Excel、Numbers 可直接打开），含提交时间与来源", "query",
+  csv: define<{ filename: string; mime_type: "text/csv" | "application/json"; content: string; count: number }>()("results.csv", "导出答卷表格", "Export all responses with submission times and sources, one column per question. Use UTF-8 CSV by default or pass dataset=true for a JSON table.", "query",
     object({ id, dataset: { type: "boolean" } }, ["id"]), object({ filename: text, mime_type: { enum: ["text/csv", "application/json"] }, content: text, count: { type: "integer", minimum: 0 } })),
-  fillPage: define<{ filename: string; mime_type: "text/html"; content: string }>()("fillpage", "导出填写页文件", "生成一个独立的 HTML 填写页：对方在自己的浏览器里填写，得到答卷文件发回；页面不上传任何内容", "query",
+  fillPage: define<{ filename: string; mime_type: "text/html"; content: string }>()("fillpage", "导出填写页文件", "Export a standalone HTML form for offline use. Respondents return a response file. The page uploads nothing.", "query",
     object({ id }), object({ filename: text, mime_type: { const: "text/html" }, content: text })),
   /**
    * Where a form lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a form across
@@ -119,7 +119,8 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       const page = store.listPage(input);
       const versions = fixed?.latest("form", page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
-      return { ...page, items, ai_available: ai.available && permitted, ai_unavailable_reason: !permitted ? "当前调用方未获 AI 加题权限" : !ai.available ? ai.reason : null };
+      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", "当前调用方未获 AI 加题权限");
+      return { ...page, items, ai_available: access.available, ai_unavailable_reason: actionAvailabilityReason(caller, access) };
     })),
     bindActionHandler(formActions.get, ({ id }) => ({ form: read(store => store.get(id)),
       fixed_ordinal: fixed?.latest("form", [id]).get(id)?.ordinal ?? 0 })),
@@ -144,10 +145,13 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
         });
         drafting.forget(interactionId);
         return { status: "done" as const, form, ...(result.raw_reply !== undefined ? { raw_reply: result.raw_reply } : {}) };
+      } catch (error) {
+        if (interactionId && error instanceof ActionError && error.code === "actions.configuration_changed") drafting.refuse(interactionId, error);
+        throw error;
       } finally {
         if (interactionId) answering.delete(interactionId);
       }
-    }, { availability: () => ports.modelAvailability() }),
+    }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(formActions.submit, (input, caller) => answerWrite(caller, store => ({ submission: store.submit(input.id, input.answers, { requestId: input.request_id, source: submissionSource(caller, input.source) }) }))),
     bindActionHandler(formActions.close, (input, caller) => changedWrite(caller, store => ({ form: store.closeCollection(input.id) }))),
     bindActionHandler(formActions.importAnswers, (input, caller) => answerWrite(caller, store => store.importAnswers(input.id, input.files, { source: submissionSource(caller) }))),

@@ -378,6 +378,18 @@ test("an occurrence moved before its series' first date still shows in the range
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
 
+test("an agent changing a line retains a concurrent append without reviving the replaced line", async t => {
+  const f = fixture(t);
+  const base = "# 要点\n\n- 订会议室";
+  const { note } = await f.bound.invoke(a.saveNote, { title: "会议", body: base });
+  const read = { id: note.id, read_title: note.title, read_revision: note.revision, read_body: base };
+  await f.bound.invoke(a.saveNote, { ...read, body: base + "\n- 带投影" });
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { ...read, body: "# 要点（周一）\n\n- 订大会议室" });
+  const { note: merged } = await f.bound.invoke(a.note, { id: note.id });
+  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
+  assert.deepEqual(merged.body_marks, []);
+});
+
 test("notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete", async t => {
   const f = fixture(t);
   const calendarBeforeNotes = await f.month();

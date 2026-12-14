@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, emptyCapabilityMatrix, registerAgentHostCapabilities, runViewVersion } from "@molis-ai/molis-work-service-agent-host";
@@ -21,7 +22,7 @@ test("following a live round: answers at once when behind, gathers quick deltas,
     observe(_ref, listener) { listeners.add(listener); listener(view); return () => listeners.delete(listener); },
     async readCommandOutput() { throw new Error("unused"); },
   };
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const handlers = new Map<string, Function>();
   registerAgentHostCapabilities({ register: (definition, handler) => { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => "b", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });
@@ -79,7 +80,7 @@ test("a cancelled wait lets go at once: following a round ends when the call's s
       serveStarts: () => () => {},
     },
   };
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const handlers = new Map<string, Function>();
   registerAgentHostCapabilities({ register: (definition, handler) => { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => "b", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });

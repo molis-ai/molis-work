@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -25,7 +26,7 @@ test("deleting a project purges its conversations for good and leaves other proj
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const lifecycle = adapter.sessionLifecycle!;
     const directory = { canonical_path: root, realpath_verified: true }, authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     const owner = (project_id: string) => ({ project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" });

@@ -1,3 +1,4 @@
+import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -230,6 +231,11 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     }
   }
   for (const scene of Array.isArray(parsed.action_scenes) ? parsed.action_scenes : []) {
+    const rule = scene?.default_rule;
+    if (typeof rule?.function_key === "string" && Array.isArray(parsed.prompts)) {
+      const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
+      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} 与场景的默认判断规则重名`);
+    }
     for (const permission of [...(Array.isArray(scene?.permissions) ? scene.permissions : []), ...(Array.isArray(scene?.configuration_permissions) ? scene.configuration_permissions : [])]) {
       if (!declaredPermissions.has(permission)) problems.push(`场景 ${scene.scene_id} 使用未声明权限 ${permission}`);
     }
@@ -243,16 +249,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     parsed.methods,
   ));
   problems.push(...inspectSkillDeclarations(parsed.methods));
-  // A translated body is one of the package's languages, never its default: the file list is derived from this, no more and no less.
-  for (const method of Array.isArray(parsed.methods) ? parsed.methods : []) {
-    if (!Array.isArray(method?.locales)) continue;
-    const declared = parsed.ui?.locales;
-    if (!declared) problems.push(`方法 ${method.skill_id} 写了 locales，但插件没有声明 ui.locales`);
-    else for (const locale of method.locales) {
-      if (locale === declared.default) problems.push(`方法 ${method.skill_id} 的 locales 只列译文，不写默认语言 ${locale}`);
-      else if (!declared.available.includes(locale)) problems.push(`方法 ${method.skill_id} 的 locales 里的 ${locale} 不在 ui.locales.available 里`);
-    }
-  }
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
   problems.push(...fileHandlerDeclarationProblems(parsed));

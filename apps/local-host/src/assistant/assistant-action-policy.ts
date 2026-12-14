@@ -1,3 +1,5 @@
+import { projectActionLocaleReaders } from "../web-capabilities.js";
+import { resolveActionLibraryWords } from "../action-words.js";
 import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -13,11 +15,12 @@ type Metadata = Omit<ActionView, "availability">;
 const matchesAction = (view: Metadata, action: ExactActionReference) =>
   view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id;
 
-function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>) {
+function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>, words: ReturnType<typeof resolveActionLibraryWords<Metadata>>) {
   const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
   return { ...action, ...policies.forAction(key), reversible,
-    provider: view.provider.title, title: view.action.title, description: view.action.description,
+    provider: words.providers.get(view) ?? view.provider.title, title: words.titles.get(view) ?? view.action.title,
+    description: words.descriptions.get(view) ?? view.action.description,
     operation: view.operation, effect: view.action.effect, scope: view.action.scope };
 }
 
@@ -33,8 +36,10 @@ async function reachable(host: MolisWorkLocalHost, reference: LocalHostProjectRe
 export async function assistantActionPolicies(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference) {
   const catalog = await host.inspectPreparedActionMetadata(metadataCaller(reference), reference);
   const listed = await reachable(host, reference);
+  const visible = catalog.filter(listed);
+  const words = resolveActionLibraryWords(visible, { host, projectReaders: await projectActionLocaleReaders(host, reference) });
   const policies = store.policies.read(LOCAL_PERSON_ACTOR_ID);
-  return catalog.filter(listed).map(view => policyOf(view, policies));
+  return visible.map(view => policyOf(view, policies, words));
 }
 
 export async function assistantActionPolicyView(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,
@@ -47,7 +52,9 @@ export async function assistantActionPolicyView(host: MolisWorkLocalHost, store:
     const current = host.inspectActionMetadata(caller, reference).find(matches);
     if (!current || current.action !== selected.action || current.provider !== selected.provider) throw assistantErrors.conflict("能力或提供方已经变化，请刷新后再决定");
   };
-  return { ...policyOf(selected, store.policies.read(LOCAL_PERSON_ACTOR_ID)), assertCurrent };
+  const words = resolveActionLibraryWords([selected], { host, projectReaders: await projectActionLocaleReaders(host, reference) });
+  assertCurrent();
+  return { ...policyOf(selected, store.policies.read(LOCAL_PERSON_ACTOR_ID), words), assertCurrent };
 }
 
 export async function changeAssistantActionPolicy(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,

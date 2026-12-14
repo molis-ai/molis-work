@@ -10,7 +10,7 @@ export const cogniaPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "cognia.pick", kind: "instruction", class: "editable", reply_language: "none",
     title: { key: "cognia.agent-prompt.cognia-pick.title" }, purpose: { key: "cognia.agent-prompt.cognia-pick.purpose" },
     used_by: [{ key: "cognia.agent-prompt.cognia-pick.used-by-1" }] },
-  // Who the evidence assistant is: sent before the answer's own instructions.
+  // Shared by selection and drafting. The main instruction determines the reply language.
   { prompt_id: "cognia-evidence", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "cognia.agent-prompt.cognia-evidence.title" }, purpose: { key: "cognia.agent-prompt.cognia-evidence.purpose" },
     used_by: [{ key: "cognia.agent-prompt.cognia-evidence.used-by-1" }, { key: "cognia.agent-prompt.cognia-evidence.used-by-2" }] },

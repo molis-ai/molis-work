@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentPrompt, declaredPrompts, instructionPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -135,6 +136,35 @@ function startInput(roleId: string): AgentStartInput {
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
 
+test("task and material receipts follow structured positions only, with no authority over the original input", async () => {
+  const recorded: string[] = [];
+  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const adapter = adapterFor({ runtimeId: "receipts" });
+  let starts = 0;
+  host.register({ ...adapter, async start(request, execution) {
+    starts++;
+    assert.equal(request.original_input, undefined);
+    const fence = await execution!.beforeDispatch!();
+    fence?.();
+    return adapter.start(request, execution);
+  } });
+  const part = fencedMaterialText({ source: "notes", data: "read me" });
+  const combined = joinMaterialText("👋\n\n", part, "\n", part);
+  const offsets = [4, 5 + part.text.length];
+  assert.deepEqual(combined.material_notice_offsets, offsets);
+  const run = (positions?: readonly number[], attach = false) => host.start("receipts", { ...startRequest("reader", "receipts"),
+    task: combined.text, material_notice_offsets: positions,
+    ...(attach ? { text_materials: [{ material_id: "notes", title: "Notes", ...part }] } : {}) }, authority);
+  await run();
+  assert.deepEqual(recorded, [], "text matching a notice is not a declaration");
+  for (const invalid of [[-1], [0], [3], [4.5], [4, 4], [...offsets].reverse(), [combined.text.length]]) {
+    await assert.rejects(run(invalid), { code: "agent.capability_unavailable" });
+  }
+  assert.equal(starts, 1, "a stale or forged position fails before starting a round");
+  await run(offsets, true);
+  assert.deepEqual(recorded, [`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`]);
+});
+
 test("a round counts only its dispatched role and material instructions, once even on a retry or a failed call", async () => {
   const recorded: string[] = [], sent = [`${PLUGIN}/guide`, `${PLUGIN}/reader`];
   const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
@@ -246,7 +276,7 @@ function prologueRig() {
 }
 
 test("a Runtime reports what it really supports, and roles it cannot carry say so", () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -262,7 +292,7 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
 });
 
 test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const letters = { async sendForPeople() { throw new Error("not called"); }, async act() { throw new Error("not called"); } };
   host.register({ ...adapterFor({ runtimeId: "wired", supported: ["session.message"] }), messages: letters as never });
   host.register(adapterFor({ runtimeId: "claims-only", supported: ["session.message"] }));
@@ -274,7 +304,7 @@ test("BL-371 letters between sessions are reported from what the adapter wired, 
 });
 
 test("a role the Plugin never declared cannot start", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   await assert.rejects(
     () => host.start("prologue", startRequest("smuggled"), authority),
@@ -292,7 +322,7 @@ test("a role the Plugin never declared cannot start", async () => {
 });
 
 test("a writing role is refused on a Runtime that cannot write", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
   await assert.rejects(
     () => host.start("fixture-read-only", startRequest("builder", "fixture-read-only"), authority),
@@ -305,7 +335,7 @@ test("a writing role is refused on a Runtime that cannot write", async () => {
 });
 
 test("an unverified or unauthorized directory never reaches the Runtime", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
 
   await assert.rejects(
@@ -328,7 +358,7 @@ test("an unverified or unauthorized directory never reaches the Runtime", async 
 
 test("a Runtime that returns wider authority than the Manifest froze has its run cancelled", async () => {
   let cancelled = false;
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({
     runtimeId: "prologue",
     supported: ["text-edit", "command"],
@@ -629,7 +659,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const { registerAgentHostCapabilities } = await import("@molis-ai/molis-work-service-agent-host");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
 
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -754,7 +784,7 @@ test("review replay preserves consumed approval and refuses changed content unde
 });
 
 test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
   const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
   const own = { ...source, skill_id: definition.skill_id };
@@ -783,7 +813,7 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
 });
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
-  const host=new AgentHost({ permissions: testPermissionService() });let starts=0,cancels=0;
+  const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });let starts=0,cancels=0;
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
   const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
@@ -805,7 +835,7 @@ test("MCP selections require declared authority, canonical provenance and exact 
 });
 
 test("Host resolves compaction separately from role prompts and rejects a missing body or a false frozen policy", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const adapter = adapterFor({ runtimeId: "compact", supported: ["compaction"] });
   let observed: AgentStartRequest | undefined, lie = false;
   const start = adapter.start.bind(adapter);

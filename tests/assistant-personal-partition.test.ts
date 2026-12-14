@@ -1,3 +1,6 @@
+import type { RoundMaterials } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,8 +15,6 @@ import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@m
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { describeObjects } from "../apps/local-host/dist/assistant/assistant-present.js";
-import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { contextWords } from "../apps/local-host/dist/assistant/assistant-context-words.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -52,7 +53,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-personal-partition-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "好的。")));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.personal-partition", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -164,7 +165,7 @@ test("Home lists the personal space's plugin roles, selected methods and capabil
   }
 });
 
-test("the round's situation and moved objects use the requested language for both kinds of destination", async t => {
+test("the round keeps personal and project facts stable across display languages", async t => {
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   const at = "2026-12-10T12:34:00.000Z";
@@ -176,22 +177,16 @@ test("the round's situation and moved objects use the requested language for bot
   store.addRound(work.work_id, { run_id: "with-picture", started_at: at, text: "", context: null,
     materials: [{ kind: "image", material_id: "image", title: picture, explicit: true }] });
   for (const locale of ["en", "ja", "zh"] as const) {
-    const words = contextWords(locale);
-    const round: { materials: Array<{ material_id: string; text: string }> } = await service["materials"].roundMaterials(work, [], null, [], [], false, true, locale);
-    const situation = round.materials.find(material => material.material_id === "situation")!.text;
-    const expectedSituation = [
-      words.text("time", { local: `${formatDate(at, "datetime", locale, { time_zone: "UTC" })} [2026-12-10T12:34:00+00:00]`, zone: "UTC" }),
-      words.text("personalWork", { title: work.title }),
-      words.text("originPage", { page: "Notes" }),
-      words.text("pictures", { titles: words.text("quotedTitle", { title: picture }) }),
-    ];
-    assert.deepEqual(situation.split("\n"), expectedSituation);
-    for (const name of ["Draft", "Notes", picture, "scope=project", "scope=personal"]) assert.ok(situation.includes(name), situation);
+    const round: RoundMaterials = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], false));
+    const situation = JSON.parse(round.materials.find(item => item.material_id === "situation")!.text);
+    assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", work: work.title,
+      scope: { kind: "personal" }, page: "Notes", previous_images: [picture] });
     const objects = describeObjects((["personal", "project"] as const).map(kind => ({
       relation: "material", subject: { kind: "note", id: kind }, title: "Draft", state: "moved", moved_to: { kind, title: "Atlas" },
       recorded_at: work.created_at, recorded_revision: null, current_revision: null,
-    })), words);
-    for (const expected of [words.text("personalDestination"), words.text("projectDestination", { title: "Atlas" }), "Atlas", "Draft"]) assert.ok(objects.includes(expected), objects);
-    if (locale === "en") assert.doesNotMatch(situation + objects, /\p{Script=Han}/u);
+    })));
+    assert.deepEqual(JSON.parse(objects).map(({ title, moved_to }: { title: string; moved_to: object }) => [title, moved_to]),
+      [["Draft", { kind: "personal", title: "Atlas" }], ["Draft", { kind: "project", title: "Atlas" }]]);
+
   }
 });

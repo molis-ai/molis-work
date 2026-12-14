@@ -30,6 +30,7 @@ export interface BoardRun {
   readonly phase: string;
   readonly task?: string;
   readonly started_at?: string | number | null;
+  readonly original_input?: { readonly text: string; readonly written_by: string };
   readonly turns?: readonly { readonly kind: string; readonly text: string; readonly steer?: unknown }[];
   /** The round's own request as Coding recorded it when the round started (rounds.ts). */
   readonly round?: { readonly request: string };

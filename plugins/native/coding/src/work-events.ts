@@ -19,7 +19,7 @@ import type { CodingSessionStore } from "./store.js";
  * the event in progress or waiting from that row and back in its own state when the row is gone.
  */
 const rawCodingWorkEventsAction = defineWorkEventsAction("coding.events", ["coding_session", "coding_run", "artifact"], "Coding 事件", ["artifact:read"], ["round-finished", "artifact-delivered"]);
-export const codingWorkEventsAction = { ...rawCodingWorkEventsAction, action: { ...rawCodingWorkEventsAction.action, owner_only: true as const, title_text: { key: "coding.action.events.title" }, description_text: { key: "coding.action.events.description" } } };
+export const codingWorkEventsAction = { ...rawCodingWorkEventsAction, action: { ...rawCodingWorkEventsAction.action, owner_only: true as const, title_text: { key: "coding.action.events.title" }, description: "Read this project's Coding session activity within a time window for the mainline.", description_text: { key: "coding.action.events.description" } } };
 
 /** The sessions that ended in the window, newest first, are many in a busy project; the line shows the latest of them. */
 const MAX_ENDED = 20;

@@ -1,4 +1,6 @@
-import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { rmSync } from "node:fs";
+import type { Server } from "node:http";
+import { closeHomeExtensionHost, existingPartitionPluginHost, type LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -26,4 +28,17 @@ export function codingLibrary(home: string, partition: string): { sessions: Codi
 /** {@link codingLibrary}'s session store alone. */
 export function codingSessions(home: string, partition: string): CodingSessionStore {
   return codingLibrary(home, partition).sessions;
+}
+
+// HTTP fixtures run without Host.close(). Stop partition plugins before the extension relay they keep alive.
+export async function closeCodingProject(server: Server, store: LocalProjectDatabase, home: string, library: ReturnType<typeof codingLibrary>, projectId: string) {
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  try { await releaseProjectPlugins(store, projectId); }
+  finally {
+    library.close();
+    store.close();
+    await existingPartitionPluginHost(home)?.close();
+    await closeHomeExtensionHost(home);
+    rmSync(home, { recursive: true, force: true });
+  }
 }

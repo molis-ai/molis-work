@@ -30,7 +30,7 @@ export function createLingguangPlugin(): PluginDefinition {
     const model = context.services?.model, materials = context.services?.materials;
     const ports: LingguangActionPorts = { ...stores, fixedVersions: context.services.fixedVersions,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置文字模型，再继续对话" },
-      ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal, onText: options.onText })).text } : {}),
+      ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal, onText: options.onText, text_materials: options.text_materials })).text } : {}),
       ...(materials?.extract ? { readFile: async (input, caller) => {
         const source = decodeMaterialUpload(input);
         const material = await materials.extract!(source, { pdfMode: "ocr", signal: caller.signal });

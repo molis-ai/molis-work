@@ -35,7 +35,7 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
-import { platformPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
+import { materialPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { cliCall, connectorCli, ConnectorCliError, readCliIdentity } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
@@ -415,7 +415,7 @@ export function createHostSessionsSuggester(
         const projectCount = input.project_catalog?.count ?? input.projects.length;
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
-        const prompt = platformPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
+        const prompt = materialPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt.user, promptRequest(prompt, {
           structured: { name: "session_attribution_suggestions", schema: outputSchema },

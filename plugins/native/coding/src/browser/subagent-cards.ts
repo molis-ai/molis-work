@@ -1,3 +1,4 @@
+import { codingRetryRequest } from "../continuation.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -228,13 +229,6 @@ function drawBudget(ports: SubagentCardPorts, node: HTMLElement, run: CardsRun, 
   }
 }
 
-/** What the parent is asked to do again for a failed or stopped child when no Host budget record is attached. */
-const retryRequest = (role: string, child: Child) => uiText.text("coding.card.retry-prompt", {
-  role,
-  reason: child.error ? uiText.text("coding.card.retry-reason-suffix", { error: child.error }) : "",
-  task: child.task || "",
-});
-
 /**
  * Retries a failed or stopped child: while the parent round is still live, steers the parent with `source: "host"` (BL-182);
  * once the parent has ended, dispatches within the Host's attempt budget (or prefills the composer when no budget is attached).
@@ -242,12 +236,11 @@ const retryRequest = (role: string, child: Child) => uiText.text("coding.card.re
 function retryButton(ports: SubagentCardPorts, run: CardsRun, child: Child) {
   const { lifetime, api, current, status, refresh } = ports;
   return button(uiText.text("coding.card.retry"), async retry => {
-    const ask = retryRequest(ports.roleName(child.role_id) || child.role_name, child);
     if (ports.parentLive(run)) {
       retry.disabled = true;
       const id = current();
       try {
-        await api("/sessions/" + encodeURIComponent(id) + "/control", "POST", { kind: "steer", source: "host", run_id: run.ref.run_id, text: ask });
+        await api("/sessions/" + encodeURIComponent(id) + "/control", "POST", { kind: "steer", source: "host", run_id: run.ref.run_id, ...codingRetryRequest(child) });
         status(uiText.text("coding.card.retry-asked"));
       } catch (error) {
         if (!lifetime.alive) return;
@@ -271,7 +264,11 @@ function retryButton(ports: SubagentCardPorts, run: CardsRun, child: Child) {
       if (id === current()) await refresh();
       return;
     }
-    ports.prefill(ask);
+    // Only this editable, unsent draft is a UI string.
+    ports.prefill(uiText.text("coding.card.retry-prompt", {
+      role: ports.roleName(child.role_id) || child.role_name,
+      task: child.continuation_task?.status === "available" ? child.continuation_task.text : "",
+    }));
     status(uiText.text("coding.card.retry-prefilled"));
   });
 }

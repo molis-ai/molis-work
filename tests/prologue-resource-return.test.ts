@@ -4,6 +4,9 @@
 // 用真实的 Prologue 资源存储量字节；时间用 SDK 的假时钟与 node:test 的假定时器推进，不睡。
 
 import assert from "node:assert/strict";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { roundGateway } from "../horizontal/agent-host/dist/adapters/prologue-round-gateway.js";
+import { createRoundState } from "../horizontal/agent-host/dist/adapters/prologue-node-kit.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -191,4 +194,60 @@ test("a session record that cannot be read holds a project's deletion unless it 
     await createSessionIndexStore(host, app.appId).save(unreadable("nameless", {}));
     await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), /读不出来/);
   } finally { await rm(storageRoot, { recursive: true, force: true }); }
+});
+
+test("a queued Skill receipt rechecks the tool, round and original authority under the session lock", { timeout: 30_000 }, async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "molis-paged-receipt-"));
+  const host = createNodeHost({ storageRoot });
+  const runtime = await createRuntime({ app, host, preset: "local-agent" });
+  t.after(async () => { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); });
+  const store = createSessionIndexStore(host, app.appId);
+  const ref = { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id: "local" };
+  const view = { provider: { kind: "system", provider_id: SKILLS_PROVIDER_ID }, ...skillCatalogActions.readResource, availability: { available: true } };
+  const client = { discover: async () => [view], invoke: async (...args: Parameters<import("@molis-ai/molis-work-contracts/services/agent-host").AgentActionClient["invoke"]>) => {
+    args[5]!(() => {});
+    return { ref, name: "Private", content: "sensitive".repeat(1000) };
+  } };
+  for (const change of ["tool", "round", "revoked", "ended", "valid"]) {
+    const session = await runtime.sessions.create();
+    const run = "read-" + change;
+    await store.save({ schema: 1, ref: session.ref, title: "t", owner: { project_id: "p", plugin_id: "test", install_id: "i", actor_id: "u" },
+      workspace: "none", attempts: [{ run_id: run, task: "t", frozen: { workspace: "none" } }] } as never);
+    const state = createRoundState();
+    let allowed = true;
+    state.activeRuns.set(run, { assertAuthority() { if (!allowed) throw new Error("Withdrawn"); } } as never);
+    state.sessionRuns.add(run);
+    const writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const index = { ...store, update: async (...args: Parameters<typeof store.update>) => {
+      writing.resolve();
+      await release.promise;
+      await store.update(...args);
+    } };
+    let hook!: (input: unknown) => Promise<{ kind: string }>;
+    const gateway = roundGateway({ state, index, runtime: { tools: runtime.tools, hooks: {
+      register: ({ handler }: { handler: typeof hook }) => { hook = handler; } } } as never,
+      options: { budgets: { observationBytes: 400 } } as never },
+      { character: { tools: [] }, session_id: session.ref.id, actions: { tools: [view], client } } as never, false, () => false, undefined, undefined);
+    const name = gateway.actionTools!.names[0]!;
+    const callId = "resource-" + change, cancel = new AbortController(), args = { ref, path: "readme.md" };
+    const verdict = await hook({ toolName: name, input: args, origin: { session: session.ref.id, run, toolCall: callId } });
+    assert.equal(verdict.kind, "allow");
+    const response = Promise.resolve(gateway.actionTools!.executors[name]!({ callId, args, signal: cancel.signal } as never));
+    await Promise.race([writing.promise, response.then(() => assert.fail("expected a paged result"))]);
+    if (change === "tool") cancel.abort();
+    if (change === "round") gateway.actionController.abort();
+    if (change === "revoked") allowed = false;
+    if (change === "ended") state.activeRuns.delete(run);
+    release.resolve();
+    if (change === "valid") await response;
+    else if (change === "tool" || change === "round") await assert.rejects(response, { code: "CANCELLED" }, change);
+    else await assert.rejects(response, change === "revoked" ? /Withdrawn/ : /original catalog read ended/, change);
+    // A cancelled runner can return while the owner's old write is draining.
+    await store.update(session.ref.id, () => {});
+    const restored = await createSessionIndexStore(host, app.appId).read(session.ref.id);
+    const kept = Object.values(restored!.attempts[0]!.skill_read_pages ?? {});
+    assert.deepEqual(kept.map(page => page.call_id), change === "valid" ? [callId] : [], change);
+    assert.ok(!JSON.stringify(kept).includes("sensitive"));
+    gateway.actionController.abort();
+  }
 });

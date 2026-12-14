@@ -195,28 +195,28 @@ export const characterRoleActions: {
   memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null }>;
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
-  pluginTemplates: roleAction("characters.roles.templates.list", "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
+  pluginTemplates: roleAction("characters.roles.templates.list", "query", "List bundled roles", "List the roles supplied by plugins running in this project.", ["user"], {
     input: inputSchemaFor<Record<string, never>>()(objectSchema({})), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
-  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
+  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "Adopt a bundled role", "Find the bundled role by plugin and role ID and create a project role from the plugin's text.", ["user"], {
     input: inputSchemaFor<PluginRoleTemplateRef & { request_id: string }>()(objectSchema({ ...pluginTemplateRef, request_id: observation })), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  fromTemplate: roleAction("characters.from_template", "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
+  fromTemplate: roleAction("characters.from_template", "command", "Adopt a role template", "Create or reuse a role from the confirmed selection. Repeating the same request returns the original receipt.",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  read: roleAction("characters.roles.read", "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
+  read: roleAction("characters.roles.read", "query", "Read roles and adoption receipts", "Read roles and receipts by role reference or adoption request.",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
-  list: roleAction("characters.roles.list", "query", "角色列表",
-    "一次读出我的角色（几个项目在用）、本项目的角色（跟随或改过哪一节）、两层默认、新任务默认用哪个角色，以及每个角色现在能不能选", READERS, CHARACTER_ROLE_SCHEMAS.list),
-  resolve: roleAction("characters.roles.resolve", "query", "新任务由哪个角色来做",
-    "按「这一次 → 项目默认 → 我的默认 → 助理自己」得出新任务的角色和要存在任务上的稳定选择；这一次另选的角色不能用时拒绝并说原因，不换成别的", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
-  content: roleAction("characters.content.read", "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
-  memberAdd: roleAction("characters.members.add", "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
-  memberSave: roleAction("characters.members.save", "command", "保存项目角色的修改",
-    "保存选中的部分。选择同时修改原件时，项目中的这些部分会恢复跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
-  memberSection: roleAction("characters.members.section", "command", "恢复跟随或保持本项目的",
-    "选中的部分可以恢复跟随原件，也可以保留本项目的写法", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
-  memberState: roleAction("characters.members.state", "command", "启用、停用或移出本项目的角色",
-    "只改本项目里的这个角色。移出后保留原件，已开始的任务继续使用启动时的内容", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
-  defaults: roleAction("characters.defaults.set", "command", "设默认角色",
-    "设我的默认或本项目的默认；本项目可选「助理自己」，不选就沿用我的默认", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
+  list: roleAction("characters.roles.list", "query", "List roles",
+    "List personal roles with project usage counts and project roles with inherited or changed sections. Include both defaults, the effective role for new work and current availability for each role.", READERS, CHARACTER_ROLE_SCHEMAS.list),
+  resolve: roleAction("characters.roles.resolve", "query", "Resolve the role for new work",
+    "Resolve the role and stable selection for new work in order of explicit selection, project default, personal default and assistant itself. If an explicitly selected role is unavailable, refuse with the reason. Never silently substitute another role.", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
+  content: roleAction("characters.content.read", "query", "Read role content", "Read current content from the original role or its project membership.", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
+  memberAdd: roleAction("characters.members.add", "command", "Add a role to this project", "Add a personal role to the current project with both sections following the original.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
+  memberSave: roleAction("characters.members.save", "command", "Save role changes",
+    "Save selected role sections. If updating the original too, make those project sections follow it again.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
+  memberSection: roleAction("characters.members.section", "command", "Choose which role version to use",
+    "For the selected role section, resume following the original or keep this project's own version.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
+  memberState: roleAction("characters.members.state", "command", "Manage a project role",
+    "Enable, disable or remove this role in this project only. Removal keeps the original. Existing work retains the content captured at start.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
+  defaults: roleAction("characters.defaults.set", "command", "Set a default role",
+    "Set the personal or project default role. A project can explicitly use the assistant itself. Leaving the project default unset inherits the personal default.", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
 };
 
 /** The current personal original. */

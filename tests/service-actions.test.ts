@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createPluginConnectionsPort, sourceAccountRequests, readConnectorConnectionView, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
@@ -14,7 +15,7 @@ import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js"
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { response, until } from "./fixtures/prologue-reviewed-tool.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -313,7 +314,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
     assert.ok(tool);
     return response(tool.name, input);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), runner = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), runner = new AgentHost({ reviews: queue, prompts: declaredPrompts });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.test.slack", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
@@ -335,13 +336,17 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
     const review = await until(async () => {
       const pending = queue.list(project.project_id, "pending").find(item => item.run?.run_id === run.ref.run_id);
       const current = await adapter.read(run.ref);
-      if (!pending && ["completed", "failed", "cancelled"].includes(current.phase)) throw new Error(JSON.stringify(current));
+      if (!pending && isTerminalAgentPhase(current.phase)) throw new Error(JSON.stringify(current));
       return pending;
     });
     for (const value of ["Design team", input.channel, input.text]) assert.ok(JSON.stringify(review.document).includes(value), JSON.stringify(review.document));
     assert.equal(delivered.length, decision === "approve" ? 1 : 2);
     await queue.respond({ review_id: review.review_id, version: review.reference.version, decision, actor_id: "person" });
-    await until(async () => ["completed", "failed", "cancelled"].includes((await adapter.read(run.ref)).phase));
+    const phase = await until(async () => {
+      const { phase } = await adapter.read(run.ref);
+      return isTerminalAgentPhase(phase) ? phase : undefined;
+    });
+    assert.equal(phase, decision === "approve" ? "completed" : "stopped");
     assert.deepEqual(delivered, [input, input]);
   }
 });

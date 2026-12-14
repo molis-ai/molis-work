@@ -53,7 +53,7 @@ export function memoryPageAction(item: { properties: Record<string, unknown>; re
   const kinds = { enum: [...writeKinds, "habit", "project-decision"] } as const;
   return { capability_id: "memory.page", operation: "query", action: {
     scope: "home", subject_kinds: [], kind: "query", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [permission],
-    title: "分批查看记忆", description: "按当前管理权限分批查看记忆及真实分类、状态和期限；未查完不推算总数。",
+    title: "Browse memories in batches", description: "Page through memories with their actual categories, states and expiration under current management rights. Do not infer a total before reading all pages.",
     input_schema: inputSchemaFor<MemoryPageRequest>()({ type: "object", properties: {
       ...ownerProperties,
       filter: { type: "object", properties: { scenes: identifiers, kinds: { type: "array", items: kinds }, lifecycles: identifiers,

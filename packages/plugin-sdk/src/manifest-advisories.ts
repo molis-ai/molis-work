@@ -29,7 +29,7 @@ const list = (value: unknown): readonly unknown[] => Array.isArray(value) ? valu
 const record = (value: unknown) => isRecord(value) ? value : undefined;
 const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 
-const agentFields = { directory_input_port: true, text_sources: true, roles: true, compaction: true,
+const agentFields = { work_policies: true, directory_input_port: true, text_sources: true, roles: true, compaction: true,
   ending_review: true, skills: true, mcp: true, characters: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
 const roleFields = { role_id: true, name: true, execution: true, workspace: true, prompts: true,
   host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;

@@ -1,4 +1,4 @@
-import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { DeepReadonly, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PptUpdate } from "./action-schema.js";
 
 export const PPT_PLUGIN_ID = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
@@ -33,6 +33,15 @@ export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(
 
 /** A slide as a save sends it; one read back from storage or a carried deck also has the store's stamps and copy marker. */
 export type PptSlideInput = NonNullable<DeepReadonly<PptUpdate>["slides"]>[number] & Partial<Pick<PptSlide, "added_at_version" | "changed_at_version" | "copy_of">>;
+
+/** An item ID belongs to one content reader, including across page boundaries and UI refreshes. */
+export interface OutlineDocument {
+  readonly id: string;
+  readonly title: string;
+  readonly updated_at: string | null;
+  readonly page_source: ExactActionReference;
+  readonly provider_title: string;
+}
 
 export interface PptOutline {
   readonly title: string;

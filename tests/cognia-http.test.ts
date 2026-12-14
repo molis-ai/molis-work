@@ -3,12 +3,14 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { assembleMcpCatalog, changeMcpClientCredential, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, homePrompts, MolisWorkLocalHost, molisWorkHostProjectReference, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { organizedCard } from "./fixtures/knowledge-organize.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
@@ -40,7 +42,47 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   assert.equal((await f.request(path + '/domains', { method: 'POST', raw: '{invalid' })).status,400);
   assert.equal((await post('/domains',null)).status,400);assert.equal((await post('/import/preview',{kind:'markdown',name:'x',files:[{path:'../x.md',data:'eA=='}]})).status,400);
   const noModel=await post('/ai',{mode:'synthesize',material_ids:[material.id]});assert.equal(noModel.status,503);const missing = await noModel.json(); assert.equal(missing.error, "请先在「模型设置」里连接文字模型"); assert.equal(missing.code, "actions.connection_required"); assert.equal(typeof missing.call_id, "string");
+  for (const locale of ["zh", "en", "ja"]) {
+    const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    const expected = words("workbench.host-complete-text.connect-text-model-settings-models-first", { page: words("workbench.settings-sections.models") });
+    const headers = { "accept-language": locale };
+    const workspace = await (await f.request(path, { headers })).json();
+    assert.equal(workspace.ai_unavailable_reason, expected);
+    const response = await f.request(path + "/ai", { method: "POST", headers, body: { mode: "query", question: "What is in the note?" } });
+    assert.equal(response.status, 503);
+    const refusal = await response.json();
+    assert.equal(refusal.code, "actions.connection_required");
+    assert.equal(refusal.error, expected);
+  }
   assert.equal((await(await fetch(url+'?q=Original')).json()).items.length,1);
+});
+
+test("Cognia refuses an invalid source selection in every locale without starting an answer or logging the reply", async t => {
+  const logs: HostLogEntry[] = [], calls: string[] = [];
+  t.after(captureHostLog(logs));
+  const reply = '  選材失敗。\n{"labels":["M1"]}\n<em>保留原文  不删</em> 🟢\n';
+  const question = "Which notes apply?  PRIVATE_QUESTION";
+  const f = await serveHomeRuntime(t, { completeText: async (_prompt, options) => {
+    if (options?.structured?.name === "knowledge_card") return organizedCard;
+    calls.push(options?.structured?.name ?? "");
+    return reply;
+  } });
+  const { project_id } = await f.project("Source check", [COGNIA_PLUGIN_ID]);
+  const path = `/projects/${project_id}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
+  await f.web.post(path + "/materials", { title: "Source", body: "Evidence" });
+  for (const locale of ["en", "zh", "ja"]) {
+    const response = await f.request(path + "/ai", { method: "POST", headers: { "accept-language": locale }, body: { mode: "query", question } });
+    assert.equal(response.status, 502);
+    const refusal = await response.json();
+    assert.equal(refusal.code, "cognia.model_invalid");
+    const words = pageTextForPacks(locale, [shippedPagePack("cognia", locale)]);
+    assert.equal(refusal.error, words("cognia.ai.invalid-selection"));
+    assert.deepEqual(refusal.details, { json_invalid: true, text: reply });
+    assert.deepEqual((await f.web.get<{ drafts: unknown[] }>(path)).drafts, []);
+  }
+  assert.deepEqual(calls, ["cognia_pick", "cognia_pick", "cognia_pick"]);
+  const uses = homePrompts(f.home).uses(COGNIA_PLUGIN_ID + "/cognia.pick");
+  assert.doesNotMatch(JSON.stringify([logs, uses]), /PRIVATE_QUESTION|保留原文/u);
 });
 
 test("Cognia is a partition plugin: no personal mark, project-scoped read-only actions that read that partition's library", async t => {
@@ -54,6 +96,16 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: join(home, 'project.sqlite'), projectId: 'a' });
   const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-test" }, permissions: COGNIA_ACTION_PERMISSIONS }));
+  const workspace = await actions.invoke(cogniaActions.workspace, {});
+  assert.equal(workspace.ai_available, false);
+  assert.equal(workspace.ai_unavailable_reason, "actions.connection_required");
+  const catalog = await actions.discover();
+  for (const action of [cogniaActions.synthesize, cogniaActions.query]) {
+    const access = catalog.find(view => view.capability_id === action.capability_id)?.availability;
+    assert.ok(access && !access.available);
+    assert.equal(access.code, "actions.connection_required");
+    assert.equal(access.reason, access.code);
+  }
   const { material } = await actions.invoke(cogniaActions.createMaterial, { title: 'Reference', body: 'Exact body' });
   const found = await actions.invoke(cogniaActions.search, { query: 'Exact' }); assert.equal(found.items[0]!.id, material.id);
   assert.equal((await actions.invoke(cogniaActions.read, { id: material.id, revision: 1 })).material.body, 'Exact body');

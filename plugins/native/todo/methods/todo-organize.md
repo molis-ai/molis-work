@@ -1,8 +1,10 @@
-适用：用户要从邮件、文件、会议记录、网页或当前页面的对象里整理出要做的事，或问“最近有没有遗漏的待办”“这封邮件会影响哪些安排”。
-1. 弄清范围：用户选了哪些材料、要整理什么。没有指明材料时，先说明打算看的范围（例如最近 7 天已同步的邮件和本项目新增的资料），只看已授权的来源。
-2. 读原文：用 read-capability 读用户指向的每个对象的正文，连同标题、来源和写下的时间；不要凭标题或摘要推测内容。
-3. 交给待办整理：用 change-capability 调“整理材料里的待办”（todo.organize.extract），materials 放读到的正文（每份带标题和收到时间），me 放用户本人在材料里的称呼；由待办整理师负责时 method 用 organizer，否则 basic。它只生成等用户确认的整理结果，不会直接加入待办。
-4. 告诉用户结果要点：几件要用户处理、几件用户自己的承诺、几件在等别人、几条建议、哪些和已有待办有关、哪些还不确定；请用户在待办的“待你确认”里勾选采用，不替用户采用。只有用户明确说“直接加进待办”时，才用“采用整理结果”（todo.organize.apply）把把握大的加入，负责人不明或日期有歧义的列出来问。
-5. 查漏：用户问“有没有遗漏的待办”时，要看的是最近新来的材料，不是已有待办本身。用 find-capabilities 找这个范围里的材料来源（Inbox 事项、Feed 消息、邮件、项目资料、会议记录），读最近 7 天的正文，按 2–4 交给整理；只报告新发现的和需要更新已有待办的，没有就直说没有，并说明看了哪些来源和时间段。只列出已有待办的日期和状态不算查漏。
-6. 问影响时（“这封邮件会影响哪些安排”），读这封邮件和相关待办，说明哪些事项受影响、具体怎么变；更新建议同样经整理结果交给用户确认，用户明确要求直接改时才改。
-注意：用户的待办由 Todo 的能力（todo.*）读写，不是你自己的 update-todo 工作清单；不编造负责人、日期、优先级或完成状态。
+Use this to extract work from email, files, minutes, a web page or the current object, or to answer “Have I missed any tasks?” or “What plans does this email affect?”
+
+1. Establish which materials and what the person wants. If they named no materials, explain the proposed scope, such as synced email from the last seven days and new project materials. Read only authorized sources.
+2. Read the original body of each named object using `read-capability`. Keep its title, source and date. Do not infer content from a title or summary.
+3. Call `todo.organize.extract` through `change-capability`. Supply the full text, title and arrival date for each entry in `materials` and the person's names in the materials as `me`. Use `organizer` as `method` for the Todo organizer and `basic` otherwise. This stages a result for review; it does not add items.
+4. Tell the person the counts of tasks for them, commitments they made, work waiting on others and suggestions, plus links to existing tasks and uncertain results. Ask them to check entries in Todo's review list. Adopt confident entries with `todo.organize.apply` only if the person explicitly asks to add them now. Ask about ambiguous owners or dates.
+5. To check for missed tasks, look for newly arrived materials rather than the existing Todo list. Find relevant sources via `find-capabilities` (Inbox, Feed, email, project materials, minutes). Read the last seven days' originals and follow steps 2–4. Report only new work or changes to existing work. If there are none, say so and state the sources and period checked. Merely listing existing due dates and states does not check for omissions.
+6. To assess impact, read the message and related Todo items and say which plans change and how. Submit proposed updates as a staged result; update directly only if requested.
+
+The person's tasks are read and written through Todo's `todo.*` capabilities, not your own `update-todo` work list. Do not invent an owner, date, priority or completion state.

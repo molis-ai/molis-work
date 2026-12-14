@@ -78,7 +78,7 @@ export interface AssistantTaskTable { tasks: AssistantTaskTableRow[]; unreadable
 const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"] } as const;
 const taskTableInput = { type: "object", properties: {} } as const;
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
-  description: "读取这个项目里此刻正在办、或等着用户处理的后台任务：各是什么、办到哪一步、谁在办、为线上的哪个事件办、在等用户定什么。只读：不能停止任务，也不能替用户回答它问的事。用户问「现在后台有哪些在办」「那件事办得怎样了」时用。",
+  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions. Use for status questions. You cannot stop tasks or answer for the person with this tool.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },

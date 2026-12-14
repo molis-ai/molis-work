@@ -7,7 +7,7 @@ import { drawList } from "./list.js";
 import { emitCtx } from "./nav.js";
 import { settle } from "./refresh.js";
 import type { WorkflowsPage } from "./page.js";
-import { DEFAULT_BODY_TOKEN } from "../template-fields.js";
+import { DEFAULT_BODY_TOKEN, usesBriefPreset } from "../template-fields.js";
 import { insertStn, moveStation, removeStn } from "./chain.js";
 import { label, stateKey, stnMeta } from "./state.js";
 import { toast } from "./toast.js";
@@ -19,7 +19,7 @@ type SaveMode = "error" | "unsaved" | "saved" | "saving";
 
 const draftId = (page: WorkflowsPage) => stateKey(page) + ":drafts";
 const configured = (link: WorkflowLink) => link.kind !== "function"
-  || Boolean(link.title_template.trim() || (link.body_template.trim() && link.body_template.trim() !== DEFAULT_BODY_TOKEN) || link.instructions.trim());
+  || Boolean(link.title_template.trim() || (link.body_template.trim() && link.body_template.trim() !== DEFAULT_BODY_TOKEN) || link.instructions.trim() || usesBriefPreset(link));
 const applyPatch = (flow: Flow, patch: { chain?: Chain; title?: string }) => Object.assign(flow, patch.chain || {}, patch.title === undefined ? {} : { title: patch.title });
 
 /** Keeps what is not saved yet in this tab, so a reload does not lose it. */

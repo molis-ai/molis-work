@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { AgentHost, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
@@ -63,7 +64,7 @@ test("the production learning Host queues original identities only, and respects
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID };
     }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+  const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
   const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
@@ -104,6 +105,40 @@ test("the production learning Host queues original identities only, and respects
   await until(() => schedule.find(key)?.state === "done");
   assert.deepEqual(await memory.service.candidates({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: owner.project_id, consumer: "ui", person: true }, { scope: "all" }), []);
   assert.deepEqual((await memory.service.changes({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: owner.project_id, consumer: "ui", person: true })), []);
+});
+
+test("an agent sees the real pending memory decision while the person's page keeps the words and explanation", async t => {
+  const { RunMemoryBinding } = await import("../horizontal/agent-host/dist/adapters/prologue-run-memory.js");
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const home = await mkdtemp(join(tmpdir(), "molis-memory-receipt-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const client = host.homeActionClient(), caller = await agentFor(host, home);
+  const asPerson = bindActionClient(client, () => person);
+  const ref = { provider_id: MEMORY_PROVIDER_ID, capability_id: memoryActions.write.capability_id };
+  const view = (await client.discover(caller)).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
+  assert.ok(view?.availability.available);
+  const binding = new RunMemoryBinding(undefined);
+  t.after(() => binding.close());
+  const tools = prologueActionTools({ tools: [view], client: binding.client({
+    discover: async () => client.discover(caller),
+    invoke: (reference, input, signal) => {
+      assert.deepEqual(reference, ref);
+      return client.invoke({ ...caller, signal }, memoryActions.write, input as MemoryWriteRequest);
+    },
+  }) });
+  const text = "Please remember that I prefer short paragraphs.";
+  const run = tools.executors[tools.pack.tools![0]!.registration.name]!;
+  const args = { scope: "personal", text, said: text };
+  const receipt = JSON.parse(String(await run({ callId: "memory-proposal", args, registration: tools.pack.tools![0]!.registration } as Parameters<typeof run>[0])));
+  const { candidates } = await asPerson.invoke(memoryActions.candidates, { scope: "personal" });
+  assert.equal(candidates.length, 1);
+  const candidate = candidates[0]!;
+  assert.equal(candidate.text, text);
+  assert.ok(candidate.why);
+  assert.deepEqual(receipt, { outcome: "candidate", change_id: null, memory: null,
+    candidate: { candidate_id: candidate.candidate_id, version: candidate.version, scope: "personal", basis: "inferred" } });
+  assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items, []);
 });
 
 test("memory is one system.memory provider in the shared directory: the person manages it, agents read and write by the gate, the local person owns what agents keep", { timeout: 60_000 }, async t => {
@@ -303,7 +338,7 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost),
       modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
-    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+    const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let holding = true, revoked = false;
     const barrier = async () => { if (holding) { entered.resolve(); await release.promise; } };
@@ -352,7 +387,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in cleanup regression"); },
       resolveCredential: () => { throw new Error("no credentials in cleanup regression"); } });
-    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+    const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let failedResponse = false, holding = true, revoked = false;
     const sdk = adapter.memory!, withCaller = sdk.withCaller.bind(sdk);
@@ -409,7 +444,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in duplicate regression"); },
       resolveCredential: () => { throw new Error("no credentials in duplicate regression"); } });
-    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+    const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
     const originalRegistry = localHost.actionRegistry.bind(localHost);
     t.mock.method(localHost, "actionRegistry", (...args: Parameters<typeof originalRegistry>) => {

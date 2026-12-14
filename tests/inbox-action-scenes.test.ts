@@ -354,6 +354,24 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(configured.binding.function.capability_id, unknown.capability_id);
     const summary = (await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary!;
     assert.equal(summary.name, "本地规则"); assert.equal(summary.available, true);
+    const agent = { ...caller, audience: "agent" as const, principal: { kind: "assistant" as const } };
+    const agentState = await actions.invoke(agent, inboxActions.readJudgment, {}) as InboxJudgmentState;
+    assert.equal(agentState.binding?.title, "Inbox next steps");
+    assert.equal(agentState.summary?.name, null, "a binding outside the agent audience cannot expose its name to an agent");
+    assert.equal(agentState.summary?.available, false);
+    assert.ok(!agentState.capabilities?.some(action => action.capability_id === unknown.capability_id));
+    const visible: ActionDefinition = { ...unknown, capability_id: `fixture.${randomUUID()}.visible`,
+      action: { ...unknown.action, title: "公開ルール", audiences: ["agent", "workflow"] } };
+    const removeVisible = host.actionRegistry(reference).registerProvider({
+      provider: { provider_id: visible.capability_id, title: "作者名称", kind: "plugin", project_id: reference.project_id },
+      definitions: [visible], handlers: [{ ...visible, handle: () => assert.fail("a directory read cannot execute a judgment") }],
+    });
+    try {
+      const state = await actions.invoke(agent, inboxActions.readJudgment, {}) as InboxJudgmentState;
+      const view = state.capabilities?.find(action => action.capability_id === visible.capability_id);
+      assert.equal(view?.action.title, "公開ルール");
+      assert.equal(view?.provider.title, "作者名称");
+    } finally { removeVisible(); }
     const legacy = withFunctionsService(home, service => service.recordSceneJudgment({ function_key: unknown.capability_id,
       subject: { kind: "inbox_entry", id: attentionEntryKey(entry), project_id: reference.project_id }, scene_id: inboxNextScene.scene_id,
       outcome: "ok", suggested_behavior_ids: ["inbox.done"], error_code: null }), options);

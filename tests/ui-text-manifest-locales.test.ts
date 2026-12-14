@@ -1,7 +1,8 @@
+import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionPermissionDeclarations, defineArtifactPreviewAction, defineFragmentOffersAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
@@ -35,6 +36,42 @@ test("AC-02 manifest localization preserves unmapped declarations, order and per
   assert.equal(permissions[0], write);
   assert.deepEqual(permissions[1], { permission: "notes:read", reason: "Read your notes", reason_text: { key: "notes.permission.read" } });
   assert.equal(read.reason, "Read a note");
+});
+
+test("a fragment choice retains its own purpose and only its owner can supply the button and hint", () => {
+  const view = defineArtifactPreviewAction("notes.preview", "Preview", []);
+  const option = { offer_id: "read", title: "Open", hint: "Read the passage", intent: "understand", apply: "result",
+    action: { capability_id: view.capability_id }, title_text: { key: PREFIX + ".open" }, hint_text: { key: PREFIX + ".why" } } as const;
+  const offer = (extra = {}) => defineFragmentOffersAction("notes.fragment.offers", ["note"], "Review", [], [{ ...option, ...extra }]);
+  const manifest = (extra = {}) => withLocales(LOCALES, {}, { actions: [view, offer(extra)] });
+  const parsed = parsePluginManifest(manifest());
+  assert.deepEqual(parsed.actions?.[1]?.action.fragment_offer_choices, [option]);
+  const pack = { format_version: 1 as const, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages: { [option.title_text.key]: "打开" } };
+  assert.deepEqual(directoryPackProblems(parsed, pack, "zh.json").map(issue => issue.key), [option.hint_text.key]);
+  assert.deepEqual(directoryPackProblems(parsed, { ...pack, messages: { ...pack.messages, [option.hint_text.key]: "阅读选中的段落" } }, "zh.json"), []);
+  for (const field of ["title_text", "hint_text"]) {
+    names(manifestProblems(manifest({ [field]: { key: "elsewhere.label" } })), field);
+    names(inspectActionDeclarations([offer({ [field]: { literal: "two\nlines" } })], undefined).join(" "), field);
+  }
+});
+
+test("Scene display words are checked against the declaring package without rewriting its judgment", () => {
+  const rule = { function_key: "notes_review", name: "My rule", instructions: "Use the author's original text.",
+    options: [{ key: "keep", description: "Keep" }, { key: "skip", description: "Skip" }], subject_kinds: ["note"],
+    name_text: { key: PREFIX + ".rule" }, description_text: { key: PREFIX + ".explain" } };
+  const scene = { scene_id: "notes.check", version: 1, title: "My scene", description: "Review", trigger: "On demand",
+    scope: "project", subject_kinds: ["note"], input_schema: { type: "object" }, result_schema: { type: "object" },
+    permissions: [], title_text: { key: PREFIX + ".scene" }, default_rule: rule };
+  const manifest = (extra = {}) => withLocales(LOCALES, {}, { action_scenes: [{ ...scene, ...extra }] });
+  const parsed = parsePluginManifest(manifest());
+  assert.deepEqual(parsed.action_scenes, [scene]);
+  const pack = { format_version: 1 as const, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages: { [scene.title_text.key]: "审阅" } };
+  assert.deepEqual(directoryPackProblems(parsed, pack, "zh.json").map(issue => issue.key), [rule.name_text.key, rule.description_text.key]);
+  assert.deepEqual(directoryPackProblems(parsed, { ...pack, messages: { ...pack.messages,
+    [rule.name_text.key]: "审阅规则", [rule.description_text.key]: "保留或跳过" } }, "zh.json"), []);
+  names(manifestProblems(manifest({ title_text: { key: "other.scene" } })), "title_text");
+  names(manifestProblems(manifest({ default_rule: { ...rule, name_text: { key: "other.name" } } })), "name_text");
+  names(manifestProblems(manifest({ default_rule: { ...rule, description_text: { key: "other.explain" } } })), "description_text");
 });
 
 test("FSS-52 a Manifest declares its languages and the parsed Manifest keeps them as written", () => {

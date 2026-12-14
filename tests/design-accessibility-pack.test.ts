@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_LIMITS, skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
@@ -50,36 +50,28 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
     }
     assert.deepEqual(Object.fromEntries(methods.map(method => [method.skill_id, (method.resources ?? []).map(resource => [resource.path, resource.role])])), {
       "accessibility-review": [
-        ["skills/accessibility-review/references/wcag-21-aa-checklist.en.md", "reference"],
         ["skills/accessibility-review/references/wcag-21-aa-checklist.md", "reference"],
       ],
       "design-critique": [],
       "design-handoff": [
-        ["skills/design-handoff/references/handoff-template.en.md", "reference"],
         ["skills/design-handoff/references/handoff-template.md", "reference"],
       ],
       "design-system": [
-        ["skills/design-system/references/audit-checklist.en.md", "reference"],
         ["skills/design-system/references/audit-checklist.md", "reference"],
       ],
       "ux-copy": [
-        ["skills/ux-copy/references/zh-en-style.en.md", "reference"],
         ["skills/ux-copy/references/zh-en-style.md", "reference"],
       ],
-    }, "each resource is a reference (zh + en) the matching body points to; none runs");
-    for (const method of methods) {
-      assert.deepEqual(method.locales, ["en"], `${method.skill_id}: declares English translation`);
-    }
-    for (const { skill_id, body, body_by_locale } of skills) {
-      const english = body_by_locale?.en ?? "";
-      assert.ok(english.length > 0, `${skill_id}: ships English SKILL.en.md body`);
-      assert.doesNotMatch(english, /^---/u, `${skill_id}: English translation carries no frontmatter`);
-      assert.ok(body.length > 0 && body.length <= SKILL_LIMITS.bodyChars, `${skill_id}: zh within the body budget`);
-      assert.ok(english.length > 0 && english.length <= SKILL_LIMITS.bodyChars, `${skill_id}: en within the body budget`);
+    }, "each resource is a reference the matching body points to; none runs");
+    for (const { skill_id, body } of skills) {
+      assert.equal(body, await readFile(join(PACK, "skills", skill_id, "SKILL.md"), "utf8"));
       for (const resource of methods.find(method => method.skill_id === skill_id)?.resources ?? []) {
         const relative = resource.path.slice(`skills/${skill_id}/`.length);
-        const target = relative.endsWith(".en.md") ? english : body;
-        assert.ok(target.includes(relative), `${skill_id}: the matching body says when to read ${resource.path}`);
+        assert.ok(body.includes(relative), `${skill_id}: the matching body says when to read ${resource.path}`);
+        const original = await readFile(join(PACK, resource.path));
+        const file = bundle.payload.files.find(f => f.path === resource.path);
+        assert.equal(file?.content_base64, original.toString("base64"));
+        assert.ok(!body.includes(original.toString()), "a reference is not inlined");
       }
     }
   } finally { await rm(out, { recursive: true, force: true }); }
@@ -95,7 +87,7 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese, Englis
     const names = new Map<string, string>();
     for (const method of manifest.methods ?? []) {
       names.set(skillDisplayKey("design-accessibility", method.skill_id, "name"), method.skill_id);
-      for (const field of ["description", "when_to_use", "when_not_to_use"] as const) {
+      for (const field of ["description", "when_to_use", "when_not_to_use", "argument_hint"] as const) {
         expected.set(skillDisplayKey("design-accessibility", method.skill_id, field), method[field]);
       }
     }
@@ -111,9 +103,9 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese, Englis
       for (const [key, text] of Object.entries(result.value.messages)) {
         assert.ok(typeof text === "string" && text.trim().length > 0, key);
         assert.equal(text, source.value.messages[key], key);
-        // A method's declaration names its stable id. Only the dictionary supplies the display name.
+        // Method metadata is English. Translated names come from the pack, never the machine id.
         if (names.has(key)) assert.notEqual(text, names.get(key), key);
-        else if (locale === "zh") assert.equal(text, expected.get(key), key);
+        else if (locale === (key.includes(".directory.") ? "zh" : "en")) assert.equal(text, expected.get(key), key);
         if (locale === "en") assert.doesNotMatch(text, /\p{Script=Han}/u, key);
       }
     }

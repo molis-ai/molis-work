@@ -1,4 +1,4 @@
-import type { LocalizedAgentBody, PromptDefinition } from "../platform/model-prompts.js";
+import type { PromptDefinition } from "../platform/model-prompts.js";
 import type { AgentRoleExecution } from "../platform/plugin-agent.js";
 
 /** Stable identity shared by every installation of the same Skill. */
@@ -33,6 +33,8 @@ export interface AgentRoleRegistration {
 
 /** One owner's definitions, registered together (the system module, or one plugin installation). */
 export interface AgentDefinitionRegistration {
+  /** The shared policies a role uses appear under their actual owner in Settings. */
+  work_policies?: true;
   /** `system:<module>` or the Plugin id. */
   owner_id: string;
   source: AgentDefinitionSource;
@@ -45,7 +47,7 @@ export interface AgentDefinitionRegistration {
   notes?: string[];
 }
 
-export interface AgentSkillRegistration extends LocalizedAgentBody {
+export interface AgentSkillRegistration {
   skill_id: string;
   name: string;
   /** When it applies. */

@@ -12,6 +12,8 @@ import { inspectActionCrossReferences, parsePluginManifest } from "@molis-ai/mol
 import { PERSONAL_SPACE_PROJECT_ID, actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -73,6 +75,15 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
   assert.equal(linkReadiness(ai("整理"), none).reason, "还没有可用的文字模型");
   assert.deepEqual(linkReadiness(ai("整理"), unreadable), { ready: false, reason: "文字模型的设置读不了，请检查模型设置" }, "unreadable settings are not called no model");
   assert.equal(linkReadiness(ai("整理"), model).ready, true);
+  const savedLink = (preset: string, instructions: string) => parseChain({
+    stations: [{ plugin: "inbox" }, { plugin: "pages" }],
+    links: [{ ...ai(instructions), preset }],
+  }).links[0]!;
+  const example = savedLink("one-page-brief", "");
+  assert.equal(linkReadiness(example, model).ready, true);
+  assert.equal(linkReadiness(example, none).reason, none.reason);
+  assert.equal(linkReadiness(savedLink("unknown", ""), model).ready, false);
+  assert.deepEqual(savedLink("one-page-brief", "  合同原文  "), ai("  合同原文  "));
 });
 
 test("Function 按规则填占位", () => {
@@ -133,7 +144,12 @@ async function withProject(t: test.TestContext, run: (ctx: {
 }) => Promise<void>, modelReply = () => JSON.stringify({ title: "给 Pages 的一页", body: "结论：可以推进。\n\n- 背景\n- 要点" })): Promise<void> {
   const prompts: string[] = [];
   const served = await openTestHome(t, { catalogPolicy: false, host: {
-    completeText: async (prompt) => { prompts.push(prompt); return modelReply(); } } });
+    completeText: async (prompt, options) => {
+      if (options?.structured?.name === "knowledge_card") return organizedCard;
+      assert.equal(options?.structured?.name, "workflow_handoff");
+      prompts.push(prompt);
+      return modelReply();
+    } } });
   const project = await served.createProject("Workflows route", ["feed", "inbox", "pages", "lingguang", "workflows"].map(builtinPluginUuid));
   const projectId = project.project_id;
   const db = new LocalProjectDatabase(project.database_path);
@@ -240,8 +256,14 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     // AI: reads the step, organises it; what it produced stays in the record.
     const afterAi = (await continueFrom(afterManual, {})).body.instance as WorkflowInstance;
     assert.equal(afterAi.current, 2);
-    assert.match(prompts[0]!, /整理成一页说明/);
-    assert.match(prompts[0]!, new RegExp(items[0]!.title));
+    assert.equal(prompts.length, 1);
+    const [task, ...materials] = prompts[0]!.split("\n");
+    assert.deepEqual(JSON.parse(task!), { from: "inbox", to: "pages", instructions: "整理成一页说明" });
+    const fenced = extractFencedMaterials(materials.join("\n"));
+    assert.ok(fenced);
+    assert.equal(materials.join("\n"), fenced.block);
+    const { source: origin, url, body } = afterAi.steps[1]!.handoff!.input;
+    assert.deepEqual(fenced.data, { title: items[0]!.title, body, ...(origin ? { source: origin } : {}), ...(url ? { url } : {}) });
     assert.equal(afterAi.steps[1]!.handoff?.actor, "ai");
     assert.equal(afterAi.steps[1]!.handoff?.output.title, "给 Pages 的一页");
     const page = openPagesStore(home, PROJECT);
@@ -352,7 +374,9 @@ test("成果库里的一版可以作为一次运行的起点，带着 owner 预�
       content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
       ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
     const stations = (await call("GET", "/workflows")).body.stations as Array<{ plugin: string; supported: boolean; receives?: boolean }>;
-    assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true, can_start_blank: false, receives: false });
+    assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true,
+      provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "workbench.provider.artifacts" } },
+      can_start_blank: false, receives: false });
     assert.equal(stations.find(station => station.plugin === "pages")?.receives, true);
 
     // Nothing is handed to the 成果库: it can only start a run.
@@ -435,4 +459,13 @@ test("publishing an editable workflow definition creates no run and never overwr
   assert.equal((await project.invoke(workflowsActions.instances, { id })).total, 0);
   await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
   assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);
+
+  const sample = store.create({ title: "Example", chain: {
+    stations: [newStation("feed"), newStation("inbox"), newStation("pages")],
+    links: [directHandoffLink(), { ...ai(""), preset: "one-page-brief" }],
+  } });
+  const saved = await (await publish("workflow", sample.workflow_id)).save();
+  const restored = (await project.invoke(workflowsActions.get, { id: saved })).workflow;
+  assert.deepEqual(restored.links, sample.links);
+  assert.equal((await project.invoke(workflowsActions.instances, { id: saved })).total, 0);
 });

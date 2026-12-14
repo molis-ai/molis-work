@@ -103,7 +103,5 @@ export class StepProgress {
 interface StepOutcome { readonly unchanged_repeats: number }
 
 function stepNote(outcome: StepOutcome): string {
-  const repeated = outcome.unchanged_repeats > 1
-    ? `同一个动作已经按原样连续做了 ${outcome.unchanged_repeats} 次，每次之后窗口的辅助功能树都没有变化。` : "";
-  return `\n\n（${repeated}刚才那一步之后窗口的辅助功能树没有变化：可能没有生效、点在空白处，或界面还没更新；如果这是保存、复制这类不改可读元素的操作，可以按结果核对。先确认，再决定是否重试或换办法。）`;
+  return "\n\n" + JSON.stringify(outcome);
 }

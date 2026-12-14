@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -26,7 +27,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let cancellations = 0;
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); }, cancelSetups: () => { cancellations++; } }, "user");
   const work = store.create({ actor_id: "user", title: "Untouched work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -62,7 +63,7 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
 test("ASC-34: an earlier Send failing after a newer accepted input cannot replace its draft or pause it", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("must not dispatch old input"); },
     characters: async () => { entered.resolve(); await release.promise; throw new Error("old character lookup failed"); } }, "user");
@@ -101,7 +102,7 @@ test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared d
 // PWA-136: a late acceptance does not resume a work its parent stopped.
 test("ASC-34: late Send acceptance preserves a delegated work stopped directly by its parent", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); } }, "user");
   const work = store.create({ actor_id: "user", title: "Child work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
@@ -121,7 +122,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
 
 test("ASC-36: explicit keep-connections stops and withdraws business without cancelling setups; default stop cancels", async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-control-keep-"));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -150,7 +151,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
 
 test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter and does not serve it again on later store changes", async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-watcher-close-"));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -180,7 +181,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
 
 for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a terminal status read finishing after ${change} cannot overwrite the work`, { timeout: 10_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-late-status-"));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -227,7 +228,7 @@ test("B10-R3: draft generations distinguish same-text rewrites from unrelated wo
 test("B10-R3: the current version works and saved send receipts survive a real database reopen without writes", async () => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-v1-reopen-")), file = join(directory, "assistant.db");
   let db = new DatabaseSync(file);
-  const store = new AssistantStore(db), host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("This storage check starts no model"); } }, "user");
   try {
@@ -366,7 +367,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
     if (wire[round]!.length === 2) toolResults[round] = raw;
     return reply(url, init);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
     storageRoot: join(home.home, "test-model"), reviewQueue: queue, modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });

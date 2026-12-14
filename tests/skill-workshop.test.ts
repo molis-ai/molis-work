@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -36,6 +40,8 @@ const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAu
 const refused = (code: string, field?: string) => (error: unknown) => error instanceof ActionError && error.code === code
   && (field === undefined || (error.details as { field?: string } | undefined)?.field === field);
 const KNOWN = { title: "上周的周报", task: "把上周的三条进展整理成周报", material: "进展：A 完成；B 延期到周五；C 新开", expected: "周报：A 完成；B 延期到周五；C 新开。按负责人分组。" };
+
+const trialData = (prompt: string) => parseFencedMaterials<{ role?: string; skill: { name: string; body: string } }>(prompt);
 
 type Model = (prompt: string, judging: boolean) => string;
 /** A text model double: every call is answered by `answer`, and kept with the observation source it ran in. */
@@ -188,7 +194,10 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
     assert.equal(trial.verdict, "match", "the form's verdict is its own cells'");
     assert.equal(model.calls.length, 5, "one call per entry × side, and one judge");
     assert.deepEqual([...new Set(model.calls.map(item => item.source))], ["trial"], "every model call runs as a trial, kept apart from real work");
-    assert.ok(model.calls.some(item => item.prompt.includes("助理：")) && model.calls.some(item => item.prompt.includes("Coding：")), "each entry tries in its own role");
+    const prompts = homeAgentDefinitions(h.home).prompts;
+    const duty = prompts.inForce("system:skills", "skills.trial.assistant").body;
+    const roles = model.calls.filter(item => !item.judging).map(item => trialData(item.prompt).role);
+    assert.deepEqual(roles.sort(), [duty, duty, codingManifest.summary, codingManifest.summary].sort(), "roles are declared duties in both comparisons");
     assert.ok(model.calls.filter(item => !item.judging).every(item => item.prompt.includes(KNOWN.material)), "the known answer's material is the try's input");
     const read = await h.call<{ results: SkillBodyReadResult[] }>({ ...h.person, skill_round: { consumer: "assistant", named: [skill.ref] } }, skillCatalogActions.readBodies, { refs: [skill.ref] });
     assert.equal((read.results[0] as { body?: string }).body?.includes("旧做法"), true, "a try is no round's and changes nothing");
@@ -261,7 +270,7 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
   let coding: "error" | "cancel" | "ok" = "error", everyCell = false, cancel: AbortController | undefined;
   const model = modelDouble((prompt, judging) => {
     if (judging) return judge(prompt);
-    if (prompt.includes("Coding：") || everyCell) {
+    if (trialData(prompt).role === codingManifest.summary || everyCell) {
       if (coding === "cancel") { cancel!.abort(new Error("cancelled by the person")); throw new Error("cancelled by the person"); }
       if (coding === "error") throw new Error("the model ran out of time");
     }
@@ -398,4 +407,100 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
       refused("actions.connection_required"), "no text model says where to set one up");
     await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.connection_required"));
   } finally { await none.close(); }
+});
+
+test("SKP-11 replay uses stable duties with a different reply language in each locale and counts the assistant only on its own requests", sandboxTimeout, async () => {
+  const model = modelDouble((prompt, judging) => judging ? judge(prompt) : "多言語");
+  const system = new Set<string>();
+  const h = await harness({ calls: model.calls, complete: async (prompt, options) => {
+    await options?.beforeDispatch?.();
+    if (!options?.structured) system.add(options!.system!);
+    return model.complete(prompt, options);
+  } });
+  try {
+    const register = homeAgentDefinitions(h.home).prompts;
+    const duty = register.inForce("system:skills", "skills.trial.assistant").body;
+    const form = fields("自分の名前", { applies_to: "both", body: "请保留原句。\n私の手順" });
+    for (const locale of ["zh", "en", "ja"] as const) {
+      model.calls.length = 0;
+      await runWithLocale(locale, () => h.call({ ...h.person, locale }, skillWorkshopActions.runTrial, { scope: "project", fields: form, case: KNOWN }));
+      const cells = model.calls.filter(row => !row.judging).map(row => trialData(row.prompt));
+      assert.deepEqual(cells.map(row => row.role).sort(), [duty, codingManifest.summary].sort());
+      for (const cell of cells) assert.deepEqual(cell.skill, { name: form.name, body: form.body });
+    }
+    assert.equal(system.size, 3);
+    const used = register.uses("system:skills/skills.trial.assistant");
+    assert.equal(used.length, 3);
+    const calls = register.uses("system:skills/skills.trial");
+    assert.equal(calls.length, 6);
+    assert.ok(used.every(row => calls.some(call => call.call_id === row.call_id)));
+  } finally { await h.close(); }
+});
+
+test("BL-1002 a saved CJK method larger than the settings transport reaches trial and revise intact only for its owner, scope and exact text", async t => {
+  const seen: string[] = [];
+  const f = await serveHomeRuntime(t, { completeText: async (text, options) => {
+    await options?.beforeDispatch?.();
+    if (options?.structured?.name === "skill_trial_judge") return judge(text);
+    const { skill } = trialData(text);
+    seen.push(skill.body);
+    return "回答";
+  } });
+  const project = await f.project("Skill trial by reference");
+  const post = (route: string, body: object) => f.request(`/projects/${project.project_id}/api/${route}`, { method: "POST", body });
+  const body = "保持この行🌱\n".repeat(18_000) + "最後一行。";
+  assert.ok(Buffer.byteLength(body) > 256 * 1024);
+  const form = fields("長い手順", { body });
+  const save = await post("plugin-trust/skills/authored/save", { scope: "project", fields: form });
+  assert.equal(save.status, 200);
+  const { skill_id } = await save.json() as SkillAuthoredSaveResult;
+  const reference = { skill_id, sha256: createHash("sha256").update(body).digest("hex") };
+  const trial = { scope: "project", skill_id, fields: { ...form, body: reference }, case: KNOWN };
+  const revise = { scope: "project", fields: trial.fields, instruction: "原文を維持してください" };
+  assert.equal((await post("skills/trial", trial)).status, 200);
+  assert.equal((await post("skills/revise", revise)).status, 200);
+  assert.deepEqual(seen, [body, body, body]);
+  const updated = await post("plugin-trust/skills/authored/save", { scope: "project", skill_id, fields: { ...form, body: "new" } });
+  assert.equal(updated.status, 200);
+  for (const attempt of [post("skills/trial", trial), post("skills/revise", revise),
+    post("skills/revise", { ...revise, scope: "home" }), post("skills/trial", { ...trial, skill_id: "different" })]) {
+    const response = await attempt;
+    assert.ok(response.status >= 400 && response.status < 500);
+  }
+  assert.equal(seen.length, 3, "no model receives text from a different owner, scope or a save in another tab");
+});
+
+test("a concurrent save of a different Skill in the same package cannot discard a valid trial or revision", async t => {
+  let duringReply: (() => Promise<void>) | undefined, replies = 0;
+  const f = await serveHomeRuntime(t, { completeText: async (text, options) => {
+    await options?.beforeDispatch?.();
+    if (options?.structured?.name === "skill_trial_judge") return judge(text);
+    const advance = duringReply;
+    duringReply = undefined;
+    if (advance) await advance();
+    replies++;
+    return "The answer is still available.";
+  } });
+  const project = await f.project("Same pack, independent skills");
+  const post = (route: string, body: object) => f.request(`/projects/${project.project_id}/api/${route}`, { method: "POST", body });
+  const save = async (input: SkillAuthoredSaveRequest) => {
+    const result = await post("plugin-trust/skills/authored/save", input);
+    assert.equal(result.status, 200);
+    return await result.json() as SkillAuthoredSaveResult;
+  };
+  const original = fields("First method");
+  const { skill_id } = await save({ scope: "project", fields: original });
+  const saved = { ...original, body: { skill_id, sha256: createHash("sha256").update(original.body).digest("hex") } };
+  let other: string | undefined;
+  duringReply = async () => { other = (await save({ scope: "project", fields: fields("Other method") })).skill_id; };
+  const revision = await post("skills/revise", { scope: "project", fields: saved, instruction: "Make it clearer" });
+  assert.ok(other);
+  assert.equal(revision.status, 200);
+  assert.equal((await revision.json() as SkillFieldsProposal).answer, "The answer is still available.");
+  duringReply = async () => { await save({ scope: "project", skill_id: other, fields: fields("Other method changed") }); };
+  const trial = await post("skills/trial", { scope: "project", skill_id, fields: saved, case: KNOWN });
+  assert.equal(trial.status, 200);
+  assert.deepEqual((await trial.json() as SkillTrial).cells.map(cell => [cell.output, cell.verdict]),
+    [["The answer is still available.", "match"], ["The answer is still available.", "match"]]);
+  assert.equal(replies, 3);
 });

@@ -1,3 +1,4 @@
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
@@ -61,11 +62,12 @@ const sessionRef = { type: "object", required: ["session_id", "runtime_id"], pro
 /** A round of a session, and what a session's recovery, checkpoints and command receipts read as (R8 batch 3). */
 const runRef = { type: "object", required: ["run_id", "session_id"], properties: { run_id: entryId, session_id: entryId } } as const;
 const strings = { type: "array", items: { type: "string" } } as const;
+const queuedInputsOutput = { type: "array", items: { type: "object", required: ["input_id", "text", "source"], properties: {
+    input_id: { type: "string" }, text: { type: "string" }, source: { enum: ["person", "host", "peer"] }, key: { type: "string" }, about: { type: "string" },
+    left_by: { type: "object", required: ["run_id", "applied"], properties: { run_id: { type: "string" }, applied: { type: "boolean" } } } } } } as const;
 const recoveryOutput = { type: "object", required: ["session_id", "blockers", "runs"], properties: {
   session_id: { type: "string" }, blockers: strings,
-  inputs: { type: "array", items: { type: "object", required: ["input_id", "text", "source"], properties: {
-    input_id: { type: "string" }, text: { type: "string" }, source: { enum: ["person", "host", "peer"] }, key: { type: "string" }, about: { type: "string" },
-    left_by: { type: "object", required: ["run_id", "applied"], properties: { run_id: { type: "string" }, applied: { type: "boolean" } } } } } },
+  inputs: queuedInputsOutput,
   runs: { type: "array", items: { type: "object", required: ["run_id", "version", "live", "waiting", "can_close", "blockers", "operations"], properties: {
     run_id: { type: "string" }, version: { type: "number" }, live: { type: "boolean" }, waiting: { type: "number" }, can_close: { type: "boolean" }, can_answer: { const: true },
     questions: { type: "array", items: { type: "object", required: ["pending_id", "pending_revision", "kind", "prompt"], properties: {
@@ -137,7 +139,7 @@ const materialSource = { source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properti
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
   role_id: string, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   workspace: { enum: ["required", "none", "business"] }, directory: object, call_id: string,
-  prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
+  prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
   reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
@@ -175,7 +177,7 @@ const sessionViewOutput = { type: "object", required: ["owner", "session", "titl
   workspace: { enum: ["required", "none", "business"] }, checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
-  queued_inputs: list(shape(["input_id", "text", "source"], { input_id: string, text: string, source: { enum: ["person", "host", "peer"] }, key: string, about: string })) } } as const;
+  queued_inputs: queuedInputsOutput } } as const;
 const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },
   document: object, requested_at: { type: "string" } } } as const;
@@ -219,7 +221,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   continued_from: runRef,
   resume_answer: shape(["run_id", "pending_id", "queued_input_id"], { run_id: entryId, pending_id: entryId, queued_input_id: entryId }),
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
-  action_gateway: { type: "boolean" }, character_skill_ids: ids,
+  reask: { const: true }, action_gateway: { type: "boolean" }, character_skill_ids: ids,
   execution_plan: { type: "object", required: ["source", "title", "steps"], properties: { source: artifactInput, title: string,
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
@@ -227,13 +229,13 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, browser: { const: false },
   history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
-  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, role_id: entryId,
+  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
-    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId } },
+    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId } },
     { type: "object", required: ["material_id", "title", "text", "source_version_uuid"],
-      properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
+      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
@@ -276,7 +278,7 @@ const subagentConversationOutput = shape(["child", "messages", "phase", "questio
 export const agentHostCapabilities = {
   readSubagentConversation: {
     capability_id: "agent.subagents.conversation", operation: "query",
-    action: { title: "读取子任务对话", description: "读取原子会话历次执行、输入回执及问题审批引用。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read child conversation", description: "Read runs, input receipts and question and approval references from the original child session.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, subagentId: string]>()({ type: "array", minItems: 3, maxItems: 3, items: [sessionRef, runRef, entryId], additionalItems: false }),
       output_schema: subagentConversationOutput },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, subagentId: string], AgentSubagentConversation>,
@@ -290,30 +292,30 @@ export const agentHostCapabilities = {
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, subagentId: string, since: string | null, timeoutMs: number], { version: string; view: AgentSubagentConversation }>,
   commandSubagent: {
     capability_id: "agent.subagents.command", operation: "command",
-    action: { title: "操作原子任务", description: "把本人输入或明确控制交给指定子任务执行，按原请求去重。", kind: "operation", effect: "local_write", scheduling: "concurrent", ...pluginOnly,
+    action: { title: "Control the original child task", description: "Deliver the person's input or explicit control to the specified child run. Deduplicate by the original request.", kind: "operation", effect: "local_write", scheduling: "concurrent", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, subagentId: string, input: AgentSubagentCommand]>()({ type: "array", minItems: 4, maxItems: 4, items: [sessionRef, runRef, entryId, agentSubagentCommandSchema], additionalItems: false }), output_schema: subagentRequestOutput },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, subagentId: string, input: AgentSubagentCommand], AgentSubagentRequestResult>,
   checkSubagentRequest: {
     capability_id: "agent.subagents.request", operation: "query",
-    action: { title: "核对子任务原请求", description: "只读取原请求回执，不重新发送或启动。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Check a child task request", description: "Read the original request receipt without resending it or starting another run.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, subagentId: string, requestId: string]>()({ type: "array", minItems: 4, maxItems: 4, items: [sessionRef, runRef, entryId, entryId], additionalItems: false }), output_schema: subagentRequestOutput },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, subagentId: string, requestId: string], AgentSubagentRequestResult>,
   /** What the calling plugin's own grants let a round on this Runtime call (R8 rule 3); empty where the Runtime has no action tools. */
   listActions: {
     capability_id: "agent.actions.list", operation: "query",
-    action: { title: "列出一轮能调的动作", description: "按调用插件自己的授权，列出这个运行时上一轮能调的动作；运行时不支持动作工具时为空。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "List actions available for a turn", description: "List actions supported for one turn by the runtime under the calling plugin's grants. Return an empty list if the runtime lacks action tools.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string]>()({ type: "array", minItems: 1, maxItems: 1, items: [runtimeId], additionalItems: false }), output_schema: { type: "array", items: actionViewOutput } },
   } as ActionDefinition<[runtimeId: string], readonly ActionView[]>,
   /** Which Runtimes exist and what each one really supports: this machine's configuration, the same for every plugin. */
   listRuntimes: {
     capability_id: "agent.runtimes", operation: "query",
-    action: { title: "列出运行时", description: "本机有哪些 Agent 运行时，各自真正支持什么。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "List agent runtimes", description: "List local agent runtimes and the capabilities each one actually supports.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[]>()({ type: "array", maxItems: 0 }), output_schema: { type: "array", items: runtimeOutput } },
   } as ActionDefinition<[], AgentRuntimeDescriptor[]>,
   /** Roles this Runtime can carry for the calling plugin's own declarations, with a reason for each it cannot. */
   availableRoles: {
     capability_id: "agent.roles", operation: "query",
-    action: { title: "列出能用的角色", description: "调用插件自己声明的角色里，这个运行时能承载哪些，不能的写明原因。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "List usable roles", description: "Check which roles declared by the calling plugin this runtime can run. Explain any unavailable roles.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string]>()({ type: "array", minItems: 1, maxItems: 1, items: [runtimeId], additionalItems: false }),
       output_schema: { type: "array", items: { type: "object", required: ["role_id", "available"], properties: {
         role_id: { type: "string" }, available: { type: "boolean" }, reason: { type: "string" } } } } },
@@ -321,56 +323,56 @@ export const agentHostCapabilities = {
   /** A session for the calling plugin and person, both from the call (R8 rule 1). */
   createSession: {
     capability_id: "agent.session.create", operation: "command",
-    action: { title: "新建 Agent 会话", description: "为调用的插件和本人新建一条 Agent 会话。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Create an agent session", description: "Create an agent session for the calling plugin and the current person.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, input: FlatUnion<AgentCreateSessionInput>]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, createSessionInput], additionalItems: false }), output_schema: sessionRefOutput },
   } as ActionDefinition<[runtimeId: string, input: AgentCreateSessionInput], AgentSessionRef>,
   listSubagents: {
     capability_id: "agent.subagents.list", operation: "query",
-    action: { title: "列出一轮的子任务", description: "自己会话里一轮派出的子任务。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "List child tasks of a turn", description: "List tasks dispatched by a turn in the caller's own session.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef]>()({ type: "array", minItems: 2, maxItems: 2, items: [sessionRef, runRef], additionalItems: false }), output_schema: { type: "array", items: subagentOutput } },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef], AgentSubagentView[]>,
   readSessionLifecycle: {
     capability_id: "agent.session.lifecycle.read", operation: "query",
-    action: { title: "读取会话归档状态", description: "读取或改变调用插件自己的原执行会话，不新建会话或修改记忆期限。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read session archive status", description: "Read the archive state of the calling plugin's original execution session without creating a session or changing memory retention.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: sessionLifecycleOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>,
   archiveSession: {
     capability_id: "agent.session.archive", operation: "command",
-    action: { title: "归档执行会话", description: "读取或改变调用插件自己的原执行会话，不新建会话或修改记忆期限。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Archive an execution session", description: "Archive the calling plugin's original execution session without creating a session or changing memory retention.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: sessionLifecycleOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>,
   unarchiveSession: {
     capability_id: "agent.session.unarchive", operation: "command",
-    action: { title: "恢复执行会话", description: "读取或改变调用插件自己的原执行会话，不新建会话或修改记忆期限。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Restore an execution session", description: "Restore the calling plugin's original execution session without creating a session or changing memory retention.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: sessionLifecycleOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>,
   /** The conversation ends: its running round stops, then its unfinished cells are cancelled. Opening it again goes on. */
   endConversation: {
     capability_id: "agent.conversation.end", operation: "command",
-    action: { title: "结束一段对话手上的事", description: "停下这段对话正在跑的一轮，取消它任务板上还没做完的格；之后再打开它照常继续。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Finish active conversation work", description: "Stop the running turn and cancel unfinished items on its task board. The conversation can continue when reopened.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: conversationEndedOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
   /** The conversation is deleted: it ends, and its task board goes. */
   removeConversation: {
     capability_id: "agent.conversation.remove", operation: "command",
-    action: { title: "删掉一段对话的任务板", description: "先结束这段对话手上的事，再删掉它的任务板和它在项目板上的那一格。", kind: "operation", effect: "destructive", ...pluginOnly,
+    action: { title: "Delete a conversation task board", description: "Finish active work first, then delete the conversation's task board and its entry on the project board.", kind: "operation", effect: "destructive", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: conversationEndedOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
   /** Passive persisted round facts; a cold runtime returns no rows and is never started by this query. */
   readFinishedRuns: {
     capability_id: "agent.runs.finished", operation: "query",
-    action: { title: "读已结束轮次", description: "从已启动运行时读取本人会话的持久轮次标识、状态和结束时刻，不启动运行时。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read finished turns", description: "Read durable IDs, states and end times of completed turns in the person's session from an already running runtime. Do not start one.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[sessions: AgentSessionRef[]]>()({ type: "array", minItems: 1, maxItems: 1, items: [{ type: "array", items: sessionRef }], additionalItems: false }),
       output_schema: list(shape(["runtime_id", "session_id", "run_id", "phase", "ended_at"], { runtime_id: runtimeId, session_id: entryId, run_id: entryId, phase: { enum: ["completed", "failed", "cancelled", "stopped"] }, ended_at: string })) },
   } as ActionDefinition<[sessions: AgentSessionRef[]], Array<{ runtime_id: string; session_id: string; run_id: string; phase: AgentRunView["phase"]; ended_at: string }>>,
   readSession: {
     capability_id: "agent.session.read", operation: "query",
-    action: { title: "读 Agent 会话", description: "自己的一条会话：标题、各轮的引用和最近一轮。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read an agent session", description: "Read the title, turn references and most recent turn of one of the caller's own sessions.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: sessionViewOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentSessionView>,
   endSessionWork: {
     capability_id: "agent.session.end-work", operation: "command",
-    action: { title: "结束会话的本次工作授权", description: "原会话主人归档该会话前，结束其本次工作授权。",
+    action: { title: "End work-specific session permissions", description: "End the session's work-specific grant before its original owner archives it.",
       kind: "operation", effect: "local_write", ...pluginOnly, input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }) },
   } as ActionDefinition<[session: AgentSessionRef], void>,
   /**
@@ -379,14 +381,14 @@ export const agentHostCapabilities = {
    */
   readSessionStatuses: {
     capability_id: "agent.sessions.status", operation: "query",
-    action: { title: "读会话的状态", description: "这个项目里几条会话各自最近一轮的阶段、要不要人来接、步骤由谁拿着；读不了的那条单独带原因。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read session status", description: "Read the latest phase, need for human attention and step ownership for each requested project session. Give a separate reason for each unreadable session.", kind: "query", effect: "read", ...pluginOnly,
       output_schema: { type: "array", items: sessionStatusOutput },
       input_schema: inputSchemaFor<[runtimeId: string, sessionIds: string[]]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, { type: "array", items: entryId }], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, sessionIds: string[]], Array<AgentSessionStatus | { session_id: string; error: string }>>,
   /** The project's board: its conversations under way; with a probe, which overlap a round about to start. */
   readProjectBoard: {
     capability_id: "agent.project-board.read", operation: "query",
-    action: { title: "读项目板", description: "这个项目里各段对话在做和在等的事；带上将要开始的一轮时，另给出和它的文件重叠的对话。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read the project board", description: "Read active work and waits across project conversations. If an upcoming turn is supplied, also report conversations sharing its files.", kind: "query", effect: "read", ...pluginOnly,
       output_schema: { type: "object", required: ["items", "overlaps"], properties: { items: { type: "array", items: projectConversationOutput },
         overlaps: { type: "array", items: { type: "object", required: ["conversation", "paths"], properties: { conversation: projectConversationOutput, paths: { type: "array", items: { type: "string" } } } } } } },
       input_schema: inputSchemaFor<[runtimeId: string, probe?: { session_id?: string; directory: string; text: string }]>()({ type: "array", minItems: 1, maxItems: 2, additionalItems: false, items: [runtimeId, { type: "object", required: ["directory", "text"],
@@ -395,14 +397,14 @@ export const agentHostCapabilities = {
   /** Messages between the project's sessions; one session's sent and received when a session is named. */
   readMessages: {
     capability_id: "agent.messages.read", operation: "query",
-    action: { title: "读会话间的信", description: "这个项目里各会话之间的信；点名会话时只读它发出和收到的。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read messages between sessions", description: "Read messages between project sessions. When a session is specified, include only messages sent or received by it.", kind: "query", effect: "read", ...pluginOnly,
       output_schema: { type: "array", items: messageOutput },
       input_schema: inputSchemaFor<[runtimeId: string, sessionId?: string]>()({ type: "array", minItems: 1, maxItems: 2, items: [runtimeId, entryId], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, sessionId?: string], AgentSessionMessage[]>,
   /** The person made a session the priority: overlapping sessions are asked to make way. */
   prioritizeSession: {
     capability_id: "agent.messages.prioritize", operation: "command",
-    action: { title: "让这个会话优先", description: "本人让一个会话优先：与它手上的文件重叠的会话（至多五个）收到让路的信，谁停下仍由人定。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Prioritize a session", description: "On the person's request, ask up to five sessions sharing files with this session to yield. The person still decides which sessions stop.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, sessionId: string]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, entryId], additionalItems: false }),
       output_schema: { type: "object", required: ["notified", "paths"],
         properties: { notified: { type: "array", items: { type: "string" } }, paths: { type: "array", items: { type: "string" } } } } },
@@ -410,7 +412,7 @@ export const agentHostCapabilities = {
   /** Send a message for people (a delegation, a delivery), on the person's behalf. */
   sendPeopleMessage: {
     capability_id: "agent.messages.send", operation: "command",
-    action: { title: "替人发一封会话间的信", description: "本人经插件发一封给人看的信（一次委派、一份交付），从一个会话到另一个会话。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Send a message between sessions", description: "Deliver a human-readable delegation or handoff between sessions on the person's behalf through the calling plugin.", kind: "operation", effect: "local_write", ...pluginOnly,
       output_schema: messageOutput,
       input_schema: inputSchemaFor<[runtimeId: string, input: AgentPeopleMessageInput]>()({ type: "array", minItems: 2, maxItems: 2, additionalItems: false, items: [runtimeId, { type: "object", required: ["from_session", "to_session", "kind", "body"],
         properties: { from_session: entryId, to_session: entryId, kind: { enum: ["request", "reply"] }, body: { type: "string", minLength: 1 },
@@ -419,7 +421,7 @@ export const agentHostCapabilities = {
   /** Move a message for people on, recording who and why. */
   actOnPeopleMessage: {
     capability_id: "agent.messages.act", operation: "command",
-    action: { title: "处理一封会话间的信", description: "把一封给人看的信往下走：送达、接受、拒绝（带原因）、完成、撤回，或记一笔。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Update a message between sessions", description: "Deliver, accept, decline with a reason, complete, withdraw or add a note to a human-readable message.", kind: "operation", effect: "local_write", ...pluginOnly,
       output_schema: messageOutput,
       input_schema: inputSchemaFor<[runtimeId: string, messageId: string, action: AgentPeopleMessageAction, detail?: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }]>()({ type: "array", minItems: 3, maxItems: 4, additionalItems: false, items: [runtimeId, entryId,
         { enum: ["deliver", "accept", "reject", "complete", "cancel", "record"] },
@@ -428,13 +430,13 @@ export const agentHostCapabilities = {
   /** The person withdraws an open message. */
   cancelMessage: {
     capability_id: "agent.messages.cancel", operation: "command",
-    action: { title: "撤回一封会话间的信", description: "本人撤回一封还没处理完的信。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Withdraw a session message", description: "Let the person withdraw a message that has not finished processing.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, messageId: string]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, entryId], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, messageId: string], void>,
   /** Hold a conversation's next round until another conversation in the project has nothing in hand (`after`: its session id). */
   queueProjectRound: {
     capability_id: "agent.project-board.queue", operation: "command",
-    action: { title: "让一轮等别的对话办完", description: "本人决定让这段对话的下一轮等项目里另一段对话手上的事办完再开始。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Wait for another conversation's work", description: "Let the person defer this conversation's next turn until another conversation in the project finishes its current work.", kind: "operation", effect: "local_write", ...pluginOnly,
       output_schema: projectConversationOutput,
       input_schema: inputSchemaFor<[runtimeId: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }]>()({ type: "array", minItems: 2, maxItems: 2, additionalItems: false, items: [runtimeId, { type: "object", required: ["session", "directory", "task", "after"],
         properties: { session: sessionRef, directory: { type: "string", minLength: 1, maxLength: 4096 }, task: { type: "string", minLength: 1 }, after: entryId,
@@ -443,20 +445,20 @@ export const agentHostCapabilities = {
   /** The project's background commands; one session's when named. */
   readBackground: {
     capability_id: "agent.background.read", operation: "query",
-    action: { title: "读后台命令", description: "这个项目里在后台跑的命令；点名会话时只读它的。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read background commands", description: "List background commands in the project, restricted to the specified session when provided.", kind: "query", effect: "read", ...pluginOnly,
       output_schema: { type: "array", items: backgroundOutput },
       input_schema: inputSchemaFor<[runtimeId: string, sessionId?: string]>()({ type: "array", minItems: 1, maxItems: 2, items: [runtimeId, entryId], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, sessionId?: string], AgentBackgroundTask[]>,
   /** The person stops a running background command. */
   stopBackground: {
     capability_id: "agent.background.stop", operation: "command",
-    action: { title: "停下一条后台命令", description: "本人停下一条正在后台跑的命令。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Stop a background command", description: "Let the person stop one running background command.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, taskId: string]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, entryId], additionalItems: false }), output_schema: { type: "boolean" } },
   } as ActionDefinition<[runtimeId: string, taskId: string], boolean>,
   /** Give up a queued round's wait (`wait_id` from the queue). */
   releaseProjectRound: {
     capability_id: "agent.project-board.release", operation: "command",
-    action: { title: "不再等", description: "放下一段对话还在等的那一轮，并写明为什么。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Abandon a waiting turn", description: "Drop a conversation's waiting turn and record the reason.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, waitId: string, note: string]>()({ type: "array", minItems: 3, maxItems: 3, items: [runtimeId, entryId, { type: "string" }], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, waitId: string, note: string], void>,
   /**
@@ -465,29 +467,29 @@ export const agentHostCapabilities = {
    */
   listMcp: {
     capability_id: "agent.mcp.list", operation: "query",
-    action: { title: "列出 MCP 服务器", description: "调用插件在这个运行时上的 MCP 服务器与各自现在提供的工具；列的同时，宿主把这个插件自己的 MCP 工具按现在的样子在项目动作目录里重新登记（幂等，不写业务数据）。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "List MCP servers", description: "List the calling plugin's MCP servers and current tools for this runtime. Refresh its tool registrations in the project action directory idempotently without writing business data.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string]>()({ type: "array", minItems: 1, maxItems: 1, items: [runtimeId], additionalItems: false }), output_schema: { type: "array", items: mcpServerOutput } },
   } as ActionDefinition<[runtimeId: string], AgentMcpServerView[]>,
   saveMcp: {
     capability_id: "agent.mcp.save", operation: "command",
-    action: { title: "保存 MCP 服务器", description: "新建或改调用插件的一个 MCP 服务器；本机进程只能在授权工作区里。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Save an MCP server", description: "Create or update the calling plugin's MCP server. Local processes require an authorized workspace.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, input: AgentMcpServerInput]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, mcpServerInput], additionalItems: false }), output_schema: mcpServerOutput },
   } as ActionDefinition<[runtimeId: string, input: AgentMcpServerInput], AgentMcpServerView>,
   controlMcp: {
     capability_id: "agent.mcp.control", operation: "command",
-    action: { title: "连上、断开或删掉 MCP 服务器", description: "对调用插件自己的一个 MCP 服务器连上、断开、取消正在做的或删掉。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Connect, disconnect or remove an MCP server", description: "Connect, disconnect, cancel an ongoing operation or remove an MCP server owned by the calling plugin.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, id: string, action: "connect" | "disconnect" | "cancel" | "remove"]>()({ type: "array", minItems: 3, maxItems: 3, items: [runtimeId, entryId, { enum: ["connect", "disconnect", "cancel", "remove"] }], additionalItems: false }) },
   } as ActionDefinition<[runtimeId: string, id: string, action: "connect" | "disconnect" | "cancel" | "remove"], void>,
   /** Start a Run. The Host checks role, capability and directory before the Runtime is asked. */
   startRun: {
     capability_id: "agent.run.start", operation: "command",
-    action: { title: "开始一轮 Agent 执行", description: "在自己的会话里按插件声明的角色开始一轮；宿主先核角色、能力与目录。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Start an agent turn", description: "Start a turn in the caller's own session with a role declared by the plugin. The host first checks the role, capabilities and directory.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, input: FlatUnion<AgentStartInput>]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, startInput], additionalItems: false }),
       output_schema: { type: "object", required: ["ref", "frozen"], properties: { ref: runRefOutput, frozen: frozenOutput } } },
   } as ActionDefinition<[runtimeId: string, input: AgentStartInput], AgentRunHandle>,
   readRun: {
     capability_id: "agent.run.read", operation: "query",
-    action: { title: "读一轮执行", description: "自己会话里一轮的过程、状态和用量。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read an agent turn", description: "Read events, status and usage for a turn in the caller's own session.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef]>()({ type: "array", minItems: 2, maxItems: 2, items: [sessionRef, runRef], additionalItems: false }), output_schema: runViewOutput },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef], AgentRunView>,
   /**
@@ -499,7 +501,7 @@ export const agentHostCapabilities = {
    */
   draftText: {
     capability_id: "agent.draft-text", operation: "command",
-    action: { title: "起草一段文字",
+    action: { title: "Draft text",
       description: "Draft from the material with the calling plugin's registered instruction. The metered draft can read its own long inputs on demand and creates no conversation or round. The Host checks model:invoke. Returns text, truncated and reported usage. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
@@ -524,7 +526,7 @@ export const agentHostCapabilities = {
    */
   waitRun: {
     capability_id: "agent.run.wait", operation: "query",
-    action: { title: "等一轮执行变化", description: "自己会话里的一轮有了变化就回答，最多等 25 秒；到时还没变就回答它现在的样子。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Wait for a turn to change", description: "Return the turn in the caller's own session when it changes. If unchanged after 25 seconds, return the current state.", kind: "query", effect: "read", ...pluginOnly,
       scheduling: "concurrent", execution: { timeout_ms: 30_000 },
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, since: string | null, timeoutMs: number]>()({ type: "array", minItems: 4, maxItems: 4, additionalItems: false,
         items: [sessionRef, runRef, { type: ["string", "null"] }, { type: "integer", minimum: 0, maximum: 25_000 }] }),
@@ -532,7 +534,7 @@ export const agentHostCapabilities = {
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, since: string | null, timeoutMs: number], { version: string; view: AgentRunView }>,
   controlRun: {
     capability_id: "agent.run.control", operation: "command",
-    action: { title: "控制一轮执行", description: "暂停、继续、停下或取消自己会话的一轮，换它之后用的模型，或回答它停下来问的问题。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Control an agent turn", description: "Pause, resume, stop or cancel a turn in the caller's own session, change the model for subsequent work or answer a pending question.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, control: AgentRunControl]>()({ type: "array", minItems: 3, maxItems: 3, items: [sessionRef, runRef, runControl], additionalItems: false }) },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, control: AgentRunControl], void>,
   /**
@@ -546,7 +548,7 @@ export const agentHostCapabilities = {
    */
   readCommandOutput: {
     capability_id: "agent.command-output", operation: "query",
-    action: { title: "读命令的输出", description: "自己会话里一轮已经跑过的一条命令的输出回执，不会再跑它。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read command output", description: "Read the output receipt of a previous command in the caller's own turn without running it again.", kind: "query", effect: "read", ...pluginOnly,
       output_schema: { type: "object", required: ["ref", "command", "exit_code", "stdout", "stderr", "truncated"], properties: {
         ref: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } },
         command: { type: "string" }, exit_code: { type: ["number", "null"] }, stdout: { type: "string" }, stderr: { type: "string" }, truncated: { type: "boolean" },
@@ -561,7 +563,7 @@ export const agentHostCapabilities = {
   >,
   readWriteChecks: {
     capability_id: "agent.write-checks.read", operation: "query",
-    action: { title: "看这轮写入的检查结果", description: "读取自己会话里已写文件的检查回执。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read checks after a write", description: "Read receipts for checks on files written in the caller's own session.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, runId: string, writeIds: string[]]>()({ type: "array", minItems: 3, maxItems: 3, additionalItems: false,
         items: [sessionRef, entryId, { type: "array", minItems: 1, uniqueItems: true, items: entryId }] }),
       output_schema: { type: "array", items: { type: "object",
@@ -576,7 +578,7 @@ export const agentHostCapabilities = {
    */
   checkEvidence: {
     capability_id: "agent.evidence.check", operation: "query",
-    action: { title: "核对本会话的命令回执", description: "调用方自己会话里一轮跑过的几条命令：有没有回执、怎样结束、之后这一轮有没有再改文件。只给事实，不给输出，不会再跑它。", kind: "query", effect: "read",
+    action: { title: "Check command receipts", description: "Check command receipts in one round of the caller's own session. Report whether each command has a receipt, how it ended, and whether the round made further file changes. Never return command output or run a command again.", kind: "query", effect: "read",
       scope: "project", audiences: ["agent", "workflow"], permissions: [], subject_kinds: [], scheduling: "concurrent",
       input_schema: inputSchemaFor<AgentEvidenceCheckRequest>()({ type: "object", required: ["run_id", "command_call_ids"], properties: {
         run_id: entryId, command_call_ids: { type: "array", maxItems: 8, uniqueItems: true, items: entryId } } }),
@@ -588,17 +590,17 @@ export const agentHostCapabilities = {
   } as ActionDefinition<AgentEvidenceCheckRequest, AgentEvidenceCheck>,
   inspectRecovery: {
     capability_id: "agent.session.recovery", operation: "query",
-    action: { title: "看会话中断后的情况", description: "自己会话里被中断的轮次：还在等什么、做过哪些操作、能不能收尾或回答。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read interrupted session state", description: "For interrupted turns in the caller's own session, read pending waits, previous operations and whether the turn can be closed or answered.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }), output_schema: recoveryOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentRecoveryReport>,
   recoverRun: {
     capability_id: "agent.session.recover", operation: "command",
-    action: { title: "收尾一轮中断的执行", description: "把自己会话里一轮被中断的执行记为中断并收尾，不重做它做过的事。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Close an interrupted turn", description: "Mark a turn in the caller's own session as interrupted and close it without repeating its operations.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef, expectedVersion: number]>()({ type: "array", minItems: 3, maxItems: 3, items: [sessionRef, runRef, { type: "integer", minimum: 0 }], additionalItems: false }), output_schema: recoveryOutput },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef, expectedVersion: number], AgentRecoveryReport>,
   listCheckpoints: {
     capability_id: "agent.checkpoints.list", operation: "query",
-    action: { title: "列出会话的检查点", description: "自己会话里各轮留下的文件检查点。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "List session checkpoints", description: "List file checkpoints left by turns in the caller's own session.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef]>()({ type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }),
       output_schema: { type: "array", items: { type: "object", required: ["checkpoint_id", "session_id", "label", "created_at"], properties: {
         checkpoint_id: { type: "string" }, origin_run_id: { type: "string" }, paths: strings, session_id: { type: "string" }, label: { type: "string" }, created_at: { type: "string" }, rewound_at: { type: "string" },
@@ -607,12 +609,12 @@ export const agentHostCapabilities = {
   /** Ask the person to approve rewinding files to a checkpoint; nothing changes until they do. */
   prepareRewind: {
     capability_id: "agent.checkpoints.prepare-rewind", operation: "command",
-    action: { title: "请求回退到检查点", description: "为自己会话的一个检查点准备文件回退，交本人审批。", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Request a checkpoint rollback", description: "Prepare a file rollback to a checkpoint in the caller's own session and send it to the person for approval.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, checkpointId: string, roleId: string]>()({ type: "array", minItems: 3, maxItems: 3, items: [sessionRef, entryId, entryId], additionalItems: false }), output_schema: reviewRequestOutput },
   } as ActionDefinition<[session: AgentSessionRef, checkpointId: string, roleId: string], AgentReviewRequest>,
   listPendingReviewIds: {
     capability_id: "agent.reviews.pending-ids", operation: "query",
-    action: { title: "列出会话待审记录编号", description: "只读本安装在本项目的指定 Agent 会话的待审记录编号。",
+    action: { title: "List pending review IDs", description: "Read pending review IDs for the specified agent session of this installation in this project only.",
       kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[sessionIds: string[]]>()({ type: "array", minItems: 1, maxItems: 1, items: [ids], additionalItems: false }),
       output_schema: { type: "array", items: shape(["session_id", "ids"], { session_id: entryId,
@@ -624,7 +626,7 @@ export const agentHostCapabilities = {
    */
   readRunReviews: {
     capability_id: "agent.run.reviews", operation: "query",
-    action: { title: "读一轮的审批", description: "自己会话里一轮提交的审批与结果，以及把这一轮成果整合回主工作区的审批与结果。", kind: "query", effect: "read", ...pluginOnly,
+    action: { title: "Read approvals for a turn", description: "Read the turn's requests and outcomes in the caller's own session, including approvals to integrate results into the main workspace.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<[session: AgentSessionRef, run: AgentRunRef]>()({ type: "array", minItems: 2, maxItems: 2, items: [sessionRef, runRef], additionalItems: false }),
       output_schema: { type: "array", items: { type: "object", required: ["request", "receipt"], properties: {
         request: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } }, receipt: { anyOf: [object, { type: "null" }] } } } } },

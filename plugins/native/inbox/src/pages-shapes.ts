@@ -1,3 +1,5 @@
+import type { DocumentGenerationMode } from "@molis-ai/molis-work-contracts/platform/actions";
+
 // What Inbox declares of a document-generation provider discovered by role (`DOCUMENT_GENERATION_ROLES`, Audit #10).
 // Inbox does not pin a provider ID or import Pages' contract or package (PG-111).
 
@@ -22,6 +24,7 @@ export interface InboxPagesGeneration {
   readonly status: "running" | "failed" | "completed";
   readonly document_id: string | null;
   readonly inputs: readonly InboxPagesInputSnapshot[];
+  readonly mode?: DocumentGenerationMode;
   readonly instructions: string;
   readonly title: string;
   readonly error: string | null;

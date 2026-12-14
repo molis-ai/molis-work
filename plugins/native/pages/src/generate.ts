@@ -1,18 +1,20 @@
-import { randomBytes } from "node:crypto";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { readPagesText } from "./ui-text-safe.js";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PagesStores } from "./store.js";
-import { pagesErrors } from "./error.js";
+import { generationWords, type GenerationFailure, pagesErrors } from "./error.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { MAX_BODY_CHARS, pagesBodyChars } from "./document.js";
 import { pagesNodeJSON } from "./schema.js";
 
 /** One of the appendix's words in the asker's language; where no language is in scope, the key, which names it in every language. */
 const appendixWord = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
+
+const emptyDraft = () => readPagesText(generationWords.empty, "模型返回的文稿是空的");
 
 function appendix(record: PagesGenerationRecord) {
   const paragraph = (text: string) => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] });
@@ -58,7 +60,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     try { signal?.throwIfAborted(); await caller.beforeEffect(); }
     catch (refused) { releaseAttempt(); throw refused; }
   };
-  const fail = async (error: unknown): Promise<never> => {
+  const fail = async (error: unknown, failure?: GenerationFailure): Promise<never> => {
     // Failure bookkeeping is also an effect. If the call was cancelled, lost authority, or the model binding
     // changed while running (S-18), it writes nothing; it only notes, in this process, that its attempt is over,
     // so a new call here can take the request over.
@@ -67,8 +69,15 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
       throw error;
     }
     await refusedEnds();
+    // Prologue may reject blank text before complete() returns. Keep the same coded error, receipt and guard.
+    if (error instanceof ActionError && error.code === "plugin.model_failed" && error.details?.reason === "agent.inference.empty") {
+      error.message = emptyDraft();
+      failure = "empty";
+    }
+    const message = error instanceof Error ? error.message : "生成失败";
+    const reason = failure ? { failure, message } : message;
     try {
-      await stores.write(caller, store => store.failGeneration(request, error instanceof Error ? error.message : "生成失败"));
+      await stores.write(caller, store => store.failGeneration(request, reason));
     } catch (writeError) {
       releaseAttempt();
       throw writeError;
@@ -78,17 +87,19 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   let body: PagesBody;
   let result: PluginModelResult;
   try {
-    if (!complete) throw pagesErrors.unavailable("尚未配置写作模型，材料已保留。请配置模型后重试。");
-    const prompt = { prompt_id: "pages.generate-from-materials", data: [
-      `标题：${request.title}\n用户要求：${request.instructions}`,
-      fencedMaterials(request.inputs, randomBytes(8).toString("hex")),
-    ].join("\n\n") };
+    if (!complete) return fail(pagesErrors.unavailable(
+      readPagesText(generationWords.missing, "尚未配置写作模型，材料已保留。请配置模型后重试。"), undefined, { key: generationWords.missing }), "missing");
+    const prompt: PromptCall = {
+      prompt_id: "pages.generate-from-materials",
+      data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
+      materials: { source: "pages.generate-from-materials", title: request.title, inputs: request.inputs },
+    };
     signal?.throwIfAborted();
     result = await complete(prompt);
     signal?.throwIfAborted();
     const output = result.text.trim();
     // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
-    if (!output) throw pagesErrors.invalid("模型返回的文稿是空的");
+    if (!output) return fail(pagesErrors.invalid(emptyDraft(), undefined, { key: generationWords.empty }), "empty");
     // Markdown is the model's format alone. Names, source labels and bodies are literal text nodes.
     const generated = blocksFromMarkdown(output)?.map(pagesNodeJSON)
       ?? output.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] }));

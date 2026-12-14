@@ -147,6 +147,12 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`能力 ${key} 的 description_text 必须是无参一行文字引用`);
   }
+  if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
+    if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
+    for (const field of ["title_text", "hint_text"]) {
+      if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`能力 ${key} 的片段动作选项 ${field} 必须是无参一行文字引用`);
+    }
+  }
   if (a.result_scene !== undefined && (!isRecord(a.result_scene) || !isId(a.result_scene.scene_id) || !isVersion(a.result_scene.version) || !isText(a.result_scene.provider_id))) {
     problems.push(`能力 ${key} 的结果场景引用无效`);
   }
@@ -364,6 +370,7 @@ function sceneProblems(s: unknown, seen: Set<string>, ruleKeys: Set<string>): st
 /** What a scene declares about its events and recommendations, in the order those are checked. */
 function sceneContractProblems(s: Record<string, unknown>): string[] {
   const problems: string[] = [];
+  if (s.title_text !== undefined && !validActionTextRef(s.title_text)) problems.push(`消费场景 ${s.scene_id} 的 title_text 必须是无参一行文字引用`);
   if (s.event_schema !== undefined && !isRecord(s.event_schema)) problems.push(`消费场景 ${s.scene_id} 的事件合同无效`);
   if (s.recommendation_source !== undefined && (s.recommendation_source !== "subject-offers" || s.result_type !== "molis.behavior-recommendation.v1")) {
     problems.push(`消费场景 ${s.scene_id} 的推荐来源合同无效`);
@@ -388,6 +395,8 @@ function defaultRuleProblems(s: Record<string, unknown>, ruleKeys: Set<string>):
   if (rule === undefined) return [];
   const invalid = `消费场景 ${s.scene_id} 的默认规则无效`;
   if (!isRecord(rule) || typeof rule.function_key !== "string" || !DEFAULT_RULE_KEY.test(rule.function_key) || !isText(rule.name) || rule.name.length > 80
+    || (rule.name_text !== undefined && !validActionTextRef(rule.name_text))
+    || (rule.description_text !== undefined && !validActionTextRef(rule.description_text))
     || !isText(rule.instructions) || rule.instructions.length > 4000 || !isStrings(rule.subject_kinds)
     || (rule.joins !== undefined && !isStrings(rule.joins)) || !Array.isArray(rule.options)
     || rule.options.length < 2 || rule.options.length > 20) return [invalid];

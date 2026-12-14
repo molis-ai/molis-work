@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -18,6 +19,25 @@ const response = (text: string) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
+test("a successful retry cannot erase a loopback assertion from the first model request", async () => {
+  const cleanup: Array<() => unknown> = [];
+  const original = new assert.AssertionError({ message: "the first wire request was wrong" });
+  let sent = 0;
+  const url = await loopbackModel({ after: fn => cleanup.push(fn) }, async () => {
+    if (++sent === 1) throw original;
+    return new Response("accepted");
+  });
+  try {
+    const first = await fetch(url);
+    await first.text();
+    assert.equal(first.status, 500);
+    assert.equal(await (await fetch(url)).text(), "accepted");
+    assert.equal(sent, 2);
+  } finally {
+    await assert.rejects(async () => { for (const close of cleanup) await close(); }, error => error === original);
+  }
+});
+
 test("a model call whose connection drops before any response is sent again, and the round goes on (the person chose retrying)", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-model-retry-")); await writeFile(join(root, "README.md"), "x\n");
   let calls = 0;
@@ -31,7 +51,7 @@ test("a model call whose connection drops before any response is sent again, and
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "c9b528ab-bf85-4ce4-93b2-4d4f2cd463ce", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "重试" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "reader", task: "说一句话" } as never,

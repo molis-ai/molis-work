@@ -77,13 +77,25 @@ test("an external MCP client reads memory only through the person's grant for me
   assert.equal((await stranger.call(RECALL_TOOL, { query: "周报 风险" })).isError, true);
 
   // The client reads the project's memories; the person's personal ones stay out until the person switches that on for external AI clients.
-  assert.deepEqual((await recalled(codex, "周报 风险")).items.map(item => [item.scope, item.text]), [["project", "本项目的周报先写风险"]]);
+  const projectOnly = await recalled(codex, "周报 风险");
+  assert.deepEqual(projectOnly.items.map(item => [item.scope, item.text]), [["project", "本项目的周报先写风险"]]);
+  assert.equal(projectOnly.reason, "memory.off: personal");
+  const unavailable = await codex.call(RECALL_TOOL, { query: "周报 风险", scopes: ["personal"] });
+  assert.equal(unavailable.isError, false);
+  const off: MemoryRecallResponse = JSON.parse(unavailable.content[0].text);
+  assert.equal(off.state, "off");
+  assert.equal(off.reason, "memory.off: personal");
+  assert.deepEqual(off.items, []);
   const personalPrefs = await asPerson.invoke(memoryActions.prefs, { scope: "personal" });
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...personalPrefs.prefs.consumers, mcp: true } } });
-  assert.deepEqual((await recalled(codex, "周报 风险")).items.map(item => item.scope).sort(), ["personal", "project"]);
+  const both = await recalled(codex, "周报 风险");
+  assert.deepEqual(both.items.map(item => item.scope).sort(), ["personal", "project"]);
+  assert.equal(both.reason, null);
   const projectPrefs = await asPerson.invoke(memoryActions.prefs, { scope: "project" });
   await asPerson.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...projectPrefs.prefs.consumers, mcp: false } } });
-  assert.deepEqual((await recalled(codex, "周报 风险")).items.map(item => item.scope), ["personal"], "the project switch for external clients holds");
+  const personalOnly = await recalled(codex, "周报 风险");
+  assert.deepEqual(personalOnly.items.map(item => item.scope), ["personal"], "the project switch for external clients holds");
+  assert.equal(personalOnly.reason, "memory.off: project");
   await asPerson.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...projectPrefs.prefs.consumers, mcp: true } } });
 
   // Who is asking comes from the connection, never from the arguments: claims the arguments name are dropped before the recall (W1-b),

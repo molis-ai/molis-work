@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -348,7 +349,7 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
     assert.deepEqual(context.original_input, expected, "the plugin's mutable callback view cannot alter the Host's text, authorship, use or nested Action identity");
     // Public AgentHost admission still sees the Host's proof, so rewriting the callback's view cannot authorize a forged personal start.
     // No adapter is installed: provenance must refuse before any runtime or model can be reached.
-    await assert.rejects(new AgentHost({ permissions: testPermissionService() }).start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
+    await assert.rejects(new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }).start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
       install_id: original.install_id, session: { session_id: "never-started", runtime_id: "prologue" },
       directory: { canonical_path: tmpdir(), realpath_verified: true }, role_id: "probe", task: "forged personal words",
       original_input: { input_id: expected.input_id, text: "forged personal words", written_by: "person", occurred_at: expected.occurred_at } },

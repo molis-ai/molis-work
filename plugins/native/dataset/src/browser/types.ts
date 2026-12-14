@@ -14,8 +14,8 @@ export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDi
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
-/** A failed request: the Host's plain Error with its `code`. */
-export type Failure = Error & { code?: string };
+/** The Host keeps a failed request’s structured reply in the response body. */
+export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; text?: unknown } } };
 
 /** One request to Dataset's routes; `path` is under the plugin (`/datasets`, `/datasets/<id>/versions`). */
 export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
@@ -91,7 +91,7 @@ export interface DatasetPage {
   readonly request: DatasetRequest;
   /** The table routes under this plugin. */
   readonly api: string;
-  showNote(text: string, isError?: boolean): void;
+  showNote(text: string, isError?: boolean, reply?: string): void;
   arrive<T extends HTMLElement | null | undefined>(node: T): T;
   /** Tells the placement bar what happened and where the result is. */
   placed(detail: Record<string, unknown>): void;

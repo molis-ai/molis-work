@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,9 +10,9 @@ import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView, AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
@@ -71,7 +72,7 @@ const startRequest = (skills: SkillSelection[]): AgentStartRequest => ({ session
 
 test("SKC-07: a round of twenty catalog Skills reads the catalog once and the bodies once; a round of none reads nothing", async () => {
   const { adapter, seen } = recordingAdapter();
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const { catalog, calls } = countingCatalog();
   const twenty = Array.from({ length: 20 }, (_, n) => ref(n));
   const run = await host.start("probe", startRequest(twenty), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog });
@@ -99,7 +100,7 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
   const delegated = Array.from({ length: 5 }, (_, n) => ref(n)), chosen = Array.from({ length: 5 }, (_, n) => ref(n + 5));
   const catalog = roundSkillCatalog({ client, plugin, delegated: { person, refs: delegated }, named: delegated, workspaceConsumer: "coding" });
   const { adapter } = recordingAdapter();
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const run = await host.start("probe", startRequest([...delegated, ...chosen]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog });
   const count = (action: string, actor: string) => seen.filter(call => call.action === action && call.actor === actor);
   assert.equal(count("skills.catalog.list", `plugin:${builtinPluginUuid("coding")}`).length, 1);
@@ -114,7 +115,7 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
 test("SKP-07, SKC-08: a Skill the catalog no longer serves refuses the round before the Runtime is asked, and no other version is read", async () => {
   for (const refused of ["not_current", "off", "plugin_disabled"] as const) {
     const { adapter, seen } = recordingAdapter();
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const { catalog, calls } = countingCatalog(undefined, skill => skill.skill_id === "skill-2" ? { ok: false, ref: skill, reason: refused } : body(skill));
     await assert.rejects(host.start("probe", startRequest([ref(1), ref(2)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog }),
       (error: Error & { code?: string }) => error.code === "agent.capability_unavailable" && error.message.includes(refused));
@@ -125,7 +126,7 @@ test("SKP-07, SKC-08: a Skill the catalog no longer serves refuses the round bef
 
 test("SKC-13: a catalog Skill that names a tool the role lacks starts the round, and the round still has no such tool", async () => {
   const { adapter, seen } = recordingAdapter();
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const { catalog } = countingCatalog(() => ["read-file", "change-capability"]);
   const run = await host.start("probe", startRequest([ref(1)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog,
     reply_language: { locale: "en", name: "English" } });
@@ -163,11 +164,47 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
   assert.deepEqual(handle.frozen.host_tools, ["ask-user"]);
 });
 
+test("a long selected Skill survives the catalog, freeze, registration and scoped SDK read without changing its tools or substituting author text", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "agent-skill-long-"));
+  const before = "技能方法\n".repeat(23_000), last = "最后一句 $ARGUMENTS {{original}}";
+  const requests: Array<{ tools: { name: string }[]; system: unknown; messages: unknown }> = [];
+  const endpoint = await loopbackModel(t, async (input, init) => {
+    requests.push(await new Request(input, init).json());
+    return requests.length === 1 ? cogniaScriptedResponse({ name: "read-role-prompt",
+      input: { prompt: "method:1", offset: before.length - 50, characters: 512 } }) : cogniaModelResponse("Done.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "c4adb8d0-db3a-429c-9385-aa9ffce62491", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only" });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  host.register(adapter);
+  const owner = { project_id: "skills", plugin_id: PLUGIN, install_id: "test", actor_id: "person" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const session = await adapter.createSession({ ...owner, directory, title: "Read last page" });
+  const { catalog } = countingCatalog(() => ["ask-user", "read-file"], item => ({ ok: true, ref: item, name: item.skill_id, body: before + last }));
+  const handle = await host.start("prologue", { ...owner, directory, session, task: "Read the last sentence", role_id: "reader", skills: [ref(1)] },
+    { manifest, authorizedDirectories: [home], skillCatalog: catalog });
+  const terminal = await new Promise<AgentRunView>(resolve => {
+    const off = adapter.observe(handle.ref, view => {
+      if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) { queueMicrotask(() => off()); resolve(view); }
+    });
+  });
+  assert.equal(terminal.phase, "completed", terminal.stop_reason);
+  assert.ok(!JSON.stringify(requests[0]).includes(last));
+  assert.ok(requests[0]!.tools.some(tool => tool.name === "read-role-prompt"));
+  assert.ok(!requests[0]!.tools.some(tool => tool.name === "ask-user"));
+  assert.ok(requests.slice(1).some(request => JSON.stringify(request.messages).includes(last)));
+  assert.deepEqual(handle.frozen.host_tools, ["read-file"]);
+});
+
 // SKL-16 (the basic layer): the round says every Skill it could not read, each with its own reason, that it did not start and that
 // nothing was swapped in — not only the first one it met.
 test("SKL-16: two Skills that cannot be read are both said, each with its reason, and the round does not start", async () => {
   const { adapter, seen } = recordingAdapter();
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const { catalog } = countingCatalog(undefined, skill => skill.skill_id === "skill-1" ? { ok: false, ref: skill, reason: "off" }
     : skill.skill_id === "skill-2" ? { ok: false, ref: skill, reason: "connection_missing", detail: "Google Calendar" } : body(skill));
   await assert.rejects(host.start("probe", startRequest([ref(1), ref(2), ref(3)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog }),
@@ -190,7 +227,7 @@ test("SKP-10: a coding round's tool calls carry its Skill consumer and the named
   const seen: unknown[][] = [];
   const { adapter } = recordingAdapter();
   adapter.descriptor.supports_action_tools = true;
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const view: never = { capability_id: "demo.read", provider: { provider_id: "demo", title: "示例", kind: "plugin" },
     operation: "query", availability: { available: true },
     action: { title: "读", description: "", kind: "query", audiences: ["agent"], effect: "read", subject_kinds: [], permissions: [],

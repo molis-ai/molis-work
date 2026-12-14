@@ -6,10 +6,10 @@ import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.
 import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
-import { ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
+import { judgmentViewForCaller, modelReadsAction, ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { ruleFunctionAction, ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
@@ -55,17 +55,17 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 export const homeActions = {
   ...homeEventActions,
   ...homeOfferActions,
-  readJudgment: define<HomeJudgmentState>()("home.judgment.read", "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的判断规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
+  readJudgment: define<HomeJudgmentState>()("home.judgment.read", "首页判断规则", "Read the project home rule, selectable rules, eligible capabilities and current binding. No model call.", "query", empty, {
     type: "object", properties: { function_key: { type: ["string", "null"] }, functions: { type: "array", items: { type: "object", properties: { function_key: text, name: text }, required: ["function_key", "name"] } },
       capabilities: { type: "array", items: { type: "object" } }, binding: { type: ["object", "null"] } }, required: ["function_key", "functions", "capabilities", "binding"],
   }, ["home:read"]),
-  writeJudgment: define<{ function_key: string | null }>()("home.judgment.write", "设置首页判断", "为这个项目的首页选定一条判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "local_write", {
+  writeJudgment: define<{ function_key: string | null }>()("home.judgment.write", "设置首页判断", "Bind a rule to this project's home page. Clear function_key to disable judgment. Change the binding only, without reevaluating events.", "local_write", {
     type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"],
   }, { type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"] }, ["home:write"]),
-  evaluate: define<HomeRecommendations>()("home.judgment.evaluate", "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "local_write", {
+  evaluate: define<HomeRecommendations>()("home.judgment.evaluate", "重新判断首页事项", "Apply the enabled home rule to each of 1 to 20 supplied events. Save and return new judgments. Uses a model and may incur charges. Unavailable when home judgment is disabled.", "local_write", {
     type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: 20, items: subjectSchema } }, required: ["subjects"],
   }, resultSchema, [...homeDockScene.permissions], homeDockScene, { cost: "metered" }),
-  recommendations: define<HomeRecommendations>()("home.recommendations.read", "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
+  recommendations: define<HomeRecommendations>()("home.recommendations.read", "当前首页建议", "Read existing recommendations and available actions for accessible home events. Return an empty list when no rule is active. No model call or reevaluation.", "query", empty, resultSchema, ["home:read"]),
 };
 /** All Home provider permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;
@@ -97,11 +97,11 @@ export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object
 
 export function homeActionProvider(home: string, projectId: string, services: HomeSceneServices, onRecorded: (judgment: JudgmentRecord, caller: ActionCallContext) => void): ActionProviderRegistration {
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
-  const rules = () => read(service => service.list());
   const bindingFor = (rule: JudgmentRuleRecord): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
     scene_version: 1, project_id: projectId, function: ruleFunctionReference(rule), enabled: true,
-    title: "首页下一步", href: `/projects/${encodeURIComponent(projectId)}/` });
+    title: homeDockScene.title, href: `/projects/${encodeURIComponent(projectId)}/` });
   const binding = (): ActionSceneBinding | null => read(service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, projectId));
+  const modelTitle = "Home next steps";
   const resolve = async (subject: HomeSubject, caller: ActionCallContext): Promise<HomeSubjectContext> => {
     const { context, reader } = await resolveActionSubject(services.actions, caller, subject);
     // Pin both original reader identity and the actual content. The owner revision
@@ -125,8 +125,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const result = await prepareSubjectOffers(callerDirectory(services.actions, caller), { subject: { kind: subject.kind, id: subject.id }, request_id });
     return result.offers.filter(offer => offer.availability.available && offer.recommendation_key);
   };
+  // The same offer may be shown in several languages. Its pinned provider, target, key and complete input determine freshness.
   const offerRevision = (offers: HomeActionOffer[]) => createHash("sha256").update(canonicalJsonText(offers
-    .map(({ recommendation_key, source, action, input, title }) => ({ recommendation_key, source, action, input, title }))
+    .map(({ recommendation_key, source, action, input }) => ({ recommendation_key, source, action, input }))
     .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)))!).digest("hex");
   const referenceAvailable = (directory: readonly ActionView[], reference: ActionReference) => directory.some(action =>
     action.capability_id === reference.capability_id
@@ -168,7 +169,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   };
   const handler: ActionSceneHandlerBinding = {
     scene_id: HOME_DOCK_SCENE_ID, version: 1, bindings: () => { const value = binding(); return value ? [value] : []; },
-    targets: () => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: "首页下一步",
+    targets: caller => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: modelReadsAction(caller) ? modelTitle : homeDockScene.title,
       href: `/projects/${encodeURIComponent(projectId)}/`, revision: value?.revision ?? null }]; },
     bind: (caller, value) => {
       if (!caller.permissions.includes("home:write")) throw new ActionError("actions.forbidden", "缺少首页规则配置权限");
@@ -183,8 +184,8 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       const request_id = randomUUID();
       const offers = (await prepareOffers(subject, caller, request_id)).filter(offer => keys.includes(offer.recommendation_key!));
       if (!offers.length) throw new ActionError("actions.subject_unavailable", "此事项当前没有规则可推荐的动作");
-      const options = "\n\n当前可选动作：\n" + offers.map(offer => `${offer.recommendation_key}: ${offer.title}`).join("\n");
-      const content = context.content + options;
+      // The judgment already supplies the meaning of every choice. Only its currently usable options belong in the item data.
+      const content = JSON.stringify({ content: context.content, offers: offers.map(({ offer_id, recommendation_key }) => ({ offer_id, recommendation_key })) });
       return { input: { content }, state: { ...context, request_id, offers } satisfies HomeSubjectState };
     },
     consume: (caller, _input, result, execution) => record(caller, execution.state as HomeSubjectState, execution.binding,
@@ -200,18 +201,21 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       bindActionHandler(homeActions.readJudgment, async (_input, caller) => {
         const capabilities: ActionView[] = [];
         for (const action of (await services.actions.discover(caller)).filter(action => action.action.kind === "judgment")) {
-          if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(action);
+          if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(judgmentViewForCaller(caller, action));
         }
         const current = binding();
-        return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null, binding: current, capabilities,
-          functions: rules().filter(rule => capabilities.some(action => action.capability_id === ruleFunctionAction(rule).capability_id))
-            .map(rule => ({ function_key: rule.function_key, name: rule.name })) };
+        return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null, capabilities,
+          binding: current && modelReadsAction(caller) ? { ...current, title: modelTitle } : current,
+          functions: capabilities.flatMap(action => {
+            const function_key = ruleFunctionKey({ provider_id: action.provider.provider_id, capability_id: action.capability_id });
+            return function_key ? [{ function_key, name: action.action.title }] : [];
+          }) };
       }),
       bindActionHandler(homeActions.writeJudgment, async (input, caller) => {
         const key = input.function_key?.trim() || null;
         if (!key) { const current = binding(); if (current) await services.scenes.bind(caller, { ...current, scene_provider_id: HOME_PROVIDER_ID, enabled: false }); }
         else {
-          const rule = rules().find(rule => rule.function_key === key);
+          const rule = read(service => service.getByKey(key, projectId));
           if (!rule) throw new ActionError("actions.binding_invalid", "请选择一条判断规则");
           await services.scenes.bind(caller, { ...bindingFor(rule), scene_provider_id: HOME_PROVIDER_ID });
         }

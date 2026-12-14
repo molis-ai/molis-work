@@ -1,3 +1,4 @@
+import { SYSTEM_SCENE_WORDS } from "./system-action-words.js";
 import { ActionError, bindActionHandler, retainActionAuthority, sceneConfigurationActions, type ActionProviderRegistration, type ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** These adapters share the original provider registration and the Host's scene execution path. */
@@ -9,7 +10,11 @@ export function withSceneConfigurationActions(registration: ActionProviderRegist
     if (!owner?.targets || !scene.configuration_permissions) continue;
     const actions = sceneConfigurationActions(scene);
     const reference = { scene_id: scene.scene_id, scene_version: scene.version, provider_id: registration.provider.provider_id };
-    definitions.push(...Object.values(actions));
+    for (const [operation, definition] of Object.entries(actions)) {
+      const words = registration.provider.kind === "system"
+        ? SYSTEM_SCENE_WORDS[`${registration.provider.provider_id}/${scene.scene_id}/${operation}`] : undefined;
+      definitions.push(words ? { ...definition, action: { ...definition.action, ...words } } : definition);
+    }
     handlers.push(bindActionHandler(actions.targets, async (input, caller) => {
       const targets = await scenes.targets(caller, input.judgment, reference);
       await caller.validate_authority?.({ ...actions.targets, provider_id: reference.provider_id });

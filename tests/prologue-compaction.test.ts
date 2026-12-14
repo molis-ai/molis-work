@@ -1,4 +1,8 @@
-import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
+import { systemTextOf } from "./fixtures/prompt-body.js";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,7 +10,10 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import { DatabaseSync } from "node:sqlite";
+import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
+import { PROMPT_TABLES_SQL, PromptRegister, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createRequire } from "node:module";
@@ -131,8 +138,10 @@ test("summary uses the frozen model without tools, retains data provenance and c
   assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
   const { messages, params } = f.input();
   assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
-  const supplied = JSON.parse(messages.at(-1).text);
-  assert.equal(supplied.older[0].source, "tool-result"); assert.equal(supplied.older[0].parts[0].text, "未执行\r\n");
+  const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
+  assert.deepEqual(supplied.retained, [{ role: "user", text: "保留决定" }]);
+  assert.equal(messages.at(-1).role, "user");
+  assert.equal(supplied.older[0]!.source, "tool-result"); assert.equal(supplied.older[0]!.parts[0]!.text, "未执行\r\n");
   assert.deepEqual(supplied.instructions, ["不要重跑副作用"]);
   assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
 });
@@ -200,9 +209,9 @@ test("replayed JSON tool output has exact selectable parts instead of a single o
   const original = `[historical tool-result run:old]\n` + JSON.stringify({ text: "关键决定：不要修改\n" + "例子🌲".repeat(2000) + "\n尾部证据：仍未执行" });
   const f = fixture([{ type: "text-delta", text: '{"selections":[]}' }, { type: "completed" }]);
   await f.compact({ older: [{ role: "user", source: "tool-result", text: original }] });
-  const row = JSON.parse(f.input().messages.at(-1).text).older[0];
-  assert.ok(row.partCount > 4); assert.equal(row.parts.map((p: any) => p.text).join(""), original);
-  assert.ok(row.parts.every((p: any) => [...p.text].length <= 1024));
+  const row = parseFencedMaterials<{ older: { partCount: number; parts: { text: string }[] }[] }>(f.input().messages.at(-1).text).older[0]!;
+  assert.ok(row.partCount > 4); assert.equal(row.parts.map(p => p.text).join(""), original);
+  assert.ok(row.parts.every(p => [...p.text].length <= 1024));
   const last = compactionSelection({ selections: [{ record: 0, startPart: row.partCount, endPart: row.partCount }] }, [{ role: "user", text: original }]);
   assert.match(last.excerpts[0].text, /尾部证据/); assert.ok(original.includes(last.excerpts[0].text));
 });
@@ -241,7 +250,7 @@ test("invalid complete selections receive exactly one repair without accepting i
   assert.equal(inputs[1].model,connection.model);
   assert.equal(inputs[1].tools,undefined);
   // How to answer a repair is the registered prompt's: the system text is the same on both attempts, nothing appended in code.
-  assert.equal(inputs[1].messages[0].text,"只选原文");
+  assert.equal(inputs[1].messages[0].text.split("\n\n").at(-1), "只选原文");
   // The repair is facts under the fixed notice, fenced: what the check found and the previous output, as data (S-13).
   const [notice, begin, data, end] = inputs[1].messages.at(-1).text.split("\n");
   assert.equal(notice,UNTRUSTED_MATERIALS_NOTICE);
@@ -250,7 +259,7 @@ test("invalid complete selections receive exactly one repair without accepting i
   const repair = JSON.parse(data);
   assert.deepEqual(Object.keys(repair).sort(),["error","previous_output"]);
   assert.equal(repair.previous_output,'{"selections":[{"record":0,"startPart":4,"endPart":4}]}');
-  assert.match(repair.error,/范围/);
+  assert.deepEqual(repair.error, { code: "start_out_of_range", record: 0, partCount: 3, startPart: 4, endPart: 4 });
 });
 
 test("stop while starting a repair cancels that request and cannot return late excerpts", async () => {
@@ -306,43 +315,80 @@ test("Node file observations include the tail of ordinary source files beyond 20
   } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
 });
 
-test("a round whose early compaction fails goes on while its history still fits the model's window", { timeout: 60_000 }, async t => {
+for (const scenario of ["invalid", "prose", "oversize", "cut", "studio"] as const)
+test(`early compaction continues in the available window and records only the text actually sent (${scenario})`, { timeout: 60_000 }, async t => {
+  const studio = scenario === "studio", response = studio ? "prose" : scenario;
+  const plugin_id = studio ? PLUGIN_STUDIO_AGENT_OWNER : codingManifest.plugin_uuid;
+  const manifest = studio ? PLUGIN_STUDIO_AGENT : codingAgentManifest, role_id = studio ? PLUGIN_STUDIO_ROLE_ID : "builder";
+  const roleBase = manifest.roles.find(role => role.role_id === role_id)!.prompts![0]!;
+  const language = replyLanguage("ja"), languageLine = replyLanguageLine(language.name);
   const sseResponse = (text: string, tool?: { name: string; input: unknown }) => {
     const events: string[] = [];
     const emit = (type: string, value: Record<string, unknown>) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 30, output_tokens: 0 } } });
-    if (tool) {
-      emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-" + Math.random(), name: tool.name, input: tool.input } });
-    } else {
-      emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-      emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+    // Older file results can be re-read and the SDK may shorten them before compaction.
+    // Include the assistant's progress reports in the large-history case so a marked summary really saves space.
+    let index = 0;
+    if (!tool || response === "cut") {
+      emit("content_block_start", { index, content_block: { type: "text", text: "" } });
+      emit("content_block_delta", { index, delta: { type: "text_delta", text: tool ? "Observed output. ".repeat(1_200) : text } });
+      emit("content_block_stop", { index });
+      index++;
     }
-    emit("content_block_stop", { index: 0 });
+    if (tool) {
+      emit("content_block_start", { index, content_block: { type: "tool_use", id: `call-${calls}`, name: tool.name, input: tool.input } });
+      emit("content_block_stop", { index });
+    }
     emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 8 } });
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   };
   const bodyOf = (init: RequestInit) => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
   const root = await mkdtemp(join(tmpdir(), "molis-compaction-continue-"));
-  const files = Array.from({ length: 6 }, (_, i) => `part-${i}.md`);
+  // A 64 KiB fallback is useful only if it is shorter than the prefix it would replace.
+  const windowTokens = response === "cut" ? 192_000 : 64_000;
+  const files = Array.from({ length: response === "cut" ? 16 : 6 }, (_, i) => `part-${i}.md`);
   for (const name of files) {
     await writeFile(join(root, name), Array.from({ length: 200 }, (_, i) => `${name} line ${i}: a habit check-in note that makes the context large enough.`).join("\n") + "\n");
   }
-  const uses: string[] = [], atSend: number[] = [];
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(PROMPT_TABLES_SQL);
+  const register = new PromptRegister(db, { words: (_owner, prompt) => ({ title: prompt.prompt_id, purpose: "", used_by: [] }) });
+  for (const entry of builtinRegistrations()) register.register(entry);
+  register.register({ owner_id: codingManifest.plugin_uuid, source: { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
+    title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
+  const atSend: number[] = [], parentSummary: boolean[] = [], parentCut: boolean[] = [];
+  const declaration = register.definition(plugin_id, manifest.compaction!.prompt_id);
+  const side = `${plugin_id}/${declaration.prompt_id}`;
+  assert.equal(declaration.reply_language, "none", "a compaction selects original passages independently of the interface language");
+  const base = "system:agent-host/compaction", prose = base + ".prose", cut = base + ".cut";
   let compactions = 0;
   let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init);
-    atSend.push(uses.filter(key => key === `${owner.plugin_id}/${codingAgentManifest.compaction!.prompt_id}`).length);
+    atSend.push(register.uses(side).length);
+    const system = systemTextOf(body);
     if (!body.tools?.length) {
+      assert.equal(system.split(declaration.body.trim()).length, 2, "one registered role-specific instruction");
+      assert.ok(!system.includes(languageLine));
+      assert.ok(!system.includes(UNTRUSTED_MATERIALS_NOTICE));
+      assert.ok(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older.length > 0);
       compactions++;
+      if (response === "prose") return sseResponse("Retain the corrected scope.");
+      if (response === "oversize" || response === "cut") return sseResponse("示例".repeat(25_000));
       // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
       return sseResponse('{"selections":[{"record":999,"startPart":1,"endPart":1}]}');
     }
+    assert.ok(!system.includes(declaration.body.trim()));
+    assert.ok(system.endsWith(languageLine));
+    const seen = JSON.stringify(body.messages);
+    parentSummary.push(seen.includes(register.inForce("system:agent-host", "compaction.prose").body));
+    parentCut.push(seen.includes(register.inForce("system:agent-host", "compaction.cut").body));
     calls++;
     return calls <= files.length ? sseResponse("", { name: "read", input: { path: files[calls - 1] } }) : sseResponse("读完了，每个文件 200 行。");
   });
-  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const owner = { project_id: "b", plugin_id, install_id: studio ? PLUGIN_STUDIO_INSTALL_ID : "i", actor_id: "user" };
   const directory = { canonical_path: root, realpath_verified: true };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
@@ -350,25 +396,42 @@ test("a round whose early compaction fails goes on while its history still fits 
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture",
-      // The person's window and rate for this model: the six files pass that line and still fit the window.
-      context_tokens: 64_000, compact_at_percent: 40 }),
+      // The files pass the configured compaction line while still fitting the window.
+      context_tokens: windowTokens, compact_at_percent: 40 }),
     resolveCredential: () => "test-only",
   });
-  const host = new AgentHost({ reviews: queue, prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) } });
+  const host = new AgentHost({ reviews: queue, prompts: register });
   host.register(adapter);
   try {
     const session = await adapter.createSession({ ...owner, directory, title: "整理失败" });
-    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "逐个读 part-0.md 到 part-5.md，说各有多少行", session_title: "整理失败" } as never,
-      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    const started = await host.start("prologue", { ...owner, session, directory, role_id, task: `逐个读 part-0.md 到 ${files.at(-1)}，说各有多少行`, session_title: "整理失败" },
+      { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
     let view = await adapter.read(started.ref);
     for (const deadline = Date.now() + 30_000; !["completed", "failed", "cancelled"].includes(view.phase); view = await adapter.read(started.ref)) {
       if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.equal(view.frozen.compaction?.above_tokens, 25_600, "the round keeps the line the person's rate gives");
-    assert.ok(compactions >= 1, "the compaction was tried");
+    assert.equal(view.frozen.compaction?.above_tokens, windowTokens * 0.4, "the round keeps the line the person's rate gives");
+    assert.ok(compactions >= 1, `expected compaction before the final answer (${calls} parent sends, ${view.phase})`);
     assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
-    assert.equal(atSend.at(-1), 1, "the failed selection and its repair use the round's compaction prompt once");
+    assert.equal(atSend.at(-1), 1, "compaction and any repair share one logical call");
+    assert.equal(register.uses(base).length, 1);
+    const notices = register.uses("system:agent-host/untrusted-materials");
+    assert.deepEqual(notices.map(use => use.call_id), [register.uses(side)[0]!.call_id]);
+    assert.equal(register.uses(base)[0]!.call_id, register.uses(side)[0]!.call_id);
+    const languageUses = register.uses("system:agent-host/reply-language");
+    assert.equal(languageUses.length, 1);
+    assert.notEqual(languageUses[0]!.call_id, register.uses(side)[0]!.call_id);
+    assert.equal(parentSummary[0], false);
+    assert.equal(parentSummary.some(Boolean), response === "prose" || response === "cut", "an oversized candidate that saves no space is skipped");
+    assert.equal(register.uses(prose).length, Number(parentSummary.some(Boolean)));
+    assert.equal(parentCut.some(Boolean), response === "cut");
+    assert.equal(register.uses(cut).length, Number(parentCut.some(Boolean)));
+    if (response === "cut") assert.equal(register.uses(cut)[0]!.call_id, register.uses(prose)[0]!.call_id);
+    if (parentSummary.some(Boolean)) {
+      assert.notEqual(register.uses(prose)[0]!.call_id, register.uses(side)[0]!.call_id);
+      assert.equal(register.uses(prose)[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);
+    }
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
   } finally {

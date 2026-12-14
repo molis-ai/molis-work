@@ -18,7 +18,7 @@
   - `ui.icon`：声明打包内的自定义 SVG 图标，宿主按 `C-05` 消毒后注入工作台导航与卡片（A3）。
   - `toolbar_actions`：声明插件挂接到工作台顶栏的快捷动作入口（A3）。
   - `ui.locales`：仅包含 `default`、`available`（符合 `LOCALE_TAG`）与 `text_prefix`（不可为 `common` 或平台保留前缀）；语言文件为 `locales/<lang>.json`，由 `owner`（`plugin_uuid`）标识，工具 `localizeManifestActions` / `localizeManifestPermissions` 辅助补全键引用（见 [src/manifest-text.ts](src/manifest-text.ts) 与 [Feed 动作词表](../../plugins/native/feed/src/manifest-action-text.ts)）。
-  - `methods`（Skill 声明）与 `agent`（角色/提示词声明）：Skill 无版本号且保存即生效，已移除无意义的业务数量硬顶（仅保留 `[L5]` 技术/DoS 护栏）；`agent.prompts` 对应单份英文 `prompts/<id>.md`，Skill 正文对应 `skills/<id>/SKILL.md`。
+  - `methods`（Skill 声明）与 `agent`（角色/提示词声明）：Skill 无版本号且保存即生效，已移除无意义的业务数量硬顶（仅保留 `[L5]` 技术/DoS 护栏）；Manifest 顶层 `prompts` 对应单份英文 `prompts/<id>.md`，Skill 正文对应 `skills/<id>/SKILL.md`。文件夹统一用 `skillFromFolder` 导入，展示用 `stripSkillFrontmatter`，见[文件头与模型目录](../../docs/platform/PLUGIN-DEVELOPMENT.md#skill-frontmatter)。
 
 ## 动作定义、类型推导与错误模型
 

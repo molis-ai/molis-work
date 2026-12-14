@@ -1,6 +1,7 @@
 import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
+import { displayCatalog } from "./skill-choices.js";
 import { codingInteractionHtml } from "./interaction-html.js";
 import { codingPageHtml } from "./rich-html.js";
 import { codingRouteActions } from "./route-actions.js";
@@ -61,7 +62,8 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
   };
   /** What a route answers Coding's own page: the words and the change drawn (`rich-html.ts`), the cards and the next-step row (`interaction-html.ts`). */
   const page = (body: unknown, request: PluginRouteRequest, route_id: string, locale: ActionLocale | undefined) =>
-    codingInteractionHtml(codingPageHtml(body, { route_id, query: request.query }), context.services?.interaction, locale);
+    codingInteractionHtml(codingPageHtml(body, { route_id, query: request.query }), context.services?.interaction, locale,
+      () => displayCatalog(context.services?.actions, request.execution));
   const routeReader = JSON.stringify([context.project_id, context.actor_id, context.install_id]);
   const handlers = new Map<string, Handler>();
   const route = (route_id: string, handle: Handler): PluginRouteBinding => {

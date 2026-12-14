@@ -35,15 +35,15 @@ export const charactersActions = {
   memberSection: characterRoleActions.memberSection,
   memberState: characterRoleActions.memberState,
   defaults: characterRoleActions.defaults,
-  actions: define<{ actions: unknown[] }>()("actions.catalog", "角色可选能力", "读取已开放给内置 AI 的能力列表，用于设定角色的可用能力范围",
+  actions: define<{ actions: unknown[] }>()("actions.catalog", "角色可选能力", "List capabilities available to built-in AI as choices when setting a role's allowed capabilities.",
     "query", object({}), object({ actions: { type: "array" } }), ["artifact:read"]),
   create: define<{ character: CharacterRecord }>()("create", "新建角色",
-    "按给出的名称、做事方式与工具范围新建我的一个角色，保存后即可使用", "local_write",
+    "Create a personal role using the supplied name, working instructions and tool scope. It becomes available on save.", "local_write",
     createInput, object({ character }), []),
-  update: define<{ character: CharacterRecord }>()("update", "保存角色", "保存标题、做事方式与工具范围，立即用于新任务",
+  update: define<{ character: CharacterRecord }>()("update", "保存角色", "Save a role's title, working instructions and tool scope. New tasks use the changes immediately.",
     "local_write", updateInput, object({ character }), []),
   state: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord }>("characters.state", "destructive", {
-    title: "启用或停用角色", description: "选择你有权编辑的角色原件，再选择启用、停用或删除。",
+    title: "启用或停用角色", description: "Enable, disable or delete an original role that the caller may edit. Confirm the intended operation and exact target.",
     description_text: { key: "workbench.capability-library.system-characters--characters-state.description" },
     audiences: SHARED, permissions: [], subject_kinds: ["character"],
     input_schema: stateInput, output_schema: object({ character }),
@@ -70,8 +70,8 @@ export const charactersActions = {
       // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).
       folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), [], LOCAL),
   /** System search: the person's Characters (not deleted) by title and how they work. */
-  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "角色", []),
-  subject: defineSubjectContextAction("characters.subject.read", "character", "角色", []),
+  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "characters", []),
+  subject: defineSubjectContextAction("characters.subject.read", "character", "character", []),
 };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */

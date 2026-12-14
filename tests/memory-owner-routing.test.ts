@@ -1,3 +1,4 @@
+import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -149,9 +150,9 @@ async function allowCodingFacts(f: Awaited<ReturnType<typeof ownerFixture>>) {
 }
 
 /** A declared action is selected from the actual request's granted tool list, never from a guessed tool name. */
-function actionTool(request: ModelRequest, title: string, input: unknown) {
-  const tool = offeredTools(request.tools ?? []).find(item => item.name.startsWith("molis-action-") && item.description?.includes(title));
-  assert.ok(tool, `${title} is offered by the real Coding grant directory`); return { name: tool.name, input };
+function actionTool(request: ModelRequest, capability: string, input: unknown) {
+  const tool = offeredAction(offeredTools(request.tools ?? []), guidanceProvider, capability);
+  assert.ok(tool, `${capability} is offered by the real Coding grant directory`); return { name: tool.name, input };
 }
 
 async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wanted: string, absent?: string) {
@@ -253,7 +254,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     const saved = await manager.invoke(projectGuidanceActions.read, {}); assert.equal(saved.entries.length, 1); assert.equal(saved.proposals.length, 0);
     // Coding has its own actor and cannot write the person's guidance either: it proposes, and the guidance in force stays as it was.
     const write = { capability_id: projectGuidanceActions.propose.capability_id, provider_id: guidanceProvider };
-    await f.codingRound([request => actionTool(request, projectGuidanceActions.propose.action.title, proposeInput("coding-rule")), request => {
+    await f.codingRound([request => actionTool(request, projectGuidanceActions.propose.capability_id, proposeInput("coding-rule")), request => {
       assert.equal(typeof toolField(request.messages, "proposal_id"), "string");
       return "已提议同一条说明，等你确认。";
     }], [write], ["approve"]);

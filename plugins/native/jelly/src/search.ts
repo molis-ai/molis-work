@@ -11,9 +11,9 @@ const kinds = [
   { kind: JELLY_ITEM_SUBJECT_KIND, title: "日程", surface: JELLY_PLUGIN_ID },
   { kind: JELLY_NOTE_SUBJECT_KIND, title: "随手记", surface: JELLY_PLUGIN_ID, glyph: "note" },
 ];
-const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_ITEM_SUBJECT_KIND, "Jelly 日程", ["jelly:read"]);
-const noteReader = defineSubjectContextAction("jelly.note.subject.read", JELLY_NOTE_SUBJECT_KIND, "Jelly 随手记", ["jelly:read"]);
-const searchEntries = defineSearchEntriesAction("jelly.search.entries", kinds, "Jelly 日程与随手记", ["jelly:read"]);
+const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_ITEM_SUBJECT_KIND, "Jelly calendar entry", ["jelly:read"]);
+const noteReader = defineSubjectContextAction("jelly.note.subject.read", JELLY_NOTE_SUBJECT_KIND, "Jelly note", ["jelly:read"]);
+const searchEntries = defineSearchEntriesAction("jelly.search.entries", kinds, "Jelly calendar entries and notes", ["jelly:read"]);
 export const jellySearchActions = {
   entries: { ...searchEntries, action: { ...searchEntries.action, search_source: { kinds, refresh: { revalidate_on_visible: true } } } },
   item: { ...itemReader, action: { ...itemReader.action, execution: { cost: "none" as const } } },

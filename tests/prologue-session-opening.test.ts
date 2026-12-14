@@ -5,7 +5,7 @@ import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
+import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,20 +33,12 @@ async function ended(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapte
   }
   throw new Error("Run did not finish");
 }
-async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), "molis-c3-opening-")), requests: string[] = [];
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req.setEncoding("utf8")) body += chunk;
-    requests.push(body);
-    res.writeHead(200, { "content-type": "text/event-stream" });
-    res.end('data: {"choices":[{"index":0,"delta":{"content":"ORDINARY_REPLY"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address(); assert.ok(address && typeof address !== "string");
-  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+async function fixture(tool?: () => { name: string; input: unknown } | undefined) {
+  const home = await mkdtemp(join(tmpdir(), "molis-c3-opening-"));
+  const server = await startModelStandIn("fixture", "ORDINARY_REPLY", { tool });
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `${server.baseUrl}/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   const start = (adapter: Awaited<ReturnType<typeof open>>, session: { runtime_id: string; session_id: string }, task: string) => adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task });
-  return { home, requests, open, start, async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); } };
+  return { home, requests: server.bodies, open, start, async close() { await server.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 /** Historical Session fixture uses public SDK Session adoption and encrypted Host storage, never a product test branch. */
@@ -142,11 +134,15 @@ test("repeated opening claims the earliest match and omits the rest without send
   try {
     const source = await openSession(adapter, "Template");
     const first = await ended(adapter, await f.start(adapter, source, "new")); await adapter.close();
-    const old = await legacy(f.home, first.frozen, ["EXACT_CALLER", "UNKNOWN", "EXACT_CALLER"]);
+    const old = await legacy(f.home, first.frozen, ["BEFORE_CALLER", "EXACT_CALLER", "UNKNOWN", "EXACT_CALLER"]);
     adapter = await f.open();
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
     const next = await ended(adapter, await f.start(adapter, old.session, "followup")); assert.equal(next.phase, "completed", next.stop_reason);
     const sent = text(f.requests.at(-1)!);
+    const history = (await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns;
+    assert.ok(history.some(turn => turn.text === "BEFORE_CALLER"), "an unrelated first line must stay visible");
+    assert.equal(history.filter(turn => turn.text === "EXACT_CALLER").length, 2);
+    assert.doesNotMatch(sent, /BEFORE_CALLER/);
     assert.equal(sent.split("EXACT_CALLER").length - 1, 1, "only the attributed opening reaches the model");
     assert.doesNotMatch(sent, /UNKNOWN/); assert.match(sent, /LEGIT_PEER/); assert.match(sent, /ORDINARY_REPLY/);
     assert.ok(next.turns.some(turn => turn.kind === "notice" && /旧|背景/.test(turn.text)), "the omission is visible");
@@ -169,5 +165,34 @@ test("new caller task stays distinct from raw original through continued_from an
     const third = await ended(adapter, await f.start(adapter, session, "I intentionally repeat UNKNOWN_OLD_MEMORY as my own new instruction"));
     assert.equal(third.phase, "completed", third.stop_reason);
     assert.match(text(f.requests.at(-1)!), /I intentionally repeat UNKNOWN_OLD_MEMORY/);
+  } finally { await adapter.close(); await f.close(); }
+});
+
+test("a paged opening remains attributable and readable in its own session after restart", { timeout: 30_000 }, async () => {
+  let call: { name: string; input: unknown } | undefined;
+  const f = await fixture(() => { const next = call; call = undefined; return next; });
+  let adapter = await f.open();
+  try {
+    const session = await openSession(adapter, "Large original");
+    const task = "Full request ".repeat(3000) + "末尾の指示_KEEP_953";
+    const first = await ended(adapter, await f.start(adapter, session, task));
+    assert.equal(first.phase, "completed", first.stop_reason);
+    const id = first.frozen.text_materials.find(item => item.delivery === "on-demand")?.material_id;
+    assert.ok(id && text(f.requests[0]!).includes(id));
+    const messages = (view: AgentRunView) => view.turns.filter(turn => turn.kind === "user").map(turn => turn.text);
+    assert.deepEqual(messages(first), [task]);
+    await adapter.close(); adapter = await f.open();
+    assert.deepEqual(messages(await adapter.read(first.ref)), [task]);
+    call = { name: "read-round-text", input: { id, offset: task.length - 50 } };
+    const next = await ended(adapter, await f.start(adapter, session, "Check the end of my previous request"));
+    assert.equal(next.phase, "completed", next.stop_reason);
+    assert.ok(text(f.requests[1]!).includes(id), "actual caller opening must survive projection");
+    assert.doesNotMatch(text(f.requests[1]!), /KEEP_953/);
+    assert.match(text(f.requests.at(-1)!), /末尾の指示_KEEP_953/);
+    const other = await openSession(adapter, "Independent");
+    const clean = await ended(adapter, await f.start(adapter, other, "Unrelated"));
+    assert.equal(clean.phase, "completed", clean.stop_reason);
+    assert.ok(!f.requests.at(-1)!.includes(id));
+    assert.doesNotMatch(f.requests.at(-1)!, /KEEP_953|read-round-text/);
   } finally { await adapter.close(); await f.close(); }
 });

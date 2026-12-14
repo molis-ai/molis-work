@@ -13,10 +13,10 @@ const define = <O>() => <const S extends ActionSchema>(capability_id: string, ti
     invalidates: ["self", "overview"], input_schema: input, output_schema: output });
 /** Stable capability ids and schemas preserve published plugin contracts. */
 export const scheduledOperationActions = {
-  add: define<{ scheduleId: string }>()("schedules.add", "定时执行", "按时间运行当前安装自己的一项功能，可将结果放入收件箱；每天/每周为固定间隔，每个安装最多 20 条。尚未派出的工作会等待执行入口，结果未知的工作不会自动重跑",
+  add: define<{ scheduleId: string }>()("schedules.add", "定时执行", "Schedule the calling plugin’s own operation once or at a fixed daily or weekly interval. Optionally deliver results to Inbox. Limit 20 unfinished operations per plugin in this project. Pending runs wait for the operation to become available. Runs with unknown outcomes never retry automatically.",
     operationInput,
     object({ scheduleId: { type: "string" } })),
-  cancel: define<{ cancelled: boolean }>()("schedules.cancel", "取消定时", "取消当前安装创建的定时操作；其他安装或已完成的一次性操作返回 false",
+  cancel: define<{ cancelled: boolean }>()("schedules.cancel", "取消定时", "Cancel an operation scheduled by the calling plugin. Return false for a missing operation, one owned by another plugin or a completed one-time operation.",
     cancelOperationInput, object({ cancelled: { type: "boolean" } })),
 };
 export const SCHEDULE_OPERATION_ACTIONS = Object.values(scheduledOperationActions);

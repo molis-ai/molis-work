@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -13,7 +14,7 @@ const manifest = { roles: [{ role_id: "reader", name: "Reader", execution: "read
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 
 test("typed Agent validation and execution use the same snapshot when a Plugin hook mutates its references", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
   const session = { runtime_id: "fixture", session_id: "own-session" }, run = { session_id: "own-session", run_id: "own-run" };
   let controlled: unknown, checks = 0;
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
@@ -57,7 +58,7 @@ for (const kind of ["prologue", "fixture"] as const) test(`${kind} rechecks Host
     async startAgentRun(input) { dispatched++; assert.equal(typeof input.beforeStart, "function"); throw new Error("authorized dispatch sentinel"); }, async shutdown() {} };
   const adapter = kind === "prologue" ? new PrologueAgentAdapter({ runtime, async modelConfiguration() { return { protocol: "anthropic-compatible", endpoint: "https://model.example/v1/messages", model: await select(), credential_ref: "fixture" }; } })
     : slowRuntime(select, () => { dispatched++; throw new Error("authorized dispatch sentinel"); });
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const session = await adapter.createSession({ ...owner, directory, title: "Owned" });
   const request = { ...owner, session, directory, task: "Read supplied context", role_id: "reader" };
   const authority = { manifest, authorizedDirectories: [directory.canonical_path], beforeStart() { if (!active) throw new Error("installation revoked"); } };
@@ -73,7 +74,7 @@ for (const kind of ["prologue", "fixture"] as const) test(`${kind} rechecks Host
 
 test("a returned typed start keeps only explicit dispatch authority and the original activation", async () => {
   for (const explicit of [false, true]) {
-    const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
     const session = { runtime_id: "fixture", session_id: "owned" }; let active = true, invocationActive = true, checks = 0;
     let execution: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution | undefined;
     host.register({ descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
@@ -103,7 +104,7 @@ test("a round's frozen record keeps the call number the Host gave its start, and
   const runtime: PrologueRuntimePort = { sessions: { async create() { return { ref: { id: "session" } }; } },
     async startAgentRun(input) { frozen.push({ ...input.provenance.frozen }); throw new Error("frozen record sentinel"); }, async shutdown() {} };
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://model.example/v1/messages", model: "fixture", credential_ref: "fixture" }) });
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const session = await adapter.createSession({ ...owner, directory, title: "Owned" });
   // A plugin controls the body of `agent.run.start`, so a number in it is plugin data.
   const request = { ...owner, session, directory, task: "Read supplied context", role_id: "reader", call_id: "forged-by-the-request" };
@@ -116,7 +117,7 @@ test("a round's frozen record keeps the call number the Host gave its start, and
 });
 
 test("C3 typed dispatch returns one original caller fence after startup is gone", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
   const session = { runtime_id: "fixture", session_id: "owned" }; let active = true, invocationActive = true, explicit = true;
   let execution: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution | undefined;
   host.register({ descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },

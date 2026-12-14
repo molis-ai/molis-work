@@ -5,9 +5,9 @@ import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptRecord } from "./contract.js";
 import type { PptStore } from "./store.js";
 import { pptErrors } from "./error.js";
 
-const subjectReader = defineSubjectContextAction("ppt.subject.read", PPT_SUBJECT_KIND, "演示稿", ["ppt:read"]);
+const subjectReader = defineSubjectContextAction("ppt.subject.read", PPT_SUBJECT_KIND, "presentation", ["ppt:read"]);
 
-const entries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note" }], "演示稿", ["ppt:read"]);
+const entries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note" }], "presentations", ["ppt:read"]);
 
 /** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
 export const pptSearchActions = {

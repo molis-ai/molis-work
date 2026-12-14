@@ -67,7 +67,9 @@ export const readList = (page: WorkflowsPage) => page.api<ListAnswer>(pageQuery(
 
 export function adoptList(page: WorkflowsPage, answer: ListAnswer) {
   const { ui } = page;
-  ui.workflows = answer.items; ui.listCursor = answer.next_cursor; ui.stations = answer.stations; ui.ai = answer.ai_available; ui.loaded = true;
+  ui.workflows = answer.items; ui.listCursor = answer.next_cursor; ui.ai = answer.ai_available;
+  ui.stations = answer.stations.map(info => info.provider?.title_text ? { ...info, label: globalThis.say.text(info.provider.title_text) } : info);
+  ui.loaded = true;
   drawList(page);
 }
 

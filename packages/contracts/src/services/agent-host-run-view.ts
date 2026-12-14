@@ -195,7 +195,7 @@ export interface AgentRetryWait {
   attempt: number;
 }
 
-/** One Skill body a Run read from the catalog: the exact reference and the name it had then. */
+/** One Skill a Run read from the catalog, by body or declared resource: the exact reference and the name it had then. */
 export interface AgentRunSkillRead {
   ref: import("./agent-definitions.js").SkillSelection;
   name: string;
@@ -268,7 +268,7 @@ export interface AgentRunView {
    */
   offers?: readonly AgentRunOffer[];
   /**
-   * The Skill bodies this Run's own tool calls read from the catalog (`skills.body.read`), in the order it read them, each once: the
+   * The Skills read through `skills.body.read` or `skills.resource.read` in this Run, once each in order of first use. This is the
    * Host's record from the Run's own events, never from what the model said. Which of them the person named is the frozen
    * `skills[].named` (or the caller's own record of the round); the rest the AI picked (SKL-11). Absent: none.
    */

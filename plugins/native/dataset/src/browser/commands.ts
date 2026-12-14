@@ -57,8 +57,11 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
       return;
     }
   } catch (error) {
-    if (page.scope.alive && (error as Failure).code === "dataset.conflict") s.saveError = error;
-    page.showNote(messageOf(error) || uiText.text("dataset.error.request"), true);
+    const failure = error as Failure;
+    if (page.scope.alive && failure.code === "dataset.conflict") s.saveError = error;
+    const details = failure.code === "dataset.invalid" ? failure.body?.details : undefined;
+    const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
+    page.showNote(messageOf(error) || uiText.text("dataset.error.request"), true, reply);
   } finally {
     page.setBusy(false);
   }

@@ -6,7 +6,7 @@ import { inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirecto
 import { discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import {
-  ActionError, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
+  ActionError, actionAvailabilityForCaller, actionErrorFromAvailability, modelReadsAction, platformActionUnavailable as unavailable, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort, type ActionSchema,
   type ActionSceneMismatch, type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
@@ -295,7 +295,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           }
           const waits = context.audience === "workflow" && !humanInitiatedDelegatedCall(context)
             ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
-          if (waits) return unavailable("actions.unavailable", waits);
+          // The workflow editor needs the specific manual step, not the generic unavailable message.
+          if (waits) return { available: false, code: "actions.unavailable", reason: waits };
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           return null;
         };
@@ -712,7 +713,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         const state = await (tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true }) ?? scene.availability(context));
         const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
           : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
-        result.push({ ...structuredClone(binding), scene_provider_id: scene.provider.provider_id, availability });
+        result.push({ ...structuredClone(binding), scene_provider_id: scene.provider.provider_id,
+          availability: actionAvailabilityForCaller(context, availability, fn && availability === fn.availability ? fn.provider : scene.provider) });
       }
     }
     return result;
@@ -783,13 +785,19 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           : target.availability && !target.availability.available ? target.availability
             : !this.scenePermitted(context, view.definition, view.provider, view.definition.configuration_permissions!, "local_write")
               ? unavailable("actions.forbidden", "缺少场景配置权限") : { available: true as const };
-        result.push({ ...structuredClone(target), configuration_availability: configurationAvailability, scene_id: view.definition.scene_id, scene_version: view.definition.version,
+        const availability: ActionAvailability = !configurationAvailability.available ? configurationAvailability : !view.availability.available ? view.availability
+          : target.activation_availability && !target.activation_availability.available ? target.activation_availability
+            : !this.scenePermitted(context, view.definition, view.provider, target.activation_permissions ?? [], "local_write") ? unavailable("actions.forbidden", "缺少启用此位置所需的权限")
+            : view.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", view.mismatch)
+            : fn && !fn.availability.available ? fn.availability : { available: true };
+        const binding = bindings.find(b => b.binding_id === target.binding_id && bindingBelongsTo(b, scene, context));
+        // A binding saved from another surface can contain its display label. The owner supplies the current target title.
+        result.push({ ...structuredClone(target), scene_id: view.definition.scene_id, scene_version: view.definition.version,
           provider_id: view.provider.provider_id, project_id: view.definition.scope === "home" ? null : context.project_id,
-          binding: ownBinding(bindings.find(b => b.binding_id === target.binding_id && bindingBelongsTo(b, scene, context)), scene),
-          availability: !configurationAvailability.available ? configurationAvailability : !view.availability.available ? view.availability
-            : target.activation_availability && !target.activation_availability.available ? target.activation_availability
-              : !this.scenePermitted(context, view.definition, view.provider, target.activation_permissions ?? [], "local_write") ? unavailable("actions.forbidden", "缺少启用此位置所需的权限") : view.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", view.mismatch)
-              : fn && !fn.availability.available ? fn.availability : { available: true },
+          binding: binding ? { ...structuredClone(binding), scene_provider_id: scene.provider.provider_id, title: modelReadsAction(context) ? target.title : binding.title } : null,
+          configuration_availability: actionAvailabilityForCaller(context, configurationAvailability, view.provider),
+          ...(target.activation_availability && { activation_availability: actionAvailabilityForCaller(context, target.activation_availability, view.provider) }),
+          availability: actionAvailabilityForCaller(context, availability, fn && availability === fn.availability ? fn.provider : view.provider),
         });
       }
     }
@@ -1255,10 +1263,6 @@ function bindingBelongsTo(b: ActionSceneBinding, scene: RegisteredScene, c: Acti
   return b.scene_id === s.scene_id && b.scene_version === s.version && b.project_id === (s.scope === "home" ? null : c.project_id)
     && (b.scene_provider_id === undefined || b.scene_provider_id === scene.provider.provider_id);
 }
-/** An owner's binding as the kernel returns it: naming the provider whose scene it is for. */
-function ownBinding(binding: ActionSceneBinding | undefined, scene: RegisteredScene): ActionSceneBinding | null {
-  return binding ? { ...structuredClone(binding), scene_provider_id: scene.provider.provider_id } : null;
-}
 function sceneMatches(scene: RegisteredScene, reference: SceneReference): boolean {
   return sceneKey(scene.definition) === sceneKey(reference) && (reference.provider_id === undefined || scene.provider.provider_id === reference.provider_id);
 }
@@ -1314,9 +1318,8 @@ function rowCaller(context: ActionCallContext): ActionCallContext {
   return rows;
 }
 function assertAvailable(value: ActionAvailability): void {
-  if (!value.available) throw new ActionError(value.code, value.reason, { kind: value.kind, ...(value.text_key ? { text_key: value.text_key } : {}), ...(value.text_args ? { text_args: value.text_args } : {}) });
+  if (!value.available) throw actionErrorFromAvailability(value);
 }
-function unavailable(code: string, reason: string): ActionAvailability { return { available: false, code, reason }; }
 function sceneKey(v: { scene_id: string; version: number }): string { return `${v.scene_id}@${v.version}`; }
 function scopedSceneKey(v: { scene_id: string; version: number }, projectId?: string): string { return JSON.stringify([v.scene_id, v.version, projectId ?? null]); }
 function exactBindings<D, H>(definitions: readonly D[], handlers: readonly H[], key: (v: D | H) => string, label: string): Map<string, H> {

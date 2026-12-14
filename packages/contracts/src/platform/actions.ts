@@ -10,7 +10,7 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -52,7 +52,7 @@ export * from "./schema-fit.js";
 export * from "./work-executors.js";
 export * from "./plugin-role-protocols.js";
 
-export type { ActionSchema } from "./action-schema.js";
+export { actionSchemaForModel, type ActionSchema } from "./action-schema.js";
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -339,6 +339,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
 /** Guidance for an authorized agent tool and the original input fields its owner asks the person to review. */
 export interface AgentActionScenario {
   readonly id: string;
+  /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
@@ -398,6 +399,7 @@ export interface ActionMetadata {
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
   readonly title_text?: TextRef;
+  /** Stable action semantics for callers, including models. UI translations must only change the display fields. */
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
@@ -636,6 +638,44 @@ export interface ActionView extends ActionReference {
   readonly availability: ActionAvailability;
 }
 
+/** This concerns the result's wording only. Access still depends on the caller's permissions. */
+export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): boolean {
+  return caller.audience === "agent" || caller.audience === "mcp";
+}
+
+/** Query results carrying an optional action's availability keep the same decision for both audiences. */
+export function actionAvailabilityReason(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability): string | null {
+  if (availability.available) return null;
+  return modelReadsAction(caller) ? availability.code : availability.reason;
+}
+
+/** Pass a service check into an action directory without changing the service response.
+ * The provider opts in for its platform checks. Other providers may have their own authored explanations. */
+export function actionAvailabilityForCaller(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability, provider?: ActionProvider): ActionAvailability {
+  if (availability.available || !modelReadsAction(caller)) return availability;
+  return { ...availability, reason: provider ? actionReasonForModel(provider, availability) : availability.code };
+}
+
+/** A platform refusal can concern a plugin. Keep its diagnostic for the person and its code for the model. */
+export function platformActionUnavailable(code: keyof typeof ACTION_ERROR_KINDS, reason: string) {
+  return { available: false, code, reason, text_key: ACTION_ERROR_TEXT_KEYS[ACTION_ERROR_KINDS[code]] } as const;
+}
+
+/** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.
+ * An outside provider's own explanation remains its data when there is no separate display contract. */
+export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
+  // The host checks the actor before a plugin gets control. Its owner refusal is never author text.
+  return provider.kind === "system" || blocked.code === "actions.owner_mismatch" || blocked.text_key ? blocked.code : blocked.reason;
+}
+
+/** A judgment inside a query response follows directory naming. The Host already resolves display words on the user path. */
+export function judgmentViewForCaller(caller: Pick<ActionCallContext, "audience">, view: ActionView): ActionView {
+  if (!modelReadsAction(caller)) return view;
+  const { provider } = view;
+  return { ...view, provider: provider.kind === "system" ? { ...provider, title: provider.provider_id } : provider,
+    availability: actionAvailabilityForCaller(caller, view.availability, provider) };
+}
+
 export interface ActionHandlerBinding {
   readonly capability_id: string;
   /** Trusted provider promises that this handler completes without yielding. */
@@ -658,6 +698,9 @@ export interface ActionSceneDefaultRule {
   /** The rule's stable key; the first declaration of a key wins, a later one never replaces it. */
   readonly function_key: string;
   readonly name: string;
+  /** Directory words for the untouched default. Never substitute these into the judgment. */
+  readonly name_text?: TextRef;
+  readonly description_text?: TextRef;
   readonly instructions: string;
   /** The finite set the rule chooses from, each with the description the model reads; keys are symbolic (a recommendation or an offer id). */
   readonly options: readonly { readonly key: string; readonly description: string }[];
@@ -670,6 +713,8 @@ export interface ActionSceneDefaultRule {
 /** A real consumer of a judgment, not just a label for a dropdown. */
 export interface ActionSceneDefinition {
   readonly scene_id: string;
+  /** Display name used by the Host when rendering the generated configuration actions. */
+  readonly title_text?: TextRef;
   readonly version: number;
   readonly title: string;
   readonly description: string;

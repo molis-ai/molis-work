@@ -11,6 +11,11 @@ import { memoryErrors } from "./errors.js";
 import { toEntryMeta } from "./facts.js";
 import { sameRestatement } from "./text.js";
 
+/** The duplicate's existing state is authoritative for the person and for the Agent's receipt. */
+export function memoryDuplicateState(item: Pick<MemoryMetaRecord, "expires_at" | "state">, now: Date) {
+  return isExpired(item, now) ? "expired" : item.state;
+}
+
 export const EXPLICIT_SOURCES: readonly MemorySource[] = ["said", "manual", "accepted", "imported"];
 
 interface Input {
@@ -136,7 +141,8 @@ export class MemoryDuplicates {
   private result(one: Located, appliesText: string): MemoryWriteResult {
     if (this.ports.isForgotten(one.scope, one.owner, "memory", one.entry.memory_id))
       throw memoryErrors.conflict("原重复项已经接受遗忘，不能返回旧正文");
-    return { outcome: "duplicate", reason: isExpired(one.meta, this.ports.now()) ? "这条记忆已经过期，请在原记忆上续期" : one.meta.state === "disabled" ? "已经记着这一条（目前停用）" : "已经记着这一条了", applies_text: appliesText,
+    const state = memoryDuplicateState(one.meta, this.ports.now());
+    return { outcome: "duplicate", reason: state === "expired" ? "这条记忆已经过期，请在原记忆上续期" : state === "disabled" ? "已经记着这一条（目前停用）" : "已经记着这一条了", applies_text: appliesText,
       memory: this.ports.scopes.item(one), candidate: null, change_id: null };
   }
 }

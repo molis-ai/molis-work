@@ -12,12 +12,12 @@ export const pageInput = object(pageFields, []);
 export type SchedulePageRequest = InferActionInput<typeof pageInput>;
 
 export const subject = object({ kind: { type: "string", minLength: 1, maxLength: 100 }, id: { type: "string", minLength: 1, maxLength: 400 } });
-export const fields = { title: { type: "string", description: "任务名称" }, instructions: { type: "string", description: "Agent 到点要做的说明" },
-  time: { type: "string", maxLength: 16, description: "每天运行的本地时间，HH:MM；repeat 为 daily（缺省）时必填" },
-  repeat: { enum: ["daily", "none"], description: "daily 每天运行；none 只在 at 运行一次，跑完就停。新建缺省为 daily；修改时缺省沿用任务原来的（一次性任务不给 at 就保留原时间）" },
-  at: { type: "string", maxLength: 64, description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量；一年以内` },
-  subject: { ...subject, description: "任务关心的对象（如一条风险），只写进这一轮的说明，不给读它的权限" },
-  notify_important: { type: "boolean", description: "重要结果是否标记未读；缺省为 true" } } as const;
+export const fields = { title: { type: "string", description: "Task title" }, instructions: { type: "string", description: "The person’s instructions for the agent to follow when the task runs." },
+  time: { type: "string", maxLength: 16, description: "Local clock time in HH:MM. Required for daily tasks." },
+  repeat: { enum: ["daily", "none"], description: "daily runs every day. none runs once at the specified timestamp and stops. Defaults to daily on creation. Omit it on update to keep the current recurrence. Omit at on an existing one-time task to keep its time." },
+  at: { type: "string", maxLength: 64, description: `Use ${OFFSET_TIMESTAMP_FORMAT} with the offset for the target moment in the current time zone. Choose a future time within one year.` },
+  subject: { ...subject, description: "An object to reference in the task, such as a risk. The reference does not grant read access." },
+  notify_important: { type: "boolean", description: "Mark important results as unread. Defaults to true." } } as const;
 export const taskInput = object(fields, ["title", "instructions"]);
 export type ScheduleTaskInput = InferActionInput<typeof taskInput>;
 

@@ -102,6 +102,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       ...(role.ending_review.prompt.user_revision !== undefined ? { user_revision: role.ending_review.prompt.user_revision } : {}) } } : {}),
     prompts: role.prompts.map((prompt) => ({
       prompt_id: prompt.prompt_id,
+      ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}),
       hash: prompt.hash,
       layer: promptLayerOf(prompt),
       ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}),
@@ -163,7 +164,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   let taskMaterialId: string | undefined;
   if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
-    textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
+    textMaterials.push({ material_id: taskMaterialId, title: "Current request", text: request.task, read_by_range: true,
       delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
   }
   const ids = new Set<string>();

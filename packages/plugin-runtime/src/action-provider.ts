@@ -1,4 +1,4 @@
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -44,7 +44,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
     const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
-      catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少能力所需授权"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
       return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
@@ -52,7 +52,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     if (!own || !hasNonBlockingCall(own)) return sync;
     return attachNonBlockingCall(sync, async ([context], options) => {
       try { for (const permission of permissions) state.checkGrant(permission); }
-      catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少能力所需授权"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
       const stripped = withoutIssuedIdentity(context);
@@ -111,14 +111,14 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     availability: () => {
       const current = state.record();
       if (!current || current.state !== "running" || !state.live()) {
-        return { available: false, code: "actions.plugin_unavailable", reason: "插件未运行或已停用" };
+        return platformActionUnavailable("actions.plugin_unavailable", "插件未运行或已停用");
       }
       return { available: true };
     },
   };
 }
 
-const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" } as const satisfies ActionAvailability;
+const OFF_HERE = platformActionUnavailable("actions.plugin_disabled", "此项目未启用该插件");
 
 /**
  * Keep the current manifest's references while the plugin is off in this project (decision 92 ②). The directory offers none of them.

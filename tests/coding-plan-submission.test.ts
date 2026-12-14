@@ -25,7 +25,16 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
   const fixture = await codingSdkRuntime(t);
   const run = async (id: string, submissions: object[]) => {
     let turn = 0;
-    fixture.answerModel(async () => {
+    const before = fixture.prompts.uses("system:agent-host/tool.submit-result").length;
+    const offers: string[] = [], sent: string[] = [];
+    const received = "system:agent-host/tool.submit-result.recorded";
+    const earlier = fixture.prompts.uses(received).length;
+    fixture.answerModel(async (_url, init) => {
+      const request = JSON.parse(init.body);
+      const last = request.messages.at(-1)?.content;
+      if (Array.isArray(last)) for (const block of last) if (block.type === "tool_result") sent.push(JSON.stringify(block.content));
+      const given = request.tools.find((tool: { name: string }) => tool.name === "submit-result");
+      offers.push(given?.description);
       const input = submissions[turn++];
       return input ? cogniaScriptedResponse({ name: "submit-result", input }) : cogniaScriptedResponse(undefined, prose);
     });
@@ -38,6 +47,13 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
       if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) ended.resolve(view);
     });
     const view = await ended.promise.finally(unsubscribe);
+    assert.equal(fixture.prompts.uses("system:agent-host/tool.submit-result").length, before + 1);
+    const guide = fixture.prompts.inForce("system:agent-host", "tool.submit-result");
+    assert.ok(offers.length && offers.every(description => description === guide.body));
+    const feedback = fixture.prompts.inForce("system:agent-host", "tool.submit-result.recorded");
+    const seen = sent.some(messages => messages.includes(`"${feedback.body}"`));
+    assert.equal(seen, view.activity.some(call => call.name === "submit-result" && call.state === "completed"), id);
+    assert.equal(fixture.prompts.uses(received).length, earlier + Number(seen));
     return { view, path, save: (expected_revision = 0) => fixture.call(path + "/plan", { run_id: ref.run_id, expected_revision }) };
   };
 

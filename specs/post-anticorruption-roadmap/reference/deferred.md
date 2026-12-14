@@ -42,7 +42,7 @@
 
 ## 第 109 批留下的 Git、Diff、Coding 共用代码（已于第 113 批结清）
 
-原 `109` 批暂留的 8 个文件／26 处插件名例外（原记于已随 `113-2` 退役的 `tooling/gates/plugin-name-exceptions.json`）已于第 `113` 批完成解耦收口：`coding-companions.ts` 等样式与硬编码已迁清，`scripts/gates/platform-plugin-names.mjs` 仅余 8 份显式登记的协议常量文件（`tooling/gates/platform-plugin-names.json`），后续残余清理统一挂在 [`BL-post113-platform-plugin-names-and-reload-cleanup.md`](../../backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)。
+原 `109` 批暂留的 8 个文件／26 处插件名例外（原记于已随 `113-2` 退役的 `tooling/gates/plugin-name-exceptions.json`）已于第 `113` 批完成解耦收口：`coding-companions.ts` 等样式与硬编码已迁清，`scripts/gates/platform-plugin-names.mjs` 已收敛至仅 5 份显式登记的协议常量文件（`tooling/gates/platform-plugin-names.json`），原后续跟踪条目 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测满足后已移入[移除记录](../../../docs/backlog-removed.md)。
 
 <a id="wave-4-ecosystem-extensibility"></a>
 

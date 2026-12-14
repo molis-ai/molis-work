@@ -178,7 +178,7 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
   try {
     seedBoard(databasePath, PROJECT);
     const seed = new LocalProjectDatabase(databasePath);
-    const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "web_query", query: "Direct human check" }).source;
+    const source = (await createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "web_query", query: "Direct human check" })).source;
     const item = createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "direct-1", title: "Item", summary: "Summary",
       body: "Body", priority: "high", occurredAt: "2026-12-13T00:00:00.000Z", attention: false }).item;
     seed.close();

@@ -233,7 +233,10 @@ for (const [locale, scopeText, evidenceTitle, contextTokens] of [
   const data = JSON.parse(lines[2]!);
   assert.deepEqual(data.materials, [{ material: 1, title, received_at: null, text }]);
   assert.ok(!pages[1]!.includes("scope-tail"));
-  assert.ok(wireSystem(first).endsWith(ordered));
+  // The schema precedes Work's instructions. Only the SDK's date follows the reply language.
+  const system = wireSystem(first), date = system.lastIndexOf("\n\n");
+  assert.ok(system.slice(0, date).endsWith(ordered));
+  assert.ok(system.slice(date + 2).startsWith("Today's date "));
   const register = homePrompts(home), uses = register.uses(key(basic));
   assert.equal(uses.length, 1);
   assert.ok(uses[0]!.call_id);

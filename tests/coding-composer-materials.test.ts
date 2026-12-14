@@ -70,6 +70,10 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   assert.ok(supplements[0]!.text.includes(JSON.stringify(picked.ref.subject.id)));
   assert.ok(!supplements[0]!.text.includes(body));
   assert.ok(JSON.stringify(f.requests.slice(1)).includes(body), "the material reached an actual subsequent SDK model request through its tool");
+  await f.restart();
+  const saved = (await s.view()).body.runs.find(item => item.ref.run_id === run.run_id);
+  assert.equal(saved?.phase, "completed");
+  assert.deepEqual(saved.turns.filter(turn => turn.steer?.key === `send.${id}`).map(turn => turn.steer!.id), [sent.body.receipt.input_id]);
 });
 
 test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {

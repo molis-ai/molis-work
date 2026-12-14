@@ -30,7 +30,7 @@ import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-resources.js";
-import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
+import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createPrologueRecovery } from "./prologue-recovery.js";
 import { actionDispatchReceipts } from "./prologue-review-effects.js";
 import { createApprovals, createPendingPort, createReviewMemory, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -232,6 +232,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
+  const unwatchMemoryPolicy = options.memory?.watchPolicy?.(policy => runtime.replaceMemoryConfig(nodeMemoryConfig(policy)));
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
   const closeRuntime = onFailureClose(() => runtimeClosing ??= runtime.shutdown().catch(error => {
@@ -309,6 +310,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources,
     shutdown: async () => {
+      unwatchMemoryPolicy?.();
       await closeReceipts();
       for (const controller of state.actionControllers.values()) controller.abort();
       for (const controller of state.childActionControllers.values()) controller.abort();

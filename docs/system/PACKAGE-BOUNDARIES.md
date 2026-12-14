@@ -107,6 +107,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及 `skills.cases.*`、`skills.trials.run`、`skills.authored.revise`、`skills.sources.read`、`skills.lineage.dismiss`；保存在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
+- `horizontal/prompts` 不依赖技能目录：指令要照的技能正文由 `apps/local-host` 装配层读好，经 `PromptRequest.methods` 交给 `prepare()`（第 127 批 127-3）。角色装配的技能由 `horizontal/agent-host` 经 `AgentRoundSkillCatalog.assembled` 列出，读取规则仍归技能目录。
 - 技能和提示词、角色一样是插件声明给 Agent 的东西。Agent 定义登记已经按插件 UUID 安装状态与范围算出谁在用、谁停用（决定 70 已取消运行期发布者签名与信任分级）；另起一个服务包，就要再读一遍安装记录、再存一份状态，成了第二份事实（[SSOT](../SSOT-MATRIX.md)「Skill 包、目录和范围设置」）。
 - 归属：技能的声明和正文归提供它的插件（Manifest 的 `methods`，内容包里的正文与资源，运行期无发布者验签，SDK 的 `skill-declarations.ts`、`skill-files.ts` 读写）；目录、开关、用量、已知答案与来源归 `apps/local-host/src/agent-definitions/`（`skill-catalog*.ts`、`skill-settings*.ts`、`skill-cases.ts`，Agent 定义库里的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage` 四张表）；合同在 `packages/contracts/src/services/skills.ts` 与 `services/agent-definitions.ts`（`SkillRef`）；一轮冻结与读正文在 `horizontal/agent-host`。
 - 消费者：助理、Coding、委派（都只认目录给的 `SkillRef`，在一轮开始时由宿主核对）和能力包（`horizontal/kit` 读 `skills.kit.report`）。

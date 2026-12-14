@@ -502,6 +502,8 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 正文：内置插件与按源码装的插件放在 `PluginDefinition.methods`（`AgentSkillDefinition[]`），标识与 Manifest 一致（无整数版本号），插件启动时登记、停用和卸载时收回、替换内容后登记最新正文（`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，用例 `tests/plugin-methods-runtime.test.ts`）。插件包（扩展包、内容包）的正文是包里的 `skills/<skill_id>/SKILL.md`，由 SDK 的 `readPackagedSkills` 读。声明了却没有正文的不登记，开发者诊断里会说明；主人是平台自己登记的（助理、插件创作台）时，定义被拒绝启动。
 - 只做技能、不带代码的，打成只有声明的插件的内容包：目录里放 `pack-content.json` 与 `skills/`，再 `"$molis_cli" plugin pack <目录>`（见[插件包格式与安装](#插件包格式与安装)与 [CLI 文档](../../tooling/plugin-cli/README.md#打包与安装)），frontmatter 的读法是 SDK 的 `skillDeclarationFromFrontmatter`。
 - 与 `agent.skills` 的区别：`agent.skills` 是插件自己的 Agent 用的方法；`methods` 给别的 Agent 用。
+- 角色装配（`agent.roles[].skills`）：角色写明它要用的目录技能（`{ source: { kind: "plugin", plugin_id }, skill_id }`，可以是自家 `methods`、平台方法包 `platform-methods` 或别的包），这个角色的每一轮都会列出它们，任务用得上时按需读取，不受 `applies_to` 和默认开关限制；本人在技能设置里关掉的不出现。装配了技能的插件要声明 `skills:read`。角色提示词只写身份、职责、工作方式和硬规则，场景方法写成技能再装配，不写进提示词。
+- 单次调用照技能做（`prompts[].skills`）：`instruction` 写明它照哪份技能正文做，宿主调用时把正文接在指令后面、回复语言之前；指令只写输入输出和硬规则。同一种方法给 Agent 读、给按钮调一次，用的是同一份正文。技能不在时调用直接失败。
 - 装上以后进这个范围的技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.settings.set` 等），每项以唯一标识引用最新版正文（无多版本冻结；修改权由 `UnifiedPermissionService` 的 `asset:edit:skill:<id>` 控制）。默认关，本人在「设置 › 能力包」里选自动（助理、Coding 按适用条件自己选用，只把名称和说明放进每轮）或仅手动（只有本人点名那一轮用：助理里 `/`，Coding 里「选择方法」）。助理交活给 Coding 时，这一轮点名的技能随委派带过去。
 - 技能 `scripts/` 里的脚本今天不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）。
 - 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由统一权限服务按实际操作决定授权或确认。

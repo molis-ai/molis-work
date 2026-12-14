@@ -1066,8 +1066,9 @@ Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，READ
 | Risk | `risk_id` | `treatment` | `actions.ts`、`store.ts` |
 | Jelly | `start_date` | `notes` | `actions.ts` |
 | Local Host | `decision`、`row_ids` | `note`、`keys` | 助理审阅、验收、提示词覆盖 |
+| 示例插件 | probe `title`、`expected_updated_at`，personal-sync `value` | 两个示例的输入都是必填 | `plugin.ts` 处理器 |
 
-Coding 的路由桥动作按 W1-b 只声明它作用的身份（`session_id` 等），其余字段整体带给路由、由路由自己检查，schema 里没有它们，也就谈不上第二份；Coding 声明的可选字段 `workspace_id`（消费 Git 的 `git.writers.integration.results`）它自己不读，属于 13.2「处理器没用到的可选字段除外」。两个示例插件没有类型检查配置，靠下面的检查保证。
+Coding 的路由桥动作按 W1-b 只声明它作用的身份（`session_id` 等），其余字段整体带给路由、由路由自己检查，schema 里没有它们，也就谈不上第二份；Coding 声明的可选字段 `workspace_id`（消费 Git 的 `git.writers.integration.results`）它自己不读，属于 13.2「处理器没用到的可选字段除外」。两个示例插件按单文件类型检查（它们的配置写给仓库外用）。
 
 **旧写法。** `no-handwritten-action-input` 在 `pnpm lint:ci` 里挡 CI，4670 个文件 0 处。直接搜索的补充：
 

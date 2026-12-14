@@ -77,7 +77,7 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
 - [Shelf 插件需求](../../specs/archive/shelf-plugin/spec.md)
 
 
-自动动作通过独立 AI 模型选择和共享 Prologue。确认页说明材料会发给所选模型、可能计费、原件不变以及模型不带终端或文件写入工具。本机提取单独声明无模型成本与权限。[按钮表](src/buttons.ts) 指定每个动作的选项和指令。[指令登记](src/surface/prompts.ts) 让六个模型动作和 Agent 共用[材料处理 Skill](../../plugins/content/material-recipes/skills/)。界面、MCP 与 Workflow 使用同一 Action 定义。
+自动动作通过独立 AI 模型选择和共享 Prologue。确认页说明材料会发给所选模型、可能计费、原件不变以及模型不带终端或文件写入工具。本机提取单独声明无模型成本与权限。[按钮表](src/buttons.ts) 指定每个动作的选项和指令。[指令登记](src/surface/prompts.ts) 让六个模型动作和 Agent 共用 Shelf 自己的[材料处理方法](methods/)（[声明](src/surface/methods.ts)），宿主把它们作为自带内容列进技能目录。界面、MCP 与 Workflow 使用同一 Action 定义。
 
 Shelf 和结果面板使用 Host 注入的 UI 生命周期。卸载释放全局事件、请求、观察器及计时器；隐藏停止运行进度查询，返回时保留编辑/确认/运行中的交互，其余状态读取最新快照。迟到的旧快照不能覆盖较新的读取或命令结果。
 

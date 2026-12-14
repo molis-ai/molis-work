@@ -134,6 +134,15 @@ function addContentPackOwners(snapshot: TranslationSnapshot, owners: Owners, pro
     if (typeof prefix !== "string") { problems.push(file + ": declare locales.text_prefix, the first segment of the pack's keys"); continue; }
     owners.set(directory, { directory, languages: available as string[], default: fallback!, contentPack: true, prefix });
     mentionReferences(manifest, mentions);
+    // A pack generated at build time names its Skills in `skill-sources.json` (their bodies live elsewhere): the same declarations.
+    const generated = path.posix.dirname(file) + "/skill-sources.json";
+    if (snapshot.files.includes(generated)) {
+      const sources = readJson<Array<Record<string, unknown>>>(snapshot, generated, problems);
+      for (const skill of Array.isArray(sources) ? sources : []) {
+        if (typeof skill?.name === "string") mentionSkill(prefix, skill.name, field => skill[field] !== undefined, mentions);
+        else problems.push(generated + ": every entry names its skill");
+      }
+    }
     const folder = path.posix.dirname(file) + "/skills/";
     for (const body of snapshot.files) {
       if (!body.startsWith(folder) || !body.endsWith("/SKILL.md")) continue;

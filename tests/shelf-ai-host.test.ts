@@ -1,6 +1,5 @@
 import { MATERIALS_NOTICE, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
@@ -133,14 +132,12 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
   ] as const;
   for (const [recipe, choices] of cases) {
     const method = recipe.replaceAll("_", "-");
-    const file = new URL(`../plugins/content/material-recipes/skills/${method}/SKILL.md`, import.meta.url);
-    const body = stripSkillFrontmatter(readFileSync(file, "utf8")).trim();
+    const body = readFileSync(new URL(`../modules/shelf/methods/${method}.md`, import.meta.url), "utf8").trim();
     for (const option of choices) {
       const source = recipe === "extract_structure" && (option === "quotes" || option === "json");
       const follows = recipe === "combine" || recipe === "summarize" || recipe === "extract_structure" && !source;
       const id = source ? "shelf.extract-structure.source" : `shelf.${method}`;
-      const instruction = shipped(id).replace("{{option}}", option);
-      assert.notEqual(instruction, shipped(id), `${id} must select the requested option`);
+      const instruction = shipped(id);
       const count = f.requests.length;
       f.answer(() => option === "json" ? '{"amount":120000}' : "# 交付正文\n\n材料来自 source。");
       const item_ids = recipe === "combine" ? [item.item_id, second.item_id] : [item.item_id];

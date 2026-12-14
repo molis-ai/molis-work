@@ -1,7 +1,6 @@
 import type { PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { ShelfItemKind, ShelfRecipeAvailability, ShelfRecipeId } from "./contract.js";
-import { plugin_uuid } from "./material-recipes.js";
+import { SHELF_PLUGIN_ID, type ShelfItemKind, type ShelfRecipeAvailability, type ShelfRecipeId } from "./contract.js";
 
 interface ButtonInstruction {
   readonly prompt_id: string;
@@ -15,7 +14,8 @@ export type ShelfButton = Omit<ShelfRecipeAvailability<{ readonly key: string }>
   | { recipe: "extract_text"; requires_agent: false; skill: null; instructions: readonly [] }
 );
 
-const source = { kind: "plugin", plugin_id: plugin_uuid } as const;
+// The methods are Shelf's own, listed by the Host as its content (`shelfMethods`).
+const source = { kind: "plugin", plugin_id: SHELF_PLUGIN_ID } as const;
 const TEXT: readonly ShelfItemKind[] = ["markdown", "text"];
 
 /** Default bar order. Display words are Shelf locale keys. */

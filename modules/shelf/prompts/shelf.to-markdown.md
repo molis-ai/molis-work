@@ -1,1 +1,1 @@
-Apply the Markdown conversion method below with layout `{{option}}`.
+Convert to Markdown by the method below, with the layout named in the request's `option`.

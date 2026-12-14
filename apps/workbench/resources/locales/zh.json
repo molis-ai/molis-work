@@ -10243,6 +10243,18 @@
     "workbench.characters.skills-failed": "没能读取能力库里的技能：",
     "workbench.characters.skills-none": "不用技能",
     "workbench.characters.skills-off": "已在技能设置里关掉，这个角色看不到它。",
-    "workbench.characters.skills-kept-unavailable": "这个技能已不在能力库里，选择先保留，你可以移除。"
+    "workbench.characters.skills-kept-unavailable": "这个技能已不在能力库里，选择先保留，你可以移除。",
+    "workbench.skill.project-materials.name": "读项目资料",
+    "workbench.skill.project-materials.description": "从资料目录、搜索和大纲一步步缩小范围，引用前先读原文。任务要用项目里保存的事实时用。",
+    "workbench.skill.project-materials.when-to-use": "回答、引文或交付物要依据项目里的需求、约定、设计或背景，而不是这次对话里的内容。",
+    "workbench.skill.project-materials.when-not-to-use": "读写授权工作目录里的代码和文件；本轮粘贴的文字已经能回答。",
+    "workbench.skill.connecting-services.name": "接入服务",
+    "workbench.skill.connecting-services.description": "复用、新建或修复服务连接，并在任务板上等本人完成设置。任务要用还没连接或没准备好的服务时用。",
+    "workbench.skill.connecting-services.when-to-use": "任务需要某个服务账号、连接缺失或失效，或本人要求连接服务。",
+    "workbench.skill.connecting-services.when-not-to-use": "需要的连接已经可用，只是调用它的能力。",
+    "workbench.skill.skill-authoring.name": "写技能",
+    "workbench.skill.skill-authoring.description": "写好技能的名称、何时用、何时不用，以及先确认、步骤、结果和完成标准。起草、修改或检查技能时用。",
+    "workbench.skill.skill-authoring.when-to-use": "要写新技能、改进已有技能，或弄清某个技能为什么没被选中、没被照做。",
+    "workbench.skill.skill-authoring.when-not-to-use": "执行技能描述的那件工作本身。"
   }
 }

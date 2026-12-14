@@ -45,8 +45,6 @@ export interface PluginModelRequest {
   /** One ID or an ordered, nonempty list of distinct instruction IDs from this same Manifest.
    * The Host resolves each in force before the main instruction. Only the main instruction controls reply language. */
   readonly system?: string | readonly string[];
-  /** Preset identifiers and numbers for {{name}} in shipped instructions. Personal text and source content belong in the prompt data. */
-  readonly params?: Readonly<Record<string, string | number>>;
   /**
    * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
    * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.

@@ -10,6 +10,7 @@ import type { WebLocale } from "../web-locale.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { systemSkillPacks } from "./system-skill-packs.js";
+import { hostMethod } from "./host-methods.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -34,14 +35,15 @@ export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest
 }
 
 /**
- * The bodies of the Skills an instruction follows, as they are now: a system pack's, or the method its owner registered. Neither the person's
+ * The bodies of the Skills an instruction follows, as they are now: a platform module's own method, a system pack's, or a plugin's registered one. Neither the person's
  * Skill settings nor a round's choice applies: the call names the method it runs. One that is not there refuses the call.
  */
 function followedSkills(homeDirectory: string, refs: readonly SkillRef[]): string[] {
   const definitions = homeAgentDefinitions(homeDirectory);
   return refs.map(ref => {
     const pack = systemSkillPacks().find(item => item.manifest.plugin_uuid === ref.source.plugin_id);
-    const body = pack ? pack.bodies.find(item => item.entry_id === ref.skill_id)?.body : definitions.method(ref.source.plugin_id, ref.skill_id)?.body;
+    const body = hostMethod(ref.source.plugin_id, ref.skill_id)?.body
+      ?? (pack ? pack.bodies.find(item => item.entry_id === ref.skill_id)?.body : definitions.method(ref.source.plugin_id, ref.skill_id)?.body);
     if (!body?.trim()) throw skillErrors.read_refused(`The Skill ${ref.skill_id} this call follows is not available.`, { reason: "not_current" });
     return stripSkillFrontmatter(body).trim();
   });

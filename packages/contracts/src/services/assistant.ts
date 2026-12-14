@@ -884,3 +884,7 @@ export interface AssistantReplyDelivery {
   run_id: string;
   body: string;
 }
+
+/** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
+export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): import("./agent-definitions.js").SkillRef =>
+  ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });

@@ -1,14 +1,3 @@
----
-name: skill-authoring
-summary: "Write or improve a Skill so an AI picks it at the right time and can follow it."
-description: "Shape a Skill's name, when to use it and when not to, and a body of what to find out first, numbered steps, the result and checkable done criteria. Use it when drafting, revising or reviewing a Skill."
-when_to_use: "Someone wants to write a new Skill, improve one, or understand why a Skill is not picked or not followed."
-when_not_to_use: "Carrying out the work a Skill describes."
-applies_to: assistant
----
-
-# Writing a Skill
-
 A Skill is a way of working written for an AI: the AI picks it by its description and when to use it, then follows its body.
 
 - **Name**: say what it produces, in a few words, without words such as "skill" or "assistant".

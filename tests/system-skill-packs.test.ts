@@ -9,7 +9,7 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type
 import { completeContentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder, stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
 import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
-import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
@@ -90,8 +90,8 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
 
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
     await t.test("Shelf buttons and a named Agent read the same six material recipes", async () => {
-      const directory = join(root, "plugins/content/material-recipes");
-      const { pluginId } = await readBundledPackOptions(directory);
+      // Shelf's own methods, which the Host lists as its content (no pack, no installation).
+      const directory = join(root, "modules/shelf"), pluginId = SHELF_PLUGIN_ID;
       const skills = await ours("en", pluginId);
       const refs = skills.map(skill => skill.ref);
       const ids = ["combine", "extract-structure", "redact", "summarize", "to-markdown", "translate"];
@@ -102,8 +102,8 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         const entries = await ours(locale, pluginId);
         assert.equal(entries.length, ids.length);
         for (const entry of entries) {
-          const prefix = "material-recipes.skill." + entry.ref.skill_id;
-          assert.equal(entry.pack.title, messages["material-recipes.directory.name"]);
+          const prefix = "shelf.skill." + entry.ref.skill_id;
+          assert.equal(entry.pack.title, messages[shelfManifest.name_text!.key]);
           assert.deepEqual([entry.name, entry.description, entry.when_to_use, entry.when_not_to_use],
             [messages[prefix + ".name"], messages[prefix + ".description"], messages[prefix + ".when-to-use"], messages[prefix + ".when-not-to-use"]]);
         }
@@ -135,7 +135,7 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
       const { results } = await client.invoke(named, ref(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] };
       assert.deepEqual(results.map(result => result.ref), refs);
       for (const result of results) {
-        assert.equal(text(result), readFileSync(join(directory, "skills", result.ref.skill_id, "SKILL.md"), "utf8"));
+        assert.equal(text(result).trimEnd(), readFileSync(join(directory, "methods", result.ref.skill_id + ".md"), "utf8").trimEnd());
       }
     });
     await t.test("the assistant reads the eight declared plugin development chapters by name, without maintainer or Prologue material", async () => {

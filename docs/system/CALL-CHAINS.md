@@ -510,10 +510,10 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 声明 | 角色（`AgentRoleDeclaration.skills`）、Character（`CharacterRoleContent.skills`）、指令（`PromptDeclaration.skills`） | `SkillRef` 列表：平台方法包 `plugins/content/platform-methods`、插件自家 `methods` 或别的包 | 装配技能的插件要声明 `skills:read`（SDK 检查） | 写法不对时声明被拒 |
+| 1 | 声明 | 角色（`AgentRoleDeclaration.skills`）、Character（`CharacterRoleContent.skills`）、指令（`PromptDeclaration.skills`） | `SkillRef` 列表：平台模块自己登记的方法（`host-methods.ts`，个人助理与 Shelf）、插件自家 `methods` 或别的包 | 装配技能的插件要声明 `skills:read`（SDK 检查） | 写法不对时声明被拒 |
 | 2 | 开轮列出 | `horizontal/agent-host` `AgentHost.start()`（`role-skills.ts`） | 角色与 Character 的技能 → `skill_round.assembled`；经 `AgentRoundSkillCatalog.assembled` 读目录，列成「Role skills」材料，附内部指令 `system:agent-host/role-skills`，并给本轮加上 `skills.body.read` | 以发起插件或助理的身份读目录；本人关掉的、本轮不用自动技能时不列 | 目录读不了时本轮不开始 |
 | 3 | 按需读取 | 本轮模型调 `skills.body.read` → `apps/local-host/src/agent-definitions/skill-catalog.ts` | 装配的技能不看 `applies_to` 和默认开关，计入 `auto_chars` | `skill_round` 只由宿主写入 | 关掉的返回 `off`，超额返回 `over_limit` |
-| 4 | 单次调用 | `apps/local-host/src/agent-definitions/instructions.ts` `preparePrompt` → `horizontal/prompts` `PromptRegister.prepare({ methods })` | 指令正文 → 技能正文（系统包或主人登记的方法）→ 回复语言行 | 不看本人的技能开关：调用点名了要照哪份做 | 技能不在时拒绝调用 |
+| 4 | 单次调用 | `apps/local-host/src/agent-definitions/instructions.ts` `preparePrompt` → `horizontal/prompts` `PromptRegister.prepare({ methods })` | 指令正文 → 技能正文（平台模块的方法、系统包或插件登记的方法）→ 回复语言行 | 不看本人的技能开关：调用点名了要照哪份做 | 技能不在时拒绝调用 |
 
 **守住它的用例**：`tests/role-skills.test.ts`。
 

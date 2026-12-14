@@ -2,11 +2,11 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import { plannerResultSchema } from "./plan-content.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingSkills } from "./skills.js";
-import { platformMethod } from "@molis-ai/molis-work-contracts/services/skills";
+import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CODING_PLUGIN_ID } from "./contract.js";
 
 /** Every Coding role reads project materials the platform's way; the builder also runs and waits on background commands. */
-const ROLE_SKILLS = [platformMethod("project-materials")];
+const ROLE_SKILLS = [assistantMethod("project-materials")];
 const BUILDER_SKILLS = [...ROLE_SKILLS, { source: { kind: "plugin" as const, plugin_id: CODING_PLUGIN_ID }, skill_id: "background-commands" }];
 
 /**

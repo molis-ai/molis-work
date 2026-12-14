@@ -1,1 +1,1 @@
-Use the `{{option}}` section of the extraction method below.
+Extract by the method below, in the section named in the request's `option`.

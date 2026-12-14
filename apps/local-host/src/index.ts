@@ -536,3 +536,4 @@ export {
 } from "./automation-recommender/index.js";
 
 export { installedPluginDeclarations, effectivePluginManifests, onPluginChanged, watchPluginManifests, type PluginManifestView } from "./effective-plugin-manifests.js";
+export { HOST_METHOD_OWNERS } from "./agent-definitions/host-methods.js";

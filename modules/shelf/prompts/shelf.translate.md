@@ -1,1 +1,1 @@
-Apply the translation method below with target language `{{option}}`.
+Translate by the method below, into the target language named in the request's `option`.

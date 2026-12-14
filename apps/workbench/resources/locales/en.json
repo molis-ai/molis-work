@@ -10996,6 +10996,18 @@
     "workbench.characters.skills-failed": "Couldn’t read the Skill library. ",
     "workbench.characters.skills-none": "No Skills",
     "workbench.characters.skills-off": "Turned off in Skill settings, so this role won’t see it.",
-    "workbench.characters.skills-kept-unavailable": "This Skill is no longer in the library. The choice is kept until you remove it."
+    "workbench.characters.skills-kept-unavailable": "This Skill is no longer in the library. The choice is kept until you remove it.",
+    "workbench.skill.project-materials.name": "Project materials",
+    "workbench.skill.project-materials.description": "Narrow down project materials through the directory, search and outlines, and read the original before relying on it. Use it when the task needs facts kept in the project.",
+    "workbench.skill.project-materials.when-to-use": "The answer, quotation or deliverable depends on requirements, agreements, designs or background kept in the project rather than in this conversation.",
+    "workbench.skill.project-materials.when-not-to-use": "Code and files inside the authorized workspace; text pasted this round that already answers the question.",
+    "workbench.skill.connecting-services.name": "Connecting services",
+    "workbench.skill.connecting-services.description": "Reuse, set up or repair a service connection, and wait on the board for the person to finish setup. Use it when a task needs a service that is not connected or not ready.",
+    "workbench.skill.connecting-services.when-to-use": "A task needs a service account, a connection is missing or broken, or the person asks to connect a service.",
+    "workbench.skill.connecting-services.when-not-to-use": "The connection the task needs is ready and only its actions are used.",
+    "workbench.skill.skill-authoring.name": "Writing Skills",
+    "workbench.skill.skill-authoring.description": "Write a Skill’s name, when to use it and when not to, and its find-out-first, steps, result and done criteria. Use it when drafting, revising or reviewing a Skill.",
+    "workbench.skill.skill-authoring.when-to-use": "Someone wants to write a new Skill, improve one, or understand why a Skill is not picked or not followed.",
+    "workbench.skill.skill-authoring.when-not-to-use": "Carrying out the work a Skill describes."
   }
 }

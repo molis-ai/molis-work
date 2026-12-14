@@ -52,7 +52,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       : "text";
     let execution: BoundedInferenceReceipt | undefined;
     try {
-      const result = await model.complete(call, { ...(input.recipe === "shortcut" ? {} : { system: SHELF_PREAMBLE, params: { option: optionId } }),
+      const result = await model.complete(call, { ...(input.recipe === "shortcut" ? {} : { system: SHELF_PREAMBLE }),
         selection: input.selection, signal: control.signal, images, output });
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).

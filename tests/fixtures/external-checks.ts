@@ -19,7 +19,7 @@ import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type S
 /** The bodies of the Skills Coding's roles carry: its own methods and the platform's project-materials method, by Skill id. */
 function roleSkillBodies(): Map<string, { name: string; description: string; body: string }> {
   const bodies = new Map((createCodingPlugin().methods ?? []).map(method => [method.skill_id, { name: method.name, description: method.description ?? method.summary, body: method.body }]));
-  const materials = readFileSync(fileURLToPath(new URL("../../plugins/content/platform-methods/skills/project-materials/SKILL.md", import.meta.url)), "utf8");
+  const materials = readFileSync(fileURLToPath(new URL("../../apps/local-host/methods/project-materials.md", import.meta.url)), "utf8");
   bodies.set("project-materials", { name: "project-materials", description: "Find project materials and read the original.", body: stripSkillFrontmatter(materials) });
   return bodies;
 }

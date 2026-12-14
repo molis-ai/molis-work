@@ -2,17 +2,16 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { ASSISTANT_AGENT, SkillCatalog, homeAgentDefinitions, preparePrompt, replyLanguage, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT, HOST_METHOD_OWNERS, SkillCatalog, homeAgentDefinitions, preparePrompt, replyLanguage, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionExecutionContext, ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { PLATFORM_METHODS_PACK_ID, SKILLS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/skills";
-import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
+import { SKILLS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/skills";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 
 // 127-3 (specs/prompt-governance/spec.md §3.14): a role carries the Skills it works with, and an instruction follows a Skill instead of
 // copying it.
@@ -73,20 +72,19 @@ test("an instruction that follows a Skill sends its body after the instructions 
 });
 
 test("every Skill a built-in role carries or a built-in instruction follows is declared by its owner", async () => {
-  const root = fileURLToPath(new URL("..", import.meta.url));
-  const pack = join(root, "plugins/content/platform-methods");
-  const platform = (await contentDraftFromFolder(join(pack, "skills"), await readBundledPackOptions(pack))).manifest;
-  assert.equal(platform.plugin_uuid, PLATFORM_METHODS_PACK_ID);
-  const owners = new Map([platform, codingManifest, todoManifest, pagesManifest].map(manifest => [manifest.plugin_uuid, new Set((manifest.methods ?? []).map(method => method.skill_id))]));
+  // The platform's own methods (the Assistant's, Shelf's) are registered by their owner; a plugin's are its Manifest `methods`.
+  const owners = new Map([...HOST_METHOD_OWNERS.map(owner => [owner.owner_id, owner.methods] as const),
+    ...[codingManifest, todoManifest, pagesManifest].map(manifest => [manifest.plugin_uuid, manifest.methods ?? []] as const)]
+    .map(([id, methods]) => [id, new Set(methods.map(method => method.skill_id))]));
   const declared = (ref: SkillRef) => owners.get(ref.source.plugin_id)?.has(ref.skill_id) ?? false;
   const roles = [ASSISTANT_AGENT, codingManifest.agent!, todoManifest.agent!].flatMap(agent => agent.roles);
   const carried = roles.flatMap(role => role.skills ?? []);
   assert.ok(carried.length > 0);
   for (const ref of carried) assert.ok(declared(ref), `${ref.source.plugin_id}/${ref.skill_id}`);
-  const followed = [codingManifest, pagesManifest, todoManifest].flatMap(manifest => manifest.prompts ?? []).flatMap(prompt => prompt.skills ?? []);
+  const followed = [codingManifest, pagesManifest, todoManifest, shelfManifest].flatMap(manifest => manifest.prompts ?? []).flatMap(prompt => prompt.skills ?? []);
   assert.ok(followed.length > 0);
   for (const ref of followed) assert.ok(declared(ref), `${ref.source.plugin_id}/${ref.skill_id}`);
-  // Every Coding role reads project materials the platform's way, and the builder alone carries background commands.
+  // Every Coding role reads project materials the Assistant's way, and the builder alone carries background commands.
   for (const role of codingManifest.agent!.roles) assert.ok(role.skills?.some(ref => ref.skill_id === "project-materials"), role.role_id);
   assert.deepEqual(codingManifest.agent!.roles.filter(role => role.skills?.some(ref => ref.skill_id === "background-commands")).map(role => role.role_id), ["builder"]);
 });

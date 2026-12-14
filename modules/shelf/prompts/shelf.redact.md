@@ -1,1 +1,1 @@
-Apply the redaction method below with scope `{{option}}`.
+Redact by the method below, with the scope named in the request's `option`.

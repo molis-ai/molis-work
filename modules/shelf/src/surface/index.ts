@@ -29,3 +29,4 @@ export { initializeShelfFiles } from "../index.js";
 
 export { shelfPrompts } from "./prompts.js";
 export { shelfSurface } from "./surface.js";
+export { shelfMethods } from "./methods.js";

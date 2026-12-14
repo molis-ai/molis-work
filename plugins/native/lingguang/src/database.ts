@@ -11,6 +11,7 @@ export const LINGGUANG_DATABASE: PartitionPluginDatabaseDeclaration = { deletion
     title TEXT NOT NULL,
     body TEXT NOT NULL,
     source_kind TEXT NOT NULL,
+    source_json TEXT,
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL

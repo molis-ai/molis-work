@@ -7,6 +7,9 @@ import { artifactSyncSelection, molisWorkHostProjectReference } from "@molis-ai/
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { publishingRows, referenceIdOf } from "@molis-ai/molis-work-service-placement";
 import { withPartitionLibrary } from "../apps/local-host/dist/publishing-record.js";
+import { publishingLibrarySql, publishingReplica, PUBLISHING_JOURNAL } from "../apps/local-host/dist/publishing-replica.js";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { borrowedReplicaDatabase } from "@molis-ai/molis-work-module-sync-replication";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -124,4 +127,65 @@ test("a choice made on one device stands, also when the other registers the vers
   assert.equal((await b.references())[0]!.version.asset_uuid, first.publication.version.asset_uuid, "no one has chosen here yet");
   await a.sync(); await b.sync(); await a.sync(); await b.sync();
   for (const side of [a, b]) assert.equal((await side.references())[0]!.version.asset_uuid, second.publication.version.asset_uuid);
+});
+
+test("P1-08 cascade withdrawal during replica applying=1 enqueues sync changes so cloud never keeps unwithdrawn sibling targets", t => {
+  const spaceId = "space-cascade";
+  const versionUuid = "11111111-1111-4111-8111-111111111111";
+  const lineageId = "22222222-2222-4222-8222-222222222222";
+  const publishedAt = "2026-12-12T00:00:00.000Z";
+  const withdrawnAt = "2026-12-12T01:00:00.000Z";
+  const snapshotJson = JSON.stringify({ title: "Doc", type: "pages.document", at: publishedAt });
+  const targetKey = (partition: string) => JSON.stringify([PERSONAL, PUBLISHING_JOURNAL, "target", `${partition} ${versionUuid}`]);
+  const makeTarget = (partition: string, withdrawn: string | null) => ({
+    space_id: spaceId,
+    project_id: PERSONAL,
+    partition_id: partition,
+    version_uuid: versionUuid,
+    lineage_id: lineageId,
+    owner: PAGES_PLUGIN_ID,
+    object_kind: PAGES_SUBJECT_KIND,
+    snapshot_json: snapshotJson,
+    published_at: publishedAt,
+    published_by: LOCAL_PERSON_ACTOR_ID,
+    withdrawn_at: withdrawn,
+  });
+
+  const makeDevice = () => {
+    const db = openTestSqlite(":memory:");
+    t.after(() => db.close());
+    db.exec(publishingLibrarySql(`'${PERSONAL}'`));
+    const replica = publishingReplica(borrowedReplicaDatabase({ exec: sql => db.exec(sql), prepare: sql => db.prepare(sql) }), PERSONAL, spaceId, () => {});
+    return { db, replica };
+  };
+
+  // Direction 1: Device A already has (project-a, v1, withdrawn) synced, then receives concurrent unwithdrawn (project-b, v1) during applying=1.
+  const deviceA = makeDevice();
+  deviceA.replica.receive({ key: targetKey("project-a"), operationId: "devA:1", base: 0, revision: 1, value: makeTarget("project-a", withdrawnAt) });
+  assert.equal(deviceA.replica.counts().pending, 0);
+  deviceA.replica.receive({ key: targetKey("project-b"), operationId: "devB:1", base: 0, revision: 2, value: makeTarget("project-b", null) });
+  assert.equal(publishingRows(deviceA.db).target("project-b", versionUuid)?.withdrawn_at, withdrawnAt);
+  const uploadA = deviceA.replica.next();
+  assert.ok(uploadA, "cascaded withdrawal of incoming sibling target must be queued for upload");
+  assert.equal(uploadA.key, targetKey("project-b"));
+  assert.equal((uploadA.value as { withdrawn_at: string | null }).withdrawn_at, withdrawnAt);
+  deviceA.replica.acknowledge(uploadA.key, uploadA.operationId, 3);
+  assert.equal(deviceA.replica.counts().pending, 0);
+
+  // Direction 2: Device B already has (project-b, v1, unwithdrawn) synced, then receives (project-a, v1, withdrawn) during applying=1.
+  const deviceB = makeDevice();
+  deviceB.replica.receive({ key: targetKey("project-b"), operationId: "devB:1", base: 0, revision: 2, value: makeTarget("project-b", null) });
+  assert.equal(deviceB.replica.counts().pending, 0);
+  deviceB.replica.receive({ key: targetKey("project-a"), operationId: "devA:1", base: 0, revision: 3, value: makeTarget("project-a", withdrawnAt) });
+  assert.equal(publishingRows(deviceB.db).target("project-b", versionUuid)?.withdrawn_at, withdrawnAt);
+  const uploadB = deviceB.replica.next();
+  assert.ok(uploadB, "cascaded withdrawal of pre-existing sibling target must be queued for upload");
+  assert.equal(uploadB.key, targetKey("project-b"));
+  assert.equal((uploadB.value as { withdrawn_at: string | null }).withdrawn_at, withdrawnAt);
+  deviceB.replica.acknowledge(uploadB.key, uploadB.operationId, 4);
+  assert.equal(deviceB.replica.counts().pending, 0);
+
+  // Convergence check: receiving the already-withdrawn update back queues zero further changes (no ping-pong).
+  deviceA.replica.receive({ key: targetKey("project-b"), operationId: "devB:2", base: 3, revision: 4, value: makeTarget("project-b", withdrawnAt) });
+  assert.equal(deviceA.replica.counts().pending, 0);
 });

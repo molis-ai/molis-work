@@ -1,4 +1,6 @@
+import { lstatSync } from "node:fs";
 import {
+  homeSqlitePath,
   homeTransaction,
   withHomeDatabase,
   type HomeTables,
@@ -80,6 +82,11 @@ export function withImCache<T>(home: string, work: (cache: CloudImCache) => T): 
       ) as import("@molis-ai/molis-work-storage").HomeDatabaseResult<T>,
   );
 }
+/** Run against the IM cache only when `home/home.db` already exists, never initializing an uninitialized Home database. */
+export function withExistingImCache<T>(home: string, fallback: T, work: (cache: CloudImCache) => T): T {
+  if (!lstatSync(homeSqlitePath(home, "home"), { throwIfNoEntry: false })) return fallback;
+  return withImCache(home, work);
+}
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}
   link(project: string) {
@@ -107,7 +114,17 @@ export class CloudImCache {
     if (cursor !== undefined)
       this.db.prepare("UPDATE cloud_im_links SET cursor=MAX(cursor,?) WHERE room=? AND revoked=0").run(cursor, room);
   }
+  private preserveRecoverable(where: string, param: string): void {
+    this.db.prepare(`INSERT INTO cloud_im_recovery(tenant,project,remote,room,client,own_body)
+      SELECT l.tenant,l.project,l.remote,l.room,q.client,q.own_body FROM cloud_im_links l
+      JOIN cloud_im_outbox q ON q.room=l.room
+      WHERE ${where} AND q.held=0 AND q.own_body<>'' AND q.operation IN ('messages','threads')
+        AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
+      ON CONFLICT(tenant,room,client) DO NOTHING`).run(param);
+  }
   revoke(room: string) {
+    // Save verified own pending drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
+    this.preserveRecoverable("l.room=?", room);
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_threads WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_reads WHERE room=?").run(room);
@@ -116,12 +133,7 @@ export class CloudImCache {
   }
   /** Called inside withImCache's transaction. Only pending text explicitly supplied by this account can leave the room. */
   isolateTenant(tenant: string): void {
-    this.db.prepare(`INSERT INTO cloud_im_recovery(tenant,project,remote,room,client,own_body)
-      SELECT l.tenant,l.project,l.remote,l.room,q.client,q.own_body FROM cloud_im_links l
-      JOIN cloud_im_outbox q ON q.room=l.room
-      WHERE l.tenant=? AND q.held=0 AND q.own_body<>'' AND q.operation IN ('messages','threads')
-        AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
-      ON CONFLICT(tenant,room,client) DO NOTHING`).run(tenant);
+    this.preserveRecoverable("l.tenant=?", tenant);
     const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant);
     for (const row of rooms) {
       const room = String(row.room);

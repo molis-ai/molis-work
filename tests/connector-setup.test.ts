@@ -224,8 +224,8 @@ test("S-37 ASC-35 ASC-36: cancelling a device request before its first poll: the
   const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
   await cancel(home, request.authorization_id);
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6000);
-  // Reading a discarded session throws an uncoded store error before the poll. Only the Host's generic failure may leave the route.
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 500, code: "actions.execution_failed" });
+  // Reading a discarded session throws a typed connector.connection.invalid refusal before any poll is sent.
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 400, code: "connector.connection.invalid" });
   assert.equal(requests, 0, "a cancelled authorization is not asked again");
   assert.equal((await status(home, request.authorization_id)).status, "cancelled");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);

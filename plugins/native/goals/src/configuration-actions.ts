@@ -5,7 +5,7 @@ import { goalPolicySchema, goalRelationSchema } from "./contract/goal-actions.js
 export { goalPolicySchema, goalPolicyBindingSchema, goalRelationSchema } from "./contract/goal-actions.js";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type GoalPolicy, type GoalRelationRecord, type GoalsCommandApi, type GoalsQueryApi } from "./contract/goals.js";
-import { goalAction } from "./action-contract.js";
+import { goalAction, isDirectGoalHuman } from "./action-contract.js";
 import { addRelationInput, deactivateRelationInput } from "./action-schema.js";
 import { identifier, boolean, count, object } from "./contract/goal-actions.js";
 
@@ -14,7 +14,7 @@ function userOperation<I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
 }
 function requireUser(caller: ActionCallContext): void {
   const p = caller.user_action;
-  if (caller.audience !== "user" || caller.principal.kind !== "human" || !caller.actor_id.trim()
+  if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || !p?.conversation_ref.trim() || !p.message_ref.trim() || !["web", "management"].includes(p.source)) {
     throw new ActionError("goals.configuration_user_required", "直接修改目标关系需要受保护的用户操作；执行工具应提交结构提案");
   }

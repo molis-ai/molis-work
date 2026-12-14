@@ -353,7 +353,7 @@ interface ContextToolItem {
 | 默认 | 谁得到 | 怎么来 |
 | --- | --- | --- |
 | 选区浮条与创建入口的推荐 | 所有声明了对象的插件 | 外壳全包，插件不写代码 |
-| 对象声明 | 列表 + 详情型、且写了搜索来源的插件 | 工作台按搜索来源的「表面 → 对象种类」命名（`/api/contextual/surfaces`，`named_by: "workbench"`，已实现），所以写好 [search.md](../../skills/molis-plugin-dev/search.md) 的搜索来源就有 |
+| 对象声明 | 列表 + 详情型、且写了搜索来源的插件 | 工作台按搜索来源的「表面 → 对象种类」命名（`/api/contextual/surfaces`，`named_by: "workbench"`，已实现），所以写好 `skills/molis-plugin-dev/search.md` 的搜索来源就有 |
 | 创建入口 | 已实现工作流内容站 `receive` 的 8 个插件（Form、灵光、Inbox、Dataset、Jelly、Feed、PPT、Pages） | 从站点声明派生（名称、图标、动词），作者只需要补示例和可选的 `prepare` |
 | 对象声明、「✦ 一句话新建」、创建入口 | **插件创作台生成的插件** | 界面由平台用 UI 目录绘制。2026-10-09 核对：所有生成插件都由同一个客户端 `packages/design-system/src/plugin-component-client.ts` 绘制，画在沙箱框里；它记着每个集合选中的记录，带 `submit` 的录入部件就是「新建」。所以「✦」槽与创建入口（从录入部件的提交动作派生）可以由平台代写，作者与创作台 Agent 零工作；对象声明还缺两样：平台按读取绑定派生的对象种类与读取器（生成插件没有 `subject.read`），以及沙箱框向上转发焦点（同分屏窗格）。这一项排在 11.6 波次 3 之前做 |
 | 三件事的最小样例 | 新建的插件 | `molis-work plugin create` 生成的示例带对象声明、一个创建入口和一个选区动作 |

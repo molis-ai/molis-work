@@ -112,7 +112,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   })) },
   { id: "blueprints", handle: ({ request, response, url, serverOptions, localHost, controlToken, composition }) =>
     handleBlueprintHttp(request, response, url, localHost, controlToken, composition, undefined, serverOptions.assertAccountCurrent) },
-  { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) => composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken) },
+  { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) => composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent) },
   { id: "component-board", handle: ({ request, response, url, composition }) => handleComponentBoardHttp(request, response, url, composition.PAGE_CSP, composition.appearance) },
   { id: "settings-home", handle: ({ request, response, url }) => {
     if (!(request.method === "GET" && url.pathname === "/settings")) return false;
@@ -124,7 +124,9 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-page", handle: handleSettingsPage },
   { id: "plugin-settings-page", handle: handlePluginSettingsPage },
   { id: "connector-connections", handle: async ({ request, response, url, serverOptions, localHost, composition }) =>
-    await handleConnectorConnectionsHttp(request, response, url, serverOptions.homeDirectory, localHost.connectorMcp?.remember, homeActions(localHost))
+    await handleConnectorConnectionsHttp(request, response, url, serverOptions.homeDirectory, localHost.connectorMcp?.remember,
+      bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, serverOptions.assertAccountCurrent ? { assertCurrent: serverOptions.assertAccountCurrent } : {}),
+      serverOptions.assertAccountCurrent)
       || await handlePluginSlotsHttp(request, response, url, localHost, settingsProjectReference(composition.projectSettings, serverOptions.homeDirectory)) },
   { id: "web-search-settings", handle: ({ request, response, url, localHost, serverOptions }) => handleWebSearchSettingsHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },
   { id: "connector-methods", handle: ({ request, response, url, serverOptions, localHost }) => handleConnectorMethodsHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },
@@ -134,7 +136,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent) },
   { id: "project-settings", handle: context => {
     const { request, response, url, serverOptions, projectCount, deletionPorts, composition } = context;
-    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context));
+    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context), serverOptions.assertAccountCurrent);
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/desktop/pty-client.js")) return false;

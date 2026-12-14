@@ -48,7 +48,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
         await ports.writeBackup(prepared.beforeConfigText, mode === undefined ? undefined : mode & 0o777); current();
       }
       if (!await textWriteMatches(configPath, prepared.beforeConfigText, originalConfigIdentity)) {
-        throw new Error("Runtime 配置在写入前发生了变化");
+        throw installerErrors["installer.service.conflict"]("Runtime 配置在写入前发生了变化");
       }
       current();
       const mode = (await statOrNull(configPath))?.mode; current();
@@ -57,16 +57,16 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
     } else if (prepared.nextConfigText != null) { configIdentity = await fs.lstat(configPath); current(); }
     current();
     credentialChange = changeMcpClientCredential(ports.homeDirectory, `runtime:${plan.runtime_id}`, plan.action, current);
-    if (!await ports.validate()) throw new Error("Runtime 接入验证未通过");
+    if (!await ports.validate()) throw installerErrors["installer.installation_invalid"]("Runtime 接入验证未通过");
     current();
-    if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw new Error("Runtime 配置在验证期间发生了变化");
+    if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 配置在验证期间发生了变化");
     current();
     if (plan.action === "connect") {
       if (!prepared.artifacts) throw installerErrors["installer.installation_invalid"]("Molis Work 安装不可用");
       const inspection = prepared.adapter.inspectConfig(prepared.nextConfigText,
         prepared.adapter.desiredConnection(prepared.artifacts, ports.homeDirectory));
-      if (!inspection.entryFingerprint) throw new Error("无法生成 Molis Work 配置所有权指纹");
-      if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw new Error("Runtime 收据在写入前发生了变化");
+      if (!inspection.entryFingerprint) throw installerErrors["installer.config_invalid"]("无法生成 Molis Work 配置所有权指纹");
+      if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 收据在写入前发生了变化");
       current();
       const writtenReceipt = await ports.writeReceipt({ schema_version: 1, owner: INTEGRATION_OWNER, runtime_id: plan.runtime_id,
         config_path: configPath, config_entry_fingerprint: inspection.entryFingerprint, connected_at: new Date().toISOString() }, originalReceiptIdentity?.mode);
@@ -74,7 +74,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
       return integrationResult("connected", plan.runtime_id, plan.plan_id, plan.backup_path, ports.receiptPath,
         `${plan.display_name} 已接入 Molis Work。${plan.restart_instructions.join(" ")}`);
     }
-    if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw new Error("Runtime 收据在删除前发生了变化");
+    if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 收据在删除前发生了变化");
     current();
     await fs.rm(ports.receiptPath, { force: true });
     receiptMutated = true; current();

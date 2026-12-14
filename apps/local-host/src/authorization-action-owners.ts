@@ -9,6 +9,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
+import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { heldInstalls } from "./plugin-holders.js";
 import { shippedParts } from "./plugin-registry.js";
@@ -59,6 +60,7 @@ export async function readMcpAuthorization(service: UnifiedPermissionService, id
 
 export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project?: LocalHostProjectReference,
   otherScopes?: { home: string; projects: ReadonlySet<string> }): Promise<ReadonlyMap<string, string>> {
+  const home = otherScopes?.home ?? host.shelf?.homeDirectory;
   const names = new Map<string, string>();
   for (const { provider } of host.inspectActionMetadata({ actor_id: actor, project_id: project?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project)) {
     for (const id of [provider.provider_id, provider.plugin_id, provider.plugin_install_id]) if (id && provider.title) names.set(id, provider.title);
@@ -66,10 +68,17 @@ export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project
   for (const { manifest } of shippedParts()) {
     names.set(manifest.plugin_uuid, drawRegisteredText(manifest, resolve => pluginNameWords(manifest, resolve).name));
   }
+  for (const installed of installedProjectPlugins(home)) {
+    if (installed.source === "builtin" || !installed.manifest) continue;
+    const reader = installed.record ? registeredInstallationText(installed.record, home) : null;
+    const title = pluginNameWords(installed.manifest, directoryWordResolver(reader)).name;
+    names.set(installed.plugin_id, title);
+    if (installed.record) names.set(installed.record.install_id, title);
+  }
   const shelf = host.shelf;
   for (const record of shelf?.records() ?? []) {
     const manifest = shelf?.manifestOf(record.plugin_id);
-    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
+    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record, home))).name : record.plugin_id;
     names.set(record.install_id, title); names.set(record.plugin_id, title);
   }
   // The selected project's installations take their words from the release running there, as the composer's sources and the plugin
@@ -79,9 +88,9 @@ export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project
     return Promise.all(installedPluginEntries(runtime.store.db).map(async entry =>
       ({ ...entry, reader: (await running({ plugin_id: entry.record.plugin_id, install_id: entry.record.install_id }))?.reader })));
   }).catch(() => []) : [];
-  const other = otherScopes ? heldInstalls(otherScopes.home, undefined, { home: false, projects: otherScopes.projects }) : [];
+  const other = otherScopes && otherScopes.projects.size > 0 ? heldInstalls(otherScopes.home, undefined, { home: false, projects: otherScopes.projects }) : [];
   for (const entry of [...selected, ...other]) {
-    const { record, manifest } = entry, reader = ("reader" in entry ? entry.reader : undefined) ?? registeredInstallationText(record);
+    const { record, manifest } = entry, reader = ("reader" in entry ? entry.reader : undefined) ?? registeredInstallationText(record, home);
     const title = manifest ? pluginNameWords(manifest, directoryWordResolver(reader)).name : record.plugin_id;
     names.set(record.install_id, title); names.set(record.plugin_id, title);
   }

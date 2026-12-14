@@ -10,19 +10,23 @@ import { skillDisplayWords } from './agent-definitions/skill-display-words.js';
  */
 import type { PluginManifest, PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { SKILL_EXCERPT_CHARS, type SkillInstallPreview } from '@molis-ai/molis-work-contracts/services/skills';
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, type SkillInstallPreview } from '@molis-ai/molis-work-contracts/services/skills';
 
 /** A package's Skills as the Host reads them: the Manifest's declarations and each method's body (`PluginAgentBody` of kind `method`). */
 export interface PackagedSkillSet {
-  readonly manifest: Pick<PluginManifest, 'methods'> & Partial<Pick<PluginManifest, 'entrypoints'>>;
+  readonly manifest: Pick<PluginManifest, 'plugin_uuid' | 'methods'> & Partial<Pick<PluginManifest, 'entrypoints'>>;
   readonly localePacks?: PluginLocaleReader | null;
   readonly agentBodies?: readonly PluginAgentBody[];
 }
 
-type Skill = { declaration: PluginMethodDeclaration; body: string; reader: PluginLocaleReader | null };
+/** `written`: the person's own Skill, a package under a personal UUID (decision 70); its body is their text, not a SKILL.md with a header. */
+type Skill = { declaration: PluginMethodDeclaration; body: string; written: boolean; reader: PluginLocaleReader | null };
 
-const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => new Map((pkg.manifest.methods ?? []).map(declaration => [declaration.skill_id,
-  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: pkg.localePacks ?? null }]));
+const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => {
+  const written = Object.values<string>(SKILL_AUTHORED_PLUGIN_UUIDS).includes(pkg.manifest.plugin_uuid);
+  return new Map((pkg.manifest.methods ?? []).map(declaration => [declaration.skill_id,
+    { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', written, reader: pkg.localePacks ?? null }]));
+};
 
 const resourceKey = (skill: Skill) => JSON.stringify((skill.declaration.resources ?? []).map(item => [item.path, item.sha256]).sort());
 
@@ -42,7 +46,7 @@ function preview(skill: Skill, change?: SkillInstallPreview['change']): SkillIns
     ...(declaration.native_only_reason ? { native_only_reason: declaration.native_only_reason } : {}),
     ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}), tools: [...declaration.tools],
     resources: resources.map(item => ({ path: item.path, role: item.role, bytes: item.bytes })), runs_scripts: resources.some(item => item.role === 'script'),
-    connector_categories: [...declaration.connector_categories ?? []], excerpt: cutCharacters(stripSkillFrontmatter(skill.body), SKILL_EXCERPT_CHARS),
+    connector_categories: [...declaration.connector_categories ?? []], excerpt: cutCharacters(skill.written ? skill.body : stripSkillFrontmatter(skill.body), SKILL_EXCERPT_CHARS),
     ...(change ? { change } : {}),
     // No Skill has a setting yet: settings, kept through an upgrade and dropped with a removed Skill, come with the catalog (batch 08, 08-7).
     state: 'off' };

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -32,9 +33,13 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string"); const origin = `http://127.0.0.1:${address.port}`;
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, project.project_id); store.close(); rmSync(home, { recursive: true, force: true }); });
-  const { artifact } = app.artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:session:run", version: 1,
-    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
-    content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: "## 报告" } } });
+  const releaseCoding = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
+  let artifact: ReturnType<typeof app.artifacts.commands.registerVersion>["artifact"];
+  try {
+    artifact = app.artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:session:run", version: 1,
+      artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+      content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: "## 报告" } } }).artifact;
+  } finally { releaseCoding(); }
   const reference = { version_uuid: artifact.version_uuid };
   // Shelf lists the report among the project's results it can take in.
   const results = await fetch(origin + prefix + "/api/platform/shelf/project-results");

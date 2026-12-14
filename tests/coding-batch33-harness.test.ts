@@ -42,7 +42,6 @@ import {
   assertPinnedMaterialResult,
   computeWeightedStepBoardProgress,
   effectiveCompactionAboveTokens,
-  windowOutputCeiling,
   effectiveContextWindow,
   pinnedMaterialRevisions,
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
@@ -167,7 +166,8 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true, compact_at_percent: 80 }), 96_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true }), 48_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { thinking: "adaptive" }), 32_000);
-  assert.equal(Math.floor(ASSUMED_MODEL_WINDOW_TOKENS / 2), windowOutputCeiling(undefined), "the settings name the window the runtime assumes");
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { max_output_tokens: 16_000 }), 48_000);
+  assert.equal(ASSUMED_MODEL_WINDOW_TOKENS, 120_000, "the settings name the window the runtime assumes");
 
   const fakeRun: AgentRunView = {
     ref: { session_id: "s1", run_id: "r1" },

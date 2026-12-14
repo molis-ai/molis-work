@@ -36,8 +36,8 @@ test("RAC-711 a running plugin can use a build-owned directory key and its relat
     manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { publisher_id: author } } : manifests.get(id),
   });
   const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher!.publisher_id));
-  assert.deepEqual([builtin!.plugin_id, builtin!.chosen, builtin!.companions], [builtinPluginUuid("feed"), true, [builtinPluginUuid("inbox")]]);
-  assert.deepEqual([other!.plugin_id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
+  assert.deepEqual([builtin!.plugin_id, "chosen" in builtin!, builtin!.companions], [builtinPluginUuid("feed"), false, [builtinPluginUuid("inbox")]]);
+  assert.deepEqual([other!.plugin_id, "chosen" in other!, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
   // A different declaration at the build-owned UUID cannot take its directory entry.
   assert.ok(!runningPluginDirectory(source("Another author")).some(entry => entry.plugin_id === feed.manifest.plugin_uuid));
 });

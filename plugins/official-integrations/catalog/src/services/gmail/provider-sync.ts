@@ -169,7 +169,7 @@ export async function runFullSync(ctx: GmailFetchContext): Promise<ConnectorSync
 async function fetchProfileHighWaterMark(
   ctx: GmailFetchContext,
 ): Promise<ProfileHistoryOutcome> {
-  const authHeaders = { headers: { Authorization: `Bearer ${ctx.token}` } };
+  const authHeaders: RequestInit = { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" };
   let res: Response;
   try {
     res = await ctx.fetchImpl(`https://${GMAIL_HOST}${PROFILE_PATH}`, authHeaders);
@@ -221,7 +221,7 @@ async function fetchMessagesList(
   ctx: GmailFetchContext,
   pageToken?: string,
 ): Promise<MessagesListOutcome> {
-  const authHeaders = { headers: { Authorization: `Bearer ${ctx.token}` } };
+  const authHeaders: RequestInit = { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" };
   const url = `https://${GMAIL_HOST}${buildMessagesListUrl({
     pageToken,
     query: ctx.scope,
@@ -269,7 +269,7 @@ export async function runIncremental(
 ): Promise<ConnectorSyncResult> {
   const profile = await fetchProfileHighWaterMark(ctx);
   if (!profile.ok) return profile;
-  const authHeaders = { headers: { Authorization: `Bearer ${ctx.token}` } };
+  const authHeaders: RequestInit = { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" };
   let state: GmailHistoryReduceState = initialGmailHistoryReduceState(startCursor);
   let pageToken: string | undefined;
   let completed: Extract<GmailHistoryPageDecision, { kind: "complete" }> | undefined;
@@ -366,7 +366,7 @@ async function fetchDetails(opts: {
   accountEmail: string;
 }): Promise<DetailFetchOutcome> {
   const { ctx } = opts;
-  const authHeaders = { headers: { Authorization: `Bearer ${ctx.token}` } };
+  const authHeaders: RequestInit = { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" };
   const byId = new Map<string, ConnectorIngestItem>();
   const raceSkipped = new Set<string>();
 

@@ -46,7 +46,6 @@
     "issues.editor.saved": "保存しました",
     "issues.editor.title": "タイトル",
     "issues.editor.type": "種類",
-    "issues.error.capture-busy": "8 件の記録を保存中です。少し待ってからもう一度記録してください",
     "issues.error.capture-changed": "この下書きは変更されました。もう一度記録してください",
     "issues.error.capture-expired": "この下書きは無効になりました。Issue でもう一度記録してください",
     "issues.error.cursor-id-invalid": "ページ ID が無効か長すぎます",

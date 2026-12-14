@@ -80,7 +80,7 @@ function emptyView(): MolisWorkWebView {
 
 test("T405-FULL-15: the first paint reserves only the active, enabled and actually rendered declared directory", () => {
   const id = "9de27d0d-c101-4813-bd08-7d49c3c9d1d5";
-  const directory = [{ plugin_id: id, name: "Initial directory", chosen: true,
+  const directory = [{ plugin_id: id, name: "Initial directory",
     ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: "Initial directory", order: 1 }] } }];
   const page = { owner: id, html: `<section data-work-surface="${id}">Runtime stage</section>`, parts: { open_stage: true }, before_global_search: "", after_global_search: "" };
   const panel = { [id]: "<div data-initial-directory-probe>Runtime directory</div>" };

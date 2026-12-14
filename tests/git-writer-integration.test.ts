@@ -5,7 +5,10 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, stat, symlink, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
+import { createGitPlugin, createGitWorktreePort, gitActions, gitManifest, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginReviewRecord, PluginReviewRequest, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
 
@@ -131,4 +134,159 @@ test("content conversion is refused before filters can run, and other worktree p
   await assert.rejects(readFile(marker),{code:"ENOENT"});
   await assert.rejects(readWriterIntegration(f.context,{workspace_id:"parent",source_run:{session_id:"session",run_id:"forged"}}),/不属于/);
  }finally{await f.close();}
+});
+
+test("P0-08 S-50 colliding operation_id from another plugin cannot hijack Git integration or operation metadata", async t => {
+  const f = await fixture();
+  t.after(f.close);
+  await writeFile(path.join(f.child, "modify.txt"), "plugin-A-secret-diff\n");
+
+  const storage = new Map<string, string>();
+  const storedReviews = new Map<string, { fingerprint: string; record: PluginReviewRecord }>();
+  const reviews: PluginReviewsClient = {
+    async prepare(request: PluginReviewRequest) {
+      const key = `${request.kind}:${request.operation_id}`;
+      const existing = storedReviews.get(key);
+      if (existing) {
+        if (existing.fingerprint !== request.proposal_fingerprint) {
+          throw Object.assign(new Error("这次操作标识已对应另一份审查，不能替换"), { code: "actions.conflict" });
+        }
+        return { review_id: existing.record.review_id };
+      }
+      const review_id = `review-${storedReviews.size + 1}`;
+      storedReviews.set(key, {
+        fingerprint: request.proposal_fingerprint,
+        record: {
+          review_id,
+          kind: request.kind,
+          workspace_id: request.workspace_id,
+          operation_id: request.operation_id,
+          outcome: "succeeded",
+          document: request.document,
+          requested_at: "2026-12-13T00:00:00.000Z",
+          decided_by: "web-user",
+          decided_at: "2026-12-13T00:00:01.000Z",
+        },
+      });
+      return { review_id };
+    },
+    async list(query) {
+      return [...storedReviews.values()]
+        .map(item => item.record)
+        .filter(record => (!query?.kind || record.kind === query.kind) && (!query?.workspace_id || record.workspace_id === query.workspace_id));
+    },
+  };
+
+  const directories = {
+    project_id: "p1",
+    revision: "rev-1",
+    source_links: [],
+    instructions: { off: false, trusted: false },
+    directories: [{ workspace_id: "parent", canonical_path: f.root, realpath_verified: true, display_name: "repo", access: "read_write" as const, default: true, state: "ok" as const }],
+  };
+
+  const context: PluginStartContext = {
+    install_id: "git-install",
+    installation_generation: "1",
+    provider_id: "git-install",
+    plugin_id: gitManifest.plugin_uuid,
+    deployment: "local",
+    grants: gitManifest.permissions.map(item => item.permission),
+    project_id: "p1",
+    actor_id: "web-user",
+    requireGrant: () => {},
+    services: {
+      ui: { register: () => {}, unregister: () => {}, invalidate: () => {} },
+      vcs: f.vcs,
+      reviews,
+      storage: {
+        get: (key: string) => storage.get(key) ?? null,
+        set: (key: string, value: string) => { storage.set(key, value); },
+        delete: (key: string) => { storage.delete(key); },
+      } as unknown as NonNullable<PluginStartContext["services"]>["storage"],
+      actions: {
+        availability: () => ({ available: true }),
+        discoverOne: async (ref: { capability_id: string }) => ({
+          capability_id: ref.capability_id,
+          provider: { provider_id: "git-install", plugin_install_id: "git-install" },
+          availability: { available: true },
+        }),
+        invoke: async (ref: { capability_id: string }, input: unknown) => {
+          if (ref.capability_id === "projects.directories.get") return directories;
+          return f.context.files(input as never);
+        },
+      } as unknown as NonNullable<PluginStartContext["services"]>["actions"],
+    },
+  };
+
+  const contribution = await createGitPlugin().start(context);
+  const handler = (capability_id: string) => contribution.actions!.find(item => item.capability_id === capability_id)!;
+  const pluginCaller = (installId: string): ActionExecutionContext => ({
+    actor_id: "web-user",
+    project_id: "p1",
+    audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: "11111111-1111-4111-8111-111111111111" },
+    calling_install_id: installId,
+    permissions: ["workspace:read", "vcs:run"],
+    beforeEffect: async () => {},
+  });
+
+  const view = await f.read();
+  const modify = view.files.find(file => file.path.join("/") === "modify.txt")!;
+  const sharedOperationId = "op-shared-hijack-01";
+  const callerA = pluginCaller("install-plugin-a");
+  const callerB = pluginCaller("install-plugin-b");
+
+  // 1. Plugin A prepares integration with sharedOperationId.
+  const ticketA = await handler(gitActions.integrationPrepare.capability_id).handle(callerA, {
+    operation_id: sharedOperationId,
+    ...f.selection.source_run,
+    files: [{ path: modify.path, revision: modify.revision! }],
+  });
+  assert.ok((ticketA as { review_id: string }).review_id);
+
+  // 2. Plugin B tries to prepare integration with the SAME operation_id -> refused on conflict AND metadata stays owned by A!
+  await assert.rejects(
+    async () => handler(gitActions.integrationPrepare.capability_id).handle(callerB, {
+      operation_id: sharedOperationId,
+      ...f.selection.source_run,
+      files: [{ path: modify.path, revision: modify.revision! }],
+    }),
+    { code: "actions.conflict" },
+  );
+
+  // 3. Cross-kind git-operation using the same operation_id must NOT clobber git-integration metadata either.
+  const summary = await handler(gitActions.inspect.capability_id).handle(callerB, { workspace_id: "parent", kind: "summary" }) as { revision: string };
+  await handler(gitActions.prepareOperation.capability_id).handle(callerB, {
+    workspace_id: "parent",
+    operation_id: sharedOperationId,
+    revision: summary.revision,
+    operation: { action: "branch-create", name: "other-branch", checkout: false },
+  });
+
+  // 4. Plugin B must get ZERO integration results, while Plugin A keeps its full integration result.
+  const resultsB = await handler(gitActions.integrationResults.capability_id).handle(callerB, { workspace_id: "parent" }) as Array<{ operation_id: string }>;
+  assert.deepEqual(resultsB, [], "Plugin B must never hijack Plugin A's integration results");
+  const resultsA = await handler(gitActions.integrationResults.capability_id).handle(callerA, { workspace_id: "parent" }) as Array<{ operation_id: string; files: Array<{ after_text: string | null }> }>;
+  assert.equal(resultsA.length, 1);
+  assert.equal(resultsA[0]!.operation_id, sharedOperationId);
+  assert.equal(resultsA[0]!.files[0]!.after_text, "plugin-A-secret-diff\n");
+
+  // 5. Same for writersRemove: Plugin B replaying Plugin A's operation_id is refused and never steals writersRemoved ownership.
+  const removeOpId = "op-remove-hijack-01";
+  await handler(gitActions.writersRemove.capability_id).handle(callerA, {
+    workspace_id: "parent",
+    operation_id: removeOpId,
+    worktree_id: f.tree.worktree_id,
+  });
+  await assert.rejects(
+    async () => handler(gitActions.writersRemove.capability_id).handle(callerB, {
+      workspace_id: "parent",
+      operation_id: removeOpId,
+      worktree_id: f.tree.worktree_id,
+    }),
+    { code: "actions.conflict" },
+  );
+  assert.deepEqual(await handler(gitActions.writersRemoved.capability_id).handle(callerB, { workspace_id: "parent" }), []);
+  assert.deepEqual(await handler(gitActions.writersRemoved.capability_id).handle(callerA, { workspace_id: "parent" }), [f.tree.worktree_id]);
 });

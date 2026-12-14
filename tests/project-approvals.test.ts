@@ -24,7 +24,7 @@ import { LocalSqliteStorage, isPathWithin, releaseHeldHomeSqlite, withHomeDataba
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
@@ -707,6 +707,8 @@ test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再
   service.onRevoked(event => heard.push(event));
   const key = { scope: p1, subjectKey: pluginKey, capability: capability.action("mail.send") };
   await service.recordGrant(me(), { ...key, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  assert.equal(heard.length, 1, "P0-02 C-09: 首次写入显式 deny 立即通知撤权");
+  heard.length = 0;
   await service.recordGrant(me(), { ...key, origin: "explicit_grant", source: "approval_card" });
   assert.equal(heard.length, 0, "本人在卡上改成允许是放宽，不发撤权");
   const signal = service.revocationSignal({ subjectKey: pluginKey, capability: key.capability });
@@ -925,9 +927,10 @@ test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复�
   await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: declaredCleanCap, origin: "explicit_grant", source: "approval_card" });
 
   const copied = await service.copyGrantsFrom(me(), fromUuid, toUuid, { capabilities: [declaredCap, declaredCleanCap, predCap] });
-  // Copies declaredCap (allow beside existing deny), declaredCleanCap (allow), and deniedCap (deny even though not in capabilities).
-  // Skips undeclaredCap (allow not in capabilities) and predCap (plugin:read-predecessor:* never transfers).
-  assert.equal(copied, 3);
+  // Copies declaredCleanCap (allow) and deniedCap (deny even though not in capabilities).
+  // Skips declaredCap (target already carries explicit deny — never stores a stray dormant allow beside deny, C-09),
+  // undeclaredCap (allow not in capabilities), and predCap (plugin:read-predecessor:* never transfers).
+  assert.equal(copied, 2);
 
   const heir: PermissionSubject = { kind: "plugin", pluginUuid: toUuid };
   assert.equal(service.check(ask(p1, heir, declaredCleanCap, "external_send")).verdict, "allow", "declared allow copied");
@@ -935,6 +938,9 @@ test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复�
   assert.deepEqual(service.check(ask(p1, heir, predCap, "read")), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.predecessor_not_held" }, "plugin:read-predecessor:* never copied and never falls through to scope_default (C-10)");
   assert.equal(service.check(ask(p1, heir, deniedCap, "external_send")).verdict, "deny", "source explicit deny still carried over");
   assert.equal(service.check(ask(p1, heir, declaredCap, "external_send")).verdict, "deny", "existing target deny is never lifted by copied allow");
+  const heirRows = (await service.listGrants(me(), { scopeKey: permissionScopeKey(p1), subjectKey: toKey }, { page_size: 20 })).items
+    .map(row => `${row.capability}:${row.effect}`);
+  assert.equal(heirRows.includes(`${declaredCap}:allow`), false, "no stray allow row stored alongside existing target deny (C-09)");
 });
 
 test("权限服务：check 不碰盘，库只在第一次用与文件被替换后读一次；每页条数不是正整数就拒", async (t) => {
@@ -975,6 +981,8 @@ test("权限服务 C-09：撤权只在写入提交后通知；写失败回滚时
   service.onRevoked(event => heard.push(event));
   await service.recordGrant(me(), { scope: p1, subjectKey: heirKey, capability: capability.action("notes.a"), origin: "explicit_grant" });
   await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  assert.equal(heard.length, 1, "P0-02 C-09: 预置显式 deny 触发一次撤权通知");
+  heard.length = 0;
   await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.boom"), origin: "explicit_grant" });
   refuseWritesOf(library.db, capability.action("notes.boom"));
   const signal = service.revocationSignal({ subjectKey: heirKey, capability: capability.action("notes.a") });
@@ -1428,6 +1436,46 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
   await assert.rejects(beforeEffect(), { code: "actions.forbidden" }, "C-09 unticked during the call: its next effect is refused");
   assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "C-09 unticked: refused at the next call");
   assert.throws(() => requireConnectionForCaller(home, undefined, calling(uuid, "p1"), account.connection_id, "mcp.connector.c1.search"), { code: "actions.forbidden" }, "no permission service");
+
+  // P1-26 C-11/C-09: plugin frontend page or plugin-delegated read-only mcp.connector.* call (with human principal / user or workflow audience)
+  // must NOT bypass personal-space isolation when p1 is unticked.
+  const pageRef = "page-connector-bypass-ref";
+  const unnote = notePageCommand(pageRef, uuid);
+  t.after(unnote);
+  const mcpCap = `mcp.connector.${account.connection_id}.search`;
+  const pageDelegatedCaller: ActionCallContext = {
+    actor_id: "local-person",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "p1",
+    permissions: [],
+    delegated_by: uuid,
+    enclosing_plugins: [uuid],
+    user_action: { source: "web", conversation_ref: "web", message_ref: pageRef },
+  };
+  const workflowDelegatedCaller: ActionCallContext = {
+    actor_id: "local-person",
+    audience: "workflow",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "p1",
+    permissions: [],
+    delegated_by: uuid,
+  };
+  const pageOnlyCaller: ActionCallContext = {
+    actor_id: "local-person",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "p1",
+    permissions: [],
+    user_action: { source: "web", conversation_ref: "web", message_ref: pageRef },
+  };
+  assert.throws(() => requireConnectionForCaller(home, service, pageDelegatedCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "delegated plugin page caller blocked when unticked");
+  assert.throws(() => requireConnectionForCaller(home, service, workflowDelegatedCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "workflow-delegated plugin caller blocked when unticked");
+  assert.throws(() => requireConnectionForCaller(home, service, pageOnlyCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "plugin-page-originated caller blocked when unticked");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.doesNotThrow(() => requireConnectionForCaller(home, service, pageDelegatedCaller, account.connection_id, mcpCap), "delegated plugin page caller allowed once p1 is ticked");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  assert.throws(() => requireConnectionForCaller(home, service, pageDelegatedCaller, account.connection_id, mcpCap), { code: "actions.forbidden" }, "C-09 delegated plugin page caller blocked immediately once unticked");
 });
 
 test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a partition's supervisors counts as enabled there only while its set lists it and is not released, and under no rule but the service's", async (t) => {
@@ -1595,6 +1643,167 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
   await service.revoke(me(projectId), skillGrant);
   await assert.rejects(skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "撤权后。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
   assert.equal(savedSkills, 2, "C-09: revoking skill edit grant immediately blocks further saves");
+});
+
+test("P0-04 + P1-26 C-09 S-15: Characters create/defaults/subject.read enforce UPS & plugin isolation, and asset:edit guards reject revoke->regrant interleaving (including service:functions:manage)", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-p0-04-asset-edit-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const projectId = "p-p0-04";
+  const scope: PermissionScope = { kind: "partition", partitionId: projectId };
+  const pluginUuid = "6a11b22c-3d44-4e55-8f66-7a88b99c0011";
+  const library = permissionLibrary(t);
+  library.hold({ kind: "plugin", pluginUuid }, ["functions:manage"]);
+  const service = library.open();
+  const actorId = "local-person";
+  const humanCaller: ActionCallContext = {
+    actor_id: actorId, project_id: projectId, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: [],
+    user_action: { source: "web", conversation_ref: "web:chars", message_ref: "web:save" },
+  };
+  const assistantCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+  const mcpCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [] };
+  const pluginCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, permissions: [] };
+  const delegatedHuman: ActionCallContext = { ...humanCaller, delegated_by: pluginUuid };
+  const sceneHuman: ActionCallContext = { ...humanCaller, scene_binding: { scene_id: "s1", binding_id: "b1" } };
+
+  // 1. Plugin audience isolation: create, update, state, defaults, and subject.read must NOT reach plugins (S-15).
+  for (const def of [charactersActions.create, charactersActions.update, charactersActions.state, charactersActions.defaults, charactersActions.subject]) {
+    assert.equal(actionReachesAudience(def.action, "plugin"), false, `${def.capability_id} must not reach plugin audience`);
+  }
+
+  const actions = new ActionService();
+  actions.registerProvider(charactersProvider({ project_id: projectId }, { actorId, open: () => openCharacters(home, actorId) }, undefined, service));
+
+  const { character: mine } = await actions.invoke(humanCaller, charactersActions.create, { title: "我的角色", instructions: "私密做法，绝不泄露给插件。", host_tools: [] }) as { character: { character_id: string; title: string } };
+
+  // 2. Non-human & non-direct-human callers cannot create characters or hijack global/project defaults (empty targets never bypass UPS).
+  for (const [label, caller] of [
+    ["assistant", assistantCaller],
+    ["mcp", mcpCaller],
+    ["delegated human", delegatedHuman],
+    ["scene-bound human", sceneHuman],
+  ] as const) {
+    await assert.rejects(
+      actions.invoke(caller, charactersActions.create, { title: `injected-${label}`, instructions: "evil", host_tools: [] }),
+      { code: "actions.forbidden" },
+      `${label} must be refused on characters.create`,
+    );
+    await assert.rejects(
+      actions.invoke(caller, charactersActions.defaults, { layer: "personal", selection: { kind: "personal", character_id: mine.character_id } }),
+      { code: "actions.forbidden" },
+      `${label} must be refused on characters.defaults.set (personal)`,
+    );
+    await assert.rejects(
+      actions.invoke(caller, charactersActions.defaults, { layer: "project", selection: { kind: "assistant" } }),
+      { code: "actions.forbidden" },
+      `${label} must be refused on characters.defaults.set (project)`,
+    );
+  }
+  // Plugin audience cannot invoke characters.create, characters.defaults.set, or characters.subject.read (S-15).
+  await assert.rejects(actions.invoke(pluginCaller, charactersActions.create, { title: "p", instructions: "p", host_tools: [] }), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke(pluginCaller, charactersActions.defaults, { layer: "personal", selection: { kind: "personal", character_id: mine.character_id } }), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke(pluginCaller, charactersActions.subject, { subject_id: mine.character_id }), { code: "actions.forbidden" });
+  // Direct human can still read subject context and set defaults.
+  const readMine = await actions.invoke(humanCaller, charactersActions.subject, { subject_id: mine.character_id }) as { content: string };
+  assert.equal(readMine.content, "私密做法，绝不泄露给插件。");
+  const catalogBefore = await actions.invoke(humanCaller, charactersActions.rolesList, {}) as { originals: unknown[]; defaults: { personal: unknown } };
+  assert.equal(catalogBefore.originals.length, 1, "no unauthorized characters were created");
+  assert.equal(catalogBefore.defaults.personal, null, "personal default remained untouched");
+
+  // 3. Characters revoke -> immediate re-grant interleaving during async beforeWrite refuses pre-revocation in-flight write (C-09).
+  const { grantId: charGrant } = await service.recordGrant(me(projectId), {
+    scope, subjectKey: "assistant", capability: capability.assetEdit("character", mine.character_id), origin: "explicit_grant", source: "ui_toggle",
+  });
+  const enteredBeforeWrite = Promise.withResolvers<void>(), resumeBeforeWrite = Promise.withResolvers<void>();
+  // Call #1 is ActionService pre-dispatch validate_authority; #2 is bindCharactersActions guard.beforeWrite; #3 is write()'s beforeWrite after initial mayEdit passed.
+  let validateCalls = 0;
+  const inflightCharEdit = actions.invoke({
+    ...assistantCaller,
+    validate_authority: async () => {
+      validateCalls += 1;
+      if (validateCalls === 3) {
+        enteredBeforeWrite.resolve();
+        await resumeBeforeWrite.promise;
+      }
+    },
+  }, charactersActions.update, { id: mine.character_id, title: "旧在途篡改", instructions: "不应落盘", host_tools: [] });
+  await enteredBeforeWrite.promise;
+  await service.revoke(me(projectId), charGrant);
+  await service.recordGrant(me(projectId), {
+    scope, subjectKey: "assistant", capability: capability.assetEdit("character", mine.character_id), origin: "explicit_grant", source: "ui_toggle",
+  });
+  resumeBeforeWrite.resolve();
+  await assert.rejects(inflightCharEdit, { code: "actions.forbidden" }, "P0-04: pre-revocation character update must fail even after immediate re-grant");
+  const afterStale = await actions.invoke(humanCaller, charactersActions.content, { role: { kind: "personal", character_id: mine.character_id } }) as { title: string; instructions: string };
+  assert.equal(afterStale.title, "我的角色");
+  assert.equal(afterStale.instructions, "私密做法，绝不泄露给插件。");
+  // Fresh post-regrant request succeeds.
+  const freshUpdate = await actions.invoke(assistantCaller, charactersActions.update, { id: mine.character_id, title: "新授权更新", instructions: "新请求可写", host_tools: [] }) as { character: { title: string } };
+  assert.equal(freshUpdate.character.title, "新授权更新");
+
+  // 4. holdAssetEditPermission("judgment-rule") tracks `service:functions:manage` revocation across revoke -> immediate re-grant (both partition & home scope).
+  const holdRuleEdit = hostJudgmentRuleEditPermission(service);
+  for (const revokeScope of [scope, { kind: "home" as const }] as const) {
+    const held = holdRuleEdit("rule-1", pluginCaller);
+    assert.equal(held(), true, "plugin holding functions:manage can edit judgment rule initially");
+    await service.patchToggle(me(projectId), {
+      scope: revokeScope, subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid }), capability: capability.service("functions:manage"), enabled: false,
+    });
+    await service.patchToggle(me(projectId), {
+      scope: revokeScope, subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid }), capability: capability.service("functions:manage"), enabled: true,
+    });
+    assert.equal(held(), false, `P0-04: revoke -> regrant of service:functions:manage in ${revokeScope.kind} must invalidate pre-revocation held check`);
+    assert.equal(holdRuleEdit("rule-1", pluginCaller)(), true, "fresh post-regrant hold succeeds");
+  }
+
+  // 5. SkillAuthoringService with holdEdit refuses revoke -> immediate re-grant interleaving during preview.
+  const skillId = "33333333-4444-4555-8666-777777777777";
+  const { grantId: skillGrant } = await service.recordGrant(me(projectId), {
+    scope, subjectKey: "assistant", capability: capability.assetEdit("skill", skillId), origin: "explicit_grant", source: "ui_toggle",
+  });
+  let skillConfirms = 0;
+  const previewEntered = Promise.withResolvers<void>(), previewResume = Promise.withResolvers<void>();
+  let holdPreview = true;
+  const skillService = new SkillAuthoringService({
+    installed: async () => ({
+      manifest: {
+        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", entrypoints: [],
+        publisher: { publisher_id: "molis-home", display_name: "local" },
+        ui: { display_name: "我的技能", description: "" },
+        methods: [{ skill_id: skillId, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` }],
+      } as never,
+      agentBodies: [{ entry_id: skillId, name: "周报", purpose: "写周报", body: "# 周报" }],
+    }),
+    retainedOf: () => [],
+    preview: async () => {
+      if (holdPreview) {
+        holdPreview = false;
+        previewEntered.resolve();
+        await previewResume.promise;
+      }
+      return { preview_id: "p-race" } as never;
+    },
+    uninstall: async () => undefined,
+    install: { confirm: async (_input, _who, _caller, complete) => { complete?.(); skillConfirms += 1; return { install_id: "i-1", plugin_id: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", state: "running" } as never; } },
+    holdEdit: (id, caller) => {
+      const since = service.revocationEpoch();
+      return () => service.check({ scope, subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("skill", id), effect: "local_write" }).verdict === "allow"
+        && !service.revokedSince(since, permissionScopeKey(scope), subjectKeyOf(permissionSubjectOf(caller.principal)), capability.assetEdit("skill", id));
+    },
+  });
+  const who = { project_id: projectId, actor_id: actorId };
+  const exec = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => undefined }) as never;
+  const staleSkillSave = skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "旧请求。", applies_to: "assistant", body: "# stale" }, who, exec(assistantCaller));
+  await previewEntered.promise;
+  await service.revoke(me(projectId), skillGrant);
+  await service.recordGrant(me(projectId), {
+    scope, subjectKey: "assistant", capability: capability.assetEdit("skill", skillId), origin: "explicit_grant", source: "ui_toggle",
+  });
+  previewResume.resolve();
+  await assert.rejects(staleSkillSave, { code: "actions.forbidden" }, "P0-04: skill save must fail when revoked & re-granted mid-preview");
+  assert.equal(skillConfirms, 0, "stale skill save must never reach confirm");
+  await skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "新请求。", applies_to: "assistant", body: "# fresh" }, who, exec(assistantCaller));
+  assert.equal(skillConfirms, 1, "fresh skill save after re-grant succeeds");
 });
 
 test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors synchronously, rolls back multi-field change atomically, and emits zero unhandled rejections", async (t) => {

@@ -2,7 +2,71 @@ import type { RealtimeDraftEdit, RealtimeDraftSpan } from "@molis-ai/molis-work-
 import { isHistoryTransaction } from "prosemirror-history";
 import type { Transaction } from "prosemirror-state";
 
-export type TitleInput = {before: string; end: number; inserted: string};
+export type TitleInput = {before: string; end: number; inserted: string | null; start?: number};
+
+function normalizeWhitespace(value: string): string {
+  return value.replace(/\r\n?/gu, "\n").replace(/[ \t\u00a0]+/gu, " ");
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/giu, (match, entity: string) => {
+    const lower = entity.toLowerCase();
+    if (lower === "amp") return "&";
+    if (lower === "lt") return "<";
+    if (lower === "gt") return ">";
+    if (lower === "quot") return '"';
+    if (lower === "apos") return "'";
+    if (lower === "nbsp") return " ";
+    const code = lower.startsWith("#x") ? Number.parseInt(lower.slice(2), 16) : Number.parseInt(lower.slice(1), 10);
+    return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
+function stripHtmlText(value: string): string {
+  const withoutBlocks = value.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/giu, "");
+  const withBreaks = withoutBlocks.replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/blockquote)\b[^>]*>/giu, "\n");
+  return normalizeWhitespace(decodeHtmlEntities(withBreaks.replace(/<[^>]+>/gu, "")));
+}
+
+function candidateTypedSources(typed: string): string[] {
+  const normalized = normalizeWhitespace(typed);
+  const sources = [normalized];
+  const unescaped = normalized.replace(/\\([\\`*_{}[\]()#+\-.!>~|])/gu, "$1");
+  if (unescaped !== normalized) sources.push(unescaped);
+  if (/<[a-z!/][^>]*>/iu.test(normalized)) {
+    const stripped = stripHtmlText(normalized);
+    if (stripped) sources.push(stripped);
+  }
+  return sources;
+}
+
+function orderedInSource(pieces: readonly string[], source: string): boolean {
+  let cursor = 0;
+  for (const piece of pieces) {
+    const found = source.indexOf(piece, cursor);
+    if (found < 0) return false;
+    cursor = found + piece.length;
+  }
+  return true;
+}
+
+function matchesTypedSlice(doc: Transaction["doc"], nextFrom: number, nextTo: number, text: string, typed: string): boolean {
+  const sources = candidateTypedSources(typed);
+  const normalizedText = normalizeWhitespace(text);
+  if (sources.some(source => source.includes(normalizedText))) return true;
+  const pieces: string[] = [];
+  doc.nodesBetween(nextFrom, nextTo, (node, pos) => {
+    if (!node.isText || !node.text) return;
+    const start = Math.max(0, nextFrom - pos);
+    const end = Math.min(node.text.length, nextTo - pos);
+    if (end <= start) return;
+    for (const part of normalizeWhitespace(node.text.slice(start, end)).split("\n")) {
+      const piece = part.trim();
+      if (piece) pieces.push(piece);
+    }
+  });
+  return pieces.length > 0 && sources.some(source => orderedInSource(pieces, source));
+}
 
 /** Ranges refer to the original human operation, even after a later edit splits one in two.
  * Never derive authorship from the room document or the editor's full before/after text. */
@@ -48,9 +112,24 @@ export class PendingWords {
 
   title(id: string, title: string, input?: TitleInput) {
     if (!input) return [];
-    const {before, end, inserted} = input;
-    const from = end - inserted.length, priorEnd = before.length - (title.length - end);
-    if (from < 0 || priorEnd < from || before.slice(0,from)+inserted+before.slice(priorEnd) !== title) return [];
+    const {before, end} = input;
+    const priorEnd = before.length - (title.length - end);
+    if (end < 0 || end > title.length || priorEnd < 0 || priorEnd > before.length) return [];
+    let inserted = input.inserted ?? "";
+    let from = input.inserted === null ? -1 : end - inserted.length;
+    if (input.inserted === null || from < 0 || priorEnd < from || before.slice(0, from) + inserted + before.slice(priorEnd) !== title) {
+      // Paste, drop, or IME commits on <input> often deliver `InputEvent.data === null`; derive the exact span from the trusted before/after boundaries.
+      if (before.slice(priorEnd) !== title.slice(end)) return [];
+      if (input.start !== undefined && input.start >= 0 && input.start <= priorEnd && input.start <= end
+        && before.slice(0, input.start) === title.slice(0, input.start)) {
+        from = input.start;
+      } else {
+        from = 0;
+        while (from < priorEnd && from < end && before[from] === title[from]) from += 1;
+      }
+      inserted = title.slice(from, end);
+      if (before.slice(0, from) + inserted + before.slice(priorEnd) !== title) return [];
+    }
     this.replace("title",from,priorEnd,inserted.length);
     if (inserted) this.add(id,{field:"title",from,text:inserted});
     return this.changes();
@@ -66,7 +145,7 @@ export class PendingWords {
           this.replace("body",nextFrom,nextFrom+to-from,nextTo-nextFrom);
           if (!typed || nextTo === nextFrom) return;
           const text = doc.textBetween(nextFrom,nextTo,"\n");
-          if (text && typed.includes(text)) this.add(id,{field:"body",from:nextFrom,text});
+          if (text && matchesTypedSlice(doc, nextFrom, nextTo, text, typed)) this.add(id,{field:"body",from:nextFrom,text});
         });
       });
     }

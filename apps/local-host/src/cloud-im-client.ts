@@ -5,6 +5,7 @@ import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { platformChanged } from "./platform-changes.js";
 import {
+  withExistingImCache,
   withImCache,
   type Binding,
   type CloudRoom,
@@ -19,7 +20,7 @@ const clients = new Map<string, Set<CloudImClient>>();
 /** Revoke only this tenant's bindings and fence any of its in-flight room requests. */
 export function revokeCachedTeamIm(home: string, tenant: string): void {
   for (const client of clients.get(home) ?? []) client.fenceTenant(tenant);
-  withImCache(home, cache => cache.isolateTenant(tenant));
+  withExistingImCache(home, undefined, cache => cache.isolateTenant(tenant));
   platformChanged(home, "cloud-im");
 }
 

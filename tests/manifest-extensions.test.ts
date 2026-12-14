@@ -951,7 +951,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
   const flush = () => new Promise<void>(resolve => setTimeout(resolve, 20));
 
   try {
-    // --- Scenario A: File sidebar (`side-panel-files.ts`) click dispatches preview_view & import_action ---
+    // --- Scenario A: File sidebar (`side-panel-files.ts`) previews in place without hijacking main workspace; explicit buttons dispatch preview_view & import_action ---
     doc.dispatchEvent(new MiniEvent("molis:side-shown", { detail: { tab: "files" } }));
     await flush();
     const fooRow = sideWrap.querySelector('[data-side-file][data-id="file-foo-1"]');
@@ -961,7 +961,15 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
 
     const fileSelections = () => selectedEvents.filter(event => event.detail.file !== undefined);
 
-    assert.equal(openFileEvents.length, 1, "clicking .foo in side panel dispatches molis-work:open-file");
+    assert.equal(openFileEvents.length, 0, "clicking .foo in side panel previews in place without silently hijacking the main workspace");
+    assert.equal(fileSelections().length, 0, "external plugin surface is not opened until the person clicks the explicit handler button");
+    const sidePreviewBtn = sideWrap.querySelector('[data-side-files-handler][data-handler-mode="preview"]');
+    assert.ok(sidePreviewBtn, "side-panel-files renders explicit Open in Foo Studio preview handler button");
+    assert.equal(sidePreviewBtn.textContent, "Open in Foo Studio");
+    sidePreviewBtn.dispatchEvent(new MiniEvent("click", { bubbles: true }));
+    await flush();
+
+    assert.equal(openFileEvents.length, 1, "clicking explicit preview button in side panel dispatches molis-work:open-file");
     assert.equal(openFileEvents[0]?.mode, "preview");
     assert.equal(openFileEvents[0]?.surfaceId, FOO_UUID);
     assert.equal((openFileEvents[0]?.file as { name?: string })?.name, "diagram.foo");
@@ -1239,7 +1247,7 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   const projected = projectDirectoryWords(pkg.manifest, undefined, pkg.iconDataUris);
   assert.equal(projected.ui.icon_svg_data_uri, uri);
 
-  const dirEntry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, chosen: false, ...projected };
+  const dirEntry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, ...projected };
   const sanitized = sanitizePluginDirectory([dirEntry]);
   const clientDir = clientPluginDirectory(sanitized);
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
@@ -1315,7 +1323,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
     { id: "toggle-grid", label_text: "Toggle Grid", icon_svg_data_uri: gridUri, event: "sheet:toggle-grid" },
   ]);
 
-  const entry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, chosen: false, ...projected };
+  const entry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, ...projected };
   const clientDir = clientPluginDirectory(sanitizePluginDirectory([entry]));
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
   assert.deepEqual(clientEntry?.view_toolbar_actions?.main, actions);

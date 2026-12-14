@@ -15,8 +15,12 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 
 type ReadFile = (query: WorkspaceFileQuery) => Promise<WorkspaceFileResult>;
 /** A file or folder of the linked workspace, through the Host's one read action, holding `workspace:read`. */
-export const workspaceFileReader = (context: PluginStartContext, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">): ReadFile => async query => {
+export const workspaceFileReader = (
+  context: PluginStartContext,
+  control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">,
+): ReadFile => async query => {
   if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
+  control?.signal?.throwIfAborted();
   return context.services.actions.invoke(workspaceReadActions.file, query, control);
 };
 const FILE_LIMIT = 4_000, DIRECTORY_LIMIT = 400, DEPTH_LIMIT = 10;

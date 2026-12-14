@@ -9,6 +9,7 @@ import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -28,11 +29,14 @@ const refused = (code: string) => (error: unknown) => { assert.equal((error as {
 
 async function seed(home: TestHome, project: TestProject) {
   return home.host.withProject(project.reference, owner => {
-    const { artifact } = owner.artifacts.commands.registerVersion({ ...pinnedArtifact("已固定的原报告"), project_id: project.project_id, actor_id: OWNER, artifact_id: "coding-report:session-a:run-1", version: 1,
-      artifact_type_id: "coding.report.v1", schema_version: 1,
-      producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
-      content: { kind: "inline", payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: BODY } } });
-    return { version_uuid: artifact.version_uuid };
+    const release = installProducers(owner.store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
+    try {
+      const { artifact } = owner.artifacts.commands.registerVersion({ ...pinnedArtifact("已固定的原报告"), project_id: project.project_id, actor_id: OWNER, artifact_id: "coding-report:session-a:run-1", version: 1,
+        artifact_type_id: "coding.report.v1", schema_version: 1,
+        producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+        content: { kind: "inline", payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: BODY } } });
+      return { version_uuid: artifact.version_uuid };
+    } finally { release(); }
   });
 }
 

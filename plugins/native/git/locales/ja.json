@@ -519,6 +519,17 @@
     "git.review.remove-worktree.dirty": "未コミットまたは未追跡の内容（無視されたファイルを含む）があります。承認すると永久に削除されます。コミット済みブランチは残ります。",
     "git.review.remove-worktree.clean": "ワークツリーのディレクトリを削除し、コミット済みブランチを残します。",
     "git.error.worktree-gone": "この独立ワークツリーは存在しないか、このインストールのものではありません",
-    "git.error.worktree-remove-changed": "ワークツリーの内容が変わりました。削除をもう一度確認してください"
+    "git.error.worktree-remove-changed": "ワークツリーの内容が変わりました。削除をもう一度確認してください",
+    "git.error.index.not-text": "ステージできる通常のテキストファイルではないか、未解消の競合があります",
+    "git.error.index.too-large": "ファイルが現在の完全レビューの上限を超えています",
+    "git.error.index.binary": "バイナリファイルの完全なステージレビューにはまだ対応していません",
+    "git.error.index.filtered": "このファイルは Git の内容変換を使っているため、プレビューとステージ内容の一致を保証できません。ステージは実行していません",
+    "git.error.index.eol": "リポジトリで改行変換が有効なため、変換後のステージプレビューを固定できません。ステージは実行していません",
+    "git.error.index.locked": "Git のステージ領域が他の操作で使用中です。終了してからもう一度確認してください",
+    "git.error.index.reconcile-changed": "確認中にリポジトリが変わりました。もう一度読み込んでください",
+    "git.error.index.diff-unreadable": "差分を読み込めません",
+    "git.error.index.revision-changed": "プレビュー後にファイルまたはステージ領域が変わりました。差分を開き直してください",
+    "git.error.index.index-or-branch-changed": "ステージ領域またはブランチが変わりました。もう一度プレビューしてください",
+    "git.error.index.changed-during-review": "レビュー後にファイルまたはリポジトリが変わったため、ステージ領域は更新していません"
   }
 }

@@ -58,13 +58,27 @@ test("C-03: Shelf checks the current caller on both item reads and search, inclu
   const read = provider.handlers.find(row => row.capability_id === a.readText.capability_id)!;
   const listings = [a.searchEntries, a.files].map(action => provider.handlers.find(row => row.capability_id === action.capability_id)!);
   const plugin = "00000000-0000-4000-8000-000000000099";
+  // Ruling A1 (P1-02): direct human arriving via trusted `system.search` / `search.open` MAY read sensitive Shelf copies;
+  // every other parent_action, plugin enclosure, delegation, scene binding, or non-human caller stays refused (C-03).
+  const viaSearchOpen = { ...person, parent_action: { provider_id: "system.search", capability_id: "search.open" }, beforeEffect: async () => {} };
+  assert.equal((await read.handle(viaSearchOpen, input) as { text: string }).text, text);
+  for (const listing of listings) {
+    const result = await listing.handle(viaSearchOpen, page) as { entries: Array<{ subject: { id: string } }> };
+    assert.deepEqual(result.entries.map(entry => entry.subject.id), [item.item_id]);
+  }
+
   for (const indirect of [
     { parent_action: { provider_id: plugin, capability_id: "example.read" } },
+    { parent_action: { provider_id: "system.search", capability_id: "search.query" } },
+    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, enclosing_plugins: [plugin] },
+    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, delegated_by: { plugin_uuid: plugin } },
+    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, calling_plugin_uuid: plugin },
+    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, scene_binding: { scene_id: "scene-1", role: "member" } },
     { enclosing_plugins: [plugin] },
     { audience: "agent" as const },
     { principal: { kind: "plugin" as const, plugin_uuid: plugin } },
   ]) {
-    const caller = { ...person, ...indirect, beforeEffect: async () => {} };
+    const caller = { ...person, ...indirect, beforeEffect: async () => {} } as Parameters<typeof read.handle>[0];
     await assert.rejects(async () => read.handle(caller, input), { code: "shelf.forbidden", details: { floor: "C-03" } });
     for (const listing of listings) {
       const result = await listing.handle(caller, page) as { entries: unknown[] };
@@ -72,11 +86,12 @@ test("C-03: Shelf checks the current caller on both item reads and search, inclu
     }
   }
 
+  const beforeDenied = reads.mock.callCount();
   allowed = false;
   await assert.rejects(client.invoke(a.readText, input), { code: "actions.forbidden" });
   await assert.rejects(client.invoke(a.searchEntries, page), { code: "actions.forbidden" });
   await assert.rejects(client.invoke(a.files, page), { code: "actions.forbidden" });
-  assert.equal(reads.mock.callCount(), before, "denied reads must stop before touching the stored copy");
+  assert.equal(reads.mock.callCount(), beforeDenied, "denied reads must stop before touching the stored copy");
 });
 
 test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and local paths stay with the local user", { timeout: 60_000 }, async () => {
@@ -103,6 +118,19 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {
       await assert.rejects(client.invoke({ ...user, audience: "agent" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, scene_binding: { scene_id: "s1", binding_id: "b1" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, plugin_install_id: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      // Even when the delegating/calling plugin is system.shelf itself (which owns the home grants), isDirectHuman rejects delegation and plugin principals.
+      await assert.rejects(client.invoke({ ...user, delegated_by: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, principal: { kind: "plugin", plugin_uuid: "system.shelf" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(
+        client.invoke({ ...user, delegated_by: "00000000-0000-4000-8000-000000000001" }, action, { keys: ["shelf.hotkeys"] }),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission"),
+      );
+      await assert.rejects(
+        client.invoke({ ...user, principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }, action, { keys: ["shelf.hotkeys"] }),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission"),
+      );
     }
 
     // The panel's writes and an Agent's writes land in the same store the HTTP panel reads.
@@ -344,18 +372,20 @@ for (const [label, failure] of [["timeout", () => new ActionError("actions.timeo
 test("F-modules-server-19 recordFailure preserves cancelled status under concurrent cancel", async () => {
   const home = await mkdtemp(join(tmpdir(), "shelf-f19-"));
   try {
-    let calls = 0;
+    let modelFailed = false;
+    let simulated = false;
     const cancelHome = await mkdtemp(join(tmpdir(), "shelf-f19-cancel-"));
     try {
       const store = openTestShelfStore(cancelHome, {}, shelfTestAi(async () => {
+        modelFailed = true;
         throw new Error("model error");
       }));
       const doc = await store.admit({ filename: "doc.md", bytes: Buffer.from("body") });
       await assert.rejects(
         store.runJob({ recipe: "summarize", item_id: doc.item_id }, {
           beforeEffect: async () => {
-            calls += 1;
-            if (calls === 3) {
+            if (modelFailed && !simulated) {
+              simulated = true;
               const catalogPath = join(store.root, "catalog.json");
               const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as { jobs: Array<{ status: string }> };
               catalog.jobs[0]!.status = "cancelled";
@@ -365,6 +395,7 @@ test("F-modules-server-19 recordFailure preserves cancelled status under concurr
         }),
         (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled",
       );
+      assert.equal(simulated, true, "concurrent cancel happened right before recordFailure");
       const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as { jobs: Array<{ status: string; error: string | null }> };
       assert.equal(catalog.jobs[0]!.status, "cancelled");
       assert.equal(catalog.jobs[0]!.error, null);
@@ -375,4 +406,54 @@ test("F-modules-server-19 recordFailure preserves cancelled status under concurr
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves no partial writes on revocation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-c09-jobs-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let revoked = false;
+  let originRead = false;
+  const store = openTestShelfStore(home, {
+    readOriginal: async () => {
+      originRead = true;
+      revoked = true;
+      return { bytes: Buffer.from("body") };
+    },
+  }, shelfTestAi(async () => ({ text: "unused", execution: shelfTestReceipt })));
+  const doc = await store.admit({ filename: "doc.md", bytes: Buffer.from("body") });
+  await assert.rejects(
+    store.runJob({ recipe: "summarize", item_id: doc.item_id }, {
+      beforeEffect: async () => {
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+      },
+      assertCurrent: () => {
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+      },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(originRead, true);
+  const afterStageRefusal = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as { jobs: unknown[] };
+  assert.deepEqual(afterStageRefusal.jobs, [], "revoked job must not stage a catalog row");
+
+  // cancelJob also enforces assertCurrent/beforeEffect before mutating job status.
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const store2 = openTestShelfStore(home, {}, shelfTestAi(async () => {
+    started.resolve();
+    await release.promise;
+    return { text: "done", execution: shelfTestReceipt };
+  }));
+  const running = store2.runJob({ recipe: "summarize", item_id: doc.item_id });
+  await started.promise;
+  const runningJob = (await store2.snapshot()).running_jobs[0]!;
+  await assert.rejects(
+    store2.cancelJob(runningJob.job_id, {
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel"); },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal((await store2.snapshot()).running_jobs[0]?.status, "running", "revoked cancel must leave job running");
+  release.resolve();
+  assert.equal((await running).job.status, "succeeded");
 });

@@ -116,7 +116,7 @@ export const goalsManifest: PluginManifest = {
       { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
         record_kinds: ["goal"],
         stage_data: { action: "goals.stage.read", input: ["collection", "view", "goal_id", "projection", "route_kind"] } },
-      { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, rail: "core", pinned_default: true, accepts_objects: true },
+      { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, group: "advance", rail: "core", pinned_default: true, accepts_objects: true },
     ],
   },
 };

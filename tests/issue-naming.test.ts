@@ -72,7 +72,7 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   const order: string[] = [];
   fake.onValidate(() => order.push(`validate:${count()}`));
   const result = await drafts.name(draft_id, { ...caller, beforeEffect: async () => { order.push("beforeEffect"); } }, fake.client);
-  assert.equal(result.status, "saved");
+  assert.ok("status" in result && result.status === "saved");
   const { creation_token: createdToken, ...saved } = (result as { issue: Issue & { creation_token?: string } }).issue;
   assert.equal(typeof createdToken, "string");
   assert.ok(createdToken!.length >= 32);
@@ -103,7 +103,8 @@ test("ISSUE-50 screenshots go to the model unless the model in use is marked as 
     const draft_id = crypto.randomUUID();
     await drafts.prepare({ draft_id, description, images: shots }, caller);
     const fake = model(() => ({ status: "named", title: "列表截图里的按钮显示错位", type: "bug" }), { available: true, ...(vision === undefined ? {} : { vision }) });
-    assert.equal((await drafts.name(draft_id, caller, fake.client)).status, "saved");
+    const named = await drafts.name(draft_id, caller, fake.client);
+    assert.ok("status" in named && named.status === "saved");
     const [call] = fake.calls;
     assert.equal(fake.calls.length, 1, "one call whatever the model reads");
     assert.equal(data(call!).screenshots.attached, vision !== false, String(vision)); assert.equal(data(call!).screenshots.count, 2);
@@ -120,7 +121,7 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
     await drafts.prepare({ draft_id, description, images: shots }, caller);
     const off = model(() => assert.fail("a model that cannot read the screenshots is not asked about nothing but screenshots"), state);
     const answer = await issueText(locale, () => drafts.name(draft_id, caller, off.client));
-    assert.equal(answer.status, "needs_input");
+    assert.ok("status" in answer && answer.status === "needs_input");
     const question = answer.question;
     const clues = locale === "zh" ? ["已设为不能看图", "截图没有发给模型", "补充文字说明", "设置 › 模型", "开启看图能力并保存"]
       : locale === "ja" ? ["画像入力に対応していない", "スクリーンショットは送信されませんでした", "テキストで補足", "設定 › モデル"]
@@ -449,8 +450,8 @@ test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and
   release.resolve();
   const [r1, r2] = await Promise.all([first, second]);
   assert.equal(fake.calls.length, 1, "concurrent naming of the same draft must invoke the model once");
-  assert.equal(r1.status, "saved");
-  assert.equal(r2.status, "saved");
+  assert.ok("status" in r1 && r1.status === "saved");
+  assert.ok("status" in r2 && r2.status === "saved");
   assert.equal((r1 as { issue: Issue }).issue.id, draft_id);
   assert.equal((r2 as { issue: Issue }).issue.id, draft_id);
   assert.equal(store.read(draft_id).title, "保存按钮无响应");

@@ -1,4 +1,5 @@
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_PLUGIN_ID, type FormRecord } from "./contract.js";
 import type { FormStore } from "./store.js";
@@ -26,7 +27,7 @@ function formSearchContent(form: FormRecord): string {
 export function createFormSearchHandlers(withStore: <T>(run: (store: FormStore) => T) => T): ActionHandlerBinding[] {
   return [
     bindSearchEntriesHandler(formSearchActions.entries, () => withStore(store => store.list().map(form => ({
-      subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title, summary: searchText(form.description, 400),
+      subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title || t.text("form.untitled"), summary: searchText(form.description, 400),
       updated_at: form.updated_at, content: "context" as const, open: { surface: FORM_PLUGIN_ID, id: form.id } })))),
     bindActionHandler(formSearchActions.subject, (input, caller) => withStore(store => {
       const id = input.subject_id;
@@ -36,7 +37,7 @@ export function createFormSearchHandlers(withStore: <T>(run: (store: FormStore) 
         if (error && typeof error === "object" && (error as { code?: string }).code === "form.not_found") throw formErrors.not_found("问卷已删除");
         throw error;
       }
-      return subjectContextPage({ subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title, content: formSearchContent(form), open: { surface: FORM_PLUGIN_ID, id: form.id } }, input, caller);
+      return subjectContextPage({ subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title || t.text("form.untitled"), content: formSearchContent(form), open: { surface: FORM_PLUGIN_ID, id: form.id } }, input, caller);
     })),
   ];
 }

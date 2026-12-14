@@ -25,7 +25,7 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
       assert_authority_current: () => { caller.assert_authority_current?.(); authority.assertCurrent(); },
     });
   };
-  const ref = (spark: { id: string; title: string }) => ({ subject: { kind: "lingguang_spark", id: spark.id }, title: spark.title });
+  const ref = (spark: { id: string; title: string }) => ({ subject: { kind: "lingguang_spark", id: spark.id }, title: spark.title || t.text("lingguang.untitled") });
   return bindWorkflowContentHandlers(lingguangContentActions, {
     // Read every kept spark through the business action, then page in the workflow station's own order and position.
     list: async (request, caller) => {
@@ -33,14 +33,14 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
       let cursor: string | null = null;
       do {
         const page: Page<LingguangSparkSummary> = await invoke(lingguangActions.list, { cursor }, caller);
-        for (const spark of page.items) items.push({ item_id: spark.id, title: spark.title, caption: t.text("lingguang.directory.name"), at: spark.updated_at });
+        for (const spark of page.items) items.push({ item_id: spark.id, title: spark.title || t.text("lingguang.untitled"), caption: t.text("lingguang.directory.name"), at: spark.updated_at });
         cursor = page.next_cursor;
       } while (cursor !== null);
       return workflowStartPage(items, request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const { spark } = await invoke(lingguangActions.get, { id: item_id }, caller);
-      return { title: spark.title, body: spark.body, source: t.text("lingguang.directory.name") };
+      return { title: spark.title || t.text("lingguang.untitled"), body: spark.body, source: t.text("lingguang.directory.name") };
     },
     create: async ({ title, request_id }, caller) => ref((await invoke(lingguangActions.create, { title, body: "", ...(request_id ? { request_id } : {}) }, caller)).spark),
     // One delivery is one spark: a retried handoff returns the spark it created the first time.

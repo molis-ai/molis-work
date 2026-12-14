@@ -6,6 +6,7 @@ import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-ag
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
+import { promptRecord, promptSyncBlock } from "./portable.js";
 import { type InstructionPart, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
@@ -157,9 +158,13 @@ export class PromptRegister {
     if (!declared.length) { this.owners.delete(ownerId); return; }
     const running = declared.filter(owner => owner.source.kind !== "plugin" || owner.source.state !== "disabled");
     const preferred = running.length ? running : declared, prompts = new Map<string, PromptDefinition>();
-    for (const owner of [...declared, ...preferred]) for (const prompt of owner.prompts) {
-      // A second installation must not expose an internal key in settings or sync.
-      if (prompts.get(prompt.prompt_id)?.class !== "internal" || prompt.class === "internal") prompts.set(prompt.prompt_id, prompt);
+    for (const owner of [...declared, ...preferred]) {
+      for (const prompt of owner.prompts) {
+        const existing = prompts.get(prompt.prompt_id);
+        // Decision 74 ①: an editable scope or second installation may never overwrite an internal prompt across scopes.
+        if (existing?.class === "internal" && prompt.class !== "internal") continue;
+        prompts.set(prompt.prompt_id, prompt);
+      }
     }
     for (const { concurrent } of scopes) for (const prompt of concurrent) {
       if (prompt.class === "internal" && prompts.has(prompt.prompt_id)) prompts.set(prompt.prompt_id, prompt);
@@ -300,8 +305,10 @@ export class PromptRegister {
     // The method a button runs is the Skill an Agent reads (`PromptDeclaration.skills`): its body follows the instructions.
     const followed = own.prompt.skills?.length ? request.methods?.(own.prompt.skills) : [];
     if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", { key: promptKey(request.owner_id, request.prompt_id) });
+    // Always validate `{{placeholder}}` markers on shipped defaults so unfilled placeholders never leak to models,
+    // while leaving user-edited text untouched.
     const instructions = [...parts.map(({ prompt, text }) => ({
-      body: text.body,
+      body: text.use.user_revision === null ? fillPrompt(text.body, {}) : text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
     })), ...followed.map(body => ({ body }))];
     const tail: InstructionPart[] = [];
@@ -353,12 +360,15 @@ export class PromptRegister {
 
   private viewOf(owner: PromptOwnerRegistration, prompt: PromptDefinition, locale?: string): PromptView {
     const key = promptKey(owner.owner_id, prompt.prompt_id), edited = this.edit(key), hash = this.hashOf(prompt), [used] = this.uses(key, 1);
+    // The copy that would be sent carries the title in the Home's own language, whoever is reading.
+    const blocked = edited ? promptSyncBlock(promptRecord({ owner_id: owner.owner_id, prompt_id: prompt.prompt_id, title: this.words(owner, prompt).title }, edited)) : null;
     return {
       key, owner_id: owner.owner_id, source: structuredClone(owner.source), prompt_id: prompt.prompt_id, kind: prompt.kind, class: prompt.class,
       reply_language: prompt.reply_language, ...(prompt.kind === "agent" ? { layer: promptLayerOf(prompt) } : {}), ...this.words(owner, prompt, locale),
       default_hash: hash, default_body: prompt.body, effective: edited ? "user" : "default", body: edited?.body ?? prompt.body,
       ...(edited ? { user: { revision: edited.revision, base_hash: edited.base_hash, updated_at: edited.updated_at } } : {}),
       default_updated: edited !== null && edited.base_hash !== hash,
+      ...(blocked ? { sync_blocked: blocked } : {}),
       ...(used ? { last_used: { at: used.at, hash: used.hash, user_revision: used.user_revision, caller: used.caller } } : {}),
     };
   }

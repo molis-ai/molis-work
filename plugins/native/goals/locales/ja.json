@@ -213,6 +213,7 @@
     "goals.error.event-decision.stale-commitment": "元の合意または影響する要件が変わったため、古い決定を新しい合意に当てはめることはできません",
     "goals.error.event-decision.superseded": "より新しい決定がこの承認に置き換わっています",
     "goals.error.event-decision.unexpected-proposed-change": "具体的な変更を付けられるのは、合意の変更のリクエストだけです",
+    "goals.error.event-list.invalid-cursor": "ページの位置が無効です",
     "goals.error.event-list.invalid-limit": "1 ページの件数が上限を超えています",
     "goals.error.event-note.body-required": "本文を書いてください",
     "goals.error.event-progress.cursor-not-on-goal": "進捗のまとめは、この目標自身の記録に基づく必要があります",

@@ -94,7 +94,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     mode='revoked';
     assert.equal((await (await status()).json()).teamSpace,false);
     assert.ok(oldLease.signal.aborted,'the old scoped session is retired even though Auth is still signed in');
-    assert.throws(oldLease.assertCurrent, {name:'AbortError'});
+    assert.throws(oldLease.assertCurrent, {code:'space.changed'});
     assert.equal(openedAgentDefinitions(directory),undefined);
     assert.throws(()=>definitions.prompts.views(),/not open/u);
     assert.throws(()=>declarations.all(),/not open/u);

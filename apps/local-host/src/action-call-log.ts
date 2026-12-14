@@ -1,6 +1,7 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome } from "@molis-ai/molis-work-kernel";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * One finished call as the diagnostic log keeps it: what was called, for whom, how it ended, and the number of the operation it was part of.
@@ -58,7 +59,7 @@ const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.
  */
 const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
   outcome.code?.startsWith("actions.input_invalid") ? "输入不符合约定"
-    : outcome.code?.startsWith("actions.output_invalid") ? "输出不符合约定" : outcome.message;
+    : outcome.code?.startsWith("actions.output_invalid") ? "输出不符合约定" : redactSecrets(outcome.message);
 /** Which kind of row a call leaves, if any: every command, a read that failed or had an output mismatch, or a call to an unknown id. */
 function recordedOperation(operation: string, outcome: CallOutcome): ActionCallRecord["operation"] | undefined {
   if (operation === "command") return "command";
@@ -70,9 +71,12 @@ function parseRow(line: string): ActionCallRecord | undefined {
   let row: Partial<ActionCallRecord> | undefined;
   // A line that is not JSON is a torn write from a crash mid-append: not a row of this log.
   try { row = JSON.parse(line) as Partial<ActionCallRecord>; } catch { return undefined; }
-  // Diagnostics need an addressable call ID.
-  return typeof row?.call_id === "string" && row.call_id && OPERATIONS.includes(row.operation ?? "") && typeof row.capability_id === "string" && typeof row.at === "string"
-    ? row as ActionCallRecord : undefined;
+  // Diagnostics need an addressable call ID; redact any stored message before serving diagnostics (C-02).
+  if (typeof row?.call_id !== "string" || !row.call_id || !OPERATIONS.includes(row.operation ?? "") || typeof row.capability_id !== "string" || typeof row.at !== "string") {
+    return undefined;
+  }
+  const record = row as ActionCallRecord;
+  return typeof record.message === "string" ? { ...record, message: redactSecrets(record.message) } : record;
 }
 
 /** Read newest first without buffering the history. Each block is decoded only at complete line boundaries. */

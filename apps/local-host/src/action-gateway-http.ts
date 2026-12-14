@@ -11,7 +11,7 @@ import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
-import { gatewayActionErrorResponse } from "./ui-error-words.js";
+import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
 import { serveHomeSnapshot } from "./home-maintenance-gateway.js";
@@ -65,8 +65,8 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
   const { home, host, withCatalog, credentialHome } = owner;
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "调用连接已断开"));
   const abortSignal = disconnected.signal;
-  const fail = (error: unknown) => {
-    const failure = gatewayActionErrorResponse(error, lastUsedLocale(home));
+  const fail = (error: unknown, options?: GatewayActionErrorOptions) => {
+    const failure = gatewayActionErrorResponse(error, lastUsedLocale(home), options);
     if (!response.destroyed) sendJson(response, failure.status, failure.body);
   };
   try {
@@ -89,6 +89,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
     // The number of the operation an invocation belongs to is the forwarding process's own and takes this one shape; a discovery has none.
     if (body.operation === "invoke" ? !isUuid(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");
     const serve = async () => {
+      let invokedErrorOptions: GatewayActionErrorOptions | undefined;
       try {
         const instance = host.instanceId;
         if (body.operation === "invoke" ? body.instance_id !== instance : body.instance_id !== undefined && body.instance_id !== instance) {
@@ -116,7 +117,10 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
           }
           if (typeof body.unlisted_tool === "string") {
             const pinned = body.capability === undefined ? undefined : parseGatewayCapability(body.capability);
+            const target = pinned ? host.inspectOneActionMetadata(caller, pinned, reference) : undefined;
+            invokedErrorOptions = target && target.provider.kind !== "system" ? { pluginTextPrefix: target.provider.text_prefix ?? null } : undefined;
             await refuseUnlistedMcpTool(host, caller, reference, body.unlisted_tool, pinned, checkTransport);
+            invokedErrorOptions = undefined;
             sendJson(response, 200, { instance_id: instance });
             return;
           }
@@ -125,11 +129,14 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
             if (host.instanceId !== instance || host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原系统服务已关闭");
           });
           if (body.operation === "discover") { sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) }); return; }
+          const target = host.inspectOneActionMetadata(context, capability!, reference);
+          invokedErrorOptions = target && target.provider.kind !== "system" ? { pluginTextPrefix: target.provider.text_prefix ?? null } : undefined;
           const result = await service.invoke(context, capability!, body.input);
+          invokedErrorOptions = undefined;
           // The forwarding process reads no response header (`postToResidentHost`): the number joins the body when a row was written for it.
           sendJson(response, 200, { instance_id: instance, result, ...recordedCallIdField() });
         });
-      } catch (error) { fail(error); }
+      } catch (error) { fail(error, invokedErrorOptions); }
     };
     // An invocation runs under the number its process made, so the rows it writes and the answer (success or failure) name that number.
     await (body.operation === "invoke" ? withCallId(body.call_id as string, serve) : serve());

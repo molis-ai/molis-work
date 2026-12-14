@@ -66,7 +66,7 @@ export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 export type { DelegationRefusal } from "./gateway-feedback.js";
 export { DELEGATION_TOOLS } from "./gateway-prompts.js";
 export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
-export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput, windowOutputCeiling } from "./adapters/prologue-frozen.js";
+export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
 export { takeImagesIn } from "./adapters/prologue-run-start.js";

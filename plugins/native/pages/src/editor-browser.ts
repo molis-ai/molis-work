@@ -241,7 +241,13 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     handleTripleClick: handlePagesTripleClick,
     handleClick: handlePagesClick,
     handlePaste(current, event) {
-      input = event.isTrusted ? event.clipboardData?.getData("text/plain") : undefined;
+      if (event.isTrusted) {
+        const plain = event.clipboardData?.getData("text/plain") ?? "";
+        const html = event.clipboardData?.getData("text/html") ?? "";
+        input = plain && html ? `${plain}\n${html}` : (plain || html || undefined);
+      } else {
+        input = undefined;
+      }
       return handlePaste(current,event);
     },
     handleDrop,

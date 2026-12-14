@@ -412,14 +412,6 @@ export const projectSettingsCapabilities = {
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<[]>()({ type: "array", maxItems: 0 }), output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
   } as ActionDefinition<[], string | null>,
-  /** Which Runtime this project's sessions run on is the person's own setting: the local user only. Null returns to the Home default. */
-  selectRuntime: {
-    capability_id: "projects.settings.runtime.select",
-    operation: "command",
-    action: { title: "Select the project runtime", description: "Select an agent runtime for this project or clear the choice to use the default. If the selected runtime is unavailable, refuse new sessions and turns without switching runtimes.", kind: "operation", effect: "local_write", scope: "project",
-      audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: inputSchemaFor<[runtimeId: string | null]>()({ type: "array", minItems: 1, maxItems: 1, items: RUNTIME_PICK_SCHEMA }), output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
-  } as ActionDefinition<[runtimeId: string | null], string | null>,
 } as const;
 
 const folderPath = { type: "string", minLength: 1, maxLength: 4096 } as const, folderId = { type: "string", minLength: 1, maxLength: 200 } as const;

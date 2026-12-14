@@ -39,9 +39,17 @@ test("SCS-10 persists separate form, pin and remove choices, with one revision p
     const otherActor = createSurfaceCorrections(first.db, { ...user, actor_id: "second" });
     const otherProject = createSurfaceCorrections(other.db, user);
     const plugin = createSurfaceCorrections(first.db, { ...user, audience: "plugin" });
-    for (const isolated of [otherActor, otherProject, plugin]) assert.deepEqual(isolated.read(slot), empty);
+    const delegated = createSurfaceCorrections(first.db, { ...user, delegated_by: "plugin-uuid-1" });
+    const sceneBound = createSurfaceCorrections(first.db, { ...user, scene_binding: { scene_id: "scene-1", binding_id: "b-1" } });
+    const pluginPage = createSurfaceCorrections(first.db, { ...user, principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } });
+    const withCallingPlugin = createSurfaceCorrections(first.db, { ...user, calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" });
+    for (const isolated of [otherActor, otherProject, plugin, delegated, sceneBound, pluginPage, withCallingPlugin]) {
+      assert.deepEqual(isolated.read(slot), empty);
+    }
     assert.deepEqual(store.read(otherSlot), empty);
-    await assert.rejects(plugin.correct(choose(slot), active, now), { code: "actions.forbidden" });
+    for (const forbidden of [plugin, delegated, sceneBound, pluginPage, withCallingPlugin]) {
+      await assert.rejects(forbidden.correct(choose(slot), active, now), { code: "actions.forbidden" });
+    }
     assert.deepEqual(await otherActor.correct(choose(slot), active, now), { corrections_revision: "1" });
     assert.deepEqual(await otherProject.correct(choose(slot), active, now), { corrections_revision: "1" });
     assert.deepEqual(await store.correct(choose(otherSlot), active, now), { corrections_revision: "1" });

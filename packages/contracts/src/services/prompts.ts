@@ -12,6 +12,9 @@ export interface PromptOwnerRegistration {
   prompts: readonly PromptDefinition[];
 }
 
+/** Why the person's edit of a prompt is not sent to their other devices: it holds what reads as a path or a secret, or is past the size one copy may have. */
+export type PromptSyncBlock = "path" | "secret" | "too_large";
+
 /** An editable prompt as settings show it. `title`, `purpose` and `used_by` are in the reader's language; `body` is as it is sent. */
 export interface PromptView {
   /** `<owner_id>/<prompt_id>`. */
@@ -34,6 +37,8 @@ export interface PromptView {
   user?: { revision: number; base_hash: string; updated_at: string };
   /** The shipped default changed after the person's edit; their version still runs until they choose. */
   default_updated: boolean;
+  /** Set when the saved edit stays on this device only; it is kept and runs here as written. */
+  sync_blocked?: PromptSyncBlock;
   last_used?: { at: string; hash: string; user_revision: number | null; caller: string };
 }
 

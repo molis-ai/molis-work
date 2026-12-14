@@ -119,24 +119,124 @@ fn copy_files_under_home(
     write_file_urls(board, &urls)
 }
 
+fn is_space_id(segment: &str) -> bool {
+    segment.strip_prefix("space_").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// Mirrors `isOwnerFilesSegment` in `packages/storage/src/owner-files.ts` (also excludes hidden `.deleting-*` / `.staging-*`).
+fn is_owner_files_segment(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    (1..=128).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !segment.contains("..")
+}
+
+/// Matches the Host's canonical `plugin-files/<owner>/` layout across:
+/// - `<Home>/plugin-files/<owner>/<file...>` (local Home runtime)
+/// - `<Home>/projects/<partition>/plugin-files/<owner>/<file...>` (personal & project partitions)
+/// - `<Home>/spaces/<space_id>/[projects/<partition>/]plugin-files/<owner>/<file...>` (logged-in personal account)
+/// - `<Home>/teams/<member_space_id>/<team_space_id>/[projects/<partition>/]plugin-files/<owner>/<file...>` (team replica)
+fn is_allowed_plugin_file_relative(relative: &Path) -> bool {
+    let mut segments = Vec::new();
+    for component in relative.components() {
+        match component {
+            std::path::Component::Normal(part) => {
+                let Some(value) = part.to_str() else {
+                    return false;
+                };
+                segments.push(value);
+            }
+            _ => return false,
+        }
+    }
+    let after_space = match segments.as_slice() {
+        ["spaces", space_id, rest @ ..] if is_space_id(space_id) => rest,
+        ["teams", member_id, team_id, rest @ ..]
+            if is_space_id(member_id) && is_space_id(team_id) =>
+        {
+            rest
+        }
+        rest => rest,
+    };
+    let after_partition = match after_space {
+        ["projects", partition_id, rest @ ..] if is_owner_files_segment(partition_id) => rest,
+        rest => rest,
+    };
+    matches!(
+        after_partition,
+        ["plugin-files", owner, _, ..] if is_owner_files_segment(owner)
+    )
+}
+
+/// Rejects traversal (`..`), paths outside `home`, and any intermediate or leaf symlink inside `home` (`C-03` / `S-64`).
+fn assert_no_symlink_under_home(
+    home: &Path,
+    home_root: &Path,
+    candidate: &Path,
+) -> Result<(), String> {
+    if candidate
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into());
+    }
+    let (base, relative) = if let Ok(rel) = candidate.strip_prefix(home_root) {
+        (home_root, rel)
+    } else if let Ok(rel) = candidate.strip_prefix(home) {
+        (home, rel)
+    } else {
+        return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into());
+    };
+    let mut cursor = base.to_path_buf();
+    for component in relative.components() {
+        match component {
+            std::path::Component::Normal(part) => {
+                cursor.push(part);
+                let meta = std::fs::symlink_metadata(&cursor)
+                    .map_err(|_| text(words::SHELF_FILE_NO_LONGER_EXISTS))?;
+                if meta.file_type().is_symlink() {
+                    return Err(text(words::SHELF_ONLY_REGULAR_FILES_STORED_IN).into());
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into()),
+        }
+    }
+    Ok(())
+}
+
 fn resolve_plugin_file_urls(home: &Path, paths: &[String]) -> Result<Vec<Retained<NSURL>>, String> {
-    // Matches `OWNER_FILES_DIRECTORY = "plugin-files"` in `packages/storage/src/owner-files.ts`.
-    let root = home
-        .join("plugin-files")
+    use std::os::unix::fs::MetadataExt;
+    let home_root = home
         .canonicalize()
         .map_err(|_| text(words::SHELF_COULDNT_FIND_PLUGIN_FILES_FOLDER))?;
     let mut urls = Vec::new();
     for raw in paths {
+        if raw.contains('\0') {
+            return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into());
+        }
         let candidate = Path::new(raw);
+        assert_no_symlink_under_home(home, &home_root, candidate)?;
         let metadata = std::fs::symlink_metadata(candidate)
             .map_err(|_| text(words::SHELF_FILE_NO_LONGER_EXISTS))?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
+        if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.nlink() != 1 {
             return Err(text(words::SHELF_ONLY_REGULAR_FILES_STORED_IN).into());
         }
         let path = candidate
             .canonicalize()
             .map_err(|_| text(words::SHELF_FILE_NO_LONGER_EXISTS))?;
-        if !path.starts_with(&root) || path == root {
+        let Ok(relative) = path.strip_prefix(&home_root) else {
+            return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into());
+        };
+        if !is_allowed_plugin_file_relative(relative) {
             return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into());
         }
         urls.push(NSURL::fileURLWithPath(&NSString::from_str(
@@ -430,6 +530,189 @@ mod tests {
                 &board,
             )
             .is_err());
+
+            board.clearContents();
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn p1_13_copy_files_resolves_project_personal_account_and_team_plugin_files_while_blocking_escapes(
+    ) {
+        use std::os::unix::fs::symlink;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base =
+            std::env::temp_dir().join(format!("molis-p1-13-copy-{}-{stamp}", std::process::id()));
+        let home = base.join("home");
+        let outside = base.join("outside");
+        let space_a = format!("space_{}", "a".repeat(64));
+        let space_b = format!("space_{}", "b".repeat(64));
+
+        // Note: `<home>/plugin-files` is intentionally NOT created to verify project/account spaces
+        // still succeed when the root-level Home `plugin-files` folder does not exist yet.
+        let project_file = home
+            .join("projects")
+            .join("prj_alpha")
+            .join("plugin-files")
+            .join("plugin-uuid-1")
+            .join("nested")
+            .join("deliverable.pdf");
+        let personal_project_file = home
+            .join("projects")
+            .join("personal")
+            .join("plugin-files")
+            .join("plugin-uuid-2")
+            .join("note.md");
+        let account_home_file = home
+            .join("spaces")
+            .join(&space_a)
+            .join("plugin-files")
+            .join("system.shelf")
+            .join("items")
+            .join("clip.txt");
+        let account_project_file = home
+            .join("spaces")
+            .join(&space_a)
+            .join("projects")
+            .join("prj_beta")
+            .join("plugin-files")
+            .join("plugin-uuid-3")
+            .join("draft.md");
+        let team_home_file = home
+            .join("teams")
+            .join(&space_a)
+            .join(&space_b)
+            .join("plugin-files")
+            .join("plugin-uuid-4")
+            .join("brief.md");
+        let team_project_file = home
+            .join("teams")
+            .join(&space_a)
+            .join(&space_b)
+            .join("projects")
+            .join("prj_team")
+            .join("plugin-files")
+            .join("plugin-uuid-5")
+            .join("spec.md");
+
+        let valid_files = [
+            &project_file,
+            &personal_project_file,
+            &account_home_file,
+            &account_project_file,
+            &team_home_file,
+            &team_project_file,
+        ];
+        for file in valid_files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"ok").unwrap();
+        }
+
+        // Disallowed files inside `<Home>`: tokens, DBs, staging/deleting partitions, invalid space IDs,
+        // cross-plugin symlinks, and hardlinks.
+        let control_token = home.join("config").join("web-control-token");
+        let project_db = home
+            .join("projects")
+            .join("prj_alpha")
+            .join("molis-work.db");
+        let space_db = home.join("spaces").join(&space_a).join("home.db");
+        let deleting_partition_file = home
+            .join("projects")
+            .join(".deleting-prj_alpha-uuid")
+            .join("plugin-files")
+            .join("plugin-uuid-1")
+            .join("leaked.txt");
+        let bad_space_file = home
+            .join("spaces")
+            .join("not-a-valid-space-id")
+            .join("plugin-files")
+            .join("plugin-uuid-1")
+            .join("leaked.txt");
+        for file in [
+            &control_token,
+            &project_db,
+            &space_db,
+            &deleting_partition_file,
+            &bad_space_file,
+        ] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"secret").unwrap();
+        }
+
+        std::fs::create_dir_all(&outside).unwrap();
+        let outside_secret = outside.join("secret.txt");
+        std::fs::write(&outside_secret, b"outside").unwrap();
+        let hardlink_file = project_file.parent().unwrap().join("hardlink.txt");
+        std::fs::hard_link(&outside_secret, &hardlink_file).unwrap();
+
+        let cross_plugin_symlink_dir = project_file.parent().unwrap().join("cross-link");
+        symlink(
+            personal_project_file.parent().unwrap(),
+            &cross_plugin_symlink_dir,
+        )
+        .unwrap();
+        let symlinked_plugin_files_root = home.join("projects").join("prj_sym");
+        std::fs::create_dir_all(&symlinked_plugin_files_root).unwrap();
+        symlink(
+            home.join("projects").join("prj_alpha").join("plugin-files"),
+            symlinked_plugin_files_root.join("plugin-files"),
+        )
+        .unwrap();
+
+        autoreleasepool(|_| {
+            let board = NSPasteboard::pasteboardWithUniqueName();
+            let valid_strings: Vec<String> = valid_files
+                .iter()
+                .map(|file| file.to_string_lossy().into_owned())
+                .collect();
+            copy_files_under_home(&home, &valid_strings, &board)
+                .expect("project, personal, account, and team plugin-files must copy cleanly");
+            assert_eq!(board.pasteboardItems().unwrap().len(), valid_files.len());
+
+            // Canonical paths (as returned by `page_files::plugin_page_files`) also succeed.
+            let canonical_project = project_file
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            copy_files_under_home(&home, &[canonical_project], &board)
+                .expect("canonical project plugin-file must copy cleanly");
+
+            for rejected in [
+                control_token.to_string_lossy().into_owned(),
+                project_db.to_string_lossy().into_owned(),
+                space_db.to_string_lossy().into_owned(),
+                deleting_partition_file.to_string_lossy().into_owned(),
+                bad_space_file.to_string_lossy().into_owned(),
+                hardlink_file.to_string_lossy().into_owned(),
+                cross_plugin_symlink_dir
+                    .join("note.md")
+                    .to_string_lossy()
+                    .into_owned(),
+                symlinked_plugin_files_root
+                    .join("plugin-files")
+                    .join("plugin-uuid-1")
+                    .join("nested")
+                    .join("deliverable.pdf")
+                    .to_string_lossy()
+                    .into_owned(),
+                project_file
+                    .parent()
+                    .unwrap()
+                    .join("../../../../config/web-control-token")
+                    .to_string_lossy()
+                    .into_owned(),
+            ] {
+                assert!(
+                    copy_files_under_home(&home, std::slice::from_ref(&rejected), &board).is_err(),
+                    "disallowed path must be rejected: {rejected}"
+                );
+            }
 
             board.clearContents();
         });

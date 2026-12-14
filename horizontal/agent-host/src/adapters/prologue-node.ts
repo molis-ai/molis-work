@@ -292,7 +292,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
   const { assertDirectoriesIdle, trackTextRun } = directoriesIdle(runtime, index);
-  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun, options.budgets);
+  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun, options.budgets, options.modelIdleMinutes);
   const closeInference = onFailureClose(stopInference);
   const roundResources = createRoundResourceExpiry(runtime);
   const closeRoundResources = onFailureClose(() => roundResources.close());

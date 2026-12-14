@@ -3,7 +3,7 @@ import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/pro
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { previewProjectCopy, executeProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
-import { openProjectCopyJournal } from "./project-copy-journal.js";
+import { openProjectCopyJournal, readProjectCopyReceipt } from "./project-copy-journal.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 const errors = defineErrorCodes("host", { copy_space_invalid: "forbidden", copy_project_invalid: "invalid" });
@@ -169,11 +169,9 @@ export async function executeLocalProjectsCopy(
   if (typeof input.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(input.fingerprint)) {
     throw errors.copy_project_invalid("请先预览并确认当前复制内容");
   }
-  // Opening the journal creates placement/. Initialize a fresh personal Home before that first write.
-  await context.targetWithCatalog({ homeDirectory: context.targetHome }, () => { checkSpaces(); });
   // A completed copy belongs to the authorized target. Its source may have been recycled since publication.
-  const journal = openProjectCopyJournal(context.targetHome, context.targetSpaceId, checkSpaces);
-  const done = journal.get(input.operationId);
+  // Read read-only before target Home initialization so a fresh personal Home never gets placement/ created prematurely.
+  const done = readProjectCopyReceipt(context.targetHome, context.targetSpaceId, input.operationId, checkSpaces);
   if (done?.state === "complete") {
     const selected = new Set(input.projectIds);
     if (done.plan.sourceSpaceId !== source.spaceId || done.plan.targetSpaceId !== context.targetSpaceId
@@ -200,6 +198,9 @@ export async function executeLocalProjectsCopy(
       sources,
       authorize: checkSpaces,
     });
+    // Ensure the target personal Home baseline is initialized before creating placement/project-copies.json.
+    await context.targetWithCatalog({ homeDirectory: context.targetHome }, () => { checkSpaces(); });
+    const journal = openProjectCopyJournal(context.targetHome, context.targetSpaceId, checkSpaces);
     const receipt = await executeProjectCopy({
       operationId: input.operationId,
       sourceSpaceId: source.spaceId,

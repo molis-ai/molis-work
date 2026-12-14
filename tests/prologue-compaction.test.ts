@@ -2,7 +2,7 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
-import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -30,7 +30,7 @@ const connection = { protocol: "anthropic-compatible", endpoint: "https://model.
 
 test("the native compactor keeps a provider's prose around a selection whole, with its receipt", async t => {
   const raw = '  Here is my pick:\n{"selections":[{"record":0,"startPart":2,"endPart":3}]}\nThat is all.  ';
-  const requests: { response_format?: { type: string }; tools?: unknown }[] = [];
+  const requests: { response_format?: { type: string }; tools?: unknown; max_tokens?: number }[] = [];
   const endpoint = await loopbackModel(t, async (_url, request) => {
     requests.push(JSON.parse(request.body));
     const chunk = { choices: [{ index: 0, delta: { content: raw }, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 8 } };
@@ -49,6 +49,10 @@ test("the native compactor keeps a provider's prose around a selection whole, wi
     assert.ok(typeof summary === "string" && summary.endsWith(raw));
     assert.equal(receipts.length, 1);
     assert.deepEqual(requests.map(request => [request.response_format?.type, request.tools]), [["json_schema", undefined]]);
+    assert.equal("max_tokens" in requests[0]!, false, "compaction without explicit maxOutputTokens omits max_tokens instead of forcing 60,000");
+    const bounded = createPrologueCompactor({ runtime, connection: { protocol: "openai-compatible", endpoint, model: "fixture" }, prompt: "Select excerpts.", maxOutputTokens: 12_345 });
+    await bounded({ older });
+    assert.equal(requests[1]?.max_tokens, 12_345, "compaction forwards explicit maxOutputTokens when configured");
   } finally { await runtime.shutdown(); }
 });
 
@@ -135,7 +139,7 @@ test("summary uses the frozen model without tools, retains data provenance and c
   assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
   assert.equal(f.input().params.structured.mode, "local");
   assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
-  assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
+  assert.equal(f.input().params.maxOutputTokens, undefined, "default compaction leaves maxOutputTokens unset so the provider/protocol default applies");
   const { messages, params } = f.input();
   assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
   const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
@@ -434,6 +438,61 @@ test(`early compaction continues in the available window and records only the te
     }
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
+  } finally {
+    await adapter.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("non-Anthropic model with compact_at_percent and thinking budget does not crash effectiveCompactionAboveTokens or widensFrozen; Anthropic invalid budget throws coded ActionError", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-compaction-protocol-"));
+  const modelEndpoint = await loopbackModel(t, async () => {
+    const chunk = { choices: [{ index: 0, delta: { content: "done" }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const directory = { canonical_path: root, realpath_verified: true };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let protocol: "openai-compatible" | "anthropic-compatible" = "openai-compatible";
+  const adapter = await createPrologueNodeAdapter({
+    permissions: queue.permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "a5ddd131-676a-4250-bf3e-82cc3556e2f4", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"),
+    reviewQueue: queue,
+    modelConfiguration: async () => ({
+      protocol,
+      endpoint: modelEndpoint,
+      model: "fixture",
+      credential_ref: "fixture",
+      context_tokens: 64_000,
+      max_output_tokens: 8_192,
+      compact_at_percent: 40,
+      thinking: { mode: "budget" as const, budget_tokens: 16_000 },
+    }),
+    resolveCredential: () => "test-only",
+  });
+  const host = new AgentHost({ reviews: queue, prompts: declaredPrompts });
+  host.register(adapter);
+  try {
+    const session = await adapter.createSession({ ...owner, directory, title: "non-anthropic thinking" });
+    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "non-anthropic thinking" } as never,
+      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    let view = await adapter.read(started.ref);
+    for (const deadline = Date.now() + 20_000; !["completed", "failed", "cancelled"].includes(view.phase); view = await adapter.read(started.ref)) {
+      if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.equal(view.frozen.compaction?.above_tokens, 25_600);
+
+    // Anthropic with budget_tokens >= max_output_tokens must refuse with a coded ActionError (actions.input_invalid).
+    protocol = "anthropic-compatible";
+    await assert.rejects(
+      host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "anthropic bad budget" } as never,
+        { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] }),
+      { code: "actions.input_invalid" },
+    );
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });

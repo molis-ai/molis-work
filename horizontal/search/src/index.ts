@@ -11,6 +11,7 @@ import {
   requireSynchronous,
   type ActionCallContext,
   type ActionClient,
+  type ActionExecutionContext,
   type ActionReference,
   type ActionSubjectContext,
   type ActionView,
@@ -105,6 +106,34 @@ const sameReference = (a: ActionReference, b: ActionReference) => a.capability_i
 const isReader = (view: ActionView) => view.action.input_type === SUBJECT_REFERENCE_TYPE && view.action.output_type === SUBJECT_CONTEXT_TYPE;
 const entryKey = (kind: string, id: string) => `${kind}\u0000${id}`;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+function hasPendingDocuments(index: SearchIndexPort, sourceKey: string): boolean {
+  for (const revision of index.revisions(sourceKey).values()) if (revision === null) return true;
+  return false;
+}
+
+async function raceWithAbort<T>(work: Promise<T>, signal: AbortSignal | undefined, budgetMs?: number): Promise<T | undefined> {
+  signal?.throwIfAborted();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const racers: Promise<T | undefined>[] = [work];
+  if (budgetMs !== undefined) {
+    racers.push(new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), budgetMs); }));
+  }
+  if (signal) {
+    racers.push(new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+    }));
+  }
+  try {
+    const result = await Promise.race(racers);
+    signal?.throwIfAborted();
+    return result;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
 
 function queryAuthority(caller: ActionCallContext, sources: readonly SourceView[], views: readonly ActionView[],
   reached: readonly Reached[], kinds: readonly string[] | undefined,
@@ -221,6 +250,8 @@ export class SearchService {
   private readonly cleared = new Map<string, number>();
   /** source_key → change number current when its last sync started. */
   private readonly syncedSeq = new Map<string, number>();
+  /** source_key → whether the index still holds any document awaiting a context retry. */
+  private readonly pendingSources = new Map<string, boolean>();
   private readonly registrations: ProviderSequences = new Map();
   private pendingRefreshes: ProviderSequences = new Map();
   private readonly refreshTimers = new Map<string | null, ReturnType<typeof setTimeout>>();
@@ -238,14 +269,14 @@ export class SearchService {
   markChanged(providerId: string, projectId: string | null, revision?: string): void {
     if (revision !== undefined) {
       const records = this.options.index.sources({ provider_id: providerId, project_id: projectId }).filter(record => record.provider_id === providerId && record.project_id === projectId);
-      if (records.length && records.every(record => record.state === "ready" && !record.error && record.collection_revision === revision)) return;
+      if (records.length && records.every(record => record.state === "ready" && !record.error && record.collection_revision === revision && !this.sourceHasPending(record.source_key))) return;
     }
     this.announce(providerId, projectId, false);
   }
 
   /** Drop indexed entries for a provider immediately when its read scope may have narrowed, then refresh in the background. */
   clearProvider(providerId: string, projectId: string | null): void {
-    clearProviderSources(this.options.index, this.cleared, this.syncedSeq, this.closed, providerId, projectId, this.changeSeq + 1);
+    clearProviderSources(this.options.index, this.cleared, this.syncedSeq, this.pendingSources, this.closed, providerId, projectId, this.changeSeq + 1);
     this.announce(providerId, projectId, false);
   }
 
@@ -299,7 +330,7 @@ export class SearchService {
   }
 
   open(access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {
-    return openSearchHit(this.options, projectId => this.owner(projectId)(), access, input);
+    return openSearchHit(this.options, projectId => this.owner(projectId)(), access, input, sourceKey => this.pendingSources.delete(sourceKey));
   }
 
   /** Indexed material for a trusted consumer, retaining the original provider revision across its waits. */
@@ -316,11 +347,40 @@ export class SearchService {
   }
 
   async rebuild(access: SearchAccess, input: SearchRebuildRequest): Promise<SearchRebuildResponse> {
-    const scoped = searchScope(access.caller, input.scope);
+    const caller = access.caller;
+    const rebuildRef = { capability_id: searchActions.rebuild.capability_id, provider_id: SEARCH_PROVIDER_ID };
+    const beforeEffect = (caller as Partial<ActionExecutionContext>).beforeEffect;
+    const assertCurrent = () => {
+      if (this.closed) throw new ActionError("search.closed", "搜索服务已关闭");
+      caller.signal?.throwIfAborted();
+      requireSynchronous(caller.assert_authority_current?.());
+    };
+    const validate = async () => {
+      assertCurrent();
+      if (beforeEffect) await beforeEffect();
+      else await caller.validate_authority?.(rebuildRef);
+      assertCurrent();
+    };
+    assertCurrent();
+    const scoped = searchScope(caller, input.scope);
     const { all: sources, visible, reached } = await this.callerSources(access, scoped);
+    await validate();
+    const pending = sources.flatMap(source => {
+      const running = this.inflight.get(source.key);
+      return running ? [running.catch(() => undefined)] : [];
+    });
+    if (pending.length) await raceWithAbort(Promise.all(pending), caller.signal);
+    await validate();
     let cleared = 0;
-    for (const source of sources) { await this.inflight.get(source.key)?.catch(() => undefined); cleared += this.options.index.removeSource(source.key); }
-    await this.catchUp(visible, scoped, access.caller, true, reached.map(other => other.project_id));
+    for (const source of sources) {
+      const running = this.inflight.get(source.key);
+      if (running) await raceWithAbort(running.catch(() => undefined), caller.signal);
+      assertCurrent();
+      this.pendingSources.delete(source.key);
+      cleared += this.options.index.removeSource(source.key);
+    }
+    await this.catchUp(visible, scoped, caller, true, reached.map(other => other.project_id));
+    assertCurrent();
     return { cleared, sources: searchStatuses(this.options, sources) };
   }
 
@@ -329,6 +389,7 @@ export class SearchService {
     this.pendingRefreshes.delete(projectId);
     const timer = this.refreshTimers.get(projectId);
     if (timer) { clearTimeout(timer); this.refreshTimers.delete(projectId); }
+    for (const record of this.options.index.sources({ project_id: projectId })) this.pendingSources.delete(record.source_key);
     return this.options.index.removeProject(projectId);
   }
   async close(): Promise<void> {
@@ -361,7 +422,7 @@ export class SearchService {
    */
   private async reachedFrom(access: SearchAccess, scoped: Scoped, catalog?: ProjectCatalog): Promise<{ reached: Reached[]; projects?: SearchProjectReach[] }> {
     const space = this.options.personalSpace, caller = access.caller;
-    const personal = space && scoped.personal && caller.project_id !== space && caller.audience === "user" ? await this.reach(space) : null;
+    const personal = space && scoped.personal && caller.project_id !== space && caller.audience === "user" && isDirectHuman(caller) ? await this.reach(space) : null;
     const reached = personal ? [personal] : [];
     if (!scoped.elsewhere) return { reached };
     const others = (catalog ?? await this.options.projects?.() ?? []).filter(project => project.project_id !== caller.project_id && project.project_id !== space);
@@ -387,7 +448,10 @@ export class SearchService {
       if (replaced()) continue;
       await this.inflight.get(record.source_key)?.catch(() => undefined);
       if (this.closed) return;
-      if (!replaced()) this.options.index.removeSource(record.source_key);
+      if (!replaced()) {
+        this.pendingSources.delete(record.source_key);
+        this.options.index.removeSource(record.source_key);
+      }
     }
   }
 
@@ -412,13 +476,22 @@ export class SearchService {
 
   /* ---------------- freshness ---------------- */
 
+  private sourceHasPending(sourceKey: string): boolean {
+    const cached = this.pendingSources.get(sourceKey);
+    if (cached !== undefined) return cached;
+    const pending = hasPendingDocuments(this.options.index, sourceKey);
+    this.pendingSources.set(sourceKey, pending);
+    return pending;
+  }
+
   private needsSync(source: SourceView, record: SearchIndexSourceRecord | null): boolean {
     if (!record) return true;
     const changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
     if (changed !== undefined && changed > (this.syncedSeq.get(source.key) ?? 0)) return true;
     const checked = record.checked_at ?? 0;
     if (record.error) return this.clock() - checked >= RETRY_MS;
-    return record.state !== "ready" || record.collection_revision === null || !source.announcesChanges;
+    if (record.state !== "ready" || record.collection_revision === null || !source.announcesChanges) return true;
+    return this.sourceHasPending(source.key) && this.clock() - checked >= RETRY_MS;
   }
 
   private owner(projectId: string | null): () => Promise<Owner> {
@@ -427,6 +500,7 @@ export class SearchService {
 
   /** Bring the caller's sources current within the query's budget; what does not finish continues in the background. */
   private async catchUp(sources: readonly SourceView[], scoped: Scoped, caller: ActionCallContext, force = false, alsoProjects: readonly string[] = []): Promise<void> {
+    caller.signal?.throwIfAborted();
     const reconciling = [
       ...(scoped.project && caller.project_id ? [this.reconcile(caller.project_id)] : []),
       ...(scoped.personal ? [this.reconcile(null)] : []),
@@ -434,11 +508,9 @@ export class SearchService {
     ].map(promise => promise.catch(error => this.options.onError?.(error, "search.reconcile")));
     const owners = new Map<string, () => Promise<Owner>>();
     const ownerFor = (projectId: string | null) => { const key = projectId ?? ""; if (!owners.has(key)) owners.set(key, this.owner(projectId)); return owners.get(key)!; };
-    const work = sources.filter(source => force || this.needsSync(source, this.options.index.source(source.key))).map(source => this.sync(source, ownerFor(source.project_id)));
+    const work = sources.filter(source => force || this.needsSync(source, this.options.index.source(source.key))).map(source => this.sync(source, ownerFor(source.project_id), undefined, force));
     if (!work.length && !reconciling.length) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.allSettled([...work, ...reconciling]), new Promise<void>(resolve => { timer = setTimeout(resolve, this.budgetMs); })]);
-    clearTimeout(timer);
+    await raceWithAbort(Promise.allSettled([...work, ...reconciling]), caller.signal, this.budgetMs);
   }
 
   private scheduleRefresh(providerId: string, projectId: string | null, sequence: number): void {
@@ -487,7 +559,7 @@ export class SearchService {
     })));
   }
 
-  private sync(source: SourceView, owner: () => Promise<Owner>, notice?: RefreshNotice): Promise<void> {
+  private sync(source: SourceView, owner: () => Promise<Owner>, notice?: RefreshNotice, force = false): Promise<void> {
     if (notice && (this.closed || registrationAfter(this.registrations, source.project_id, source.reference.provider_id, notice.observedAt))) return Promise.resolve();
     const running = this.inflight.get(source.key);
     const wanted = Math.max(notice?.sequence ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
@@ -512,24 +584,30 @@ export class SearchService {
       this.queuedSync.set(source.key, entry);
       return entry.promise;
     }
-    const task = this.runSync(source, owner).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
+    const changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
+    const retryPendingNow = force || Boolean(notice) || (changed !== undefined && changed > (this.syncedSeq.get(source.key) ?? 0));
+    const task = this.runSync(source, owner, retryPendingNow).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
       if (this.inflight.get(source.key) === task) this.inflight.delete(source.key);
     });
     this.inflight.set(source.key, task);
     return task;
   }
 
-  private runSync(source: SourceView, ownerOf: () => Promise<Owner>): Promise<void> {
+  private runSync(source: SourceView, ownerOf: () => Promise<Owner>, retryPendingNow: boolean): Promise<void> {
     return syncSearchSource(this.options, {
       syncedSeq: this.syncedSeq, changeSeq: () => this.changeSeq, isClosed: () => this.closed,
       clearedAfter: (projectId, providerId, seq) => clearedSequence(this.cleared, projectId, providerId) > seq,
-    }, () => this.clock(), source, ownerOf);
+      setPending: (sourceKey, pending) => {
+        if (pending === null) this.pendingSources.delete(sourceKey);
+        else this.pendingSources.set(sourceKey, pending);
+      },
+    }, () => this.clock(), source, ownerOf, retryPendingNow);
   }
 }
 
 /** Open a hit against its current owner; an unavailable reader is not proof that the object is gone. */
 async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "personalSpace">, owner: (projectId: string) => Promise<Owner>,
-  access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {
+  access: SearchAccess, input: SearchOpenRequest, onRemove?: (sourceKey: string) => void): Promise<SearchOpenResponse> {
   const hit = decodeSearchHitId(input.hit_id);
   const hit_id = input.hit_id;
   // A plugin opens only what its own space holds (batch 113 P3), as `searchScope` keeps its query there.
@@ -538,7 +616,7 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
     // The person's own space answers them from any project, and so does every other project of this Home when the person acts directly
     // (BLIND-21), each read with the person's own access to it (its owner refuses a project that is not open). Nothing of another project
     // answers anyone else.
-    const reachable = access.caller.audience === "user" && (hit.project_id === options.personalSpace || isDirectHuman(access.caller));
+    const reachable = access.caller.audience === "user" && isDirectHuman(access.caller);
     if (!reachable) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
     const signal = access.caller.signal;
     try {
@@ -566,6 +644,9 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
     } catch (error) {
       access.caller.signal?.throwIfAborted();
       refusal = errorText(error);
+      // A permission/forbidden refusal never means the object was deleted:
+      // never fall through to findEntry and prune the shared index or falsely report "missing".
+      if (isPermissionRefusal(error)) return { state: "unavailable", hit_id, reason: refusal };
     }
   }
   // Gone is decided by the owner's own complete listing (the caller's authority), the same rule indexing follows.
@@ -579,10 +660,20 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   access.caller.signal?.throwIfAborted();
   if (!entry) {
     options.index.remove(source.key, [{ kind: hit.kind, object_id: hit.id }]);
+    onRemove?.(source.key);
     return { state: "missing", hit_id, reason: refusal === null ? "这条内容已被删除" : "这条内容已被删除或归档" };
   }
   if (refusal !== null) return { state: "unavailable", hit_id, reason: refusal };
   return { state: "ok", hit_id, subject: entry.subject, open: entry.open ?? defaultOpen(source, hit.kind, hit.id), title: entry.title, revision: entry.revision };
+}
+
+function isPermissionRefusal(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { kind?: unknown; code?: unknown };
+  if (candidate.kind === "forbidden") return true;
+  if (typeof candidate.code !== "string") return false;
+  if (platformErrorKind(candidate.code) === "forbidden") return true;
+  return candidate.code.endsWith(".forbidden") || candidate.code.endsWith(".denied") || candidate.code.endsWith(".unauthorized");
 }
 
 type ProviderSequences = Map<string | null, Map<string, number>>;
@@ -592,13 +683,14 @@ function clearedSequence(cleared: ReadonlyMap<string, number>, projectId: string
 }
 
 function clearProviderSources(index: SearchIndexPort, cleared: Map<string, number>, syncedSeq: Map<string, number>,
-  closed: boolean, providerId: string, projectId: string | null, sequence: number): void {
+  pendingSources: Map<string, boolean>, closed: boolean, providerId: string, projectId: string | null, sequence: number): void {
   if (closed || providerId === SEARCH_PROVIDER_ID) return;
   cleared.set(`${projectId ?? ""}|${providerId}`, sequence);
   for (const record of index.sources({ provider_id: providerId })) {
     if (record.provider_id === providerId && (projectId === null || record.project_id === projectId)) {
       index.removeSource(record.source_key);
       syncedSeq.delete(record.source_key);
+      pendingSources.delete(record.source_key);
     }
   }
 }
@@ -778,7 +870,20 @@ function searchStatuses(options: SearchServiceOptions, sources: readonly SourceV
 }
 
 
-async function syncSearchSource(options: SearchServiceOptions, state: { syncedSeq: Map<string, number>; changeSeq(): number; isClosed(): boolean; clearedAfter(projectId: string | null, providerId: string, seq: number): boolean }, clock: () => number, source: SourceView, ownerOf: () => Promise<Owner>): Promise<void> {
+async function syncSearchSource(
+  options: SearchServiceOptions,
+  state: {
+    syncedSeq: Map<string, number>;
+    changeSeq(): number;
+    isClosed(): boolean;
+    clearedAfter(projectId: string | null, providerId: string, seq: number): boolean;
+    setPending(sourceKey: string, pending: boolean | null): void;
+  },
+  clock: () => number,
+  source: SourceView,
+  ownerOf: () => Promise<Owner>,
+  retryPendingNow: boolean,
+): Promise<void> {
   const index = options.index;
   const previous = index.source(source.key);
   const base: SearchIndexSourceRecord = previous ?? { source_key: source.key, project_id: source.project_id, provider_id: source.reference.provider_id,
@@ -797,11 +902,52 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
     if (!live) throw new ActionError("actions.missing", "来源已从当前项目撤下");
     if (!live.availability.available) throw new ActionError(live.availability.code, live.availability.reason);
     const nested = retainActionAuthority(owner.caller, source.reference);
+    const readers = new Map<string, ActionReference>();
+    for (const view of views) if (isReader(view) && view.availability.available && view.provider.provider_id === source.reference.provider_id) {
+      for (const kind of view.action.subject_kinds) if (!readers.has(kind)) readers.set(kind, referenceOf(view));
+    }
     const list = (cursor: string | null) => owner.client.invoke(nested, source.reference, { cursor, limit: 500 }) as Promise<SearchEntriesPage>;
     let first = await list(null);
     if (isCleared()) return;
     if (first.collection_revision !== undefined && previous?.state === "ready" && !previous.error && previous.collection_revision === first.collection_revision) {
-      save({ checked_at: startedAt });
+      const known = index.revisions(source.key);
+      const pendingKeys = [...known.entries()].filter(([, revision]) => revision === null).map(([key]) => key);
+      if (!pendingKeys.length) {
+        state.setPending(source.key, false);
+        save({ checked_at: startedAt });
+        return;
+      }
+      const due = retryPendingNow || previous.checked_at == null || startedAt - previous.checked_at >= RETRY_MS;
+      if (!due) {
+        // Keep previous.checked_at so non-announcing sources still reach RETRY_MS instead of sliding backoff forever.
+        state.setPending(source.key, true);
+        return;
+      }
+      let stillPending = false;
+      for (let at = 0; at < pendingKeys.length; at += CONTEXT_BATCH) {
+        if (state.isClosed()) throw new ActionError("search.closed", "搜索服务已关闭");
+        if (isCleared()) return;
+        const batch = pendingKeys.slice(at, at + CONTEXT_BATCH);
+        const documents = (await Promise.all(batch.map(async key => {
+          const [kind, object_id] = key.split("\u0000") as [string, string];
+          const stored = index.document(source.key, kind, object_id);
+          if (!stored) return null;
+          const reader = readers.get(kind);
+          if (!reader) return { ...stored, content: "", content_policy: "summary" as const };
+          try {
+            const context = await readSubjectContext(owner.client, nested, { kind, id: object_id }, reader);
+            return { ...stored, content: context.content, content_policy: "context" as const, ...(context.truncated ? { content_truncated: true as const } : {}) };
+          } catch {
+            return { ...stored, content: "", content_policy: "summary" as const, context_pending: true as const };
+          }
+        }))).filter((doc): doc is SearchIndexDocument => doc !== null);
+        if (isCleared()) return;
+        if (documents.some(document => document.context_pending)) stillPending = true;
+        if (documents.length) index.upsert(documents);
+      }
+      if (isCleared()) return;
+      state.setPending(source.key, stillPending);
+      save({ checked_at: startedAt, ...(stillPending ? {} : { synced_at: clock() }) });
       return;
     }
     let entries: SearchEntry[] = [];
@@ -829,10 +975,6 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
     }
     const known = index.revisions(source.key);
     const changed = [...seen.values()].filter(entry => known.get(entryKey(entry.subject.kind, entry.subject.id)) !== entry.revision);
-    const readers = new Map<string, ActionReference>();
-    for (const view of views) if (isReader(view) && view.availability.available && view.provider.provider_id === source.reference.provider_id) {
-      for (const kind of view.action.subject_kinds) if (!readers.has(kind)) readers.set(kind, referenceOf(view));
-    }
     let pending = false;
     for (let at = 0; at < changed.length; at += CONTEXT_BATCH) {
       if (state.isClosed()) throw new ActionError("search.closed", "搜索服务已关闭");
@@ -849,9 +991,12 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
       return { kind, object_id };
     });
     if (removed.length) index.remove(source.key, removed);
-    save({ collection_revision: pending ? null : first.collection_revision ?? null, state: "ready", error: null, synced_at: clock(), checked_at: startedAt });
+    state.setPending(source.key, pending);
+    // Keep collection_revision even when individual documents are context-pending, so healthy siblings stay visible in catalog() and Knowledge organizing.
+    save({ collection_revision: first.collection_revision ?? null, state: "ready", error: null, synced_at: clock(), checked_at: startedAt });
   } catch (error) {
     if (isCleared()) return;
+    state.setPending(source.key, null);
     // Keep what was indexed; removals wait for a complete pass. The next query retries after a pause.
     save({ state: previous?.collection_revision ? "ready" : "failed", error: errorText(error), checked_at: startedAt });
     throw error;

@@ -46,7 +46,6 @@
     "issues.editor.saved": "已保存",
     "issues.editor.title": "标题",
     "issues.editor.type": "类型",
-    "issues.error.capture-busy": "还有 8 条记录正在保存，请稍候再记",
     "issues.error.capture-changed": "这份草稿已经变化，请重新记录",
     "issues.error.capture-expired": "这份录入草稿已失效，请在 Issue 里重新记录",
     "issues.error.cursor-id-invalid": "分页 ID 格式不正确或太长",

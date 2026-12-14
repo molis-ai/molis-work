@@ -65,8 +65,18 @@ export const gmailAccountReader: PluginAccountReader = {
 };
 
 export async function authExtras(id: string, control: ConnectorCallControl) {
-  const origin = CATALOG_SERVICE_REQUEST_PROFILES[id]?.tenant ? (await control.account?.describe())?.origin : undefined;
-  return origin ? { instance: origin, site_url: origin, site: origin } : undefined;
+  const info = await control.account?.describe();
+  if (!info) return undefined;
+  const extras: Record<string, string> = {};
+  if (info.auth_context) Object.assign(extras, info.auth_context);
+  if (info.auth_method === "oauth") extras.auth_method = "oauth";
+  if (CATALOG_SERVICE_REQUEST_PROFILES[id]?.tenant && info.origin) {
+    extras.auth_method ??= "oauth";
+    extras.instance ??= info.origin;
+    extras.site_url ??= info.origin;
+    extras.site ??= info.origin;
+  }
+  return Object.keys(extras).length > 0 ? extras : undefined;
 }
 
 export function catalogAccounts(service: PluginConnectionServiceDeclaration): Record<string, PluginAccountReader> {

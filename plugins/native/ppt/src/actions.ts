@@ -3,7 +3,7 @@ import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/mol
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow, finishPage } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
@@ -41,8 +41,8 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
   update: afterWrite, delete: afterWrite,
 };
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) => {
-  // An action that waits on a model discloses the cost and runs beside the serial queue, like Forms' AI drafting.
-  return createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
+  // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
+  return createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline" || name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
 };
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 
@@ -136,7 +136,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     const presentation = ports.read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: id, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
-      title: presentation.title || tryUiText("ppt.deck.untitled") || "PPT", content: { json: fixedDeckContent(presentation) } });
+      title: presentation.title, content: { json: fixedDeckContent(presentation) } });
     if (created) notify(ports, caller, id, ["self"]);
     return { presentation, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
@@ -145,7 +145,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   return [
     bindArtifactPreview(pptActions.artifactPreview, PPT_ARTIFACT_TYPE_ID, (artifact, value) => {
       const deck = fixedDeckContent(value);
-      return { media_type: "text/markdown", text: pptMarkdown({ ...deck, title: deck.title || artifact.title }) };
+      return { media_type: "text/markdown", text: pptMarkdown({ ...deck, title: deck.title || artifact.title || t.text("ppt.deck.untitled") }) };
     }, kept),
     withAuthority(pptActions.list, (input, caller) => {
       const ai = modelAvailability(), permitted = pptActions.outlineAi.action.permissions.every(p => caller.permissions.includes(p));

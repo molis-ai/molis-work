@@ -9,15 +9,19 @@ import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
 import {
+  CHART_STYLES,
   CODING_BASICS_STYLES,
   COMPOSER_STYLES,
+  COMPOSITION_STYLES,
   CONTEXT_TOOLBAR_STYLES,
   FILE_LIST_STYLES,
   INPUT_RECEIPTS_STYLES,
   INTERACTION_STYLES,
   KEEP_EDITS_STYLES,
   LIST_STAGE_STYLES,
+  NOTICE_STYLES,
   PRESENTATION_FORM_STYLES,
+  RESTING_STATE_STYLES,
   SETTINGS_DOCUMENT_STYLES,
   SOURCE_LADDER_STYLES,
 } from "@molis-ai/molis-work-design-system";
@@ -71,9 +75,11 @@ export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPlug
 // R8, directory data: each contract feature names its platform stylesheet.
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {
   "artifact-embed": `${ARTIFACT_EMBED_STYLES}${PLACEMENT_LINKED_STYLES}`,
+  charts: CHART_STYLES,
   "command-and-review": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}`,
   "companion-panels": COMPANION_PANEL_STYLES,
   composer: COMPOSER_STYLES,
+  composition: COMPOSITION_STYLES,
   "context-toolbar": CONTEXT_TOOLBAR_STYLES,
   "detail-reading": DETAIL_READING_STYLES,
   "document-dialogs": MORE_STYLES + "\n" + SURFACE_LANGUAGE_STYLES,
@@ -82,7 +88,9 @@ const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = 
   interaction: INTERACTION_STYLES,
   "keep-edits": KEEP_EDITS_STYLES,
   "list-stage": LIST_STAGE_STYLES,
+  notices: NOTICE_STYLES,
   "presentation-form": PRESENTATION_FORM_STYLES,
+  "resting-state": RESTING_STATE_STYLES,
   "settings-document": SETTINGS_DOCUMENT_STYLES,
   "source-ladder": SOURCE_LADDER_STYLES,
   "tree-document": TREE_DOCUMENT_STYLES,

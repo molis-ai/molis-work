@@ -32,9 +32,12 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
       const owner = availability(caller);
       if (!owner.available) throw new ActionError(owner.code, owner.reason);
       const guard = characterCallGuard(caller);
-      if (definition.operation !== "query") await guard.beforeWrite();
+      guard.current();
       const handlers = handlersFor(caller, guard, definition.action.effect);
-      try { return await handle(handlers, input, guard, caller); } finally { handlers.dispose(); }
+      try {
+        if (definition.operation !== "query") await guard.beforeWrite();
+        return await handle(handlers, input, guard, caller);
+      } finally { handlers.dispose(); }
     }, { availability });
   const a = charactersActions;
   return [

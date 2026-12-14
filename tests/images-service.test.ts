@@ -437,4 +437,19 @@ test("U-03 rollback (#108): non-human callers cannot create a new paid image-gen
   // 3. The person directly can still create a brand-new paid endpoint through the Host gateway.
   const humanCreated = await f.client(null).invoke(actions.saveConnection, { ...f.input, name: "本人新建服务" });
   assert.equal(humanCreated.connection.name, "本人新建服务");
+
+  // 4. P1-05 ①: simultaneous `id` and `create_id` is refused at BOTH action schema and service levels without overwriting.
+  const existingBefore = (await f.client(null).invoke(actions.connections, {})).connections;
+  await assert.rejects(
+    f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, create_id: "mutually-exclusive-create-id", name: "试图覆盖" }),
+    { code: "actions.input_invalid" },
+    "schema rejects simultaneous id and create_id",
+  );
+  await assert.rejects(
+    service.saveConnection({ ...f.input, id: createdByHuman.id, create_id: "mutually-exclusive-create-id", name: "试图覆盖" }, control, { changesAddress: true }),
+    { code: "images.invalid" },
+    "service guard rejects simultaneous id and create_id",
+  );
+  const existingAfter = (await f.client(null).invoke(actions.connections, {})).connections;
+  assert.deepEqual(existingAfter, existingBefore, "existing connections untouched after mutual-exclusion refusal");
 });

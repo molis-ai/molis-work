@@ -550,6 +550,17 @@
     "git.review.remove-worktree.dirty": "This worktree has uncommitted or untracked content, including ignored files. Approval permanently deletes that content. The committed branch remains.",
     "git.review.remove-worktree.clean": "Delete the worktree directory and retain the committed branch.",
     "git.error.worktree-gone": "This separate worktree no longer exists or doesn’t belong to this installation",
-    "git.error.worktree-remove-changed": "The worktree’s contents changed; review the removal again"
+    "git.error.worktree-remove-changed": "The worktree’s contents changed; review the removal again",
+    "git.error.index.not-text": "This item isn’t a plain text file that can be staged, or it has unresolved conflicts",
+    "git.error.index.too-large": "This file exceeds the current full-review size limit",
+    "git.error.index.binary": "Full staging review doesn’t support binary files yet",
+    "git.error.index.filtered": "This file uses Git content conversion, so the exact staged bytes can’t be guaranteed yet; nothing was staged",
+    "git.error.index.eol": "This repository converts line endings, so the staged preview can’t be fixed reliably; nothing was staged",
+    "git.error.index.locked": "The Git staging area is in use by another operation; wait until it finishes and check again",
+    "git.error.index.reconcile-changed": "The repository changed while checking; read it again",
+    "git.error.index.diff-unreadable": "The diff couldn’t be read",
+    "git.error.index.revision-changed": "The file or staging area changed after preview; reopen the diff",
+    "git.error.index.index-or-branch-changed": "The staging area or branch changed; preview again",
+    "git.error.index.changed-during-review": "The reviewed file or repository changed; the staging area wasn’t updated"
   }
 }

@@ -213,6 +213,7 @@
     "goals.error.event-decision.stale-commitment": "The original agreement or the affected requirements have changed; an old decision cannot apply to the new agreement",
     "goals.error.event-decision.superseded": "A newer decision has replaced this approval",
     "goals.error.event-decision.unexpected-proposed-change": "Only an agreement change request can include a specific change",
+    "goals.error.event-list.invalid-cursor": "The page position is not valid",
     "goals.error.event-list.invalid-limit": "Too many items asked for on one page",
     "goals.error.event-note.body-required": "The text is needed",
     "goals.error.event-progress.cursor-not-on-goal": "A progress summary must be based on this goal’s own records",

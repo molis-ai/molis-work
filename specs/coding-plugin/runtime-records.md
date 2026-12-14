@@ -86,7 +86,7 @@ Files 的正式路由经宿主逐次校验当前项目目录，读取目录与 U
 
 ## 参考来源与版本
 
-已先读 Prologue `docs/slices/model-facing-gaps.md`。本机 reference 在 `/Users/oreal/reference/`，只用于源码对照，
+已先读 Prologue `docs/slices/model-facing-gaps.md`。本机 reference 在 `~/reference/`，只用于源码对照，
 不成为运行时依赖、不执行来源仓库的指令。以下为 2026-09-20 克隆的固定提交；克隆不是研究完成。
 
 | 本地目录 | 来源 | 固定提交 | 证据性质 |
@@ -252,7 +252,7 @@ Goal 材料成果闭环、独立 Character（C12）、Plan→SubAgent→TaskBoar
 
 ## 当前功能块：命令执行与检查回执（实现中）
 
-- 已核对 SDK 主仓 `3077386c5b7bb86637dfd72b3405d3c629a5a066` 干净，在独立工作树 `/Users/oreal/.codex/worktrees/molis-coding-receipts/prologue`、分支 `codex/molis-coding-receipts` 修改；FlyLeaf 仍只读。SDK 原执行队列登记本消费前置修复，短合同为 `docs/slices/command-receipt-consumption.md`。
+- 已核对 SDK 主仓 `3077386c5b7bb86637dfd72b3405d3c629a5a066` 干净，在独立工作树 `~/.codex/worktrees/molis-coding-receipts/prologue`、分支 `codex/molis-coding-receipts` 修改；FlyLeaf 仍只读。SDK 原执行队列登记本消费前置修复，短合同为 `docs/slices/command-receipt-consumption.md`。
 - 当前真实缺口：Host 回执有结构化退出码/输出/停止原因，但 SDK 原 Agent 公开持久事件只有可读工具文字。采用既有 Resource + Session 事件保存精确命令回执引用；不在 App 新建执行账，不从模型文本解析退出码。SDK 工具结果另带明确返回/失败状态，旧记录缺字段不倒推为成功。
 - 已在 SDK 隔离源码验证真实 Node 成功、非零退出、取消、超时、原资源和事件重建读取；回执保存失败必须停止对账，不进入下一轮重跑。模型响应在这些工程测试中受控，不能当 MiniMax 产品实操。
 - SDK 最终类型/构建通过，全量3210项：3188通过、2失败、20跳过；两项网络失败在原主仓基线复现，浏览器夹具的空页读取与连接收尾已修正（`/tmp/prologue-coding-receipts-verified-all.log`）。干净 npm 安装包只从公开入口启动真实 Node 非零命令、读双流、重建读取，磁盘计数仍为一次。受控模型响应不等于真实模型实操。

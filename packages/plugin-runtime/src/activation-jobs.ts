@@ -118,13 +118,13 @@ export function createActivationJobs(gate: ActivationJobGate) {
     // When `retainBackgroundAuthority()` is supplied (HTTP routes, MCP, ActionService), follow its retained signal & check directly
     // rather than mixing in the transient HTTP request socket signal (which aborts on normal HTTP 200 completion).
     const retained = scope.caller.retainBackgroundAuthority?.();
-    const signal = retained ? retained.signal : scope.caller.signal;
+    const signal = retained ? retained.signal : scope.signal;
     const assertCurrent = retained
       ? () => {
         requireSynchronous(retained.assertCurrent(), "后台作业原调用授权检查必须同步完成");
       }
       : () => {
-        scope.caller.signal?.throwIfAborted();
+        scope.signal?.throwIfAborted();
         requireSynchronous(scope.caller.assert_authority_current?.(), "后台作业原调用授权检查必须同步完成");
       };
     const originAuth: SharedOriginAuthority = { signal, assertCurrent, refs: 1, dispose: retained?.dispose };

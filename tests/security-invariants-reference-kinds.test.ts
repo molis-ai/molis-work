@@ -8,7 +8,8 @@ import test from "node:test";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
-import { QUESTION_CARD_TYPES, hostReferenceKinds, declaredStageData, projectReferenceKinds, referenceKindsPort } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES, effectivePluginManifests, hostReferenceKinds, projectReferenceKinds, referenceKindsPort } from "@molis-ai/molis-work-app-local-host";
+import { stageDataAction } from "@molis-ai/molis-work-app-workbench";
 import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate } from "@molis-ai/molis-work-service-agent-host";
 import { defineSearchEntriesAction, defineSubjectContextAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -121,14 +122,15 @@ test("S-32 another project's plugin is not in this project's round, and only the
   assert.ok(!(await kinds(b.project_id)).includes("x_note"));
   assert.deepEqual(await kinds(a.project_id, "runtime:someone"), []);
   assert.deepEqual(await kinds("not-open"), []);
-  const stage = (projectId: string) => declaredStageData([PACKAGE_PLUGIN_ID], action => ({
-    discover: async () => [], discoverOne: async () => undefined, invoke: async () => action.capability_id as never,
-  }), {}, { projectId, home: home.home });
-  assert.deepEqual(await stage(a.project_id), { [PACKAGE_PLUGIN_ID]: PACKAGE_ACTIONS.list });
-  assert.deepEqual(await stage(b.project_id), {});
+  const stageAction = (projectId: string) => {
+    const manifest = effectivePluginManifests(projectId, home.home).find(item => item.plugin_uuid === PACKAGE_PLUGIN_ID);
+    return manifest ? stageDataAction(manifest)?.capability_id : undefined;
+  };
+  assert.equal(stageAction(a.project_id), PACKAGE_ACTIONS.list);
+  assert.equal(stageAction(b.project_id), undefined);
   await a.disable(PACKAGE_PLUGIN_ID);
   assert.ok(!(await kinds(a.project_id)).includes("x_note"));
-  assert.deepEqual(await stage(a.project_id), {});
+  assert.equal(stageAction(a.project_id), undefined);
 });
 
 type Tool = { name: string; input_schema: { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] } }> } } } } };

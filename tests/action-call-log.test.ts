@@ -542,3 +542,38 @@ test("W1-b: a row notes the names of fields the action does not declare, never t
   assert.deepEqual(noted!.undeclared_fields, ["actor_id", "item.owner"]);
   assert.equal(plain!.undeclared_fields, undefined);
 }));
+
+test("P1-25 (C-02): ActionCallLog redacts secrets before writing action-calls.jsonl and when serving diagnostics", () => logOf("redact-secrets", (home, log) => {
+  const ghToken = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"].join("_");
+  const bearerToken = ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "eyJzdWIiOiJ1c2VyLTEyMzQ1Njc4OTAifQ", "signaturePart1234567890"].join(".");
+  const dbPass = "SuperSecretDbPass99";
+  const longMessage = `${"padding ".repeat(35)}Authorization: Bearer ${bearerToken} token=${ghToken} postgres://admin:${dbPass}@db.internal:5432/app`;
+
+  log.record(callBy(PROJECT), action("connector.sync"), { ok: false, code: "connector.failed", message: longMessage });
+  const rawOnDisk = readFileSync(join(home, "logs/action-calls.jsonl"), "utf8");
+  for (const secret of [ghToken, bearerToken, dbPass]) {
+    assert.equal(rawOnDisk.includes(secret), false, `action-calls.jsonl must never persist secret ${secret.slice(0, 8)}`);
+  }
+  const [recorded] = log.list(PROJECT);
+  assert.ok(recorded?.message);
+  assert.match(recorded.message, /\[REDACTED/u);
+  for (const secret of [ghToken, bearerToken, dbPass]) {
+    assert.equal(recorded.message.includes(secret), false, "listed diagnostic message stays redacted");
+  }
+
+  // Legacy/unredacted line on disk is also redacted when serving diagnostics via list()/find()/recent().
+  const legacySecret = ["sk", "proj", "legacySecretValue1234567890"].join("-");
+  const legacyId = randomUUID();
+  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({
+    at: new Date().toISOString(), call_id: legacyId, operation: "command", capability_id: "legacy.run",
+    provider_id: "system.test", provider_title: "Test", title: "legacy.run", actor_id: "web-user",
+    audience: "user", project_id: PROJECT, ok: false, code: "legacy.failed",
+    message: `upstream failed with key ${legacySecret}`,
+  }) + "\n", "utf8");
+  const found = log.find(legacyId.slice(0, 8));
+  assert.equal(found.length, 1);
+  assert.equal(found[0]!.message?.includes(legacySecret), false, "find() redacts unredacted legacy rows");
+  assert.match(found[0]!.message ?? "", /\[REDACTED/u);
+  const recent = log.recent(10, { failedOnly: true }).find(row => row.call_id === legacyId);
+  assert.equal(recent?.message?.includes(legacySecret), false, "recent() redacts unredacted legacy rows");
+}));

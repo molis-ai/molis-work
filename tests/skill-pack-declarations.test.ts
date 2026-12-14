@@ -408,8 +408,22 @@ test("skillDeclarationFromFrontmatter refuses what the Manifest check refuses, a
     [{ skill_id: "bad", path: "skills/bad/SKILL.md", reason: "方法 bad 的 applies_to 只能是 assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）" }]);
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["description: d"])))), ["SKILL.md 的 frontmatter 要有 name（Skill 的标识）"]);
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: multi", "description: |", "  two lines"])))),
+    ["SKILL.md 的 frontmatter 第 3 行的 description 以 | 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；要保留原话，请用引号包起来"]);
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: nested", "tools:", "  - ask-user"])))),
     ["SKILL.md 的 frontmatter 第 3 行要写成一行的 key: value（不支持嵌套和多行值）"]);
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter("# 没有 frontmatter"))), ["SKILL.md 要以 --- 包起的 frontmatter 开头"]);
+});
+
+test("skillDeclarationFromFrontmatter says what it took the author's words for when they open like YAML", () => {
+  const head = (summary: string) => ["---", "name: n", "description: d", "applies_to: both", `summary: ${summary}`, "---", "正文"].join("\n");
+  const said = (summary: string) => reasons(refused(() => skillDeclarationFromFrontmatter(head(summary))));
+  const at = "SKILL.md 的 frontmatter 第 5 行的 summary ", quote = "要保留原话，请用引号包起来";
+  assert.deepEqual(said("[WIP] 计划"), [`${at}以 [ 开头会按一行列表读，但这一行读不成列表；${quote}`]);
+  for (const words of ["*重点* 先看", "& 其他", "{草稿} 说明", "> 引用", "| 表格"])
+    assert.deepEqual(said(words), [`${at}以 ${words[0]} 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；${quote}`]);
+  assert.deepEqual(said("\"没有收尾"), [`${at}引号写法读不出：引号要配对，后面只能接 # 注释`]);
+  // Quoted as the message says, the same words are read as written.
+  assert.equal(skillDeclarationFromFrontmatter(head("\"[WIP] 计划\"")).summary, "[WIP] 计划");
 });
 
 test("SKC-03: signed local-only reasons are bounded declarations and survive content parsing", () => {

@@ -174,7 +174,7 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
   }
   // Station id, action provider and UI surface are distinct. Never open a replacement provider's item.
   const item = step.item, binding = station?.content;
-  const info = binding && page.ui.stations.find(row => row.plugin === item.plugin && row.provider?.provider_id === binding.provider_id);
+  const info = binding && page.ui.stations.find(row => (row.plugin === item.plugin || row.plugin_uuid === item.plugin || row.provider?.plugin_id === item.plugin) && row.provider?.provider_id === binding.provider_id);
   const provider = info?.supported && station?.availability?.available !== false ? info.provider : undefined;
   const surface = provider?.kind === "system" ? info?.plugin : provider?.kind === "plugin" ? provider.plugin_id : undefined;
   if (!surface) {

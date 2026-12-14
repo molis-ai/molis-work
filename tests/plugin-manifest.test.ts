@@ -11,7 +11,7 @@ import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
-test("AC-08 plugin action and sync handlers load before their manifest is imported", () => {
+test("ARCV-08 plugin action and sync handlers load before their manifest is imported", () => {
   for (const file of [
     "../plugins/native/schedule/dist/missed-runs.js",
     "../plugins/native/coding/dist/onboarding-take.js",

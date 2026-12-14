@@ -9,7 +9,7 @@ import type {
 } from "../contract.js";
 import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { hashBytes, isHttpUrl, shelfErrors, SHELF_BUTTONS } from "../index.js";
+import { isHttpUrl, shelfErrors, SHELF_BUTTONS } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
 import { isDirectShelfHuman } from "./direct-human.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
@@ -130,7 +130,7 @@ export interface ShelfCaptureControl extends ShelfExecutionControl { readonly lo
 function captureControl(caller: ActionExecutionContext): ShelfCaptureControl {
   // A plugin page's HTTP route also has a human audience. Its source reader must check the exact paste (D-19).
   const localPages = caller.direct_person_entry === true && isDirectHuman(caller) && !caller.parent_action && caller.user_action?.source !== "web";
-  return { signal: caller.signal, beforeEffect: caller.beforeEffect, localPages };
+  return { signal: caller.signal, beforeEffect: caller.beforeEffect, assertCurrent: () => caller.assert_authority_current?.(), localPages };
 }
 
 /** The personal Shelf store, bound by the Host to this Home. */
@@ -149,7 +149,7 @@ export interface ShelfActionPorts {
   hide(itemId: string): void | Promise<void>;
   deleteCopy(itemId: string): void | Promise<void>;
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome>;
-  cancelJob(jobId: string): ShelfJobRecord | Promise<ShelfJobRecord>;
+  cancelJob(jobId: string, control?: ShelfExecutionControl): ShelfJobRecord | Promise<ShelfJobRecord>;
   useAsMaterial(itemId: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   addClipboard(body: string, extra?: ShelfClipboardOptions): ShelfClipboardRecord | null | Promise<ShelfClipboardRecord | null>;
   clipboardToMaterial(clipId: string, control?: ShelfCaptureControl): Promise<ShelfItemRecord>;
@@ -183,7 +183,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }
     const beforeEffect = () => caller.beforeEffect();
     await beforeEffect();
-    return ports.runJob(input, { signal: caller.signal, beforeEffect });
+    return ports.runJob(input, { signal: caller.signal, beforeEffect, assertCurrent: () => caller.assert_authority_current?.() });
   };
   const MAX_BASE64_LENGTH = 45_000_000;
   const MAX_FOLDER_ENTRIES = 10_000;
@@ -272,11 +272,14 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }),
     bindActionHandler(shelfActions.edit, async (input, caller) => {
       assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
-      return { item: await ports.writeCopy(input.item_id, input.text, input.expected_content_hash), content_hash: hashBytes(Buffer.from(input.text, "utf8")) };
+      const edited = await ports.writeCopy(input.item_id, input.text, input.expected_content_hash);
+      return { item: edited, content_hash: shelfTextMaterial(ports.readFile(input.item_id)).payload.content_hash };
     }),
     bindActionHandler(shelfActions.generate, runJob, ports.aiAvailability ? { availability: caller => actionAvailabilityForCaller(caller, ports.aiAvailability!()) } : undefined),
     bindActionHandler(shelfActions.extract, runJob),
-    bindActionHandler(shelfActions.cancelJob, async input => ({ job: await ports.cancelJob(input.job_id) })),
+    bindActionHandler(shelfActions.cancelJob, async (input, caller) => ({
+      job: await ports.cancelJob(input.job_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() }),
+    })),
     bindActionHandler(shelfActions.settings, () => ports.settings()),
     bindActionHandler(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bindActionHandler(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),

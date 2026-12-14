@@ -42,6 +42,8 @@ export interface PrologueModelConfiguration {
   credential_ref: string;
   /** The model's configured context window. Absent means unknown; the runtime default then applies. */
   context_tokens?: number;
+  /** Optional per-model output token ceiling configured by the person. Absent leaves output sizing to the provider/protocol default. */
+  max_output_tokens?: number;
   /** The person's compaction rate for this model, a percentage of its window. Absent: the Agent's own line applies. */
   compact_at_percent?: number;
   /**

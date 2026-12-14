@@ -40,10 +40,10 @@
 
 ### 0.1 核查基点（2026-10-11）
 
-当前唯一实现树与现行 spec：`/Users/yijunwang/code/molis-prologue-a0`，分支 `feature/prologue-a0`，从 `origin/main=9f9bda551` 建立；SDK 集成树 `/Users/yijunwang/code/prologue-a0-integration`、`feature/molis-a0-s1`，基点 `c4b9fde3`。旧采用树仅保留历史和原有在途修改，不再写入。统筹已接受 S1 工程收尾并转交唯一源码 writer；S1 来源树冻结，将完整未提交改动组合进独立 SDK 树，不带题型。下列为前序核查时间点，不能替代当前实现进度。
+当前唯一实现树与现行 spec：`~/code/molis-prologue-a0`，分支 `feature/prologue-a0`，从 `origin/main=9f9bda551` 建立；SDK 集成树 `<prologue-repo>-a0-integration`、`feature/molis-a0-s1`，基点 `c4b9fde3`。旧采用树仅保留历史和原有在途修改，不再写入。统筹已接受 S1 工程收尾并转交唯一源码 writer；S1 来源树冻结，将完整未提交改动组合进独立 SDK 树，不带题型。下列为前序核查时间点，不能替代当前实现进度。
 
 - Molis 主检出 `main=72137e89a`；本轮 fetch 后 `origin/main=9f9bda551`，不得把本地 main 当最新主线。采用工作树 `.claude/worktrees/prologue-adoption`，分支 `feat/prologue-adoption`、HEAD `8b1a05220`，起点 `118780596`。本文在原工作树修订，原规格无未提交改动；旁边在途源码全部保留。本轮未同步或改写分支历史。
-- Prologue 主检出 `4f7110fe`；采用树 `/Users/yijunwang/code/prologue-molis-adoption`、`feat/molis-adoption=c4b9fde3`，干净。Molis 采用树实际依赖 `prologue-sdk-0.0.0-rc.1-molis-adoption.tgz`，来源为该提交；旧 `side-panel-memory` 包来自 `9fc3b173`。不能用旧包推断采用树缺能力。
+- Prologue 主检出 `4f7110fe`；采用树 `<prologue-repo>-molis-adoption`、`feat/molis-adoption=c4b9fde3`，干净。Molis 采用树实际依赖 `prologue-sdk-0.0.0-rc.1-molis-adoption.tgz`，来源为该提交；旧 `side-panel-memory` 包来自 `9fc3b173`。不能用旧包推断采用树缺能力。
 - Prologue 其他在途树：`prologue-ask-user-fields` 的 `a06ae62e` 已提交带类型问询；`prologue-input-receipts` 的 HEAD 仍为 `4f7110fe`，有输入身份/读到回执的未提交实现和测试；`prologue-computer-use` 的 `d4908c11` 独立推进。上述源码本轮只读，均非已合主线证据。
 - Molis 输入回执规格在 `docs/ai-input-receipts:specs/ai-input-receipts/spec.md`；跨插件 AI 规格在主检出未跟踪的 `specs/ai-interaction-experience/spec.md`，并有 `feat/ai-interaction-experience` 分支。本文引用其职责与已决 D 项，不复制输入编号、题型或回执合同。落地时核对分支版本，不把本机绝对路径写成仓库链接。
 - Molis Computer Use 在 `.claude/worktrees/computer-use`、`feat/computer-use-land=6919b8cc2`；不假定它仍叠在采用线上。当前开放 PR 为 #180 情境动作规格、#178 插件切换器归档、#156 体验文档；#180 涉及 `specs/README.md`，只更新本线索引行。Prologue 当前无开放 PR。以上是时间点事实，实施前重查。

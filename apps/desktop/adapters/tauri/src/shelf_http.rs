@@ -473,14 +473,31 @@ pub fn admit_text(text: &str) -> Result<String, String> {
     post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_item_id)
 }
 
-pub fn admit_website(title: &str, url: &str, markdown: &str) -> Result<String, String> {
-    let filename = crate::shelf_hotkeys::website_filename(title, url);
-    let body = serde_json::json!({
-        "filename": filename,
-        "bytes_base64": encode_base64(markdown.as_bytes()),
-        "mime": "text/x-shelf-website",
-    });
-    post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_item_id)
+/// Captures an HTTP(S) URL through the local Host's Shelf capture chain (`shelf.admit` ->
+/// `shelfActions.capture` -> `material-web.ts`), preserving all `C-04` SSRF guardrails.
+pub fn admit_url(url: &str) -> Result<String, String> {
+    admit_url_with(url, |target, body| {
+        post_json(target, body).and_then(parse_item_id)
+    })
+}
+
+fn admit_url_with<F>(url: &str, mut send: F) -> Result<String, String>
+where
+    F: FnMut(&str, &serde_json::Value) -> Result<String, String>,
+{
+    let trimmed = url.trim();
+    let parsed = tauri::Url::parse(trimmed)
+        .map_err(|_| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err(text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string());
+    }
+    let body = serde_json::json!({ "text": trimmed });
+    send(&format!("{SHELF_API}/items"), &body)
 }
 
 /// Record a system clipboard entry. Concealed types never get this far.
@@ -1477,5 +1494,32 @@ mod tests {
             original.is_none(),
             "non-existent origin must not send Sec-Molis-Work-Original-Path"
         );
+    }
+
+    #[test]
+    fn p1_27_c04_admit_url_routes_to_shelf_items_capture_and_rejects_non_http_schemes() {
+        let mut captured: Option<(String, serde_json::Value)> = None;
+        let id = super::admit_url_with(" https://example.com/guide ", |target, body| {
+            captured = Some((target.to_string(), body.clone()));
+            Ok("item_web_1".to_string())
+        })
+        .expect("https url routes to /api/platform/shelf/items");
+        assert_eq!(id, "item_web_1");
+        let (target, body) = captured.unwrap();
+        assert_eq!(target, "/api/platform/shelf/items");
+        assert_eq!(
+            body,
+            serde_json::json!({ "text": "https://example.com/guide" })
+        );
+
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "ftp://a/b", ""] {
+            let mut called = false;
+            assert!(super::admit_url_with(bad, |_, _| {
+                called = true;
+                unreachable!();
+            })
+            .is_err());
+            assert!(!called);
+        }
     }
 }

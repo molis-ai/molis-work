@@ -84,3 +84,47 @@ test("Dataset keeps a wide copy small enough to edit through the table save rout
   assert.equal(table.rows[2999]!.cells[table.columns[63]!.id], "63");
   assert.ok(datasetSaveBodyBytes({ ...table, title: "编辑后的预算" }) <= DATASET_TABLE_BODY_BYTES);
 });
+
+test("P1-23 promoting an untitled dataset stores empty title '' instead of localized placeholder while preview still formats display title", async t => {
+  const db = openTestSqlite(":memory:");
+  t.after(() => { db.close(); });
+  db.exec(DATASET_DATABASE.schema);
+  const store = new DatasetStore({
+    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+    run: (sql, params = []) => db.prepare(sql).run(...params),
+  }, "project", run => db.transaction(run).immediate());
+  const fixedCalls: Array<{ title: string; content: unknown }> = [];
+  const versionUuid = randomUUID();
+  const service = new ActionService();
+  const handlers = createDatasetActionHandlers({
+    ...ownDatasetStores(run => run(store)),
+    modelAvailability: () => ({ available: true }),
+    fixed: {
+      latest: () => new Map(),
+      async readJson() { return fixedCalls.at(-1)!.content; },
+      async fix(entry) {
+        fixedCalls.push({ title: entry.title, content: "json" in entry.content ? entry.content.json : null });
+        return { version: { version_uuid: versionUuid, ordinal: 1 }, created: true } as never;
+      },
+    },
+  });
+  service.registerProvider({
+    provider: { provider_id: DATASET_PLUGIN_ID, title: "Dataset", kind: "plugin", project_id: "project" },
+    definitions: [datasetActions.create, datasetActions.promote, datasetActions.artifactPreview],
+    handlers: handlers.filter(h => [datasetActions.create.capability_id, datasetActions.promote.capability_id, datasetActions.artifactPreview.capability_id].includes(h.capability_id)),
+  });
+  const caller: ActionCallContext = {
+    actor_id: "reader", project_id: "project", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS,
+  };
+  const created = await service.invoke(caller, datasetActions.create, {}) as { dataset: { id: string; title: string } };
+  assert.equal(created.dataset.title, "", "untitled table created with empty title");
+  await service.invoke(caller, datasetActions.promote, { id: created.dataset.id });
+  assert.equal(fixedCalls[0]!.title, "", "fixed version stores empty title '' rather than localized placeholder");
+  const preview = await service.invoke(caller, datasetActions.artifactPreview, {
+    artifact: { version_uuid: versionUuid, artifact_type_id: DATASET_ARTIFACT_TYPE_ID, availability: "available", content_kind: "reference", content_ref: versionUuid, title: "" },
+  }) as { title?: string };
+  assert.match(preview.title ?? "", /^.+\.csv$/u, "preview falls back to display title for untitled version");
+  assert.notEqual(preview.title, ".csv");
+});

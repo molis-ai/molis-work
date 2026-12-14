@@ -3,6 +3,14 @@
 // entry equal to the declarations; a change here is a redeploy of the Worker.
 
 /** Official API OAuth protocols. MCP has its own resource authorization lifecycle. */
+interface ApiOAuthField {
+  key: string;
+  required?: boolean;
+}
+function settingField(key: string, required?: true): ApiOAuthField {
+  if (required) return { key, required };
+  return { key };
+}
 interface ApiOAuthProvider {
   authorize: string;
   token: string;
@@ -13,11 +21,11 @@ interface ApiOAuthProvider {
   optionalSecret?: boolean;
   refresh?: string;
   parameters?: Record<string, string>;
-  fields?: Array<{ key: string; required?: boolean }>;
+  fields?: ApiOAuthField[];
 }
 const google = (scope: string): ApiOAuthProvider => ({ authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: `openid email ${scope}`, pkce: true, parameters: { access_type: "offline", prompt: "consent" } });
-const microsoft = (scope: string): ApiOAuthProvider => ({ authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: `offline_access User.Read ${scope}`, pkce: true, optionalSecret: true, fields: [{ key: "tenant" }] });
-const atlassian = (scope: string): ApiOAuthProvider => ({ authorize: "https://auth.atlassian.com/authorize", token: "https://auth.atlassian.com/oauth/token", format: "json", scope: `offline_access ${scope}`, parameters: { audience: "api.atlassian.com", prompt: "consent" }, fields: [{ key: "site_url", required: true }] });
+const microsoft = (scope: string): ApiOAuthProvider => ({ authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: `offline_access User.Read ${scope}`, pkce: true, optionalSecret: true, fields: [settingField("tenant")] });
+const atlassian = (scope: string): ApiOAuthProvider => ({ authorize: "https://auth.atlassian.com/authorize", token: "https://auth.atlassian.com/oauth/token", format: "json", scope: `offline_access ${scope}`, parameters: { audience: "api.atlassian.com", prompt: "consent" }, fields: [settingField("site_url", true)] });
 export const API_OAUTH_PROVIDERS: Readonly<Record<string, ApiOAuthProvider>> = {
   github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", scope: "notifications read:user", pkce: true },
   gmail: google("https://www.googleapis.com/auth/gmail.readonly"),
@@ -34,8 +42,8 @@ export const API_OAUTH_PROVIDERS: Readonly<Record<string, ApiOAuthProvider>> = {
   zoom: { authorize: "https://zoom.us/oauth/authorize", token: "https://zoom.us/oauth/token", scope: "", auth: "basic" },
   gitlab: { authorize: "https://gitlab.com/oauth/authorize", token: "https://gitlab.com/oauth/token", scope: "read_user read_api", pkce: true, optionalSecret: true },
   bitbucket: { authorize: "https://bitbucket.org/site/oauth2/authorize", token: "https://bitbucket.org/site/oauth2/access_token", scope: "", auth: "basic" },
-  vercel: { authorize: "https://vercel.com/integrations/", token: "https://api.vercel.com/v2/oauth/access_token", scope: "", fields: [{ key: "integration_slug", required: true }] },
-  cloudflare: { authorize: "https://dash.cloudflare.com/oauth2/auth", token: "https://dash.cloudflare.com/oauth2/token", scope: "openid offline_access", pkce: true, optionalSecret: true, fields: [{ key: "api_scopes", required: true }, { key: "client_auth" }] },
+  vercel: { authorize: "https://vercel.com/integrations/", token: "https://api.vercel.com/v2/oauth/access_token", scope: "", fields: [settingField("integration_slug", true)] },
+  cloudflare: { authorize: "https://dash.cloudflare.com/oauth2/auth", token: "https://dash.cloudflare.com/oauth2/token", scope: "openid offline_access", pkce: true, optionalSecret: true, fields: [settingField("api_scopes", true), settingField("client_auth")] },
   huggingface: { authorize: "https://huggingface.co/oauth/authorize", token: "https://huggingface.co/oauth/token", scope: "openid profile email read-repos", auth: "basic", pkce: true, optionalSecret: true },
   sentry: { authorize: "https://sentry.io/oauth/authorize/", token: "https://sentry.io/oauth/token/", scope: "org:read project:read event:read", pkce: true },
   supabase: { authorize: "https://api.supabase.com/v1/oauth/authorize", token: "https://api.supabase.com/v1/oauth/token", scope: "", auth: "basic", pkce: true },
@@ -48,10 +56,10 @@ export const API_OAUTH_PROVIDERS: Readonly<Record<string, ApiOAuthProvider>> = {
   figma: { authorize: "https://www.figma.com/oauth", token: "https://api.figma.com/v1/oauth/token", refresh: "https://api.figma.com/v1/oauth/refresh", scope: "current_user:read file_content:read file_metadata:read file_comments:read", auth: "basic", pkce: true },
   canva: { authorize: "https://www.canva.com/api/oauth/authorize", token: "https://api.canva.com/rest/v1/oauth/token", scope: "profile:read design:meta:read", auth: "basic", pkce: true },
   adobe: { authorize: "https://ims-na1.adobelogin.com/ims/authorize/v2", token: "https://ims-na1.adobelogin.com/ims/token/v3", scope: "openid,profile,email,offline_access" },
-  salesforce: { authorize: "https://login.salesforce.com/services/oauth2/authorize", token: "https://login.salesforce.com/services/oauth2/token", scope: "openid api refresh_token", pkce: true, fields: [{ key: "login_origin" }] },
+  salesforce: { authorize: "https://login.salesforce.com/services/oauth2/authorize", token: "https://login.salesforce.com/services/oauth2/token", scope: "openid api refresh_token", pkce: true, fields: [settingField("login_origin")] },
   hubspot: { authorize: "https://app.hubspot.com/oauth/authorize", token: "https://api.hubapi.com/oauth/2026-03/token", scope: "oauth crm.objects.contacts.read" },
   intercom: { authorize: "https://app.intercom.com/oauth", token: "https://api.intercom.io/auth/eagle/token", scope: "" },
-  stripe: { authorize: "https://connect.stripe.com/oauth/authorize", token: "https://connect.stripe.com/oauth/token", scope: "read_only", fields: [{ key: "stripe_scope" }] },
+  stripe: { authorize: "https://connect.stripe.com/oauth/authorize", token: "https://connect.stripe.com/oauth/token", scope: "read_only", fields: [settingField("stripe_scope")] },
   x: { authorize: "https://x.com/i/oauth2/authorize", token: "https://api.x.com/2/oauth2/token", scope: "tweet.read users.read offline.access", auth: "basic", pkce: true, optionalSecret: true },
   linkedin: { authorize: "https://www.linkedin.com/oauth/v2/authorization", token: "https://www.linkedin.com/oauth/v2/accessToken", scope: "openid profile email" },
 };

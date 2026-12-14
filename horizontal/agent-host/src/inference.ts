@@ -55,7 +55,7 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   /** Terminal Run metadata from Prologue, available independently of result delivery. */
   onReceipt?(receipt: PrologueExecutionReceipt): void;
   prompt_cache?: "off" | "best-effort" | "required";
-  signal?: AbortSignal; max_output_tokens: number; timeout_ms?: number;
+  signal?: AbortSignal; max_output_tokens?: number; timeout_ms?: number;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
 }
@@ -118,7 +118,7 @@ export interface PrologueInferenceClient {
   probeModel(input: PrologueProbeInput): Promise<void>;
 }
 export class PrologueInferenceError extends Error {
-  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt) {
+  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt, readonly stop_category?: "model-idle") {
     super(message); this.name = "PrologueInferenceError";
   }
 }

@@ -170,7 +170,7 @@ function refuse(response: ServerResponse, locale?: string | null): false {
   const resolved = locale ?? activeLocale();
   const message = readWorkbenchText("workbench.http.local-control-request-was-rejected", resolved);
   const refusal = actionErrorResponse(hostErrors.request_refused(message));
-  sendLocalWebJson(response, refusal.status, refusal.body, resolved);
+  writeLocalJson(response, refusal.status, refusal.body);
   return false;
 }
 

@@ -4,12 +4,19 @@ export type LingguangSourceKind = "manual";
 export type LingguangStatus = "inbox" | "discarded";
 export type LingguangMessageRole = "user" | "assistant" | "stub";
 
+export interface LingguangSource {
+  readonly kind: string;
+  readonly id: string;
+  readonly title?: string;
+}
+
 export interface LingguangSpark {
   readonly id: string;
   readonly project_id: string;
   readonly title: string;
   readonly body: string;
   readonly source_kind: LingguangSourceKind;
+  readonly source?: LingguangSource;
   readonly status: LingguangStatus;
   readonly created_at: string;
   readonly updated_at: string;

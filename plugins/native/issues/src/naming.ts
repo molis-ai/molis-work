@@ -9,7 +9,9 @@ import { ISSUE_TYPES, type IssueNamingInput, type IssueType } from "./action-sch
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
 
 /** `type: null`: the model named no type Issue knows, and the person chooses it. */
-export type IssueNaming = { status: "named"; title: string; type: IssueType | null } | { status: "needs_input"; question: string };
+export type IssueNaming =
+  | { status: "named"; title: string; type: IssueType | null }
+  | { status: "needs_input"; question: string };
 
 // Within the page's own wait, so the action answers before the page gives up on it.
 const TIMEOUT_MS = 90_000, OUTPUT_TOKENS = 4_000;

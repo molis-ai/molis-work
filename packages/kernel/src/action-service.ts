@@ -329,6 +329,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           ...(availabilityAsync ? {
             availabilityAsync: (context, ancestors) => availabilityAsync(context, false, ancestors),
             metadataAvailabilityAsync: (context, ancestors) => availabilityAsync(context, true, ancestors),
+            recheckSync: context => outsideDirectoryPass(() => precheck(context, false)),
           } : {}),
           homeOnly: registration.home_only,
           synchronous: handler.execution === "sync",
@@ -514,8 +515,12 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         await call.validate_authority({ ...reference, provider_id: definition.action_provider?.provider_id });
         if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
       }
-      assertCurrentAuthority(call, { ...reference, provider_id: definition.action_provider?.provider_id }, definition.action?.permissions);
-      return this.registry.invoke(call, definition, kept);
+      const target = { ...reference, provider_id: definition.action_provider?.provider_id };
+      assertCurrentAuthority(call, target, definition.action?.permissions);
+      return this.registry.invoke(call, definition, kept, () => outsideDirectoryPass(() => {
+        assertCurrentAuthority(call, target, definition.action?.permissions);
+        requireSynchronous(this.effects.assertCurrent?.(call, target), "最终运行环境检查必须同步完成");
+      }));
     }, given);
   }
 

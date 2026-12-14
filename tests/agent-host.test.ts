@@ -480,7 +480,7 @@ test("stopping a run withdraws everything still pending for it", async () => {
   assert.equal(queue.receipt("review-5")?.status, "approved");
 });
 
-test("AC-05: terminal phases are final, while a round needing reconciliation has stopped progressing", () => {
+test("ARCV-05: terminal phases are final, while a round needing reconciliation has stopped progressing", () => {
   for (const phase of ["completed", "failed", "cancelled", "stopped"]) {
     assert.equal(isTerminalAgentPhase(phase), true, phase);
     assert.equal(isTerminalOrReconcilingAgentPhase(phase), true, phase);

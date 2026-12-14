@@ -81,7 +81,20 @@ function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | 
   return handlers.length ? handlers : undefined;
 }
 
-function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
+function sanitizeBrowserSites(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const clean: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    try {
+      const parsed = new URL(item);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === item && !clean.includes(item)) clean.push(item);
+    } catch { /* ignore malformed origin */ }
+  }
+  return clean.length ? clean : undefined;
+}
+
+function sanitizeView(view: DirectoryView): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
   const station = key(view.creates?.station), createTitle = line(view.creates?.title), createLabel = line(view.creates?.label);
@@ -103,9 +116,9 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
     ...(view.group && (UI_VIEW_GROUPS as readonly string[]).includes(view.group) ? { group: view.group } : {}),
     ...(view.hue && (UI_VIEW_HUES as readonly string[]).includes(view.hue) ? { hue: view.hue } : {}),
-    // The backbone and the extend entries are the Host's to give: a plugin installed at run time is neither. (A view's
-    // `pinned_default` is not carried: the top strip keeps no plugins of its own, specs/screen-polish §3 方案 C.)
-    ...(chosen && view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
+    // Every plugin's navigator view may declare a rail placement equally (zero built-in runtime privilege).
+    // A view's `pinned_default` is not carried: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
+    ...(view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
     ...(station && createTitle ? { creates: { station, title: createTitle, ...(createLabel ? { label: createLabel } : {}) } } : {}),
   };
 }
@@ -123,18 +136,19 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
     if (!pluginId || !name || seen.has(pluginId)) continue;
     seen.add(pluginId);
-    const chosen = entry.chosen === true;
-    const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
+    const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view); return clean ? [clean] : []; });
     const search_row = sanitizeUiRecordRow(entry.ui.search_row);
     const record_row = sanitizeUiRecordRow(entry.ui.record_row);
     const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
     const uiIcon = knownIcon(entry.ui.icon) ? entry.ui.icon : undefined;
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
+    const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
-      ...(file_handlers ? { file_handlers } : {}), chosen,
-      ...(chosen ? trustedMarks(entry) : homeMarks(entry)),
+      ...(file_handlers ? { file_handlers } : {}),
+      ...(browser_sites ? { browser_sites } : {}),
+      ...directoryMarks(entry),
       ui: {
         ...(uiIcon ? { icon: uiIcon } : {}),
         ...(uiSvgIcon ? { icon_svg_data_uri: uiSvgIcon } : {}),
@@ -148,16 +162,11 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
   return entries;
 }
 
-/** The mark a plugin the Home runs carries: only when exactly `true`. */
-function homeMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home"> {
-  return entry.home === true ? { home: true as const } : {};
-}
-
 /**
- * The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys, of
- * those the ones it requires (absent: all of them), and its one-line reason for each dependency it worded one for.
+ * Host-derived marks sanitized identically for every plugin entry (built-in and external alike): `home` only when `true`,
+ * companions as distinct plain keys, of those the ones it requires (absent: all of them), and one-line dependency reasons.
  */
-function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires" | "dependency_reasons"> {
+function directoryMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires" | "dependency_reasons"> {
   const companions = [...new Set((Array.isArray(entry.companions) ? entry.companions : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
   const requires = Array.isArray(entry.requires) ? companions.filter(companion => entry.requires!.includes(companion)) : undefined;
   // Why it depends on each plugin, keyed by that plugin's id: what a removal of that plugin says it takes from this one (V10).
@@ -167,7 +176,7 @@ function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "
     return clean && text ? [[clean, text] as const] : [];
   });
   return {
-    ...homeMarks(entry),
+    ...(entry.home === true ? { home: true as const } : {}),
     ...(companions.length ? { companions, ...requires ? { requires } : {} } : {}),
     ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
   };

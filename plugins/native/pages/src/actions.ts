@@ -18,7 +18,7 @@ import { aiInput, body, createFolderInput, createInput, files, generateInput, go
   type PagesCreate, type PagesImportFile, type PagesUpdate } from "./action-schema.js";
 import { runPagesAi } from "./ai-run.js";
 import type { PreparedPagesImport } from "./import-files.js";
-import type { PagesPinResult } from "./promote.js";
+import { fixedPagesContent, type PagesPinResult } from "./promote.js";
 import { pagesContentOf } from "./fixed-content.js";
 import type { PagesStores } from "./store.js";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -285,7 +285,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const content = pagesContentOf(value);
       const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
       nodeFromUnknown(content.body).forEach(node => { nodes.push(node); });
-      const title = content.title || artifact.title;
+      const title = pagesDisplayTitle({ id: artifact.version_uuid, title: content.title });
       return { media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` };
     }, ports.kept),
     bind(pagesActions.fileContent, (input) => ports.read(store => {
@@ -355,7 +355,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller, value, request_id) => {
       if (artifact.artifact_type_id === PAGES_ARTIFACT_TYPE_ID) {
         const content = pagesContentOf(value);
-        const document = await ports.write(caller, store => createPagesDocument(store, { title: content.title || artifact.title, body: content.body }, request_id).document);
+        const document = await ports.write(caller, store => createPagesDocument(store, { title: content.title, body: content.body }, request_id).document);
         return { surface: PAGES_PLUGIN_ID, id: document.id, title: document.title };
       }
       // An imported file Pages can read is parsed the way Pages imports files.
@@ -364,7 +364,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const documents = prepared.documents;
       if (!documents.length) throw pagesErrors.invalid("这一版没有可以继续的正文");
       const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
-      const [first] = await ports.write(caller, store => store.importDocuments({ request_id: randomUUID(), request_hash, folder_id: "", documents }));
+      const [first] = await ports.write(caller, store => store.importDocuments({ request_id: request_id ? request_id.toLowerCase() : randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: PAGES_PLUGIN_ID, id: first!.id, title: first!.title };
     }, ports.kept),
     bind(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
@@ -399,8 +399,10 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id), publishable),
     bind(pagesActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
     bind(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),
-    bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => ports.read(store => store.get(id))),
+    bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID,
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
+      // Strip `room_checkpoint` the same way `promotePagesDocument` does so collab documents never falsely report "source changed".
+      (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.get(id)))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "body"]), undefined, ports.kept),
     bind(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),
   ];

@@ -46,7 +46,6 @@
     "issues.editor.saved": "Saved",
     "issues.editor.title": "Title",
     "issues.editor.type": "Type",
-    "issues.error.capture-busy": "Eight records are still being saved. Wait a moment before recording another.",
     "issues.error.capture-changed": "This draft has changed. Record it again.",
     "issues.error.capture-expired": "This draft has expired. Record the issue again in Issue.",
     "issues.error.cursor-id-invalid": "The page ID is not valid or is too long.",

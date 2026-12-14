@@ -580,15 +580,48 @@ export function resolveActionErrorText(error: unknown, localeOverride?: string |
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
 }
 
+function stripTextKey(body: ActionErrorBody): ActionErrorBody {
+  if (body.text_key === undefined && body.text_args === undefined) return body;
+  const { text_key: _key, text_args: _args, ...stripped } = body;
+  return stripped;
+}
+
+export interface GatewayActionErrorOptions {
+  /**
+   * Set when the gateway error originated from a non-platform action provider (plugin or external MCP server),
+   * so forged `workbench.*` / host-only `text_key` values are stripped even when `refusingActivation` is absent (Decision 97).
+   */
+  readonly pluginTextPrefix?: string | null;
+}
+
 /**
  * A machine gateway's answer to a failure (`action-gateway-http.ts`, `mcp-context-gateway.ts`). A plugin's refusal in its own words reads
  * them the way the pages do (`resolveActionErrorText`, from the activation the Runtime's door recorded), in `locale` (user 12-05: MCP gets
- * the plugin's own sentence too); every other failure keeps its body as before. `sendLocalGatewayJson` still scrubs paths and stacks after.
+ * the plugin's own sentence too). If ownership or locale resolution rejects a plugin's `text_key`, strip `text_key` and `text_args` so a
+ * forwarding MCP process cannot later resolve spoofed `workbench.*` platform keys as if they were the Host's own (Decision 97).
+ * `sendLocalGatewayJson` still scrubs paths and stacks after.
  */
-export function gatewayActionErrorResponse(error: unknown, locale: string | null): { status: number; body: ActionErrorBody } {
+export function gatewayActionErrorResponse(
+  error: unknown,
+  locale: string | null,
+  options?: GatewayActionErrorOptions,
+): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);
-  const words = refusingActivation(error) ? resolveActionErrorText(error, locale) : null;
-  return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
+  const activation = refusingActivation(error);
+  if (activation) {
+    const words = resolveActionErrorText(error, locale);
+    if (words !== null) return { status: response.status, body: { ...response.body, error: words } };
+    return { status: response.status, body: stripTextKey(response.body) };
+  }
+  const key = response.body.text_key;
+  if (typeof key === "string") {
+    if (options && "pluginTextPrefix" in options) {
+      if (!isSharedRefusalTextKey(key)) return { status: response.status, body: stripTextKey(response.body) };
+    } else if (!workbenchHasKey(key.trim())) {
+      return { status: response.status, body: stripTextKey(response.body) };
+    }
+  }
+  return response;
 }
 
 /** Only the original refusal carries its trusted owner. A plugin's diagnostic message is never page text,

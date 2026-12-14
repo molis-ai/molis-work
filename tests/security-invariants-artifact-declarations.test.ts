@@ -13,7 +13,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, registerHostCode, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhere, projectArtifactDeclaration, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -244,7 +244,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library keeps Home install rul
       assert.equal(rule(), null, "the Home's last uninstall without its data releases the rule: B's missing library holds nothing back, so nothing is left orphaned");
     });
   } finally { renameSync(missing, target.database_path); }
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
+  assert.equal(pluginHeldElsewhereExcluding(readHolders(home, null), PRODUCER, null, []), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
 test("RAC-415 the registry follows an installed Plugin's Manifest through enable, disable, upgrade and uninstall", async t => {
@@ -450,15 +450,14 @@ test("RAC-417 S-82 every held installation names its own scope and install, and 
   const held = heldInstalls(home).filter(item => item.record.plugin_id === PRODUCER);
   assert.deepEqual(held.map(item => item.scope), [{ kind: "home" }], "the installation names the Home it lives in");
   assert.equal(held[0]!.record.install_id, ia);
-  const inHome = (installId: string) => ({ scope: { kind: "home" as const }, install_id: installId });
-  const as = (projectId: string, installId: string) => ({ scope: { kind: "project" as const, project_id: projectId }, install_id: installId });
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, inHome(ia)), false, "the installation asking is left out of what others hold");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pa.projectId, ia)), true, "an install id under another scope is not the installation asking");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pb.projectId, ia)), true, "nor under another project's");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), true, "the Home's own activation leaves nothing out");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, inHome("another-install")), true, "an installation in the same scope that is not the one asking is not left out");
+  const holders = readHolders(home, ia);
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, ia, [{ kind: "home" }]), false, "the installation asking is left out of what others hold");
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, ia, [{ kind: "project", project_id: pa.projectId }]), false, "since batch 109 the Home row is the installation itself across partitions");
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, null, []), true, "leaving nothing out sees the live installation");
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, "another-install", [{ kind: "home" }]), true, "an installation in the same scope that is not the one asking is not left out");
+  assert.equal(pluginHeldElsewhereExcluding(null, PRODUCER, ia, [{ kind: "home" }]), true, "an unreadable Home fails closed and keeps the plugin held");
   await pb.runtime.uninstall(ib, { retain_private_data: false });
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
+  assert.equal(pluginHeldElsewhereExcluding(readHolders(home, null), PRODUCER, null, []), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
 /** A development installation: put in unsigned from a directory, with no release row kept for its Manifest. */

@@ -166,9 +166,9 @@ export function renderPagesWorkbench(model: PagesUiModel): string {
           </div>
         </div>
       </div>
-      <div class="pages-workspace" data-pages-pane="editor">
-        <input class="pages-title" data-pages-title data-plain-field autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">
-        <div class="pages-editor-host" data-pages-editor></div>
+      <div class="pages-workspace" data-pages-pane="editor" data-draft-kept>
+        <input class="pages-title" data-pages-title data-plain-field data-draft-kept autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">
+        <div class="pages-editor-host" data-pages-editor data-draft-kept></div>
       </div>
       <p class="pages-note" data-pages-note hidden></p>
     </div>

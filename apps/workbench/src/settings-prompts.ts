@@ -1,4 +1,4 @@
-import { icon, renderObjectRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderNote, renderObjectRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentDisplayModel } from "./settings-view.js";
 import { scriptJson } from "./plugin-directory.js";
 /**
@@ -20,6 +20,7 @@ export function renderPromptSettings({ displayModel }: { displayModel?: AgentDis
     </div>
     <div class="prompt-settings-body" data-prompt-body aria-live="polite"><p class="settings-muted mw-loading">${uiText("workbench.settings-prompts.loading")}</p></div>
     <template data-prompt-row-template>${renderObjectRow({ name: "", icon: "text", className: "prompt-row" })}</template>
+    <template data-prompt-sync-note>${renderNote({ text: "", tone: "warning" })}</template>
     <template data-prompt-group="system">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-system"), body: "", className: "prompt-group" })}</template>
     <template data-prompt-group="plugin">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-plugins"), body: "", className: "prompt-group" })}</template>
     <p class="prompt-settings-foot" role="note">${icon("info")}<span>${uiText("workbench.settings-prompts.editing-these-texts-never-changes-any-permission-which")}</span></p>
@@ -76,6 +77,9 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   // Rows and groups are the SDK's markup, drawn once by the page in templates; this script only fills in the words.
   const fromTemplate = (selector) => root.querySelector(selector).content.firstElementChild.cloneNode(true);
   const button = (label, variant) => { const node = el("button", "mw-btn mw-btn--" + variant + " mw-btn--sm", label); node.type = "button"; return node; };
+  // Why a saved edit stays on this device (prompt.sync_blocked): a few words on the row, the whole sentence in the editor.
+  const syncMark = { path: "workbench.settings-prompts.sync-mark-path", secret: "workbench.settings-prompts.sync-mark-secret", too_large: "workbench.settings-prompts.sync-mark-too-large" };
+  const syncNote = { path: "workbench.settings-prompts.sync-note-path", secret: "workbench.settings-prompts.sync-note-secret", too_large: "workbench.settings-prompts.sync-note-too-large" };
   const matches = (prompt) => {
     const role = focusedRole();
     if (role && !role.prompt_keys.includes(prompt.key)) return false;
@@ -152,6 +156,12 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     });
     actions.append(reset, cancel, save);
     box.append(area);
+    if (prompt.sync_blocked) {
+      const note = fromTemplate("template[data-prompt-sync-note]");
+      note.dataset.promptSyncBlocked = prompt.sync_blocked;
+      note.querySelector("span").textContent = say(syncNote[prompt.sync_blocked]);
+      box.append(note);
+    }
     // The default moved on after this edit: shown beside it, so the person can take what they want from it or restore it whole.
     if (prompt.default_updated) {
       const more = el("details", "mw-collapsible");
@@ -174,7 +184,8 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     // Where it is used (a plugin's own name, or what the system prompt is for) · whether it is the default or the person's.
     const where = prompt.source.kind === "plugin" ? el("span", "prompt-row-where", prompt.source.title) : displayField("span", "prompt-row-where", "prompts", prompt, "purpose");
     hint.append(where, el("span", "prompt-row-state", " · " + say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default")
-      + (prompt.default_updated ? " · " + say("workbench.settings-prompts.default-updated") : "")));
+      + (prompt.default_updated ? " · " + say("workbench.settings-prompts.default-updated") : "")
+      + (prompt.sync_blocked ? " · " + say(syncMark[prompt.sync_blocked]) : "")));
     copy.replaceChildren(displayField("strong", "", "prompts", prompt, "title"), hint);
     if (open === prompt.key) { row.append(editor(prompt)); return row; }
     const action = el("span", "mw-object-row__action");

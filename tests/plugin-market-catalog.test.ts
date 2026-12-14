@@ -5,7 +5,8 @@ import test from "node:test";
 import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
-import { builtinPluginDirectory, clientPluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { builtinPluginDirectory, clientPluginDirectory, pluginMarketCards, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-workbench.js";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -123,4 +124,66 @@ test("the switcher shows available updates and the market can retry a failed upd
   await turn();
   assert.equal(retry.hidden, true);
   assert.equal(picker.get("data-market-updates"), true);
+});
+
+test("P1-10 pluginMarketCards builds from runtime directory so external plugins remain visible alongside built-ins", () => {
+  const externalUuid = "d1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+  const directory = [
+    ...builtinPluginDirectory(),
+    {
+      plugin_id: externalUuid,
+      name: "External Board",
+      summary: "Custom project board from an outside author",
+      ui: {
+        icon: "board",
+        views: [{ view_id: "board", slot: "stage" as const, title: "External Board", icon: "board" }],
+      },
+    },
+  ];
+  const cards = pluginMarketCards(directory);
+  const externalCard = cards.find(card => card.id === externalUuid);
+  assert.ok(externalCard, "external plugin from runtime directory must appear in pluginMarketCards");
+  assert.equal(externalCard.label, "External Board");
+  assert.equal(externalCard.copy, "Custom project board from an outside author");
+  assert.equal(externalCard.surface, externalUuid);
+  const html = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, directory);
+  assert.match(html, new RegExp(`data-market-plugin="${externalUuid}"`), "rendered market includes external plugin card");
+});
+
+test("pluginMarketCards reads runtime browser_sites declarations from directory entries and rejects non-origin values", () => {
+  const externalUuid = "e2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
+  const directory = [
+    ...builtinPluginDirectory(),
+    {
+      plugin_id: externalUuid,
+      name: "Browser Helper",
+      summary: "Assists with approved web apps",
+      browser_sites: ["https://shop.example.com", "http://localhost:8080", "https://shop.example.com", "https://bad.example.com/path", "javascript:alert(1)"],
+      ui: {
+        icon: "globe",
+        views: [{ view_id: "main", slot: "stage" as const, title: "Browser Helper", icon: "globe" }],
+      },
+    },
+  ];
+  const card = pluginMarketCards(directory).find(entry => entry.id === externalUuid);
+  assert.ok(card);
+  assert.deepEqual(card.sites, ["https://shop.example.com", "http://localhost:8080"]);
+  const html = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, directory);
+  assert.match(html, /data-market-sites[\s\S]*https:\/\/shop\.example\.com[\s\S]*http:\/\/localhost:8080/);
+
+  // End-to-end: projectDirectoryWords projects surface:browser origins and sanitizePluginDirectory preserves valid origins into pluginMarketCards.
+  const projectedUuid = "f3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f";
+  const projected = {
+    plugin_id: projectedUuid,
+    ...projectDirectoryWords({
+      plugin_uuid: projectedUuid,
+      name: "Projected Browser Helper",
+      summary: "Projects browser sites from manifest permissions",
+      permissions: [{ permission: "surface:browser", reason: "Browse approved site", origins: ["https://docs.example.com", "javascript:alert(1)"] }],
+      ui: { icon: "globe", views: [{ view_id: "main", slot: "stage", title: "Projected Browser Helper", icon: "globe" }] },
+    }),
+  };
+  const sanitized = sanitizePluginDirectory([projected]);
+  assert.deepEqual(sanitized[0]?.browser_sites, ["https://docs.example.com"]);
+  assert.deepEqual(pluginMarketCards(sanitized)[0]?.sites, ["https://docs.example.com"]);
 });

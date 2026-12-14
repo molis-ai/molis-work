@@ -56,11 +56,30 @@ async function refresh(page: BriefPage): Promise<void> {
   state.pop = "";
   page.render();
   try {
-    const answer = await page.call<BriefRefreshed>("work-brief.briefs.refresh", briefOf(page) ? { brief_id: briefOf(page)!.brief_id } : {});
+    const briefId = briefOf(page)?.brief_id ?? state.briefId;
+    const answer = await page.call<BriefRefreshed>("work-brief.briefs.refresh", briefId ? { brief_id: briefId } : {});
     state.delta = { changed: answer.changed, version: answer.version.version, changes: answer.changes };
     state.old = null;
   } finally { state.busy = ""; }
   await loadHead(page, { quiet: true });
+}
+
+/** Open a specific brief (topic brief or 111-2 saved copy), or return to the partition's home brief (`null`). */
+async function openBrief(page: BriefPage, briefId: string | null, signal?: AbortSignal): Promise<boolean> {
+  const { state } = page;
+  const nextId = briefId && briefId.trim() ? briefId.trim() : null;
+  if (state.briefId !== nextId) {
+    state.briefId = nextId;
+    state.old = null;
+    state.pop = "";
+    state.editing = "";
+    state.picks = {};
+    state.delta = null;
+    state.history = null;
+    state.error = "";
+  }
+  const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
+  return Boolean(loaded && (!nextId || page.state.head?.brief?.brief_id === nextId));
 }
 
 async function openVersion(page: BriefPage, version: number): Promise<void> {
@@ -206,6 +225,31 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   });
   scope.own(() => { for (const held of placed) held.dispose(); placed = []; });
   scope.own(host.onRefresh(event => refreshView(page, event)));
+  const notifyUnreadable = (itemId: string) => {
+    if (typeof page.root.dispatchEvent === "function") {
+      page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
+    }
+  };
+  const unbindRecord = host.onOpenRecord?.(async (request, recordSignal) => {
+    const id = typeof request.id === "string" && request.id.trim() ? request.id.trim() : null;
+    if (!id) return false;
+    const shown = await openBrief(page, id, recordSignal);
+    if (!shown && !recordSignal?.aborted && !scope.signal.aborted) notifyUnreadable(id);
+    return shown;
+  });
+  if (unbindRecord) scope.own(unbindRecord);
+  if (typeof page.root.addEventListener === "function") {
+    scope.listen(page.root, "molis-work:select-item", event => {
+      const detail = (event as CustomEvent<{ itemId?: unknown }>).detail;
+      if (!detail || (detail.itemId !== null && typeof detail.itemId !== "string")) return;
+      event.preventDefault();
+      const nextId = typeof detail.itemId === "string" && detail.itemId.trim() ? detail.itemId.trim() : null;
+      page.run(async () => {
+        const shown = await openBrief(page, nextId);
+        if (nextId && !shown && !scope.signal.aborted) notifyUnreadable(nextId);
+      });
+    });
+  }
   // Opening the page reads what is saved and nothing else: no model, no refresh of the sources, no task (WBR-24).
   page.run(() => loadHead(page));
 }

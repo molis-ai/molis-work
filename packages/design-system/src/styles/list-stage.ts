@@ -2,7 +2,7 @@
  * The list–detail stage and what goes with it: the container a plugin's list and its open item share, the bar that appears
  * while several rows are selected and the one-line bar at the head of an open item. The detail bar is in every plugin frame's
  * base sheet; the stage and the selection bar come with the `list-stage` style feature. Rows that are done with but still
- * usable, and how a window that is not in front steps back, are kept apart in `RESTING_STATE_STYLES`.
+ * usable, and how a window that is not in front steps back, come with the `resting-state` style feature (`RESTING_STATE_STYLES`).
  */
 
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */

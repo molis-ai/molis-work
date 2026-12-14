@@ -441,7 +441,7 @@ export class McpProcessGroupTransport implements Transport {
   get pid(): number | null { return this.started?.pid ?? null; }
 
   start(): Promise<void> {
-    if (this.started) throw new Error("MCP stdio transport already started");
+    if (this.started) throw connectorErrors["connector.mcp.provider"]("MCP stdio transport already started");
     const declared = Object.keys(this.parameters.env ?? {}).find(isStartupCodeVariable);
     if (declared) return Promise.reject(startupCodeVariableRefused(declared));
     return new Promise((resolve, reject) => {
@@ -1207,7 +1207,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins
       operation().retired?.();
     } : () => {
       checkActive();
-      if (operation() !== control) throw new Error("MCP operation ended");
+      if (operation() !== control) throw connectorErrors["connector.mcp.provider"]("MCP operation ended");
     };
     current();
     const url = new URL(input instanceof Request ? input.url : String(input));

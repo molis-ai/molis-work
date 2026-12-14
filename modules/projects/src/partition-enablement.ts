@@ -118,7 +118,12 @@ export function partitionEnablementOwner(db:ProjectsSqliteDatabase,options:Parti
         db.prepare('UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ?').run(partition_id,plugin_uuid);
       }else{
         // Off elsewhere is 「停用」 here: reversible, and the plugin's data in this partition stays where it is.
-        db.prepare('UPDATE partition_plugins SET disabled_at = ?, disabled_by = ? WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NULL').run(entry.changed_at,options.actorId,partition_id,plugin_uuid);
+        // Home-scoped packages run in every partition without an explicit `partition_plugins` row until switched off,
+        // so upsert the disabled row rather than updating only pre-existing rows.
+        db.prepare(`INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by, disabled_at, disabled_by)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (partition_id, plugin_id) DO UPDATE SET disabled_at = excluded.disabled_at, disabled_by = excluded.disabled_by
+          WHERE partition_plugins.disabled_at IS NULL`).run(partition_id,plugin_uuid,entry.changed_at,options.actorId,entry.changed_at,options.actorId);
       }
     },
   };

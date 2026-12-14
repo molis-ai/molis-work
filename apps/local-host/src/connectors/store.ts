@@ -11,10 +11,11 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorAddressFacts, type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { HOST_CORE_CONNECTION_SERVICES } from "../integration-declarations.js";
 import { hostLog } from "../host-log.js";
-import { pluginReachesPersonalSpace } from "../personal-space.js";
+import { setOffByPluginPage } from "../plugin-page-commands.js";
 export {
   assertConnectorText,
   connectorLinks,
@@ -799,10 +800,10 @@ export class ConnectorProtocolStore {
   }
   /** A device authorization may be polled; only its final commit consumes the session. */
   read<T extends ConnectorProtocolConfiguration>(state: string, origin: string, now = Date.now()): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("授权状态无效，请重新连接");
     const row = this.db.prepare("SELECT created_at,configuration_json FROM connector_authorization_sessions WHERE state=? AND origin=? AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0")
       .get(state, origin) as { created_at: number; configuration_json: string } | undefined;
-    if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw new Error("授权会话不存在或已过期，请重新连接");
+    if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw connectorErrors["connector.connection.invalid"]("授权会话不存在或已过期，请重新连接");
     return { state, origin, createdAt: row.created_at, configuration: JSON.parse(row.configuration_json) as T };
   }
   /** Consume only the matching method, with its original origin for MCP and device authorization. */
@@ -814,7 +815,7 @@ export class ConnectorProtocolStore {
     return this.claim(state, now, null, method);
   }
   private claim<T extends ConnectorProtocolConfiguration>(state: string, now: number, origin: string | null, method?: "oauth" | "mcp" | "device"): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("授权状态无效，请重新连接");
     const match = `state=? AND (? IS NULL OR origin=?) AND (? IS NULL OR
       CASE WHEN json_extract(configuration_json, '$.grant')='device' THEN 'device' ELSE json_extract(configuration_json, '$.protocol') END=?)
       AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0`;
@@ -822,10 +823,10 @@ export class ConnectorProtocolStore {
     const row = this.db.prepare(`UPDATE connector_authorization_sessions SET configuration_json=json_set(configuration_json,'$.claimed',1)
       WHERE ${match} RETURNING origin,created_at,configuration_json`).get(state, origin, origin, method ?? null, method ?? null) as
       { origin: string; created_at: number; configuration_json: string } | undefined;
-    if (!row) throw new Error("授权会话不存在或已使用，请重新连接");
+    if (!row) throw connectorErrors["connector.connection.invalid"]("授权会话不存在或已使用，请重新连接");
     if (now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) {
       this.discard(state);
-      throw new Error("授权已过期，请重新连接");
+      throw connectorErrors["connector.connection.invalid"]("授权已过期，请重新连接");
     }
     const { claimed: _, ...configuration } = JSON.parse(row.configuration_json);
     return { state, origin: row.origin, createdAt: row.created_at, configuration: configuration as T };
@@ -1090,7 +1091,7 @@ export function withConnectorProtocols<T>(home: string, operation: (store: Conne
 
 /** These values never enter protocol JSON or HTTP responses. */
 export function connectorProtocolSecrets(home: string, sessionId: string) {
-  if (!isUuid(sessionId)) throw new Error("连接凭据标识无效");
+  if (!isUuid(sessionId)) throw connectorErrors["connector.connection.invalid"]("连接凭据标识无效");
   const reference = (name: string) => `connector-protocol:${sessionId}:${name}`;
   return {
     reference,
@@ -1179,9 +1180,24 @@ export function boundToCallingPlugin(home: string, caller: ActionCallContext, co
  */
 export function connectionAccess(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string) {
-  if (caller.audience !== "plugin") return [];
+  const participants = [...new Set([
+    caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
+    caller.host_plugin?.plugin_id,
+    caller.delegated_by,
+    setOffByPluginPage(caller),
+    ...(caller.enclosing_plugins ?? []),
+  ])].filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (!participants.length) {
+    return caller.audience === "plugin" ? undefined : [];
+  }
   const bindings = callerBindings(home, caller, connectionId);
-  if (bindings.length || pluginReachesPersonalSpace(service, caller, capabilityId)) return bindings;
+  if (participants.length === 1 && caller.host_plugin?.plugin_id === participants[0] && bindings.length > 0) return bindings;
+  for (const pluginUuid of participants) {
+    if (!personalSpacePluginAllowed(service, { pluginUuid, projectId: caller.project_id, callId: caller.call_id }, capabilityId, "tick_shared")) {
+      return undefined;
+    }
+  }
+  return bindings;
 }
 
 export function requireConnectionForCaller(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,

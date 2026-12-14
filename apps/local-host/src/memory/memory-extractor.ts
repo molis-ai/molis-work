@@ -74,7 +74,7 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     const prompt = materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
-      timeoutMs: input.limits.timeout_ms, maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
+      timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
       onReceipt: () => { arrived = true; },
     }));
     result.validateResult(); input.signal.throwIfAborted();

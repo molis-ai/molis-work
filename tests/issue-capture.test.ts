@@ -63,17 +63,20 @@ test("ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps th
   await assert.rejects(drafts.prepare({ draft_id: crypto.randomUUID(), description: "x", page: { url: "x".repeat(501), title: null } }, caller), { code: "actions.input_invalid" });
 });
 
-test("ISSUE-37 drafts left behind by a page that is gone never lock the person out: the oldest idle one makes room", async t => {
+test("ISSUE-37 Ruling A7: more than 8 drafts and drafts older than 2 hours stay preserved without silent deletion", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-drafts-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
-  const ids = Array.from({ length: 9 }, () => crypto.randomUUID());
-  for (const [index, draft_id] of ids.entries()) { await drafts.prepare({ draft_id, description: `第 ${index + 1} 条` }, caller); await new Promise(done => setTimeout(done, 2)); }
-  await assert.rejects(drafts.capture({ draft_id: ids[0]!, title: "最早的一条", type: "bug" }, caller), { code: "actions.conflict" }, "the oldest draft made room");
-  for (const draft_id of ids.slice(1)) assert.equal((await drafts.capture({ draft_id, title: "仍然可以保存", type: "bug" }, caller)).id, draft_id);
-  assert.equal(store.list({}).items.length, 8);
-  // A saved draft no longer counts; the person can keep recording.
-  await drafts.prepare({ draft_id: crypto.randomUUID(), description: "第 10 条" }, caller);
+  const ids = Array.from({ length: 12 }, () => crypto.randomUUID());
+  for (const [index, draft_id] of ids.entries()) {
+    await drafts.prepare({ draft_id, description: `第 ${index + 1} 条` }, caller);
+  }
+  // Advance wall clock past the retired 2-hour TTL: every prepared draft must still be saveable.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3 * 60 * 60_000 });
+  for (const [index, draft_id] of ids.entries()) {
+    assert.equal((await drafts.capture({ draft_id, title: `仍然可以保存 ${index + 1}`, type: "bug" }, caller)).id, draft_id);
+  }
+  assert.equal(store.list({}).items.length, 12);
 });
 
 test("ISSUE-38 discard takes back only a record nobody changed since it was made", async t => {
@@ -116,4 +119,80 @@ test("RAC-1663 decision 91: a page draft's words are prepared and saved whole, h
   await assert.rejects(drafts.prepare(refused, caller), { code: "actions.input_invalid", text_key: "issues.error.page-invalid" }, "the browser-reported page title keeps its bound");
   await assert.rejects(drafts.capture({ draft_id: refused.draft_id, title: "不该保存", type: "bug" }, caller), { code: "actions.conflict" }, "a refused draft is not held");
   assert.equal(store.list({}).items.length, 1);
+});
+
+test("P0-10 IssueCaptures coalesces concurrent naming via createInFlightCoalescer with abort and revocation isolation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "issue-coalesce-")), db = openIssueDb(home);
+  t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
+
+  // Case 1: Caller 1 aborts while Caller 2 waits -> Caller 1 exits immediately with AbortError;
+  // paid model call completes ONCE and commits cleanly under surviving Caller 2's live authority & identity (realistic beforeEffect checks signal).
+  const draftA = crypto.randomUUID();
+  await drafts.prepare({ draft_id: draftA, description: "保存按钮卡死" }, caller);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let modelCalls = 0;
+  const fakeModel = {
+    choices: () => [],
+    availability: () => ({ available: true as const }),
+    async complete(_prompt: unknown, request?: { signal?: AbortSignal }) {
+      modelCalls += 1;
+      entered.resolve();
+      await release.promise;
+      request?.signal?.throwIfAborted();
+      return { text: "", value: { status: "named", title: "保存按钮无响应", type: "bug" }, validateResult: () => {} };
+    },
+  };
+  const abort1 = new AbortController();
+  const caller1 = {
+    ...caller,
+    actor_id: "aborted-leader",
+    signal: abort1.signal,
+    beforeEffect: async () => { abort1.signal.throwIfAborted(); },
+    assert_authority_current: () => { abort1.signal.throwIfAborted(); },
+  };
+  const caller2 = {
+    ...caller,
+    actor_id: "surviving-peer",
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
+  };
+  const c1 = drafts.name(draftA, caller1, fakeModel);
+  await entered.promise;
+  const c2 = drafts.name(draftA, caller2, fakeModel);
+  abort1.abort();
+  await assert.rejects(c1, { name: "AbortError" });
+  release.resolve();
+  const r2 = await c2;
+  assert.ok("status" in r2 && r2.status === "saved");
+  assert.equal(modelCalls, 1, "paid model call ran ONCE and committed under surviving waiter without re-calling model");
+  assert.equal(r2.issue.context.caller.actor_id, "surviving-peer", "commit recorded surviving waiter's identity, not aborted leader");
+  assert.equal(typeof r2.issue.creation_token, "string", "surviving committing waiter receives creation_token");
+
+  // Case 2: Caller 2 aborts while Caller 1 runs -> Caller 2 exits immediately; Caller 3 revoked mid-flight is refused.
+  const draftB = crypto.randomUUID();
+  await drafts.prepare({ draft_id: draftB, description: "列表错位" }, caller);
+  const entered2 = Promise.withResolvers<void>(), release2 = Promise.withResolvers<void>();
+  const slowModel = {
+    choices: () => [],
+    availability: () => ({ available: true as const }),
+    async complete(_prompt: unknown, request?: { signal?: AbortSignal }) {
+      entered2.resolve();
+      await release2.promise;
+      request?.signal?.throwIfAborted();
+      return { text: "", value: { status: "needs_input", question: "哪个页面？" }, validateResult: () => {} };
+    },
+  };
+  let allowed3 = true;
+  const abort2 = new AbortController();
+  const p1 = drafts.name(draftB, caller, slowModel);
+  await entered2.promise;
+  const p2 = drafts.name(draftB, { ...caller, signal: abort2.signal }, slowModel);
+  const p3 = drafts.name(draftB, { ...caller, assert_authority_current() { if (!allowed3) throw new Error("revoked-3"); } }, slowModel);
+  abort2.abort();
+  await assert.rejects(p2, { name: "AbortError" });
+  allowed3 = false;
+  release2.resolve();
+  assert.deepEqual(await p1, { status: "needs_input", question: "哪个页面？" });
+  await assert.rejects(p3, /revoked-3/);
 });

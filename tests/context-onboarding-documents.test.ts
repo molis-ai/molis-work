@@ -160,3 +160,44 @@ test("C-02 sweep-09: onboarding material detection and SDK redaction share the e
     assert.match(sdkRedacted, /\[REDACTED TOKEN\]/u);
   }
 });
+
+test("P1-25 (C-02): stripMaterialSecrets closes <REDACTED> prefix bypasses across env, quoted, netrc, pgpass, and npmrc", () => {
+  const bypassSecrets = [
+    "envSecretSuffix1",
+    "exportSecretSuffix2",
+    "hyphenSecretSuffix3",
+    "quotedSecretSuffix4",
+    "singleSecretSuffix5",
+    "netrcPassSuffix6",
+    "netrcAcctSuffix7",
+    "pgpassSuffix8",
+    "npmrcSuffix9",
+    "yamlSuffix10",
+  ];
+  const input = [
+    `CUSTOM_KEY=<REDACTED>${bypassSecrets[0]}`,
+    `export EXTRA_KEY=<REDACTED> ${bypassSecrets[1]}`,
+    `BAR_KEY=<REDACTED>-${bypassSecrets[2]} # trailing comment`,
+    `QUOTED_KEY="<REDACTED>${bypassSecrets[3]}"`,
+    `SINGLE_KEY='<REDACTED>${bypassSecrets[4]}'`,
+    `machine api.example.test login alice password <REDACTED>${bypassSecrets[5]}`,
+    `account <REDACTED>${bypassSecrets[6]}`,
+    `127.0.0.1:5432:mydb:postgres:<REDACTED>${bypassSecrets[7]}`,
+    `//registry.npmjs.org/:_authToken=<REDACTED>${bypassSecrets[8]}`,
+    `custom_yaml: <REDACTED>${bypassSecrets[9]}`,
+    "ALREADY_CLEAN=<REDACTED>",
+    "ALREADY_COMMENT=<REDACTED> # keep comment",
+  ].join("\n");
+
+  const stripped = stripMaterialSecrets(input);
+  for (const secret of bypassSecrets) {
+    assert.equal(stripped.includes(secret), false, `stripMaterialSecrets must not allow <REDACTED> prefix bypass for ${secret}`);
+  }
+  for (const preserved of ["CUSTOM_KEY=<REDACTED>", "export EXTRA_KEY=<REDACTED>", "BAR_KEY=<REDACTED> # trailing comment",
+    'QUOTED_KEY="<REDACTED>"', "SINGLE_KEY='<REDACTED>'", "password <REDACTED>", "account <REDACTED>",
+    "127.0.0.1:5432:mydb:postgres:<REDACTED>", "//registry.npmjs.org/:_authToken=<REDACTED>", "custom_yaml: <REDACTED>",
+    "ALREADY_CLEAN=<REDACTED>", "ALREADY_COMMENT=<REDACTED> # keep comment"]) {
+    assert.equal(stripped.includes(preserved), true, `expected ${preserved} in:\n${stripped}`);
+  }
+  assert.equal(stripMaterialSecrets(stripped), stripped, "stripMaterialSecrets stays idempotent on already-redacted output");
+});

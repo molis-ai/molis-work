@@ -113,7 +113,7 @@ export async function resolveStation(reach: Reach, content: WorkflowContentPorts
 }
 
 export async function labelOf(content: WorkflowContentPorts, plugin: string): Promise<string> {
-  return (await content.stations()).find(station => station.plugin === plugin)?.label ?? plugin;
+  return (await content.stations()).find(station => station.plugin === plugin || station.plugin_uuid === plugin)?.label ?? plugin;
 }
 
 /** The content a step holds, read through its own station; an action step hands on what it received. */

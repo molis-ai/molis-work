@@ -96,7 +96,7 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
     assert.equal(rail.find(entry => entry.id === unknown.plugin_uuid)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
     assert.ok(!JSON.stringify(directory).includes("title_text"));
   });
-  const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ plugin_id: "a41f5b85-a5ae-4822-9161-967d8a5aa365", name: "  A\u0007B  ", chosen: false, ui: { views: [
+  const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ plugin_id: "a41f5b85-a5ae-4822-9161-967d8a5aa365", name: "  A\u0007B  ", ui: { views: [
     { view_id: "nav", slot: "navigator", title: "😀".repeat(100) }, { view_id: "isle", slot: "island", title: "\u0007" }, { view_id: "other", slot: "navigator", title: 5 },
   ] } }));
   const [clean] = sanitizePluginDirectory([raw]);
@@ -146,7 +146,7 @@ test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through 
 test("RAC-1727 RAC-2732-2 publisher names are escaped in the rail and absent from the placement-only JSON", () => runWithLocale("en", () => {
   const evil = '<img src=x onerror="alert(1)">';
   const manifest = parsePluginManifest(manifestOf(LEDGER, "原名", [view(LEDGER, "nav", "navigator", "导航", { title_text: { literal: evil } })], {}, false));
-  const projected = { ...projectDirectoryWords(manifest), plugin_id: LEDGER, chosen: false };
+  const projected = { ...projectDirectoryWords(manifest), plugin_id: LEDGER };
   const rendered = renderPluginRail(primitives, [LEDGER], pluginDirectoryFor([projected]));
   assert.doesNotMatch(rendered, /<img src=x/u);
   assert.match(rendered, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/u);

@@ -62,21 +62,26 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
     return { provider_id: views[0]!.provider.provider_id,
       actions: Object.fromEntries(Object.entries(roles).map(([role, view]) => [role, { capability_id: view.capability_id }])) };
   };
+  const stationViews = (all: readonly ActionView[], plugin: string): ActionView[] => {
+    const byId = all.filter(view => view.action.workflow_content!.id === plugin);
+    return byId.length ? byId : all.filter(view => view.provider.plugin_id === plugin);
+  };
   const resolve = async (plugin: string, saved?: WorkflowContentBinding): Promise<WorkflowContentBinding> => {
     const views = await directory();
+    const matching = stationViews(views, plugin);
     if (saved) {
-      const station = views.filter(view => view.provider.provider_id === saved.provider_id && view.action.workflow_content!.id === plugin);
+      const station = matching.filter(view => view.provider.provider_id === saved.provider_id);
       for (const role of requiredFor(station)) if (!saved.actions[role]) throw workflowsErrors.unavailable(msg("workflows.content-client.saved-missing-role", `保存的站点缺少 ${role} 能力引用`, { role: roleLabel(role) }));
       for (const [role, ref] of Object.entries(saved.actions)) {
-        const view = views.find(view => view.provider.provider_id === saved.provider_id && view.capability_id === ref.capability_id
-          && view.action.workflow_content!.id === plugin && view.action.workflow_content!.role === role);
+        const view = matching.find(view => view.provider.provider_id === saved.provider_id && view.capability_id === ref.capability_id
+          && view.action.workflow_content!.role === role);
         if (!view) throw workflowsErrors.unavailable(msg("workflows.content-client.saved-role-unavailable", `已保存的${ROLE_FALLBACKS[role as WorkflowContentRole]}能力不可用；原引用已保留，请检查插件或重新配置该站点`, { role: roleLabel(role as WorkflowContentRole) }));
         // Optional blank creation does not disable existing content handoffs.
         if (role !== "create" && !view.availability.available) throw workflowsErrors.unavailable(view.availability.reason);
       }
       return saved;
     }
-    const matches = group(views).filter(group => group[0]!.action.workflow_content!.id === plugin);
+    const matches = group(matching);
     if (!matches.length) throw workflowsErrors.unavailable(msg("workflows.content-client.plugin-unauthorized", `${plugin} 的内容能力未注册或未获授权`, { plugin }));
     if (matches.length !== 1) throw workflowsErrors.ambiguous(msg("workflows.content-client.multiple-providers", `${plugin} 有多个提供方，不能自动替换`, { plugin }));
     const binding = bindingFor(matches[0]!);
@@ -96,7 +101,8 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
       // The station's object is of the kind it declares; anything else is not this station's.
       const made = result as WorkflowItemRef;
       if (made.subject.kind !== view.action.subject_kinds[0]) throw workflowsErrors.invalid_result(msg("workflows.content-client.wrong-station-ref", "内容能力返回了另一个站点的引用"));
-      return { plugin, item_id: made.subject.id, title: made.title } satisfies WorkflowStepItem as T;
+      const pluginUuid = view.provider.plugin_id;
+      return { plugin, ...(pluginUuid ? { plugin_uuid: pluginUuid } : {}), item_id: made.subject.id, title: made.title } satisfies WorkflowStepItem as T;
     }
     return result as T;
   };
@@ -107,7 +113,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
       return groups.map(entries => {
         const { action, provider } = entries[0]!;
         const station = action.workflow_content!;
-        const info: WorkflowStationInfo = { plugin: station.id, label: station.title, icon: station.icon, supported: true,
+        const info: WorkflowStationInfo = { plugin: station.id, ...(provider.plugin_id ? { plugin_uuid: provider.plugin_id } : {}), label: station.title, icon: station.icon, supported: true,
           provider: { kind: provider.kind, provider_id: provider.provider_id, ...(provider.plugin_id && { plugin_id: provider.plugin_id }),
             ...(provider.title_text && { title_text: provider.title_text }) },
           can_start_blank: entries.some(view => view.action.workflow_content!.role === "create" && view.availability.available),

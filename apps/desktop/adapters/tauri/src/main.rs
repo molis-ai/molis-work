@@ -215,12 +215,26 @@ pub(crate) fn reopen_host(app: tauri::AppHandle) {
                         show_main_window(&shown);
                     });
                 }
-                Err(error) => eprintln!("{error}"),
+                Err(error) => {
+                    let home = web_service::molis_work_home();
+                    let script =
+                        apply_startup_result(service_state.inner(), &home, &Err(error.clone()));
+                    eprintln!("{error}");
+                    if let Some(script) = script {
+                        let shown = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            if let Some(window) = shown.get_webview_window("main") {
+                                let _ = window.eval(script);
+                            }
+                        });
+                    }
+                }
             }
         });
 }
 
 fn host_running_again(app: &tauri::AppHandle) {
+    app.state::<WebServiceState>().record_startup_failure(None);
     let runtime = app.state::<runtime::RuntimeState>();
     runtime.host_stopped.store(false, Ordering::Release);
     set_tray_status_kind(app, TrayStatusKind::Synced);
@@ -1308,9 +1322,25 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 /// Only the local bootstrap document can receive startup details. Values are data, including an unmodified failure reason.
-fn bootstrap_view(failure: Option<&str>) -> String {
-    let preferred = native_language::read_saved_home_locale(&web_service::molis_work_home());
-    let values = native_language::bootstrap_view_values(failure, preferred.as_deref());
+fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> String {
+    let preferred = native_language::read_saved_home_locale(home);
+    let mut values = native_language::bootstrap_view_values(failure, preferred.as_deref());
+    if failure.is_some() {
+        if let Some(map) = values.as_object_mut() {
+            map.insert(
+                "log_path".to_string(),
+                serde_json::Value::String(host_log::path(home).display().to_string()),
+            );
+            map.insert(
+                "log_label".to_string(),
+                serde_json::Value::String(
+                    native_language::NativeLanguage::for_home(home)
+                        .open_logs_label()
+                        .to_string(),
+                ),
+            );
+        }
+    }
     format!(
         r#"((data) => {{
         const show = () => {{
@@ -1343,6 +1373,19 @@ fn bootstrap_view(failure: Option<&str>) -> String {
             const detail = host.querySelector('p');
             detail.textContent = data.failure || '';
             detail.hidden = data.failure === null;
+            let logLine = document.getElementById('molis-work-bootstrap-log');
+            if (data.failure !== null && typeof data.log_path === 'string' && data.log_path) {{
+                if (!logLine) {{
+                    logLine = document.createElement('p');
+                    logLine.id = 'molis-work-bootstrap-log';
+                    (detail.parentElement || host).appendChild(logLine);
+                }}
+                const prefix = typeof data.log_label === 'string' && data.log_label ? data.log_label + ': ' : '';
+                logLine.textContent = prefix + data.log_path;
+                logLine.hidden = false;
+            }} else if (logLine) {{
+                logLine.hidden = true;
+            }}
             if (data.failure !== null) host.dataset.failed = '1';
             host.hidden = false;
         }};
@@ -1351,9 +1394,41 @@ fn bootstrap_view(failure: Option<&str>) -> String {
     )
 }
 
+/// Persists startup failure state and logs the error so a fast-fail before placeholder `Finished`
+/// is replayed instead of getting lost under the looping M animation.
+fn apply_startup_result(
+    state: &WebServiceState,
+    home: &std::path::Path,
+    result: &Result<(), String>,
+) -> Option<String> {
+    match result {
+        Ok(()) => {
+            state.record_startup_failure(None);
+            None
+        }
+        Err(error) => {
+            state.record_startup_failure(Some(error.clone()));
+            host_log::record_startup_failure(home, error);
+            Some(bootstrap_view_for_home(Some(error), home))
+        }
+    }
+}
+
+/// Script evaluated on placeholder `PageLoadEvent::Finished`: replays any persisted startup failure
+/// with its log path so fast-fail never leaves the window stuck on the loading animation.
+fn placeholder_finished_script(state: &WebServiceState, home: &std::path::Path) -> String {
+    let failure = state.startup_failure();
+    bootstrap_view_for_home(failure.as_deref(), home)
+}
+
 /// Takes the main window from its placeholder page to the started Host, or says why it did not start.
 fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
+    let home = web_service::molis_work_home();
+    let script = apply_startup_result(app.state::<WebServiceState>().inner(), &home, &result);
     let Some(window) = app.get_webview_window("main") else {
+        if let Err(error) = result {
+            eprintln!("{error}");
+        }
         return;
     };
     match result {
@@ -1366,7 +1441,9 @@ fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
         }
         Err(error) => {
             eprintln!("{error}");
-            let _ = window.eval(bootstrap_view(Some(&error)));
+            if let Some(script) = script {
+                let _ = window.eval(script);
+            }
         }
     }
 }
@@ -1537,8 +1614,12 @@ fn main() {
           }
           PageLoadEvent::Finished => {
             traffic_lights::pin_from_handle(app);
-            apply_zoom(app, desktop_config::zoom(&web_service::molis_work_home()));
-            let _ = window.eval(bootstrap_view(None));
+            let home = web_service::molis_work_home();
+            apply_zoom(app, desktop_config::zoom(&home));
+            let _ = window.eval(placeholder_finished_script(
+                app.state::<WebServiceState>().inner(),
+                &home,
+            ));
             if native_language_source(window.label(), Some(payload.url()))
               && window.url().is_ok_and(|current| &current == payload.url()) {
               app.state::<runtime::RuntimeState>()
@@ -1708,7 +1789,9 @@ mod tests {
         assert!(alpha(28, 18) > 150);
         let transparent = icon
             .rgba()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[3] == 0)
             .count();
         assert!(transparent > 800);
@@ -2153,5 +2236,51 @@ mod tests {
             assert_ne!(zh.0, ja.0);
             assert_ne!(en.0, ja.0);
         }
+    }
+
+    #[test]
+    fn p1_04_cold_start_fast_fail_persists_error_writes_log_and_replays_on_placeholder_finished() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let home = std::env::temp_dir().join(format!(
+            "molis-p1-04-bootstrap-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+
+        let state = WebServiceState::default();
+        assert_eq!(state.startup_failure(), None);
+
+        // Cold-start fast-fail occurs BEFORE placeholder `PageLoadEvent::Finished`.
+        let failure = "Molis Work local service failed to start (fast-fail)";
+        let initial_script =
+            super::apply_startup_result(&state, &home, &Err(failure.to_string())).unwrap();
+        assert_eq!(state.startup_failure().as_deref(), Some(failure));
+        assert!(initial_script.contains(failure));
+        assert!(initial_script.contains("molis-work-bootstrap-log"));
+
+        // Failure was also recorded to `logs/desktop-host.log`.
+        let log_path = crate::host_log::path(&home);
+        let log_text = std::fs::read_to_string(&log_path).expect("startup log must be created");
+        assert!(log_text.contains(failure));
+
+        // When placeholder `Finished` arrives later, it replays the persisted failure + log path
+        // instead of resetting to loading (`failure: null`).
+        let replayed = super::placeholder_finished_script(&state, &home);
+        assert!(replayed.contains(failure));
+        assert!(replayed.contains(&log_path.display().to_string()));
+        assert!(replayed.contains("host.dataset.failed = '1'"));
+
+        // Subsequent recovery clears the persisted failure so future placeholder loads show loading.
+        assert!(super::apply_startup_result(&state, &home, &Ok(())).is_none());
+        assert_eq!(state.startup_failure(), None);
+        let cleared = super::placeholder_finished_script(&state, &home);
+        assert!(!cleared.contains(failure));
+        assert!(cleared.contains(r#""failure":null"#));
+
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

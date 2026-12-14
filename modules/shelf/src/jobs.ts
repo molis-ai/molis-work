@@ -39,6 +39,7 @@ interface RunContext {
   lifetime: RunLifetime;
   state: JobOutcomeState;
   beforeEffect: () => Promise<void>;
+  assertCurrent?: () => void;
 }
 
 /** A run of a recipe over selected materials, and the stop for a run another request started. */
@@ -59,7 +60,9 @@ export class ShelfJobs {
     const copyHashes = new Map<string, string>();
     for (const item of plan.items) copyHashes.set(item.item_id, contentHash(this.files, item));
 
-    const staged = await stageJob(this.access, plan, newId("job"));
+    // C-09: re-verify authority after async original checks before staging files and catalog rows.
+    await beforeShelfEffect(control);
+    const staged = await stageJob(this.access, plan, newId("job"), control);
     const controller = new AbortController(), key = jobKey(this.access.root, staged.jobId);
     // No run-wide timer: extraction has its own limit, the model call runs until it answers, and the person can cancel at any time.
     const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
@@ -69,9 +72,10 @@ export class ShelfJobs {
     const beforeEffect = async () => {
       await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));
       lifetime.assertActive();
+      control?.assertCurrent?.();
       assertRunning(this.access.read(), staged.jobId);
     };
-    const run: RunContext = { plan, staged, lifetime, state, beforeEffect };
+    const run: RunContext = { plan, staged, lifetime, state, beforeEffect, assertCurrent: control?.assertCurrent };
     try {
       await beforeEffect();
       assertStagedCopy(this.files, plan, staged, copyHashes);
@@ -115,6 +119,7 @@ export class ShelfJobs {
     const { plan, staged, lifetime, state } = run;
     return this.files.write((writer) => {
       lifetime.assertActive();
+      run.assertCurrent?.();
       const catalog = this.access.from(writer);
       assertRunning(catalog, staged.jobId);
       if (!reuse) {
@@ -155,6 +160,8 @@ export class ShelfJobs {
       finished_at: now(),
     };
     await this.files.write((writer) => {
+      run.lifetime.assertActive();
+      run.assertCurrent?.();
       const catalog = this.access.from(writer);
       assertRunning(catalog, staged.jobId);
       const jobDir = cancelled ? safeShelfChild("jobs", staged.jobId) : null;
@@ -220,13 +227,16 @@ export class ShelfJobs {
   }
 
   /** Stop a run from another request; the materials stay, no result is filed. */
-  async cancelJob(jobId: string): Promise<ShelfJobRecord> {
+  async cancelJob(jobId: string, control?: ShelfExecutionControl): Promise<ShelfJobRecord> {
+    await beforeShelfEffect(control);
     const job = this.access.read().jobs.find((entry) => entry.job_id === jobId);
     if (!job) throw shelfErrors.item_not_found("这个任务不存在");
     if (job.status !== "running") return job;
     activeJobs.get(jobKey(this.access.root, jobId))?.abort(shelfErrors.cancelled("任务已取消"));
     // Decided on the row the write finds: a run that finished in the meantime keeps its own record.
     return this.files.write((writer) => {
+      control?.signal?.throwIfAborted();
+      control?.assertCurrent?.();
       const catalog = this.access.from(writer);
       const live = catalog.jobs.find((entry) => entry.job_id === jobId);
       if (!live) throw shelfErrors.item_not_found("这个任务不存在");

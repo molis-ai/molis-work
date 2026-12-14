@@ -38,13 +38,13 @@ function directoryPlugins(directory: PluginDirectory, enabled: readonly string[]
     ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
     group: entry.group,
     rail: entry.rail,
-    chosen: entry.chosen,
+    ...(entry.platform ? { platform: true as const } : {}),
   }));
 }
 
 function pluginLink(
   { icon, escapeHtml }: ImmersiveShellPrimitives,
-  rawPlugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; chosen?: boolean },
+  rawPlugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; platform?: true },
   extraClass = "",
   suffix = "",
 ): string {
@@ -68,7 +68,7 @@ function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
     ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
     group: entry.group,
     rail: entry.rail,
-    chosen: entry.chosen,
+    ...(entry.platform ? { platform: true as const } : {}),
   }));
 }
 
@@ -116,13 +116,16 @@ export function renderPluginRail(
   enabled: readonly string[],
   directory: PluginDirectory = builtinPluginDirectory(),
   canManagePlugins = true,
+  pinned?: readonly string[],
 ): string {
   const { icon, escapeHtml } = primitives;
   const have = new Set(enabled);
   const extendIds = extendPluginIds(directory);
   const cards = pluginMarketCards(directory);
-  const externalHome = directory.filter(entry => entry.home && !entry.chosen).map(entry => entry.plugin_id);
-  const addable = [...cards.map(card => card.id), ...externalHome].filter(id => !have.has(id) && !extendIds.has(id));
+  const directoryAddable = directory
+    .filter(entry => entry.ui.views.some(view => view.slot === "navigator" || view.slot === "island" || view.slot === "stage"))
+    .map(entry => entry.plugin_id);
+  const addable = [...new Set([...cards.map(card => card.id), ...directoryAddable])].filter(id => !have.has(id) && !extendIds.has(id));
   const everyone = [...enabled, ...addable];
   const entries = directoryPlugins(directory, everyone);
   const islands = islandPlugins(directory, everyone);
@@ -132,7 +135,7 @@ export function renderPluginRail(
   const names = new Map<string, string>([...entries, ...islands].map(plugin => [plugin.id, plugin.label]));
   const sitesOf = new Map(cards.map(card => [card.id, card.sites]));
   const zoned = (html: string, zone: string) => html.replace("<button ", `<button data-rail-zone="${zone}" `).replace("<a ", `<a data-rail-zone="${zone}" `);
-  const link = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; chosen?: boolean }, zone: string, suffix = "") =>
+  const link = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; platform?: true }, zone: string, suffix = "") =>
     zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? hints[plugin.surface] }, "plugin-rail-item", suffix), zone);
   // What adding one adds with it, and what removing one takes with it (the Projects service applies both, so the tile says so). Both
   // read the Host's marks on the directory (W5-02 B1); the Host's own registry decides, whatever the page says.
@@ -170,26 +173,46 @@ export function renderPluginRail(
   };
   // The second line a removal asks in (navigation-presentation.ts).
   const mark = `<small class="plugin-rail-confirm" aria-hidden="true"></small>`;
-  const tile = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; chosen?: boolean; group?: string | null }, zone: string) => {
-    // A project installation supplies its own stage. A Home installation uses the partition's membership control.
-    const installed = plugin.chosen === false && !marks.get(plugin.id)?.home;
-    const owned = installed || have.has(plugin.id);
+  const tile = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; platform?: true; group?: string | null }, zone: string) => {
+    // Platform surfaces (Artifacts, Sessions) are always openable without a membership toggle; every plugin (built-in or external) shares partition membership equally.
+    const platform = plugin.platform === true;
+    const owned = platform || have.has(plugin.id);
     const label = escapeHtml(plugin.label);
     const along = owned ? [] : alongWith(plugin.id), dependents = owned ? dependentsOf(plugin.id) : [], affected = owned ? affectedBy(plugin.id, dependents) : [];
     const hint = hints[plugin.surface] ? `<small class="plugin-rail-hint">${escapeHtml(hints[plugin.surface])}</small>` : "";
     const main = owned ? link(plugin, zone, mark)
       : `<button class="immersive-plugin-link plugin-rail-item" type="button" data-rail-zone="${zone}" aria-disabled="true" tabindex="-1" aria-label="${uiText("workbench.immersive-shell.name-not-added", { name: plugin.label })}">${renderPluginGlyph(icon, plugin)}<span>${label}</span>${hint}${mark}</button>`;
     // The tile carries the group its view declares.
-    return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(namedDependents(plugin.id, dependents))}"` : ""}${affected.length ? ` data-affected="${escapeHtml(namedDependents(plugin.id, affected))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${installed ? "" : toggleButton(plugin, owned, along)}</span></div>`;
+    return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(namedDependents(plugin.id, dependents))}"` : ""}${affected.length ? ` data-affected="${escapeHtml(namedDependents(plugin.id, affected))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${platform ? "" : toggleButton(plugin, owned, along)}</span></div>`;
   };
   const subgroup = (label: string, buttons: string) => buttons ? `<p class="plugin-rail-subgroup" data-rail-zone="more">${label}</p>${buttons}` : "";
   const home = link({ id: "home", surface: "home", label: uiText.text("workbench.immersive-shell.project-home"), glyph: "home", hint: uiText.text(RAIL_HOME_HINT) }, "core");
-  const core = entries.filter(plugin => plugin.rail === "core").map(plugin => tile(plugin, "core")).join("");
-  // 灵光 is a plugin like any other: an island leads the group it is in.
-  const tools = [...islands, ...entries].filter(plugin => plugin.rail === null);
+  // When user navigation pins are supplied (including an empty array after unpinning all), they alone decide the pinned
+  // `core` zone in the user's chosen order for built-in and external plugins alike; without them, views declaring `rail: "core"` seed it equally.
+  const nonExtend = [...islands, ...entries].filter(plugin => plugin.rail !== "extend");
+  let coreEntries: typeof nonExtend;
+  let tools: typeof nonExtend;
+  if (pinned !== undefined) {
+    const byId = new Map<string, (typeof nonExtend)[number]>();
+    for (const plugin of nonExtend) if (!byId.has(plugin.id)) byId.set(plugin.id, plugin);
+    const pinnedSet = new Set<string>();
+    coreEntries = [];
+    for (const id of pinned) {
+      if (pinnedSet.has(id)) continue;
+      const found = byId.get(id);
+      if (!found) continue;
+      pinnedSet.add(id);
+      coreEntries.push(found);
+    }
+    tools = nonExtend.filter(plugin => !pinnedSet.has(plugin.id));
+  } else {
+    coreEntries = entries.filter(plugin => plugin.rail === "core");
+    tools = nonExtend.filter(plugin => plugin.rail === null);
+  }
+  const core = coreEntries.map(plugin => tile(plugin, "core")).join("");
   const grouped = UI_VIEW_GROUPS.map((group, index) => {
     const links = tools.filter(plugin => plugin.group === group).map(plugin => tile(plugin, "tool")).join("");
-    // The backbone already sits under the first heading; its helpers follow without a second one.
+    // The pinned entries already sit under the first heading; its helpers follow without a second one.
     return index === 0 ? links : subgroup(uiText.text(RAIL_GROUP_LABELS[group]), links);
   }).join("");
   const other = tools.filter(plugin => plugin.group === null).map(plugin => tile(plugin, "tool")).join("");

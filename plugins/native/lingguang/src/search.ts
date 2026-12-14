@@ -1,4 +1,5 @@
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark } from "./contract.js";
 import type { LingguangStore } from "./store.js";
@@ -21,7 +22,7 @@ export const revisionOf = (spark: Pick<LingguangSpark, "updated_at" | "status">)
 export function createLingguangSearchHandlers(withStore: <T>(run: (store: LingguangStore) => T) => T): ActionHandlerBinding[] {
   return [
     bindSearchEntriesHandler(lingguangSearchActions.entries, () => withStore(store => store.list().map(spark => ({
-      subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.summary, 80), summary: "",
+      subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.summary, 80) || t.text("lingguang.untitled"), summary: "",
       updated_at: spark.updated_at, content: "context" as const, open: { surface: LINGGUANG_PLUGIN_ID, id: spark.id } })))),
     // The body is read a page at a time (the platform's `subjectContext` paging), never whole.
     bindActionHandler(lingguangSearchActions.subject, (input, caller) => withStore(store => {
@@ -32,7 +33,7 @@ export function createLingguangSearchHandlers(withStore: <T>(run: (store: Linggu
         throw error;
       }
       if (spark.status === "discarded") throw lingguangErrors.not_found("这条灵光已丢弃");
-      return subjectContextPage({ subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80),
+      return subjectContextPage({ subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80) || t.text("lingguang.untitled"),
         content: spark.body, open: { surface: LINGGUANG_PLUGIN_ID, id: spark.id } }, input, caller);
     })),
   ];

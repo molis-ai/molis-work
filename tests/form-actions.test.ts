@@ -806,3 +806,26 @@ test("statistics and CSV keep the text originally asked when an id is reused for
   assert.ok(content.includes(',,\"A\nB\"\r\n'));
   assert.ok(content.includes(',5,\r\n'));
 });
+
+test("P1-23 Form stores empty title instead of localized placeholder and replicates empty titles cleanly", async t => {
+  const { bound, home, ref } = await fixture(t);
+  const { form: blank } = await bound.invoke(actions.create, {});
+  assert.equal(blank.title, "", "untitled form persists empty string, never hardcoded '未命名问卷'");
+  const { form: cleared } = await bound.invoke(actions.update, { id: blank.id, title: "   " });
+  assert.equal(cleared.title, "");
+  const exported = await bound.invoke(actions.placementExport, { subject: { kind: "form", id: blank.id } });
+  const other = openFormStore(home, "other-project");
+  try {
+    const imported = other.putRecord(exported.record, "copy-empty-title");
+    assert.equal(imported.title, "");
+  } finally {
+    other.close();
+  }
+  const db = openPartitionLibraryDatabase(home, ref.project_id, FORM_PLUGIN_ID);
+  try {
+    const row = db.prepare("SELECT title FROM forms WHERE id = ?").get(blank.id) as { title: string };
+    assert.equal(row.title, "");
+  } finally {
+    db.close();
+  }
+});

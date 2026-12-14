@@ -21,6 +21,8 @@ export interface MolisWorkWebView {
   enabled_plugins?: import("@molis-ai/molis-work-contracts/modules/projects").ProjectPluginId[];
   /** The plugins the page shows (the ones the partition has), as the Host works it out (W5-02 B1). */
   shown_plugins?: readonly string[];
+  /** Ordered user-pinned navigation plugin IDs stored per Home (seeded once on a fresh Home; freely unpinnable/reorderable). */
+  pinned_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;

@@ -45,7 +45,8 @@ const SENSITIVE_KEY_RE =
 
 const COOKIE_KEY_RE = /^(?:[a-z0-9_]+_)?cookie$/u;
 
-const ALREADY_REDACTED_RE = /^\[REDACTED(?: [A-Z0-9 _-]+)?\]$/u;
+// Only an exact platform redaction marker is skipped; a `[REDACTED <secret>]` payload must still be redacted (C-02).
+const ALREADY_REDACTED_RE = /^\[REDACTED(?: TOKEN| PRIVATE KEY)?\]$/u;
 const MAX_JSON_OBJECT_DEPTH = 64;
 const MAX_JSON_STRING_PARSE_DEPTH = 6;
 
@@ -55,7 +56,7 @@ const FLAT_KEY_NAMES = String.raw`(?:[A-Za-z0-9]{1,24}[_-]){0,3}(?:password|pass
 const FLAT_MARKER = String.raw`\[REDACTED(?: TOKEN| PRIVATE KEY)?\]`;
 const BARE_VALUE_CHAR = /[^\s&,;}\]]/u;
 const EXACT_FLAT_MARKER = String.raw`(?:"${FLAT_MARKER}"|'${FLAT_MARKER}'|${FLAT_MARKER}(?!${BARE_VALUE_CHAR.source}))`;
-const FLAT_VALUE = String.raw`(?:("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|(?:${FLAT_MARKER}|${BARE_VALUE_CHAR.source})+)`;
+const FLAT_VALUE = String.raw`(?:("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|(?:${FLAT_MARKER}|\[REDACTED[ \t][^\r\n\[\]]*\]|${BARE_VALUE_CHAR.source})+)`;
 const FLAT_KV_RE = new RegExp(
   String.raw`(?:^|(?<=[^A-Za-z0-9_\\])|(?<=\\[nrt]))((?:"|')?(?:${FLAT_KEY_NAMES})(?:"|')?)([ \t]*[:=][ \t]*)(?!${EXACT_FLAT_MARKER})${FLAT_VALUE}`,
   "gi",
@@ -115,7 +116,7 @@ function redactFlatSecrets(value: string): string {
       "$1: [REDACTED]",
     )
     .replace(
-      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(Bearer|Basic)([ \t]+)(?:\[REDACTED\][A-Za-z0-9._+/=-]+|[A-Za-z0-9._+/=-]{6,})/gi,
+      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(Bearer|Basic)([ \t]+)(?!\[REDACTED(?: TOKEN| PRIVATE KEY)?\](?![A-Za-z0-9._+/=-]))(?:\[REDACTED(?: TOKEN| PRIVATE KEY)?\][A-Za-z0-9._+/=-]+|\[REDACTED[ \t][^\r\n\[\]]*\][A-Za-z0-9._+/=-]*|[A-Za-z0-9._+/=-]{6,})/gi,
       "$1$2[REDACTED]",
     )
     .replace(ESCAPED_JSON_KV_RE, "$1$2[REDACTED]$3")

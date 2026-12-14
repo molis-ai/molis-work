@@ -89,6 +89,8 @@ export interface WorkbenchShellPageView {
   /** The actual owner contributions already read for this request. */
   plugin_stage_views?: Readonly<Record<string, PreparedStageView | null>>;
   enabled_plugins?: readonly string[];
+  /** Ordered user-pinned navigation plugin IDs stored per Home (seeded once on a fresh Home; freely unpinnable/reorderable). */
+  pinned_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
@@ -251,7 +253,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
       ${renderImmersiveHeader(primitives, sideTabs, {
         enabled: enabledPlugins, directory,
-        rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins),
+        rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins, view.pinned_plugins),
         corner: renderProjectCorner(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
         projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
         hostSurfaces: true,

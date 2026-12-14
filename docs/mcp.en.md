@@ -65,7 +65,7 @@ Common Goals actions:
 
 Project guidance belongs to the platform, not to Goals: `projects.guidance.read` only. A connected client reads the guidance; it cannot add or change it. Only the person writes guidance, in the project's settings, where they also accept or dismiss what the assistant or a workflow proposed (user 2026-12-06).
 
-When an exactly granted action is temporarily unavailable, `tools/list` hides it; calling the original tool name still reaches the Host, which returns the underlying reason, stable error code (such as `actions.plugin_disabled`), and a queryable diagnostic ID whenever the call is logged. Unknown, ungranted, revoked, or provider/version-mismatched names are still refused at the MCP boundary without restoring management privileges.
+When an exactly granted action is temporarily unavailable, `tools/list` hides it; calling the original tool name still reaches the Host, which returns the underlying reason, stable error code (such as `actions.plugin_disabled`), and a queryable diagnostic ID whenever the call is logged. Unknown, ungranted, revoked, or provider-mismatched names are still refused at the MCP boundary without restoring management privileges.
 
 When you modify an existing object and the action schema declares a read version (`expected_version`, `expected_revision`, `expected_revisions`, or `expected_updated_at`), pass the value you read: if the object changed since, its owner rejects the change and nothing is modified; re-read before deciding to submit. The platform does not require a version: where the schema makes it optional, you may omit it. Where a schema explicitly allows `expected_revision: null`, it continues to mean create-if-absent.
 
@@ -90,4 +90,4 @@ Every `tools/call` is one operation, and Molis Work gives it a number (`call_id`
 
 Current Goals event rejection codes use `goals.<original_prefix>.<reason>` (for example `goals.event_config.version_conflict`, `goals.event_progress.stale_goal`, `goals.event_http.unexpected_field`), keeping the original message, kind, and `details`; legacy prefixes are neither accepted nor returned.
 
-Current planning `issue.code` enum values use `goals.planning.*`; `goals.planning.impact`, `goals.planning.graph.check`, `goals.tree.check`, and `goals.tree.decide` are all version `1`. The MCP tree-check tool name is `molis_work_v1_action_goals.tree.check`; discovery and grants pin current versions and retired tool names are no longer offered. `semantic_review.review_action` pins `goals.planning.impact`.
+Current planning `issue.code` enum values use `goals.planning.*`; `goals.planning.impact`, `goals.planning.graph.check`, `goals.tree.check`, and `goals.tree.decide` are versionless current actions (per Decision 70). The MCP tree-check tool name is `molis_work_v1_action_goals.tree.check`, and retired version-suffixed tool names are no longer offered. `semantic_review.review_action` pins `goals.planning.impact`.

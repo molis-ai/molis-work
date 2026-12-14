@@ -177,6 +177,23 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   const risk = page.state.record?.risk;
   if (!risk || risk.status === status) { page.state.pop = ""; page.render(); return; }
   const epoch = page.state.recordEpoch;
+  if (status === "closed") {
+    if (!page.state.review && !page.state.reviewError) {
+      await loadReview(page, "review", epoch);
+      if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
+    }
+    // C-08: closing a risk with a Schedule review permanently deletes the review task and its conversation history.
+    if (page.state.review?.state === "ok" && page.state.review.review) {
+      const confirmed = await page.host.confirm({
+        title: globalThis.t.text("risk.close.review-confirm-title"),
+        body: globalThis.t.text("risk.close.review-confirm-body"),
+        confirmLabel: globalThis.t.text("risk.close.review-confirm-action"),
+        cancelLabel: globalThis.t.text("risk.action.cancel"),
+        tone: "danger",
+      });
+      if (!confirmed || !page.scope.alive || page.state.recordEpoch !== epoch) { page.render(); return; }
+    }
+  }
   const answer = await write<{ risk: RiskRecord; review_left?: { task_id: string | null } }>(page, "risk.status.set",
     { risk_id: risk.risk_id, status });
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;

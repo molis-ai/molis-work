@@ -40,13 +40,13 @@ import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration
 interface ConnectorAuthorizationPresentation { authorization_url?: string; user_code?: string; device_state?: string; origin?: string; cli_job?: string }
 interface StoredPresentation extends ConnectorAuthorizationPresentation { protocol?: { state: string; service: string } }
 const reference = (id: string) => {
-  if (!isUuid(id)) throw new Error("接入请求标识无效");
+  if (!isUuid(id)) throw connectorErrors["connector.connection.invalid"]("接入请求标识无效");
   return `connector-authorization:${id}:presentation`;
 };
 export function saveConnectorAuthorizationPresentation(home: string, id: string, value: ConnectorAuthorizationPresentation): void {
   if (value.authorization_url) {
     const url = new URL(value.authorization_url);
-    if ((url.protocol !== "https:" && !isLoopbackHttpUrl(url)) || url.username || url.password) throw new Error("服务返回的授权地址无效");
+    if ((url.protocol !== "https:" && !isLoopbackHttpUrl(url)) || url.username || url.password) throw connectorErrors["connector.connection.invalid"]("服务返回的授权地址无效");
   }
   runWithMolisWorkHome(home, () => createFileSecretStore().put(reference(id), JSON.stringify({ ...readStored(home, id), ...value })));
 }
@@ -408,8 +408,8 @@ export function oauthRefreshGuard(home: string, connectionId: string): () => voi
       if (store.addressChange(row)) throw connectorErrors["connector.connection.invalid"]("请先确认服务地址");
       return row;
     }, "required");
-    if (!connection.enabled || connection.disconnected_at) throw new Error("连接已停用或断开，请重新连接");
-    if (connectionAuthorization(home, connectionId) !== started) throw new Error("连接在使用期间已重新授权或断开，请重试");
+    if (!connection.enabled || connection.disconnected_at) throw connectorErrors["connector.connection.disconnected"]("连接已停用或断开，请重新连接");
+    if (connectionAuthorization(home, connectionId) !== started) throw new ActionError("actions.conflict", "连接在使用期间已重新授权或断开，请重试");
   };
   usable();
   return usable;
@@ -896,7 +896,7 @@ const NO_BODY = new Set([101, 204, 205, 304]);
 export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork = {}): typeof fetch {
   return async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (init.body !== undefined && init.body !== null && typeof init.body !== "string") throw new Error("OAuth 请求的正文只能是文本");
+    if (init.body !== undefined && init.body !== null && typeof init.body !== "string") throw connectorErrors["connector.connection.invalid"]("OAuth 请求的正文只能是文本");
     const response = await sendPublicHttps({
       url, method: init.method ?? "GET", headers: Object.fromEntries(new Headers(init.headers).entries()),
       ...(typeof init.body === "string" ? { body: init.body } : {}),
@@ -949,7 +949,7 @@ const TTL_MS = 10 * 60_000;
 export function requestedOAuthReturn(home: string, body: { onboarding_id?: unknown }): OAuthReturn | undefined {
   if (typeof body.onboarding_id !== "string") return undefined;
   const onboarding = { id: contextJourneyId(body.onboarding_id) };
-  withContextJourneys(home, store => { if (store.get(onboarding.id).phase !== "selecting") throw new Error("请从来源清单重新发起连接"); });
+  withContextJourneys(home, store => { if (store.get(onboarding.id).phase !== "selecting") throw new ActionError("actions.conflict", "请从来源清单重新发起连接"); });
   return { onboarding };
 }
 
@@ -971,7 +971,7 @@ export function assertOAuthReturnPending(home: string, back: OAuthReturn | undef
   withContextJourneys(home, store => {
     const journey = store.get(onboarding.id);
     if (journey.phase !== "selecting" || journey.oauth_status !== "pending" || (journey.oauth_state && journey.oauth_state !== state)) {
-      throw new Error("这次授权已结束，请使用最新的连接入口");
+      throw new ActionError("actions.conflict", "这次授权已结束，请使用最新的连接入口");
     }
   });
 }
@@ -1156,11 +1156,11 @@ export function startSharedRefresh<T>(first: ConnectorCallControl, run: (refresh
     signal: new AbortController().signal,
     async beforeEffect() {
       for (const participant of [...participants]) if (await checked(participant)) return;
-      throw new Error(NO_PARTICIPANT);
+      throw new ActionError("actions.cancelled", NO_PARTICIPANT);
     },
     current() {
       for (const participant of [...participants]) if (live(participant)) return;
-      throw new Error(NO_PARTICIPANT);
+      throw new ActionError("actions.cancelled", NO_PARTICIPANT);
     },
   };
   // Every participant still in is asked again, each check leaving the ones that no longer pass; then whoever is left decides.
@@ -2075,7 +2075,7 @@ export function credentialHeader(scheme: ConnectorRequestCredential, { token, us
     case "bot": return { authorization: token.startsWith("Bot ") ? token : `Bot ${token}` };
     case "bare": return { authorization: token.replace(/^Bearer\s+/iu, "") };
     case "basic":
-      if (!username) throw new Error("连接没有保存邮箱");
+      if (!username) throw connectorErrors["connector.connection.invalid"]("连接没有保存邮箱");
       return { authorization: `Basic ${Buffer.from(`${username}:${token}`).toString("base64")}` };
   }
 }

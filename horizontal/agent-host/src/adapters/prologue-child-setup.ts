@@ -3,8 +3,8 @@ import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
+import { createHash } from "node:crypto";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime, SubagentHandle } from "@prologue/sdk";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { agentErrors } from "../errors.js";
@@ -31,14 +31,32 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
   return entry.name;
 });
 
+const isChildTailPrompt = (prompt: ChildRole["prompts"][number]): boolean =>
+  ("position" in prompt && prompt.position === "round_tail") || prompt.prompt_id === "reply-language";
+
+/**
+ * Static child role instructions (for the cached prefix) and per-round dynamic tail (e.g. `reply-language`, Decision 92 ⑤).
+ * Keeping `reply-language` out of the static character instructions keeps the child's cached prefix invariant across language changes.
+ */
 export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  const instructions = role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
-  const tail = role.prompts.filter(prompt => prompt.position === "round_tail");
+  const instructions = role.prompts.filter(prompt => !isChildTailPrompt(prompt)).map(promptInstruction);
+  const tail = role.prompts.filter(isChildTailPrompt);
   return rolePromptDelivery([...instructions, TASKBOARD_PROMPT], windowTokens, tail.map(instructionBudgetText), false, budgets);
 }
 
+/**
+ * Deterministic content-addressed Character id for a frozen child role: stays byte-identical across rounds
+ * (preserving the parent's static KV-cache prefix) while remaining collision-free across distinct role prompts or tool sets.
+ */
+export function childRoleId(role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([role.role_id, role.name, role.execution, tools, delivery.instructions, delivery.materials.length > 0]))
+    .digest("hex");
+  return `molis-child-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
+}
+
 export function childTail(role: ChildRole) {
-  return role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => ({ role: "system" as const, zone: "dynamic" as const, text: prompt.body }));
+  return role.prompts.filter(isChildTailPrompt).filter(prompt => prompt.body).map(prompt => ({ role: "system" as const, zone: "dynamic" as const, text: prompt.body }));
 }
 
 /** The SDK builds a first child's messages itself. Add only this admitted session's frozen tail at its public submit hook.
@@ -54,16 +72,29 @@ export function attachChildTail(runtime: Runtime, session: string, role: ChildRo
     const original = (input as { messages?: unknown })?.messages;
     if (!Array.isArray(original)) return { kind: "deny", why: toolReply(TOOL_PROMPTS.childMessages, select) };
     return { kind: "rewrite", input: [...original.filter(m => m.role === "system"), ...tail, ...original.filter(m => m.role !== "system")] };
-  } });
+  } }, { replace: true });
   done.addEventListener("abort", release, { once: true });
 }
 
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+  if (delivery.instructions.length > budgets.instructionChars) {
+    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${budgets.instructionChars} 字符预算，未启动执行。`);
+  }
+  const expected = modelPersona(role.execution);
+  try {
+    const existing = runtime.characters.resolve({ kind: "character", id, revision: 1 });
+    if (existing.input.name === expected.name && existing.input.role === expected.role
+      && (!existing.input.instructionsRef || runtime.resources.inspect(existing.input.instructionsRef))) {
+      return existing;
+    }
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
+  }
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
   // undeclared policy now follows the parent's.
-  return runtime.characters.create({ id, ...modelPersona(role.execution),
+  return runtime.characters.create({ id, ...expected,
     ...(instructionsRef ? { instructionsRef } : {}), tools: delivery.materials.length ? [...tools, READ_ROLE_PROMPT] : tools, memoryPolicy: { recall: false, write: false } });
 }
 
@@ -113,7 +144,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
-    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools, delivery, deps.options.budgets);
+    const registered = await registerChildRole(runtime, childRoleId(role, tools, delivery), role, tools, delivery, deps.options.budgets);
     if (delivery.materials.length) childMaterials.set(registered.ref.id, delivery);
     childRoles.set(exactCharacterKey(registered.ref), role);
   }

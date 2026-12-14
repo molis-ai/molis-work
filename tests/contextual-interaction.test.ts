@@ -26,6 +26,7 @@ import { createContextualJudgmentService } from "../apps/local-host/dist/context
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
+import { createTodoActionHandlers, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { LINGGUANG_PLUGIN_ID } from "../plugins/native/lingguang/dist/contract.js";
 import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
@@ -565,13 +566,39 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
   const [spark] = prepareLingguangFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1", title: "留存分析" }, granularity: "blocks",
     targets: [{ kind: "text_range", text: "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。" }, { kind: "text_range", text: "竞品普遍提供十四天试用。" }] } });
-  const input = spark!.input as { title: string; body: string; request_id: string };
+  const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
   assert.equal(input.request_id, "r2");
   assert.ok(input.title.length <= 40 && input.title.startsWith("新手引导"));
-  assert.match(input.body, /十四天试用。\n\n出自：留存分析$/);
+  assert.equal(input.body, "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\n竞品普遍提供十四天试用。", "body stays verbatim without appending 出自：...");
+  assert.deepEqual(input.source, { kind: "pages_document", id: "d1", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
   assert.match(spark!.summary!, /记下一条/);
 });
+
+for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragment offers localize titles, summaries and reasons in " + locale, async () => withPageText(locale, ["lingguang", "todo"], async () => {
+  const fragment = {
+    request_id: "loc-1",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", title: "Spec" },
+      granularity: "blocks" as const,
+      targets: [{ kind: "text_range" as const, text: "Follow up on launch checklist" }],
+    },
+  };
+  const [spark] = prepareLingguangFragmentOffers(fragment);
+  const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
+  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; reason?: string }> };
+  const [todo] = todoResult.offers;
+  assert.ok(spark && todo);
+  if (locale === "en") {
+    assert.doesNotMatch(spark.title, /[\u4e00-\u9fff]/, "English Lingguang offer title has no hardcoded Chinese");
+    assert.doesNotMatch(spark.summary ?? "", /[\u4e00-\u9fff]/, "English Lingguang offer summary has no hardcoded Chinese");
+    assert.doesNotMatch(todo.title, /[\u4e00-\u9fff]/, "English Todo offer title has no hardcoded Chinese");
+    assert.doesNotMatch(todo.summary ?? "", /[\u4e00-\u9fff]/, "English Todo offer summary has no hardcoded Chinese");
+    assert.doesNotMatch(todo.reason ?? "", /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
+  }
+  assert.ok(spark.summary!.includes("Follow up"));
+  assert.ok(todo.summary!.includes("Spec"));
+}));
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>

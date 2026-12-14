@@ -70,7 +70,7 @@ export function nestedText(record: Record<string, unknown> | null, path: string[
   return text(current);
 }
 
-/** `signal` is the caller's own: a request it ends stops at once, besides the 25 s a service gets to answer. */
+/** `signal` is the caller's own: a request it ends stops at once (no undocumented wall-clock kill). */
 export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, signal?: AbortSignal): CatalogHttp {
   return {
     async json(request: CatalogHttpRequest) {
@@ -80,7 +80,7 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
           method: request.method ?? "GET",
           headers: request.headers,
           redirect: "error",
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
+          ...(signal ? { signal } : {}),
           body: request.body === undefined
             ? undefined
             : typeof request.body === "string"

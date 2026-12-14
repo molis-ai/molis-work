@@ -24,7 +24,8 @@ import {
   type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { dispatchChunkedJsonRoute } from '@molis-ai/molis-work-plugin-sdk';
+import { dispatchChunkedJsonRoute, isCodedFailure } from '@molis-ai/molis-work-plugin-sdk';
+import { runWithPluginText } from './web-locale.js';
 import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
@@ -141,7 +142,8 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   async function startLoaded(loaded: PluginDefinition, context: PluginStartContext) {
-    const started = await loaded.start(context);
+    // P2: wrap lazy start() / restart() in the plugin's own text context so dictionary reads never drop or cross-read another plugin.
+    const started = await runWithPluginText(context, () => loaded.start(context));
     if (!manifest.sync || !manifest.databases?.partition) return started;
     return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
   }
@@ -247,8 +249,44 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     return instance.restarting ??= inTransition(instance, () => load(instance)).finally(() => { instance.restarting = undefined; });
   }
 
+  interface LazyLoadGuard {
+    beforeLoad?(args: never[]): void;
+    afterLoad?(args: never[]): void | Promise<void>;
+  }
+
+  function routeLoadGuard(instance: Instance, routeId: string): LazyLoadGuard {
+    const routePermission = manifest.routes?.find(route => route.route_id === routeId)?.permission ?? null;
+    const assertRouteAllowed = (args: never[]) => {
+      const request = args[0] as PluginRouteRequest | undefined;
+      const signal = request?.execution?.signal;
+      if (signal?.aborted) {
+        throw isCodedFailure(signal.reason) ? signal.reason : new ActionError('actions.cancelled', '请求已取消');
+      }
+      request?.execution?.assert_authority_current?.();
+      if (routePermission) {
+        try {
+          outsidePluginAction(() => instance.context.requireGrant(routePermission));
+        } catch (error) {
+          if (error instanceof ActionError && error.code === 'plugin.grant_denied') {
+            throw new ActionError('actions.forbidden', '此能力的本地用户授权已失效，请检查插件权限和运行状态');
+          }
+          throw error;
+        }
+      }
+    };
+    return {
+      beforeLoad: assertRouteAllowed,
+      afterLoad: async (args) => {
+        assertRouteAllowed(args);
+        const request = args[0] as PluginRouteRequest | undefined;
+        await request?.execution?.beforeEffect?.();
+        assertRouteAllowed(args);
+      },
+    };
+  }
+
   /** Both first use and recovery resolve the handler on the worker that actually started. */
-  function handler<T extends Handler>(instance: Instance, select: (contribution?: PluginContribution) => T | undefined): T {
+  function handler<T extends Handler>(instance: Instance, select: (contribution?: PluginContribution) => T | undefined, guard?: LazyLoadGuard): T {
     const invoke = (args: never[], options?: NonBlockingStubOptions) => {
       if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
       const current = () => {
@@ -264,10 +302,13 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const action = currentPluginAction();
       const caller = action && inPluginInstance(action, instance.context) ? action : undefined;
       caller?.signal?.throwIfAborted();
-      return restarted(instance).then(() => {
+      guard?.beforeLoad?.(args);
+      return restarted(instance).then(async () => {
         assertWorkerLive(instance);
         // Repeat admission with the loaded handler's availability, for each waiting caller.
         assertCapturedPluginActionCurrent(caller, instance.context);
+        await guard?.afterLoad?.(args);
+        assertWorkerLive(instance);
         return current();
       });
     };
@@ -305,7 +346,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         handle: handler(instance, c => {
           const route = c?.routes?.find(r => r.route_id === route_id);
           return route?.chunked_json ? (request: PluginRouteRequest) => dispatchChunkedJsonRoute(route, request) : route?.handle;
-        }),
+        }, routeLoadGuard(instance, route_id)),
       })),
       ...(Object.keys(sources).length ? { sources } : {}),
       ...(Object.keys(accounts).length ? { accounts } : {}),
@@ -329,7 +370,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }
       if (group === 'routes' && typeof index === 'number') {
         const id = instance.contribution!.routes![index]!.route_id;
-        return handler(instance, c => at(c?.routes?.find(r => r.route_id === id), rest) as Handler);
+        return handler(instance, c => at(c?.routes?.find(r => r.route_id === id), rest) as Handler, routeLoadGuard(instance, id));
       }
       return handler(instance, c => at(c, path) as Handler);
     }

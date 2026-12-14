@@ -269,9 +269,11 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     return { allowed: true };
   };
 
+  // Decision 88 D8: disarm SDK formation's 120s wall-clock ceiling; extraction streams are bounded by `modelIdleMinutes` and caller/C-09 signals.
+  const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
   return {
     // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
-    policy: { ...declaredPolicy(scenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144 },
+    policy: { ...declaredPolicy(scenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
       limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) },
     ...(extractor ? { extractor } : {}),
     ...(selection ? { selection } : {}),

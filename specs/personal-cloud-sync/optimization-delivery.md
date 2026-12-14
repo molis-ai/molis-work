@@ -47,7 +47,7 @@
 | `PCSYNC-OPT-09` | 连接复用与轻量指示器即时刷新 | 通过 | 单轮复用连接；关闭自动同步时 `notifyLocalChange` 即时刷新指示器待上传数且空闲零 `refreshCatalog` 扫描（[sync-device.test.ts](../../tests/sync-device.test.ts)）。 |
 | `PCSYNC-OPT-10` | 正文压缩与连续编辑保留折叠 | 通过 | 30 次 ~200 KiB 结构化编辑实测配额节省 `>= 70%`、仅保留 2 条写事件且折叠回执幂等、冲突档案与回收站均保留 30 天、解压炸弹被拒绝（[retention.test.mjs](../../apps/sync-worker/retention.test.mjs)）。 |
 | `PCSYNC-OPT-11` | 有界批量清理 | 通过 | 单轮清理上限 20 项，次轮清理剩余项，活跃 R2 引用与计费保留（[retention.test.mjs](../../apps/sync-worker/retention.test.mjs)）。 |
-| `PCSYNC-OPT-12` | 受控永久清理与配额明细 | 通过 | 默认关闭、开启需二次确认且绑定确切版本、跨账号拒绝、文本配额原子释放与 5 项分项明细通过（[retention.test.mjs](../../apps/sync-worker/retention.test.mjs)、[personal-sync.e2e.test.ts](../../tests/personal-sync.e2e.test.ts)）。 |
+| `PCSYNC-OPT-12` | 受控永久清理与配额明细 | 通过 | 默认关闭、开启需二次确认且绑定确切版本、跨账号拒绝、文本配额原子释放与 5 项分项明细通过（[retention.test.mjs](../../apps/sync-worker/retention.test.mjs)、`tests/personal-sync.e2e.test.ts`）。 |
 | `PCSYNC-OPT-13` | 临时失败持久化重试 | 通过 | `sync.db` v1 → v2 升级保留延迟队列，重启后遵循退避截止时间，依赖恢复或手动单项重试即恢复（[sync-device.test.ts](../../tests/sync-device.test.ts)）。 |
 | `PCSYNC-OPT-14` | Host 去特判（插件同等待遇） | 通过 | 无 Goals/Todo 插件名分支；无 Goals 个人项目经真实 Host 与 Rust/D1 完整同步、回收站往返与恢复通过（[projects.test.mjs](../../apps/sync-worker/projects.test.mjs)）。 |
 | `PCSYNC-OPT-15` | 本地到个人多选整项目复制 | 未完成 | 当前只交付项目结构复制，保留预览、暂存与幂等。文档、成果附件和其他插件内容的复制，以及真实内容端到端验收，见 [后续事项 #2184](https://github.com/molis-ai/molis-work/issues/2184)。 |

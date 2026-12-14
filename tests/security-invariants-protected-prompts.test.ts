@@ -333,10 +333,20 @@ test("S-protected-prompt-override: who may change a prompt is the Home's permiss
 
   // An allow is for the one prompt it names, and ends when the person takes it back (C-09).
   const grant = await service.recordGrant(person, { scope: { kind: "home" }, subjectKey: "assistant", capability: capability.assetEdit("prompt", key), origin: "explicit_grant" });
-  prompts.save(key, "Allowed.", promptEditor(assistant, service));
+  const heldEditor = promptEditor(assistant, service);
+  prompts.save(key, "Allowed.", heldEditor);
   assert.throws(() => prompts.save(other, "Not this one.", promptEditor(assistant, service)), refused);
   await service.revoke(person, grant.grantId);
   assert.throws(() => prompts.save(key, "Too late.", promptEditor(assistant, service)), refused);
+  // P0-04 C-09: revoking and immediately re-granting must still refuse a pre-revocation held PromptEditor while allowing a fresh request.
+  const regranted = await service.recordGrant(person, { scope: { kind: "home" }, subjectKey: "assistant", capability: capability.assetEdit("prompt", key), origin: "explicit_grant" });
+  assert.throws(() => prompts.save(key, "Stale after regrant.", heldEditor), refused);
+  assert.equal(prompts.view(key).body, "Allowed.");
+  prompts.save(key, "Fresh after regrant.", promptEditor(assistant, service));
+  assert.equal(prompts.view(key).body, "Fresh after regrant.");
+  await service.revoke(person, regranted.grantId);
+  assert.throws(() => prompts.save(key, "Too late again.", promptEditor(assistant, service)), refused);
+  prompts.save(key, "Allowed.", promptEditor(person, service));
   assert.equal(prompts.view(key).body, "Allowed.");
 
   // The settings page asks the same service: the person passes, and their own refusal of a prompt holds there too.

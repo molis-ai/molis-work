@@ -1,3 +1,5 @@
+import type {} from '@molis-ai/molis-work-plugin-sdk';
+import { isLoopbackHttpUrl } from '@molis-ai/molis-work-contracts/platform/loopback';
 import type { StorageSpace, TeamSpaceStatus } from '@molis-ai/molis-work-contracts/platform/storage';
 import { teamAiPanel } from './team-ai.js';
 import { teamMemoryPanel } from './team-memory.js';
@@ -62,8 +64,8 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
       const facts = [
         [t('workbench.spaces.role'), t(ROLE_LABEL[status.role])],
         [t('workbench.spaces.plan'), status.planCode ?? (status.active ? t('workbench.spaces.active') : t('workbench.spaces.expired'))],
-        [t('workbench.spaces.storage'), t('workbench.spaces.bytes', {used:status.usedBytes.toLocaleString(),limit:status.limitBytes.toLocaleString()})],
-        [t('workbench.spaces.credits'), status.creditBalance?.toLocaleString() ?? fallback],
+        [t('workbench.spaces.storage'), t('workbench.spaces.bytes', {used:globalThis.format.number(status.usedBytes),limit:globalThis.format.number(status.limitBytes)})],
+        [t('workbench.spaces.credits'), status.creditBalance != null ? globalThis.format.number(status.creditBalance) : fallback],
       ];
       const list = element('dl', '');
       for (const [label, value] of facts) list.append(element('dt', 'mw-muted', label!), element('dd', '', value));
@@ -73,8 +75,9 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
       if (status.readOnly) body.append(element('p', 'mw-muted', t('workbench.spaces.read-only')));
       for (const [label, url] of [[t('workbench.spaces.auth-console'), status.authConsoleUrl], [t('workbench.spaces.billing-console'), status.billingConsoleUrl]] as const) {
         if (!url) continue;
-        const destination = new URL(url);
-        if (destination.protocol !== 'https:' && !(destination.protocol === 'http:' && destination.hostname === '127.0.0.1')) continue;
+        let destination: URL;
+        try { destination = new URL(url); } catch { continue; }
+        if (destination.protocol !== 'https:' && !isLoopbackHttpUrl(destination)) continue;
         const link = element('a', 'mw-btn mw-btn--secondary', label);
         link.href = destination.href;
         link.target = '_blank';

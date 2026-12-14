@@ -125,11 +125,11 @@ test("a route answers a failed action with the status of its kind and one body",
   assert.deepEqual(await answer(exampleErrors.stale("已变化", { current_version: 3 })), { status: 409, body: { error: "已变化", code: "example.stale", details: { current_version: 3 } } });
   // Another realm's ActionError (a Runtime bundle holds its own copy of the class) is read by shape.
   assert.deepEqual(await answer(Object.assign(new Error("别处的"), { code: "actions.forbidden" })), { status: 403, body: { error: "别处的", code: "actions.forbidden" } });
-  // A failure with no code of ours is a bug or an outage, not the caller's mistake.
-  assert.deepEqual(await answer(new Error("boom")), { status: 500, body: { error: "boom", code: "actions.execution_failed" } });
-  // With nothing of its own to say, the body names the generic sentence by its key; an error that only reads like it is its own message.
-  assert.deepEqual(await answer("not an error"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
-  assert.deepEqual(await answer(new Error("能力执行失败")), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+  // Ruling A6 / C-02: any failure without a domain code hides raw Error.message behind common.error.internal.
+  const generic = { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } };
+  assert.deepEqual(await answer(new Error("boom")), generic);
+  assert.deepEqual(await answer("not an error"), generic);
+  assert.deepEqual(await answer(new Error("能力执行失败")), generic);
 });
 
 test("a route refuses a caller that is not the plugin's owner, and one without a Host action client, with coded bodies", async () => {

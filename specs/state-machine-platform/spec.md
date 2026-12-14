@@ -233,11 +233,11 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | [ui.md](../../skills/molis-plugin-dev/ui.md) | 状态只按家族渲染；页面不得复制持久状态机；返回条/连接卡等只做投影 |
 | [text-and-appearance.md](../../skills/molis-plugin-dev/text-and-appearance.md) | 状态 label 的 `t()`/locale 写法；家族文案平台给；内置插件第 16 批前不新增 `ui.locales` |
 | [host.md](../../skills/molis-plugin-dev/host.md) | 内置插件 registration/Manifest 声明与 Runtime 兑现；平台能力词表位置 |
-| [process.md](../../skills/molis-plugin-dev/process.md) | 八步中加「声明状态与迁移」，放在想清楚能力之后、写 Manifest 之前 |
-| [generated-code.md](../../skills/molis-plugin-dev/generated-code.md)、generated-design.md | 生成插件必须申报；创作台如何校验；章节字数上限 |
+| `skills/molis-plugin-dev/process.md` | 八步中加「声明状态与迁移」，放在想清楚能力之后、写 Manifest 之前 |
+| `skills/molis-plugin-dev/generated-code.md`、generated-design.md | 生成插件必须申报；创作台如何校验；章节字数上限 |
 | [examples.md](../../skills/molis-plugin-dev/examples.md)、[examples/plugin-sample](../../examples/plugin-sample/README.md) | 加最小状态机样例（声明 + 存储 + 非法迁移拒绝 + 家族渲染） |
-| [capabilities.md](../../skills/molis-plugin-dev/capabilities.md) | 迁移仍是写动作；状态机不是权限 |
-| [placement.md](../../skills/molis-plugin-dev/placement.md)、[continuity.md](../../skills/molis-plugin-dev/continuity.md) | 跨模块移动/发布读 owner 的状态，不复制 |
+| `skills/molis-plugin-dev/capabilities.md` | 迁移仍是写动作；状态机不是权限 |
+| `skills/molis-plugin-dev/placement.md`、`skills/molis-plugin-dev/continuity.md` | 跨模块移动/发布读 owner 的状态，不复制 |
 
 约束：插件创作台读同一批 Skill 章节（旧 `skill.ts`、`agent-prompts.ts` 与回放已随 113-5 波 2 删除）；`skills/` 被安装类测试拷贝比较，Skill 改动要在同批改完、先 `pnpm build` 再跑全量。
 

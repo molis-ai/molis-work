@@ -56,10 +56,13 @@ async function readIdentity(
   return label;
 }
 
+const MAX_SEEN_IDS = 100;
+
 async function readFeed(
   spec: CatalogConnectorSpec,
   ctx: CatalogAuthContext,
   http: CatalogHttp,
+  stopAtIds?: ReadonlySet<string>,
 ): Promise<IntegrationProviderItem[]> {
   if ("collect" in spec.feed) return spec.feed.collect(ctx, http);
   const request = await spec.feed.request(ctx);
@@ -72,7 +75,15 @@ async function readFeed(
     const result = await http.json({ ...request, url });
     const page = spec.feed.read(result.json, ctx);
     if (!spec.feed.nextPage) return page;
-    for (const item of page) if (!items.has(item.externalId)) items.set(item.externalId, item);
+    let reachedSeen = false;
+    for (const item of page) {
+      if (stopAtIds?.has(item.externalId)) {
+        reachedSeen = true;
+        continue;
+      }
+      if (!items.has(item.externalId)) items.set(item.externalId, item);
+    }
+    if (reachedSeen) return [...items.values()];
     const more = spec.feed.nextPage(result.json, result.headers);
     if (!more) return [...items.values()];
     const next = new URL(request.url);
@@ -179,19 +190,25 @@ export function createCatalogProvider(opts: {
         };
       }
     },
-    async sync({ cursor }, control) {
+    async sync({ cursor, mode }, control) {
       control.current();
       if (spec.source_available === false) return integrationLiveFailure("configuration", `${spec.title} 当前未提供 REST Feed；请使用连接的身份检查或 MCP 工具`);
-      const previous = catalogCursor(cursor, spec.id);
+      const rebuild = mode === "rebuild_cursor";
+      const previous = rebuild ? null : catalogCursor(cursor, spec.id);
       const syncAt = now();
       if (previous && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
         return { ok: true, mode: "live", items: [], cursor: previous };
       }
+      const isIncrementalFeed = !("collect" in spec.feed) && Boolean(spec.feed.nextPage);
+      const stopAtIds = isIncrementalFeed && previous?.seen_ids?.length ? new Set(previous.seen_ids) : undefined;
       try {
         const { login, items } = await withLiveContext(control, async (ctx, http) => {
           const account = await sourceAccount(control, ctx, http);
-          return { login: account.login, items: account.items ?? await readFeed(spec, ctx, http) };
+          return { login: account.login, items: account.items ?? await readFeed(spec, ctx, http, stopAtIds) };
         });
+        const nextSeenIds = isIncrementalFeed
+          ? [...new Set([...items.map(item => item.externalId), ...(previous?.seen_ids ?? [])])].slice(0, MAX_SEEN_IDS)
+          : undefined;
         return {
           ok: true,
           mode: "live",
@@ -204,6 +221,7 @@ export function createCatalogProvider(opts: {
             poll_interval_seconds: 60,
             next_poll_at: new Date(syncAt.getTime() + 60_000).toISOString(),
             synced_at: syncAt.toISOString(),
+            ...(nextSeenIds?.length ? { seen_ids: nextSeenIds } : {}),
           },
         };
       } catch (error) {
@@ -222,6 +240,8 @@ interface CatalogCursor {
   poll_interval_seconds: number;
   next_poll_at: string;
   synced_at: string;
+  /** High-water mark of recently seen immutable event IDs for paginated event feeds (GitLab, Stripe). */
+  seen_ids?: string[];
 }
 
 function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
@@ -234,6 +254,9 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     || typeof cursor.next_poll_at !== "string"
     || !Number.isFinite(Date.parse(cursor.next_poll_at))
   ) return null;
+  const seenIds = Array.isArray(cursor.seen_ids)
+    ? cursor.seen_ids.filter((id): id is string => typeof id === "string" && id.length > 0).slice(0, MAX_SEEN_IDS)
+    : undefined;
   return {
     v: 1,
     provider,
@@ -242,6 +265,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     poll_interval_seconds: 60,
     next_poll_at: cursor.next_poll_at,
     synced_at: typeof cursor.synced_at === "string" ? cursor.synced_at : cursor.next_poll_at,
+    ...(seenIds?.length ? { seen_ids: seenIds } : {}),
   };
 }
 

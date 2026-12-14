@@ -162,6 +162,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   };
 
   let grants = [], dirGrants = [], policy = null, selectedNarrow = null, removed = new Set();
+  let authFailed = false, dirFailed = false, ownersFailed = false, allOwnersFailed = false, rulesErrorReason = null;
   let generation = 0, detailGeneration = 0, reviewsGeneration = 0, saving = false, reviewsLoaded = false;
   const dirWhen = value => value ? ui("common.generated.formatted", { value: { kind: "date", at: value, style: "datetime-with-seconds" } }) : "";
   const DIR_BY = { person: ui("workbench.settings-local-directories.page"), agent: "Agent", workflow: ui("workbench.settings-local-directories.workflow"), mcp: ui("workbench.settings-local-directories.external-client-mcp"), background: ui("workbench.settings-local-directories.background-scheduled-task") };
@@ -373,7 +374,13 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       list.append(section);
     }
     const isEmpty = renderedGroups === 0;
+    const loadFailed = authFailed || dirFailed || ownersFailed;
     const hasFilter = Boolean(search.value.trim() || originFilter.value || owner.value);
+    if (isEmpty && loadFailed) {
+      emptyEl.hidden = true;
+      if (authFailed || dirFailed || allOwnersFailed) summaryEl.replaceChildren();
+      return;
+    }
     emptyEl.hidden = !isEmpty || hasFilter;
     if (isEmpty && hasFilter) list.append(muted(ui("workbench.authorization.empty")));
   };
@@ -505,7 +512,16 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
 
   function paintRules() {
     const pid = activeProjectId();
-    if (!pid || !policy) { rulesSection.hidden = true; return; }
+    if (!pid) { rulesSection.hidden = true; return; }
+    if (rulesErrorReason !== null) {
+      rulesSection.hidden = false;
+      ruleSwitch.disabled = true;
+      ruleList.replaceChildren();
+      problem(ruleError, rulesErrorReason);
+      return;
+    }
+    if (!policy) { rulesSection.hidden = true; return; }
+    ruleError.hidden = true;
     rulesSection.hidden = false;
     ruleSwitch.checked = Boolean(policy.project_default_requires_person);
     ruleSwitch.disabled = saving;
@@ -598,6 +614,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     syncScopeUi();
     const next = ++generation;
     banner.hidden = true;
+    if (ruleError) ruleError.hidden = true;
     busy(list, true);
     reviewsLoaded = false;
     if (reviewsDisclosure?.open) void loadReviews();
@@ -612,6 +629,11 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         pid ? request(new URLSearchParams({ project: pid }), "/project-rules") : Promise.resolve(null),
       ]);
       if (next !== generation || !root.isConnected) return;
+      authFailed = false;
+      dirFailed = false;
+      ownersFailed = false;
+      allOwnersFailed = false;
+      rulesErrorReason = null;
       if (authRes.status === "fulfilled") {
         const answer = authRes.value;
         const last = client.value;
@@ -620,13 +642,27 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         client.value = (answer.clients || []).some(item => item.id === last) ? last : "";
         grants = answer.entries || [];
         const failed = (answer.owners || []).filter(item => item.state === "failed");
-        if (failed.length) { banner.textContent = failed.length === answer.owners.length ? ui("workbench.authorization.failed") : ui("workbench.authorization.partial", { owners: globalThis.listArg(failed.map(item => ui(OWNER_WORD[item.owner]))) }); banner.hidden = false; }
+        ownersFailed = failed.length > 0;
+        allOwnersFailed = failed.length > 0 && failed.length === (answer.owners || []).length;
+        if (failed.length) { banner.textContent = allOwnersFailed ? ui("workbench.authorization.failed") : ui("workbench.authorization.partial", { owners: globalThis.listArg(failed.map(item => ui(OWNER_WORD[item.owner]))) }); banner.hidden = false; }
       } else {
         grants = [];
+        authFailed = true;
         problem(banner, authRes.reason);
       }
-      dirGrants = dirRes.status === "fulfilled" && Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
-      policy = rulesRes.status === "fulfilled" ? rulesRes.value : null;
+      if (dirRes.status === "fulfilled") {
+        dirGrants = Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
+      } else {
+        dirGrants = [];
+        dirFailed = true;
+        if (banner.hidden) problem(banner, dirRes.reason);
+      }
+      if (rulesRes.status === "fulfilled") {
+        policy = rulesRes.value;
+      } else {
+        policy = null;
+        rulesErrorReason = rulesRes.reason;
+      }
       syncScopeUi();
       paintList();
       paintRules();

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
@@ -335,6 +335,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
 
   const realHomeClient = host.homeActionClient.bind(host);
   let revokeAtBeforeEffect = false;
+  let revokedInBeforeEffect = false;
   host.homeActionClient = () => {
     const inner = realHomeClient();
     return {
@@ -349,7 +350,10 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
           validate_authority: async target => {
             checkCount += 1;
             await caller.validate_authority?.(target);
-            if (checkCount >= 2) throw new Error("caller_revoked_before_effect");
+            if (checkCount >= 2) {
+              revokedInBeforeEffect = true;
+              throw new ActionError("actions.forbidden", "caller_revoked_before_effect");
+            }
           },
         }, ref, input);
       },
@@ -359,6 +363,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   revokeAtBeforeEffect = true;
   try {
     for (const decision of ["raw", "strip"] as const) {
+      revokedInBeforeEffect = false;
       const res: Response = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
         method: "POST",
         headers: {
@@ -369,8 +374,10 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
         },
         body: JSON.stringify({ key: held.key, decision }),
       });
-      assert.equal(res.status, 400);
-      const errBody = await res.json() as { error?: string };
+      assert.equal(revokedInBeforeEffect, true, `beforeEffect revocation triggered on ${decision}`);
+      assert.equal(res.status, 403);
+      const errBody = await res.json() as { error?: string; code?: string };
+      assert.equal(errBody.code, "actions.forbidden");
       assert.match(String(errBody.error ?? ""), /caller_revoked_before_effect/);
       assert.deepEqual(await listTexts(), [], `rejected beforeEffect on ${decision} must write zero files into texts/`);
     }
@@ -450,6 +457,7 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
 
   const realHomeClient = host.homeActionClient.bind(host);
   let change: "cancelled" | "withdrawn" | "withdrawn and granted again" | null = null;
+  let endedByHook = false;
   host.homeActionClient = () => {
     const inner = realHomeClient();
     return { ...inner, invoke: (caller, ref, input) => {
@@ -457,11 +465,15 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
       // The call lives on the session it came in with; every check before the decision is staged passes, and the change lands right after the last.
       const cancel = new AbortController(), original = {};
       let session: object | null = original, checks = 0;
-      const end = () => { if (change === "cancelled") cancel.abort(new Error("call_ended")); else session = change === "withdrawn" ? null : {}; };
+      const end = () => {
+        endedByHook = true;
+        if (change === "cancelled") cancel.abort(new Error("call_ended"));
+        else session = change === "withdrawn" ? null : {};
+      };
       return inner.invoke({ ...caller, signal: cancel.signal,
         validate_authority: async target => { checks += 1; await caller.validate_authority?.(target); },
         assert_authority_current: (target, required) => {
-          if (session !== original) throw new Error("call_ended");
+          if (session !== original) throw new ActionError("actions.forbidden", "call_ended");
           caller.assert_authority_current?.(target, required);
           if (checks >= 2) queueMicrotask(end);
         } }, ref, input);
@@ -469,7 +481,19 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
   };
   for (const decision of ["strip", "raw", "exclude"] as const) {
     for (change of ["cancelled", "withdrawn", "withdrawn and granted again"] as const) {
-      await assert.rejects(served.web.post(`/api/onboarding/context/${id}/secret`, { key: held.key, decision }), /call_ended/, `${decision} ${change}`);
+      endedByHook = false;
+      const expectedStatus = change === "cancelled" ? 499 : 403;
+      const expectedCode = change === "cancelled" ? "actions.cancelled" : "actions.forbidden";
+      await assert.rejects(
+        served.web.post(`/api/onboarding/context/${id}/secret`, { key: held.key, decision }),
+        (error: unknown) => {
+          const err = error as { status?: number; code?: string; message?: string };
+          return err.status === expectedStatus && err.code === expectedCode
+            && (change === "cancelled" || /call_ended/.test(String(err.message ?? "")));
+        },
+        `${decision} ${change}`,
+      );
+      assert.equal(endedByHook, true, `${decision} ${change}: hook triggered`);
       assert.deepEqual({ row: row(), files: await files() }, before, `${decision} ${change}: the round and its files are as they were`);
     }
   }

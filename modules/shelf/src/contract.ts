@@ -16,7 +16,7 @@ export const SHELF_WRITE_BODY_BYTES = 3_000_000;
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
 /** The result of fetching a website. Only the item is stored in the shelf catalog. */
 export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }
-export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): void | Promise<void> }
+export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): void | Promise<void>; assertCurrent?(): void }
 /**
  * The platform's material readers, as Shelf's store uses them. The original-file three are the platform's register of the file the
  * person handed in, kept under the Shelf item's id: the store never names a path.

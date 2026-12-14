@@ -12,7 +12,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
-import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, personAsked, usingServices } from "./action-contract.js";
+import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-contract.js";
 import { text, identifier, boolean, object, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
 export type { GoalConfirmedInput } from "./contract/goal-actions.js";
 
@@ -199,7 +199,8 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       inputs.register(record);
       return { binding: view(record), replayed: false };
     }),
-    bindActionHandler(goalsInputActions.accept, value => {
+    bindActionHandler(goalsInputActions.accept, (value, caller) => {
+      if (!isDirectGoalHuman(caller)) throw new ActionError("actions.forbidden", "只有用户本人可以认可待确认的输入");
       if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
       const find = () => inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const found = find(), source = found && keptSource(found);
@@ -219,7 +220,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
       if (!found || (!bound && !keptSource(found))) throw new ActionError("goals.not_found", "找不到这条输入");
       // The person decides what a Goal took as input: others withdraw what they proposed, and only the person takes off a confirmed one.
-      if (!bound && found.state === "confirmed" && caller.audience !== "user") throw new ActionError("goals.input_confirmed", "已确认的输入只能由用户移除");
+      if (!bound && found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "已确认的输入只能由用户移除");
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "当前环境不能移除输入");
       return { released: inputs.deactivate(value.binding_id) };
     }),
@@ -255,7 +256,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
   };
   return [
     bindActionHandler(goalEntryActions.inputsReviewSource, async ({ request_id, draft }, caller): Promise<GoalSourceReviewOffer> => {
-      if (caller.user_action?.source !== "web") throw new ActionError("actions.forbidden", "请在目标页面复核这条来源");
+      if (!isDirectGoalHuman(caller) || caller.user_action?.source !== "web") throw new ActionError("actions.forbidden", "请在目标页面复核这条来源");
       if (!isRecord(draft) || typeof draft.goal_id !== "string" || typeof draft.expected_old_digest !== "string"
         || typeof draft.observed_new_digest !== "string" || (draft.note !== undefined && typeof draft.note !== "string")) {
         throw new ActionError("actions.input_invalid", "请先查看原文的当前版本");

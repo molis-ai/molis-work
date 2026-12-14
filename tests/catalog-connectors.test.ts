@@ -78,6 +78,59 @@ for (const connectorId of ["gitlab", "stripe"] as const) {
     loop = true;
     assert.equal((await provider.sync({ cursor: {} }, connectorControl())).ok, false);
   });
+
+  test(`${connectorId} incremental polls stop at previously seen event IDs while rebuild_cursor walks full history`, async () => {
+    let clock = Date.parse("2026-12-13T00:00:00.000Z");
+    const fetchedPages: Array<string | null> = [];
+    let latestNew: string[] = [];
+    const provider = createCatalogProvider({
+      connectorId,
+      token: "fixture",
+      now: () => new Date(clock),
+      fetchImpl: async input => {
+        const url = new URL(String(input));
+        if (!url.pathname.endsWith("/events")) return Response.json({ username: "me", display_name: "me" });
+        const page = url.searchParams.get(connectorId === "gitlab" ? "page" : "starting_after");
+        fetchedPages.push(page);
+        const ids = !page
+          ? [...latestNew, ...Array.from({ length: 20 - latestNew.length }, (_, i) => `e${i}`)]
+          : ["hist-1", "hist-2"];
+        const data = ids.map(id => ({ id, type: "created", action_name: "created" }));
+        const hasMore = !page;
+        return connectorId === "gitlab"
+          ? Response.json(data, { headers: { "x-next-page": hasMore ? "2" : "" } })
+          : Response.json({ data, has_more: hasMore });
+      },
+    });
+    const first = await provider.sync({ cursor: {} }, connectorControl());
+    assert.ok(first.ok);
+    assert.equal(first.items.length, 22);
+    assert.deepEqual(fetchedPages, [null, connectorId === "gitlab" ? "2" : "e19"]);
+
+    // 60s later with 2 new events: incremental sync stops on page 1 as soon as it meets seen e0.
+    clock += 60_000;
+    fetchedPages.length = 0;
+    latestNew = ["new-2", "new-1"];
+    const second = await provider.sync({ cursor: first.cursor, mode: "normal" }, connectorControl());
+    assert.ok(second.ok);
+    assert.deepEqual(second.items.map(item => item.externalId), [`${connectorId}-new-2`, `${connectorId}-new-1`]);
+    assert.deepEqual(fetchedPages, [null], "must not walk historical page 2 once seen event IDs are reached");
+
+    // 60s later with no new events: still only fetches page 1 and preserves seen_ids.
+    clock += 60_000;
+    fetchedPages.length = 0;
+    const third = await provider.sync({ cursor: second.cursor, mode: "normal" }, connectorControl());
+    assert.ok(third.ok);
+    assert.deepEqual(third.items, []);
+    assert.deepEqual(fetchedPages, [null]);
+
+    // Explicit rebuild_cursor ignores seen_ids and poll window to re-walk history.
+    fetchedPages.length = 0;
+    const rebuilt = await provider.sync({ cursor: third.cursor, mode: "rebuild_cursor" }, connectorControl());
+    assert.ok(rebuilt.ok);
+    assert.equal(rebuilt.items.length, 22);
+    assert.equal(fetchedPages.length, 2);
+  });
 }
 
 test("Notion search poll uses the official versioned API", async () => {

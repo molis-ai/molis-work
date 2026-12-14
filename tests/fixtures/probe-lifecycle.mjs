@@ -214,7 +214,7 @@ async function walk() {
     out.locales = { zh: directory.name, en: directoryFor("en").name, ja: directoryFor("ja").name };
     const [original] = await records();
     out.package_digest = !!original.package_digest;
-    out.chosen = directory.chosen;
+    assert.equal("chosen" in directory, false);
     out.views = directory.ui.views.map(view => view.slot);
     Object.assign(out, await page(prefix, directory.plugin_id, original));
 

@@ -21,6 +21,7 @@ Agent 的一轮走 `inForce`，角色由几段 `kind: "agent"` 的提示词按�
 | [src/own-texts.ts](src/own-texts.ts) | `openOwnPromptTexts`：本人自己写的正文（角色指令），由 Host 交给拥有那条记录的模块，和记录在同一个事务里读写 |
 | [src/schema.ts](src/schema.ts) | `home/home.db` 里的表：`prompt_edits`、`prompt_edit_history`、`prompt_calls`、`prompt_own_texts` |
 | [src/replication.ts](src/replication.ts) | 本人的改写在自己几台设备之间同步 |
+| [src/portable.ts](src/portable.ts) | 一条改写的同步副本长什么样、能不能离开本机（带路径、像密钥或超过 384 KB 的只留在本机）；设置页与同步问的是同一处 |
 
 合同在 `@molis-ai/molis-work-contracts/platform/model-prompts`（声明、调用与校验）和 `@molis-ai/molis-work-contracts/services/prompts`（设置页视图、改写文件与错误码）。
 

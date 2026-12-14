@@ -600,13 +600,19 @@ export function mountJelly(host: JellyHost): void {
     await refresh();
   }
   async function quickAdd(input: HTMLInputElement): Promise<void> {
+    if (input.disabled) return;
     const title = input.value.trim();
     if (!title) return;
-    input.value = "";
-    await call(host, "jelly.item.create", {
-      item: { title, kind: "task", start_date: state.selected, time_zone: homeZone() },
-    });
-    await refresh();
+    input.disabled = true;
+    try {
+      await call(host, "jelly.item.create", {
+        item: { title, kind: "task", start_date: state.selected, time_zone: homeZone() },
+      });
+      input.value = "";
+      await refresh();
+    } finally {
+      input.disabled = false;
+    }
   }
   async function undo(rows: JellyRestoreReceipt): Promise<void> {
     try {

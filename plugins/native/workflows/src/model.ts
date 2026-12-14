@@ -1,5 +1,6 @@
 import { BRIEF_PRESET, DEFAULT_BODY_TOKEN, usesBriefPreset, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionProvider, ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,7 +11,7 @@ export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/ac
  * What a step holds: the station it is at (`plugin`, the station id) and that station's object there. Saved in the run's steps, so it
  * keeps this shape; the content protocol's answer (`WorkflowItemRef`, a subject of the station's kind) is turned into it on arrival.
  */
-export interface WorkflowStepItem { readonly plugin: string; readonly item_id: string; readonly title: string }
+export interface WorkflowStepItem { readonly plugin: string; readonly plugin_uuid?: string; readonly item_id: string; readonly title: string }
 /** Workflows: pure data rules. No storage, no network, no plugin internals. */
 
 export const WORKFLOWS_PLUGIN_ID = "738c293f-f4f6-4752-9526-2580d65c2ae4";
@@ -34,6 +35,8 @@ export interface WorkflowLink {
 /** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
 export interface WorkflowStationInfo {
   readonly plugin: string;
+  /** The owning plugin's `plugin_uuid`, when a plugin provides this station (absent for system stations such as `artifacts`). */
+  readonly plugin_uuid?: string;
   /** Only a currently discovered provider can point the shell at its plugin surface. */
   readonly provider?: Pick<ActionProvider, "kind" | "provider_id" | "plugin_id" | "title_text">;
   readonly label: string;
@@ -313,7 +316,7 @@ export function parseChain(value: unknown): WorkflowChain {
 function parseStation(value: unknown): WorkflowStation {
   const raw = (value && typeof value === "object" ? value : {}) as { station_id?: unknown; plugin?: unknown; content?: unknown; action?: unknown };
   const plugin = typeof raw.plugin === "string" ? raw.plugin.trim() : "";
-  if (!/^[a-z][a-z0-9-]{1,40}$/.test(plugin)) throw workflowsErrors.invalid("站点插件无效");
+  if (!isUuid(plugin) && !/^[a-z][a-z0-9-]{1,40}$/.test(plugin)) throw workflowsErrors.invalid("站点插件无效");
   const stationId = typeof raw.station_id === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(raw.station_id)
     ? raw.station_id : crypto.randomUUID();
   if (raw.action !== undefined) {

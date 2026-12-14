@@ -936,3 +936,79 @@ test("recent mail lists services in declaration order with the owner's account w
   assert.deepEqual(registry.mailboxes().map(item => [item.service_id, item.title, item.account_title]),
     [["second", "second service", "Team account"], ["first", "first service", "first service"]]);
 });
+
+test("P1-27 parsePluginManifest rejects ReDoS mcp.endpoint_pattern and C-06 stdio.environment variables", () => {
+  const baseManifest = {
+    plugin_uuid: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    name: "Mcp Decl Guard",
+    publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+    permissions: [],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  };
+  const mcpEndpointService = (source: string) => ({
+    ...baseManifest,
+    connection_services: [service("custom-mcp-guard", {
+      title: "Custom MCP",
+      summary: "MCP guard test",
+      auth_kind: "token",
+      auth: { methods: [{ kind: "mcp", endpoint: "https://mcp.example.com/mcp", auth: "oauth", endpoint_pattern: { source, flags: "u" } } as never] },
+    })],
+  });
+  const mcpStdioService = (environment: Record<string, string>) => ({
+    ...baseManifest,
+    connection_services: [service("custom-mcp-guard", {
+      title: "Custom MCP",
+      summary: "MCP guard test",
+      auth_kind: "token",
+      auth: { methods: [{ kind: "mcp", endpoint: "https://mcp.example.com/", stdio: { package: "example-mcp", entry: "index.js", args: [], environment } } as never] },
+    })],
+  });
+
+  // ReDoS endpoint_pattern patterns (including optional-inside-repeat exponential backtracking) must be rejected
+  for (const badPattern of [
+    "^https://(a+)+\\.example\\.com$",
+    "^https://([a-z]+)*\\.example\\.com$",
+    "^https://(a|aa)+\\.example\\.com$",
+    "^https://(a?a)+\\.example\\.com$",
+    "^https://(a{0,1}a)+\\.example\\.com$",
+    "^https://([a-z]?[a-z])+\\.example\\.com$",
+    "^https://(?=evil)a\\.example\\.com$",
+    "^https://(a)\\1\\.example\\.com$",
+    "^https://" + "a".repeat(260) + "\\.example\\.com$",
+  ]) {
+    assert.throws(
+      () => parsePluginManifest(mcpEndpointService(badPattern)),
+      { code: "plugin.declaration_invalid" },
+      `unsafe endpoint_pattern rejected: ${badPattern.slice(0, 40)}`,
+    );
+  }
+
+  // Linear endpoint_pattern (including non-repeated optional non-capturing group) is accepted
+  assert.doesNotThrow(() => parsePluginManifest(mcpEndpointService("^https://[a-z0-9-]+\\.example\\.com/mcp$")));
+  assert.doesNotThrow(() => parsePluginManifest(mcpEndpointService("^https://(?:sandbox/)?[a-z0-9-]+\\.example\\.com/mcp$")));
+
+  // C-06 startup-code env vars and relative/templated PATH in stdio.environment must be rejected
+  const badEnvs: Array<Record<string, string>> = [
+    { LD_PRELOAD: "/tmp/evil.so" },
+    { DYLD_INSERT_LIBRARIES: "/tmp/evil.dylib" },
+    { NODE_OPTIONS: "--require /tmp/evil.js" },
+    { RUBYOPT: "-r/tmp/evil" },
+    { PERL5OPT: "-Mevil" },
+    { PATH: ".:/usr/bin" },
+    { PATH: "relative/bin:/usr/bin" },
+    { PATH: "/usr/bin/{origin}" },
+  ];
+  for (const badEnv of badEnvs) {
+    assert.throws(
+      () => parsePluginManifest(mcpStdioService(badEnv)),
+      { code: "plugin.declaration_invalid" },
+      `unsafe stdio.environment rejected: ${JSON.stringify(badEnv)}`,
+    );
+  }
+
+  // Safe stdio.environment with absolute PATH and normal setting placeholder is accepted
+  assert.doesNotThrow(() => parsePluginManifest(mcpStdioService({ PATH: "/usr/local/bin:/usr/bin", API_REGION: "us-east-1" })));
+});

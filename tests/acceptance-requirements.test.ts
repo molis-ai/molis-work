@@ -432,3 +432,46 @@ test("an initial attachment cannot undo withdrawals and evidence in flight belon
   assert.equal(changed.verified, false);
   assert.equal(changed.satisfied, false);
 });
+
+test("P1-26 acceptance overturned guard: actor checks cannot erase human rejection or auto-restore overturned acceptance without a fresh human decision", async t => {
+  const { service, world } = await delivered(t);
+  const ports = world.ports(agent());
+  await service.report(agent(), { subject: SUBJECT, reports: [
+    report("r1", "v3", { evidence: [receipt("c1")] }),
+    report("r2", "v3", { evidence: [receipt("c1")] }),
+  ] }, ports);
+
+  // 1. Human explicitly rejects (`returned`) a `requires_person: false` requirement r1 on v3.
+  const rejected = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [{ id: "r2", version: 1 }], returns: [{ id: "r1", version: 1, note: "宽度仍有问题" }] });
+  assert.deepEqual([item(rejected, "r1").person, item(rejected, "r1").recheck, item(rejected, "r1").satisfied], ["returned", "returned", false]);
+  assert.deepEqual([item(rejected, "r2").person, item(rejected, "r2").satisfied], ["accepted", true]);
+
+  // An actor reports `contradicts` then `supports` on the SAME delivery v3 for BOTH r1 (returned) and r2 (accepted).
+  const afterContradicts = await service.report(agent(), { subject: SUBJECT, reports: [
+    report("r1", "v3", { verdict: "contradicts", method: "自检", observed: "发现问题" }),
+    report("r2", "v3", { verdict: "contradicts", method: "自检", observed: "发现问题" }),
+  ] }, ports);
+  assert.deepEqual([item(afterContradicts, "r1").person, item(afterContradicts, "r1").recheck, item(afterContradicts, "r1").satisfied], ["returned", "returned", false], "contradicts check must never erase a human rejection");
+  assert.deepEqual([item(afterContradicts, "r2").person, item(afterContradicts, "r2").satisfied], ["pending", false], "contradicts check overturns prior human acceptance");
+
+  const afterFollowUpSupports = await service.report(agent(), { subject: SUBJECT, reports: [
+    report("r1", "v3", { verdict: "supports", evidence: [receipt("c1")], method: "复查", observed: "再次通过" }),
+    report("r2", "v3", { verdict: "supports", evidence: [receipt("c1")], method: "复查", observed: "再次通过" }),
+  ] }, ports);
+  assert.deepEqual(
+    [item(afterFollowUpSupports, "r1").verified, item(afterFollowUpSupports, "r1").person, item(afterFollowUpSupports, "r1").recheck, item(afterFollowUpSupports, "r1").satisfied],
+    [true, "returned", "returned", false],
+    "actor contradicts+supports cannot erase human rejection on requires_person: false",
+  );
+  assert.deepEqual(
+    [item(afterFollowUpSupports, "r2").verified, item(afterFollowUpSupports, "r2").person, item(afterFollowUpSupports, "r2").satisfied],
+    [true, "pending", false],
+    "actor supports after contradicts cannot auto-restore an overturned acceptance without a fresh human decision",
+  );
+  assert.equal(afterFollowUpSupports.counts.needs_person >= 2, true);
+
+  // 2. Only a fresh human decision restores r2 (and r1 if accepted) on v3.
+  const freshHuman = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [{ id: "r2", version: 1 }], returns: [] });
+  assert.deepEqual([item(freshHuman, "r2").person, item(freshHuman, "r2").satisfied], ["accepted", true]);
+  assert.deepEqual([item(freshHuman, "r1").person, item(freshHuman, "r1").satisfied], ["returned", false]);
+});

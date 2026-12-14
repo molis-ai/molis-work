@@ -6,7 +6,7 @@ import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis
 import { closeInstallationMcpSessions } from "./connectors/mcp-transport.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
-import { installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
+import { installedIn, pluginHeldElsewhereExcluding, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
 import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
 import { removePluginOwnerFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
@@ -17,14 +17,6 @@ function installedElsewhereExcluding(holders: InstallHolders, installId: string,
   return holders === null || holders.some(held => held.record.state !== "uninstalled"
     && held.record.install_id === installId
     && !excludeScopes.some(scope => sameInstallScope(held.scope, scope)));
-}
-
-/** A Home that could not be read (`holders` null) counts the plugin as held: its rules stay. */
-function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
-  // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
-  // partition cleans it: it never holds the rules against itself. Another installation of the plugin still holds.
-  return holders === null || holders.some(held => held.record.plugin_id === pluginId
-    && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
 }
 
 /**

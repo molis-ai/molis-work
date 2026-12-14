@@ -1,4 +1,4 @@
-import { resolveActionSubject, pageCaller, pageByKey, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
@@ -300,12 +300,28 @@ export async function holdsRelease(caller: ActionExecutionContext, ports: Mainli
   return withStore(caller, ports, store => { store.release(itemId, input.subject); return targetsOf(store, input.subject); });
 }
 
-/** The open items in the order of the mainline, the current one first. */
+/** The open items in the order of the mainline, those already holding the subject first. */
 export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput & PageRequest): Promise<PlacementRelationCandidates> =>
   withStore(caller, ports, store => {
-    const mainline = store.read(), open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
-    return pageByKey(open.map(id => ({ subject: asTarget(id), current: id === mainline.current })), input, 50,
-      target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
+    const mainline = store.read();
+    const open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
+    const holding = new Set(store.holding(input.subject));
+    const ordered = [
+      ...open.filter(id => holding.has(id)).map(id => ({ subject: asTarget(id), current: true })),
+      ...open.filter(id => !holding.has(id)).map(id => ({ subject: asTarget(id), current: false })),
+    ];
+    const size = pageSize(input.page_size, 50);
+    const cursor = pageCursor(["text", "integer"], pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
+    const position = cursor.decode(input.cursor);
+    let start = 0;
+    if (position !== null) {
+      const exact = ordered.findIndex(item => item.subject.id === position[0]);
+      start = exact >= 0 ? exact + 1 : Math.min(Math.max(0, position[1] - 1), ordered.length);
+    }
+    const items = ordered.slice(start, start + size);
+    const end = start + items.length;
+    const next_cursor = end < ordered.length && items.length > 0 ? cursor.encode(items[items.length - 1]!.subject.id, end) : null;
+    return { items, next_cursor };
   });
 
 export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {

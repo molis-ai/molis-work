@@ -46,6 +46,9 @@
     "plugin-builder.studio.preview-no-client": "Sandbox started with {count} action(s). Add src/client.ts to render a live view here.",
     "plugin-builder.studio.preview-ready": "Sandbox preview is live. Actions run in the isolated sandbox only.",
     "plugin-builder.studio.preview-failed": "Sandbox preview could not start: {reason}",
-    "plugin-builder.studio.sandbox-reset-done": "Sandbox cleared. The next run starts empty."
+    "plugin-builder.studio.sandbox-reset-done": "Sandbox cleared. The next run starts empty.",
+    "plugin-builder.studio.load-failed": "Could not load plugin drafts. Try again.",
+    "plugin-builder.studio.retry": "Retry",
+    "plugin-builder.studio.action-failed": "That action could not finish. Try again."
   }
 }

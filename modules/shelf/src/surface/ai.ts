@@ -107,7 +107,7 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
     const bytes = read(relative, display);
     if (!materials.extract) throw shelfErrors.extraction_unavailable("材料提取服务不可用");
     let content: string;
-    if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html") {
+    if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), bytes },
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });

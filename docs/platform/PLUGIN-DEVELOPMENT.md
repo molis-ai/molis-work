@@ -334,6 +334,22 @@ The person’s project page can collect a full `source_context` from each visibl
 
 **把事件放到事项线上。** 底部的线、项目首页和简报读同一份事件登记：插件用 `defineWorkEventsAction(能力 id, 对象种类数组, 标题, 权限)` 声明一个项目范围的只读查询，回答 `{ source: { surface, title, icon }, events }`（合同在 `packages/contracts/src/platform/work-events.ts`）。每个事件带自己的对象、名字和一句现状、发生于 `occurred_at`、排在 `scheduled_at`（可选）、放在哪（`placement`：已发生、进行中、今天）、状态环取值 `state`（可选）、是否等你、怎样打开。宿主按输入输出两个类型发现登记方，没有另一份名单；事件 id 重复或对象种类不在声明里，这一次的回答整份作废。正在办的工作不写在事件里：它是任务总表里的一行，`serves` 指向这个事件的对象，线就会把事件显示成进行中或等你，任务结束后回到事件自己的状态（Coding 的 `plugins/native/coding/src/work-events.ts` 与 `home-background.ts` 是一对样例）。例子是 Coding 的 `plugins/native/coding/src/home-background.ts`，验收见 `tests/coding-background-tasks.test.ts`。
 
+## 启动、作业和停止都要会结束
+
+平台不给插件自己的 `start()`、随激活作业和停止钩子设期限，也不强行中止它们（用户 2026-12-14 裁定），只按下面的方式收回：
+
+- **关闭项目**：先中止这个项目里的随激活作业，等它们真正结束；再停掉插件，并等它正在进行的启动、恢复或升级结束后一并收回。
+- **停用、升级、卸载**：作业立即收到中止，此后它经平台的写入一律被拒绝；平台停掉插件时不等作业自己收尾。
+- **首次用到才加载的插件**：加载途中被撤权或停用，平台立即结束它的工作进程，不等 `start()` 返回（见上文[作者 API](#作者-api-与公共测试入口)的按需启动）。
+
+所以插件要自己保证：
+
+- `start(context)` 一定会返回或抛错。不要在里面等人的回答、等一个可能永远不来的事件，或做没有取消手段的长调用；要长时间跟的事，在 `start()` 返回前登记[随激活存活的后台作业](#随激活存活的后台作业)。
+- 作业、已受理的后台执行和长调用把 `control.signal`（或调用的 `signal`）交给下游的网络请求、子进程和模型调用；收到中止就尽快返回，不再写入。
+- 停止钩子只用来收尾，要会返回。这是唯一有期限的一处（先前就有的规则）：平台最多等它两秒，过时就不再等，照常收回。
+
+一个不返回的 `start()` 或不理会中止的项目作业，会让它所在的项目一直关不掉。仓库里的内置插件和平台代码由评审把关；外装插件出现这种情况时，平台不替它兜底。
+
 ## 当前项目设置
 
 跨模块读取当前项目目标目录、创建意图或补充便笺可引用 Goals 的 `goalsActions.list/create/note`。公共动作输入只有业务字段，项目与 actor 由可信调用上下文绑定；不要把内部 typed Capability 的 actor 字段复制进动作 JSON。权限分别为 `goals:read` / `goals:write`，写入重试保留原 idempotency key。Goals 的写入声明 `authorship: "session"`，审计作者由宿主写进 `caller.audit_actor_id`，它属于可信上下文，不是业务参数，不改变客户端授权，也不授予决策权限；外部客户端只看到被授予的动作工具。其他 Goals 事件能力仍按其现有接口和审批合同使用，见 Goals 包 README。

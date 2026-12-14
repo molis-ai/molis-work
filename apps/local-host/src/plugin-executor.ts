@@ -187,33 +187,47 @@ export class PluginHostExecutor implements PluginExecutor {
   async start(definition: HostPluginDefinition, context: PluginStartContext, openingPartition?: boolean) {
     const execution = definition.execution;
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
+    let started = false;
     try {
-      const started = await runWithPluginText(context, () => session.starting(() =>
+      const contribution = await runWithPluginText(context, () => session.starting(() =>
         openingPartition && definition.startOnFirstUse
           ? definition.startOnFirstUse(session.context, async error => this.options.supervisor?.reportStartFailure(context, error))
           : definition.start(session.context)));
-      const contribution = declaredActivationSync(definition, session.context, started, session.syncLibrary);
+      started = true;
+      const delivered = pluginTextViews(refreshOnDelivery(declaredActivationSync(definition, session.context, contribution, session.syncLibrary),
+        definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { actor_id: this.options.actor_id, contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
+      return { actor_id: this.options.actor_id, contribution: delivered };
     } catch (error) {
-      await session.dispose();
+      // Nothing above holds a start that did not return: once the plugin's own start ran, this start ends it as a stop would. The start's
+      // failure is what the caller hears, not the stop's.
+      await this.#end(definition, session, session.context, execution, started).catch(() => {});
       throw error;
     }
   }
 
   async stop(definition: PluginDefinition, context: PluginStartContext): Promise<void> {
     const session = this.sessions.get(context.install_id)?.session;
+    try {
+      await this.#end(definition, session, session?.context ?? context, this.executions.get(context.install_id) ?? definition.execution, true);
+    } finally {
+      this.executions.delete(context.install_id);
+      this.sessions.delete(context.install_id);
+    }
+  }
+
+  /** Ends one activation: its authority first, then the plugin's own stop hook when its start ran, then the session's resources. */
+  async #end(definition: PluginDefinition, session: HostSession | undefined, context: PluginStartContext, execution: PluginStopExecution, started: boolean): Promise<void> {
     // The plugin owns its cleanup hook, so it may yield indefinitely. Revoke
     // invocation authority before waiting for it, while retaining cleanup data.
     session?.revoke();
     this.options.events?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
     this.options.hostEvents?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
     try {
-      await awaitPluginStopHook(definition, session?.context ?? context, "project", this.executions.get(context.install_id) ?? definition.execution);
+      if (started) await awaitPluginStopHook(definition, context, "project", execution);
     } finally {
-      this.executions.delete(context.install_id);
-      try { await session?.dispose(); } finally { this.sessions.delete(context.install_id); }
+      await session?.dispose();
     }
   }
 

@@ -643,21 +643,17 @@ export class PartitionPluginHost {
     if (pluginId !== undefined && partitionId !== undefined) {
       if (partitionId === except) return;
       releaseOpenLease(pluginId, partitionId);
-      if (this.assembly.hasActiveOrStarting(pluginId, partitionId)) {
-        await this.assembly.stopPlugin(pluginId, partitionId, reason);
-      }
+      await this.assembly.stopPlugin(pluginId, partitionId, reason);
       return;
     }
-    if (pluginId !== undefined && except === undefined) {
-      for (const part of this.open.keys()) releaseOpenLease(pluginId, part);
-      await this.assembly.stopPlugin(pluginId, undefined, reason);
+    if (pluginId !== undefined) {
+      for (const part of this.open.keys()) if (part !== except) releaseOpenLease(pluginId, part);
+      await this.assembly.stopPlugin(pluginId, undefined, reason, except);
       return;
     }
     const failures: unknown[] = [];
     for (const { plugin_id: plugin, partition_id: part } of this.assembly.instances()) {
-      if ((pluginId !== undefined && plugin !== pluginId)
-        || (partitionId !== undefined && part !== partitionId)
-        || part === except) continue;
+      if ((partitionId !== undefined && part !== partitionId) || part === except) continue;
       releaseOpenLease(plugin, part);
       try { await this.assembly.stopPlugin(plugin, part, reason); } catch (error) { failures.push(error); }
     }
@@ -816,7 +812,8 @@ export class PartitionPluginHost {
             if (!this.open.has(partitionId)) await this.assembly.stopPlugin(pluginId, partitionId).catch(() => {});
             return [];
           }
-          opened.leases.set(pluginId, lease);
+          if (opened.leases.has(pluginId)) lease.release();
+          else opened.leases.set(pluginId, lease);
           this.failures.delete(key);
           const startedPlatform = this.assembly.started(pluginId, partitionId)?.platform;
           const startedState = startedPlatform?.supervisor.state(pluginId);

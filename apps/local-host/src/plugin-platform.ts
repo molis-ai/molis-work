@@ -35,6 +35,7 @@ import {
   PluginSupervisor,
   SqlitePluginEventsRepository,
   SqlitePluginWiringRepository,
+  holdsInstalledEdition,
   outsidePluginAction,
   type InProcessAdmission,
   type PluginConsentLedger,
@@ -480,10 +481,13 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
         return;
       }
       const stored = base.get(record.install_id);
-      const durableChanged = !stored
+      // Installs and replacements supply a manifest. Without one, the stop of an instance whose edition the Home row no longer holds (another
+      // partition uninstalled, replaced or reinstalled it meanwhile) stays this instance's own and never brings that edition back.
+      const lateEdition = !manifest && record.state !== "running" && stored !== null && !holdsInstalledEdition(stored, record);
+      const durableChanged = !lateEdition && (!stored
         || stored.state === "uninstalled"
         || (stored.state === "disabled" && record.state === "running")
-        || durableInstallFieldsChanged(stored, record);
+        || durableInstallFieldsChanged(stored, record));
       if (durableChanged) {
         base.save({ ...record, state: "installed", recovery_count: 0, last_error_code: null }, manifest);
       } else if (manifest) {

@@ -158,8 +158,18 @@ export class AssistantService {
         assertSendCurrent(stillCurrent);
         if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
         let handed = false;
-        try { const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } })); if (request) store.requests.finishRequest(actorId, request, result); return result; }
-        catch (error) { if (request && !handed) store.requests.releaseRequest(actorId, request); throw error; }
+        const { signal } = this.background;
+        // Return an unstarted hand-back while the store is still open. A handed-off request may already be running.
+        const release = () => { if (request && !handed) store.requests.releaseRequest(actorId, request); };
+        if (request) signal.addEventListener("abort", release, { once: true });
+        try {
+          const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
+          if (request && !signal.aborted) store.requests.finishRequest(actorId, request, result);
+          return result;
+        } catch (error) {
+          if (!signal.aborted) release();
+          throw error;
+        } finally { if (request) signal.removeEventListener("abort", release); }
       } });
     this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments);
     this.reads = new AssistantWorkReads(store, ports, actorId, now, { capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });
@@ -171,7 +181,7 @@ export class AssistantService {
     this.materials = new AssistantRoundMaterials(store, ports, actorId, now, this.starting, this.chosenMemory, { workObjects: (...a) => this.reads.workObjects(...a), related: (...a) => this.reads.related(...a), methods: (...a) => this.reads.methods(...a), readRole: (...a) => this.reads.readRole(...a), readSkills: (...a) => this.reads.readSkills(...a), memoryTools: (...a) => this.memory.memoryTools(...a), jobs: this.jobs, delegations: this.delegations });
     this.memory = new AssistantMemoryBridge(store, ports, actorId, this.recalled, this.chosenMemory, this.memorySourceWithdrawals, { assistantPart: (...a) => this.reads.assistantPart(...a), continuations: this.continuations });
     this.usage = new AssistantUsageStats(store, ports, actorId, now, this.delegations);
-    this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations });
+    this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations }, this.background.signal);
     this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => this.notices.subtaskResult(...args), (run, childId) => this.continuations.watchSubagent(run, childId));
     this.subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: this.continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
       parent: work => this.delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => this.dispatcher.executorOf(current, pluginId) }), watch: (work, run) => this.continuations.watch(work, run), result: (...args) => this.notices.subtaskResult(...args) });
@@ -225,7 +235,7 @@ export class AssistantService {
   }
 
   /** The Host closes this service: what it was still doing on its own stops and writes nothing more (C-09). */
-  close(): void { this.background.abort(); }
+  close(): void { this.background.abort(); this.jobs.close(); this.delegations.close(); }
 
   /**
    * Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the

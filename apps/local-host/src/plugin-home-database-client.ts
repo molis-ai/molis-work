@@ -1,6 +1,13 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { realpathSync } from "node:fs";
-import { LocalSqliteJournal, nativeSqliteOwnerBoundary, sqliteBaselineTriggers, type LibraryTransactionHooks, type SqliteDatabase } from '@molis-ai/molis-work-storage';
+import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import {
+  applySqliteBaseline, bindDatabaseSpace, createLibraryPool, ensureStorageSpace, isPathInsideRoot,
+  LocalSqliteJournal, nativeSqliteOwnerBoundary, onHeldHomeSqliteReleased, openPartitionLibrary,
+  sqliteBaselineTriggers,
+  type FixedVersionsDatabase, type LibraryLease, type LibraryPool, type LibraryTransactionHooks,
+  type PartitionLibrary, type SqliteDatabase,
+} from "@molis-ai/molis-work-storage";
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
@@ -10,15 +17,203 @@ import type {
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { decisionOwnerMatches, projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
-import { openReadOnlyHomeSqlite, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-project-journal.js";
 import { readPluginApprovalOutcomeRecord } from "./project-approval-sync-links.js";
 import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commit.js";
-import { openPartitionPluginLibrary, type PartitionPluginScope } from "./partition-plugin-assembly.js";
+import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "./attention-changes.js";
+
+/** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
+const PARTITION_LIBRARY_IDLE_MS = 30_000;
+
+interface PoolEntryMeta {
+  dev: number;
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  space: string;
+  dataVersion: number;
+  schemaVersion: number;
+  activeLeases: number;
+  readonly schemas: Set<string>;
+}
+
+const partitionPools = new Map<string, LibraryPool<string, PartitionLibrary>>();
+const poolEntryMeta = new WeakMap<PartitionLibrary, PoolEntryMeta>();
+let pendingPoolOpen: (() => PartitionLibrary) | undefined;
+
+function spaceFileStamp(home: string): string {
+  const stat = statSync(join(home, "storage-space.json"), { throwIfNoEntry: false });
+  return stat ? `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}` : "absent";
+}
+
+function sqliteVersions(db: PartitionLibrary["writer"]): { dataVersion: number; schemaVersion: number } {
+  return {
+    dataVersion: Number((db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version),
+    schemaVersion: Number((db.prepare("PRAGMA schema_version").get() as { schema_version: number }).schema_version),
+  };
+}
+
+function captureEntryMeta(home: string, file: string, library: PartitionLibrary, schema: string): PoolEntryMeta {
+  const stat = statSync(file);
+  return {
+    dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs,
+    space: spaceFileStamp(home),
+    ...sqliteVersions(library.writer),
+    activeLeases: 0,
+    schemas: new Set([schema]),
+  };
+}
+
+function refreshEntryMeta(home: string, file: string, library: PartitionLibrary, meta: PoolEntryMeta): void {
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (!stat || stat.dev !== meta.dev || stat.ino !== meta.ino) return;
+  meta.size = stat.size;
+  meta.mtimeMs = stat.mtimeMs;
+  meta.ctimeMs = stat.ctimeMs;
+  meta.space = spaceFileStamp(home);
+  const versions = sqliteVersions(library.writer);
+  meta.dataVersion = versions.dataVersion;
+  meta.schemaVersion = versions.schemaVersion;
+}
+
+function isIdleEntryFresh(home: string, file: string, library: PartitionLibrary, meta: PoolEntryMeta): boolean {
+  if (!library.writer.isOpen || !library.reader.isOpen) return false;
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (!stat || stat.dev !== meta.dev || stat.ino !== meta.ino
+    || stat.size !== meta.size || stat.mtimeMs !== meta.mtimeMs || stat.ctimeMs !== meta.ctimeMs) return false;
+  if (spaceFileStamp(home) !== meta.space) return false;
+  try {
+    const versions = sqliteVersions(library.writer);
+    return versions.dataVersion === meta.dataVersion && versions.schemaVersion === meta.schemaVersion;
+  } catch {
+    return false;
+  }
+}
+
+function partitionPoolOf(realHome: string): LibraryPool<string, PartitionLibrary> {
+  let pool = partitionPools.get(realHome);
+  if (pool === undefined) {
+    pool = createLibraryPool<string, PartitionLibrary>({
+      homeDirectory: realHome,
+      idleMs: PARTITION_LIBRARY_IDLE_MS,
+      open: () => {
+        const open = pendingPoolOpen;
+        if (!open) throw new Error("Partition library pool opened outside acquire");
+        return open();
+      },
+    });
+    partitionPools.set(realHome, pool);
+  }
+  return pool;
+}
+
+onHeldHomeSqliteReleased(covers => {
+  for (const [home, pool] of [...partitionPools]) {
+    if (!covers(home)) continue;
+    partitionPools.delete(home);
+    pool.dispose();
+  }
+});
+
+function assertOwnPartitionTarget(scope: PartitionPluginScope, realHome: string | null, file: string): void {
+  scope.assertOwnPath(dirname(file));
+  scope.assertOwnPath(file);
+  if (realHome !== null && !isPathInsideRoot(realHome, scope.root)) {
+    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+  }
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) {
+      throw new ActionError("actions.forbidden", "插件库文件不能是链接", { kind: "forbidden" });
+    }
+  }
+}
+
+function ensurePartitionRoot(scope: PartitionPluginScope, realHome: string | null): void {
+  const existing = lstatSync(scope.root, { throwIfNoEntry: false });
+  if (existing !== undefined) {
+    if (existing.isSymbolicLink()) {
+      throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+    }
+    return;
+  }
+  if (realHome !== null && !isPathInsideRoot(realHome, scope.root)) {
+    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+  }
+  mkdirSync(scope.root, { recursive: true, mode: 0o700 });
+}
+
+function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPluginScope, file: string, declaration: PluginDatabaseDeclaration): PartitionLibrary {
+  assertOwnPartitionTarget(scope, realHome, file);
+  ensurePartitionRoot(scope, realHome);
+  const openDirect = () => openPartitionLibrary({
+    homeDirectory: realHome,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, file, declaration),
+  });
+  if (realHome === null) return openDirect();
+  const pool = partitionPoolOf(realHome);
+  const acquire = (): { lease: LibraryLease<PartitionLibrary>; fresh: boolean } => {
+    let fresh = false;
+    pendingPoolOpen = () => {
+      fresh = true;
+      const library = openDirect();
+      poolEntryMeta.set(library, captureEntryMeta(realHome, file, library, declaration.schema));
+      return library;
+    };
+    try { return { lease: pool.acquire(file), fresh }; }
+    finally { pendingPoolOpen = undefined; }
+  };
+  let { lease, fresh } = acquire();
+  let meta = poolEntryMeta.get(lease.connection);
+  if (!fresh) {
+    const dead = !lease.connection.writer.isOpen || !lease.connection.reader.isOpen || meta === undefined;
+    const staleWhileIdle = !dead && meta !== undefined && meta.activeLeases === 0 && !isIdleEntryFresh(realHome, file, lease.connection, meta);
+    if (dead || staleWhileIdle) {
+      lease.release();
+      pool.close(file);
+      ({ lease } = acquire());
+      meta = poolEntryMeta.get(lease.connection)!;
+    } else if (meta !== undefined) {
+      try {
+        if (spaceFileStamp(realHome) !== meta.space || sqliteVersions(lease.connection.writer).dataVersion !== meta.dataVersion) {
+          bindDatabaseSpace(lease.connection.writer, ensureStorageSpace(realHome));
+        }
+        if (!meta.schemas.has(declaration.schema)) {
+          applySqliteBaseline(lease.connection.writer, file, declaration);
+          meta.schemas.add(declaration.schema);
+        }
+        if (meta.activeLeases === 0) refreshEntryMeta(realHome, file, lease.connection, meta);
+      } catch (error) {
+        lease.release();
+        throw error;
+      }
+    }
+  }
+  const heldMeta = meta!;
+  heldMeta.activeLeases += 1;
+  const heldLease = lease;
+  let released = false;
+  return {
+    writer: heldLease.connection.writer,
+    reader: heldLease.connection.reader,
+    close() {
+      if (released) return;
+      released = true;
+      heldMeta.activeLeases -= 1;
+      if (heldMeta.activeLeases === 0 && heldLease.connection.writer.isOpen) {
+        try { refreshEntryMeta(realHome, file, heldLease.connection, heldMeta); } catch { /* Closed or unlinked. */ }
+      }
+      heldLease.release();
+    },
+  };
+}
 
 /** A plugin library the Host opened, with the services it gives: the client every call goes through, its sync and its pins, if any. */
 export interface OpenedPluginDatabase {
@@ -39,8 +234,8 @@ export interface OpenedPluginDatabase {
  * `services.artifacts`, not through this library.
  */
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string | null, manifest: PluginManifest, authorize: (permission: string) => void,
-  instance: PluginInstance, borrow?: (path: string, open: () => ReturnType<typeof openPartitionPluginLibrary>) =>
-    { db: ReturnType<typeof openPartitionPluginLibrary>; release(): void }, actorId = "", projectDb?: SqliteDatabase): OpenedPluginDatabase {
+  instance: PluginInstance, borrow?: (path: string, open: () => PartitionLibrary) =>
+    { db: PartitionLibrary; release(): void }, actorId = "", projectDb?: SqliteDatabase): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
   authorize("storage:private");
@@ -48,7 +243,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
   const path = scope.libraryPath();
   scope.assertOwnPath(path);
-  const open = () => openPartitionPluginLibrary(scope, realHome, declaration);
+  const open = () => openScopedPartitionLibrary(realHome, scope, path, declaration);
   const lease = borrow?.(path, open);
   const connections = lease ? { ...lease.db, close: lease.release } : open();
   // A write of a plugin with an overview table, whatever made it (a command, a due handler, its own background work), joins the overview
@@ -64,7 +259,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
     ...(changed ? { changed } : {}), committed: () => attentionChanged(scope.partition_id) });
 }
 
-function ledgerDatabaseAdapter(db: ReturnType<typeof openReadOnlyHomeSqlite>): ContextLedgerDatabase {
+function ledgerDatabaseAdapter(db: PartitionLibrary["reader"]): ContextLedgerDatabase {
   return {
     exec: sql => db.exec(sql),
     prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
@@ -77,7 +272,7 @@ function ledgerDatabaseAdapter(db: ReturnType<typeof openReadOnlyHomeSqlite>): C
 
 function libraryServices(options: {
   home: string | null; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
-  writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
+  writer: PartitionLibrary["writer"]; reader: PartitionLibrary["reader"];
   partitionId?: string; actorId?: string; projectDb?: SqliteDatabase; manifest: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
   /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */

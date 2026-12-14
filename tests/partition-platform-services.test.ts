@@ -12,14 +12,14 @@ import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_GRACE_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
+  createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginDatabase, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
   partitionPluginScope, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind, openOverviewIndex } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, openPartitionLibrary, registerHomeTables, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, type PartitionLibrary, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
@@ -266,9 +266,19 @@ function ensurePartition(home: string, partitionId: string): void {
   mkdirSync(join(home, "projects", partitionId), { recursive: true });
 }
 
+function openTodoLibrary(home: string, partitionId: string) {
+  const scope = partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id);
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), todoDb),
+  });
+}
+
 function writeOverviewTasks(home: string, partitionId: string, rows: readonly { id: string; title: string; due_at?: string | null; remind_at?: string | null }[]): void {
   ensurePartition(home, partitionId);
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id), home, todoDb);
+  const library = openTodoLibrary(home, partitionId);
   try {
     const db = library.writer;
     const tx = {
@@ -324,7 +334,7 @@ test("SLIM-20 overview indexes every owner row and continues from a stable posit
     const first = services.readOverview(localPerson, libraries, access, { page_size: 2_001 });
     assert.deepEqual(first.items.map(row => row.row_id), rows.slice(0, 2_001).map(row => row.id));
     assert.ok(first.next_cursor);
-    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const library = openTodoLibrary(home, "project-a");
     try { library.writer.prepare(`DELETE FROM ${OVERVIEW_TABLE} WHERE row_id = ?`).run(rows[2_000]!.id); }
     finally { library.close(); }
     await services.partitionChanged("project-a");
@@ -545,7 +555,7 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
   };
   // One plugin write on the library, as the Host's database clients run it: the joiner is told of the write inside the transaction.
   const write = (joiner: ReturnType<typeof overviewWriteJoiner>, fails = false) => {
-    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const library = openTodoLibrary(home, "project-a");
     const db = library.writer;
     try {
       runLibraryTransaction({ exec: sql => db.exec(sql), inTransaction: () => db.isTransaction }, hooks => {
@@ -617,7 +627,7 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
 
 test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk collection", async () => withHome(home => {
   ensurePartition(home, "project-a");
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+  const library = openTodoLibrary(home, "project-a");
   try {
     const db = library.writer;
     const tx = {
@@ -924,3 +934,49 @@ test("S-98: a hold or a release still running after its action ended waits for t
   assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),
     { outcome: "ok", value: { holds_released: 0, bodies_deleted: 1, bodies_kept: 0 } });
 });
+
+test("BL-partition-library-old-open: openPartitionPluginDatabase pools under its Home, closes on releaseHeldHomeSqlite, and reopens after unlink", async () => withHome(async home => {
+  ensurePartition(home, "project-a");
+  const manifest: PluginManifest = {
+    plugin_uuid: TODO_PLUGIN, name: "Todo", publisher: { publisher_id: "molis" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "db" }, { permission: "todo:read", reason: "r" }, { permission: "todo:write", reason: "w" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: todoDb },
+  };
+  const scope = partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id);
+  const instance = { install_id: A.install_id, installation_generation: "1" };
+  const capture = () => {
+    let borrowed: PartitionLibrary | undefined;
+    const opened = openPartitionPluginDatabase(scope, home, manifest, () => {}, instance, (_path, open) => {
+      borrowed = open();
+      return { db: borrowed, release: () => borrowed!.close() };
+    });
+    return { opened, borrowed: borrowed! };
+  };
+  const first = capture();
+  await first.opened.client.transaction(async () => {}, tx => tx.run("INSERT INTO todos (id) VALUES (?)", ["t-1"]));
+  first.opened.close();
+  // Pooled connection stays open until idle or releaseHeldHomeSqlite, and is shared on immediate reopen.
+  const second = capture();
+  assert.equal(second.borrowed.writer, first.borrowed.writer, "reopen within idle window shares the Home's pooled connection");
+  assert.deepEqual(second.opened.client.all("SELECT id FROM todos").map(r => r.id), ["t-1"]);
+  releaseHeldHomeSqlite(home);
+  assert.equal(second.borrowed.writer.isOpen, false, "releaseHeldHomeSqlite closes the Home's pooled partition libraries together");
+  assert.equal(second.borrowed.reader.isOpen, false);
+  second.opened.close();
+  // Reopening after releaseHeldHomeSqlite opens fresh handles and preserves data.
+  const third = capture();
+  assert.notEqual(third.borrowed.writer, first.borrowed.writer);
+  assert.deepEqual(third.opened.client.all("SELECT id FROM todos").map(r => r.id), ["t-1"]);
+  third.opened.close();
+  // Removing the file on disk while idle forces a fresh open instead of reusing an unlinked descriptor.
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(scope.libraryPath() + suffix, { force: true });
+  const fourth = capture();
+  try {
+    assert.deepEqual(fourth.opened.client.all("SELECT id FROM todos"), []);
+  } finally {
+    fourth.opened.close();
+    releaseHeldHomeSqlite(home);
+  }
+}));

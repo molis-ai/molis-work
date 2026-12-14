@@ -11,7 +11,7 @@ export const todoPrompts: readonly PromptDeclaration[] = [
     title: { key: "todo.agent-prompt.todo-organize-basic.title" }, purpose: { key: "todo.agent-prompt.todo-organize-basic.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-organize-basic.used-by-1" }, { key: "todo.agent-prompt.todo-organize-basic.used-by-2" }, { key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }],
     skills: FIND_WORK },
-  // What the specialist's method adds, used when the person chose 待办整理师: sent after `todo.organize.basic`, so an edit of the basic rules holds here too.
+  // What the specialist's method adds, used when the person chose the Todo organizer: sent after `todo.organize.basic`, so an edit of the basic rules holds here too.
   { prompt_id: "todo.organize.organizer", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "todo.agent-prompt.todo-organize-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organize-organizer.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }], skills: FIND_WORK },

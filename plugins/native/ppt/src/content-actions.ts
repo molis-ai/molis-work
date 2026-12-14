@@ -66,8 +66,8 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOut
 export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {
   const receive = notifyingWrite(stores);
   return bindWorkflowContentHandlers(pptContentActions, {
-    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title || t.text("ppt.deck.untitled"), caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title || t.text("ppt.deck.untitled"), body: pptMarkdown(deck), source: "演示稿" }; }),
+    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title || t.text("ppt.deck.untitled"), caption: t.text("ppt.slides.count", { count: deck.slides.length }), at: deck.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title || t.text("ppt.deck.untitled"), body: pptMarkdown(deck), source: t.text("ppt.create.kind-title") }; }),
     receive: ({ title, body, request_id }, caller) => receive(caller, store => {
       const outline = slidesFromMarkdown(body, title);
       const deck = store.receive(request_id, outline.title, outline.slides);

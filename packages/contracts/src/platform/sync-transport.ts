@@ -24,7 +24,9 @@ export interface SyncContentCodec {
   encodeAsync?(key:string,value:unknown):Promise<{value:unknown;blobs:SyncBlobSource[]}>;
   decode(key:string,value:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>):Promise<unknown>;
 }
-export interface SyncConflictInspection {key:string;revision:number;state:string;reason:string;local:unknown;remote:unknown}
+export interface SyncConflictInspection {key:string;revision:number;state:string;reason:string;local:unknown;remote:unknown;
+  /** `local` may be shown and kept here but never leaves this device (C-02): resolving must not preserve a copy of it elsewhere. */
+  local_unsendable?:true}
 export interface SyncRecoveryRecord {id:string;key:string;choice:string;revision:number}
 export interface SyncRecoveryInspection extends SyncRecoveryRecord {local:unknown;remote:unknown}
 export interface SyncConflictPosition { key: string; waiting: boolean }

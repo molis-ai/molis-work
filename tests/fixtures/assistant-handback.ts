@@ -15,6 +15,7 @@ import { answeringEndingReviews } from "./ending-review.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./test-permissions.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One Home: a parent that delegates the given sub-tasks and ends its round, children held until released, and every
@@ -58,7 +59,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
     const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
       authority: async work => {
         if (!work.delegated_by) await hooks.beforeAuthority?.();
-        const refused = options.refuse?.(); if (refused) throw new Error(refused); const authority = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
+        const refused = options.refuse?.(); if (refused) throw new ActionError("actions.forbidden", refused); const authority = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
         const checkChild = options.assertChildCurrent;
         return work.delegated_by && checkChild ? { ...authority, assertBeforeDispatch() {
           authority.assertBeforeDispatch?.(); checkChild();

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PtyHostHandlers,
   PtySpawnRequest,
@@ -210,16 +211,16 @@ export class MolisWorkPtyHost {
     }
     if (request.attachOnly) return { attached: false, started: false, replay: "" };
     const commandName = request.command?.trim();
-    if (!commandName) throw new Error("缺少启动命令");
+    if (!commandName) throw new ActionError("actions.input_invalid", "缺少启动命令");
     const cwd = request.cwd?.trim() ?? "";
-    if (!cwd) throw new Error("打开终端需要先把这个项目关联到一个工作目录");
+    if (!cwd) throw new ActionError("actions.unavailable", "打开终端需要先把这个项目关联到一个工作目录");
     const env = buildPtyEnvironment(request.env ?? {});
     env.PWD = cwd;
     delete env.OLDPWD;
     const command = resolveLocalExecutable(commandName, env.PATH);
-    if (!command) throw new Error(`找不到命令：${commandName}，请先安装，或确认它在 PATH 中。`);
+    if (!command) throw new ActionError("actions.unavailable", `找不到命令：${commandName}，请先安装，或确认它在 PATH 中。`);
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
-      throw new Error(`工作目录不存在：${cwd}，请检查项目绑定的目录。`);
+      throw new ActionError("actions.missing", `工作目录不存在：${cwd}，请检查项目绑定的目录。`);
     }
     const proc = loadNodePty().spawn(command, request.args ?? [], {
       name: "xterm-256color",
@@ -252,7 +253,7 @@ export class MolisWorkPtyHost {
 
   write(panelId: string, data: string): void {
     const session = this.sessions.get(panelId);
-    if (!session) throw new Error("终端进程不存在");
+    if (!session) throw new ActionError("actions.missing", "终端进程不存在");
     session.write(data);
   }
 

@@ -49,7 +49,8 @@ export async function referenceOwners(t: import("node:test").TestContext) {
   const home = await mkdtemp(join(tmpdir(), "search-references-"));
   const actions = new ActionService();
   const index = openTextSearchIndex({ homeDirectory: home });
-  const search = new SearchService({ index, budgetMs: 5_000, refreshDelayMs: 5,
+  // Read at call time, so a test can move the clock past the retry backoff.
+  const search = new SearchService({ index, budgetMs: 5_000, refreshDelayMs: 5, clock: () => Date.now(),
     indexer: async project_id => ({ client: actions, caller: person(project_id ?? "") }) });
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
   const goals = new Map<string, Doc>([

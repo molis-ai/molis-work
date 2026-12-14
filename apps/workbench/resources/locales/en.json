@@ -38,8 +38,6 @@
     "workbench.capability-library.platform--agent-write-checkers-list.description": "List the user-configured checks and their revisions for each authorized workspace in this project.",
     "workbench.capability-library.platform--agent-write-checkers-save.title": "Save checks after file writes",
     "workbench.capability-library.platform--agent-write-checkers-save.description": "Replace the full list of post-write checks in one authorized workspace. Local saves apply to the latest state. The optional expected_version is informational only.",
-    "workbench.capability-library.platform--projects-settings-runtime-select.title": "Select the project runtime",
-    "workbench.capability-library.platform--projects-settings-runtime-select.description": "Select an agent runtime for this project or clear the choice to use the default. If the selected runtime is unavailable, refuse new sessions and turns without switching runtimes.",
     "workbench.capability-library.plugin-install--skills-authored-draft.title": "Draft a skill",
     "workbench.capability-library.plugin-install--skills-authored-draft.description": "Use the configured text model to draft the name, use and exclusion criteria, audience and body from the person's request. Return editable fields without saving. If no text model is configured, direct the person to settings.",
     "workbench.capability-library.plugin-install--skills-authored-remove.title": "Delete a personal skill",
@@ -4150,7 +4148,7 @@
     "workbench.events-secondary.clipboard-unavailable-copy-manually": "Clipboard is unavailable. Copy it manually",
     "workbench.events-secondary.copied": "Copied",
     "workbench.events-secondary.could-not-copy": "Could not copy",
-    "workbench.file-preview.kind-file-can-t-be-previewed-here-download": "This kind of file can’t be previewed here; download it to open it.",
+    "workbench.file-preview.kind-file-can-t-be-previewed-here-download": "This kind of file ({type}) can’t be previewed here; download it to open it.",
     "workbench.file-preview.only-beginning-shown": "Only the beginning is shown.",
     "workbench.font.folio-rounded": "Folio Rounded",
     "workbench.font.relaxed-reading": "Relaxed Reading",
@@ -7405,7 +7403,13 @@
     "workbench.settings-sync-comparison.body": "Body",
     "workbench.settings-sync-comparison.business-content": "Business content",
     "workbench.settings-sync-comparison.capture": "Capture",
-    "workbench.settings-sync-comparison.changed-fields": "Changed fields",
+    "workbench.settings-sync-comparison.changed-fields": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} changed field",
+        "other": "{count} changed fields"
+      }
+    },
     "workbench.settings-sync-comparison.cloud-version": "Cloud version",
     "workbench.settings-sync-comparison.child-items": "Child items",
     "workbench.settings-sync-comparison.complete-versions": "Complete versions",
@@ -7684,12 +7688,18 @@
     "workbench.settings-sync.project-catalog": "Project details",
     "workbench.settings-sync.partition-enablement": "Enabled plugins by partition",
     "workbench.settings-sync.cloud-history": "Cloud history",
-    "workbench.settings-sync.cloud-storage": "Cloud storage",
+    "workbench.settings-sync.cloud-storage": "Cloud storage {used} / {limit} MB",
     "workbench.settings-sync.compare-conflicting-versions": "Compare conflicting versions",
     "workbench.settings-sync.compare-versions": "Compare versions",
     "workbench.settings-sync.confirm-cleanup": "Confirm permanent deletion",
     "workbench.settings-sync.confirm-permanent-cleanup": "Permanently delete this retained cloud version? You cannot restore it after deletion.",
-    "workbench.settings-sync.conflict": "Conflict",
+    "workbench.settings-sync.conflict": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} conflict",
+        "other": "{count} conflicts"
+      }
+    },
     "workbench.settings-sync.content-sync": "Content to sync",
     "workbench.settings-sync.copy-confirm": "Copy project structure",
     "workbench.settings-sync.copy-local-empty": "No copyable projects in local space",
@@ -7699,16 +7709,30 @@
     "workbench.settings-sync.group-platform": "Platform and projects",
     "workbench.settings-sync.group-plugins": "Plugin content",
     "workbench.settings-sync.items-needing-attention": "Items needing attention",
+    "workbench.settings-sync.items-needing-attention-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item needs attention",
+        "other": "{count} items need attention"
+      }
+    },
     "workbench.settings-sync.keep-local-version": "Keep local version",
-    "workbench.settings-sync.keep-until": "Keep until",
-    "workbench.settings-sync.last-completed": "Last completed",
+    "workbench.settings-sync.keep-until": "Keep until {time}",
+    "workbench.settings-sync.last-completed": "Last completed {time}",
     "workbench.settings-sync.load-more": "Load more",
     "workbench.settings-sync.loading": "Loading…",
     "workbench.settings-sync.local-history": "Local history",
+    "workbench.settings-sync.megabytes": "{size} MB",
     "workbench.settings-sync.no-retained-versions": "No retained versions",
     "workbench.settings-sync.object-id": "Object {id}",
     "workbench.settings-sync.only-affects-device-sync-now-remains-available-when": "Only affects this device. Sync now remains available when disabled.",
-    "workbench.settings-sync.pending-upload": "Pending upload",
+    "workbench.settings-sync.pending-upload": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} pending upload",
+        "other": "{count} pending uploads"
+      }
+    },
     "workbench.settings-sync.permanent-cleanup": "Delete permanently",
     "workbench.settings-sync.permanent-cleanup-not-available-yet-retained-content-still": "Permanent cleanup is not available yet. Retained content still counts toward cloud storage.",
     "workbench.settings-sync.project-recycle-bin": "Project recycle bin",
@@ -7733,12 +7757,20 @@
     "workbench.settings-sync.sync-now": "Sync now",
     "workbench.settings-sync.sync-temporarily-unavailable": "Sync is temporarily unavailable",
     "workbench.settings-sync.syncing": "Syncing…",
+    "workbench.settings-sync.syncing-percent": "Syncing… {percent}",
+    "workbench.settings-sync.syncing-progress": "Syncing… {done} / {total} MB",
     "workbench.settings-sync.trash": "Trash",
     "workbench.settings-sync.trash-empty": "Trash is empty",
-    "workbench.settings-sync.unavailable-collections": "Unavailable collections",
+    "workbench.settings-sync.unavailable-collections": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} unavailable collection",
+        "other": "{count} unavailable collections"
+      }
+    },
     "workbench.settings-sync.use-cloud-version": "Use cloud version",
     "workbench.settings-sync.view-restore": "View and restore",
-    "workbench.settings-sync.waiting-linked-assets": "Waiting for linked assets",
+    "workbench.settings-sync.waiting-linked-assets": "{count} waiting for linked assets",
     "workbench.settings-sync.waiting-sync": "Waiting to sync",
     "workbench.settings-ui.account-judgment-rules": "Account for judgment rules",
     "workbench.settings-ui.choose-connected-account-test-run-judgment-rules": "Choose a connected account to test and run judgment rules.",
@@ -8046,7 +8078,7 @@
     "workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space": "Automatically sync selected personal-space content. Local-space data stays local; you can also sync manually later.",
     "workbench.sync-consent.sync-device": "Sync on this device?",
     "workbench.sync-consent.sync-temporarily-unavailable": "Sync is temporarily unavailable",
-    "workbench.sync-indicator.last-completed": "Last completed",
+    "workbench.sync-indicator.last-completed": "Last completed {time}",
     "workbench.sync-indicator.offline": "Offline",
     "workbench.sync-indicator.paused": "Sync paused",
     "workbench.sync-indicator.paused-sign-in": "Sign-in expired. Sync picks up again once you sign in.",
@@ -8056,6 +8088,7 @@
     "workbench.sync-indicator.sync-temporarily-unavailable": "Sync is temporarily unavailable",
     "workbench.sync-indicator.synced-last-check": "Synced at last check",
     "workbench.sync-indicator.syncing": "Syncing…",
+    "workbench.sync-indicator.syncing-progress": "Syncing… {done} / {total} MB",
     "workbench.sync-indicator.view-synchronization-details": "View synchronization details",
     "workbench.sync-indicator.waiting-linked-assets": "Waiting for linked assets",
     "workbench.sync-indicator.waiting-sync": "Waiting to sync",

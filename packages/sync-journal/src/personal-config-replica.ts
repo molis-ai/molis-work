@@ -75,21 +75,34 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, project: string): boolean;
 }) {
-  const unseal = (value: unknown): { data: unknown; rest: Record<string, unknown> } | null => {
+  // A value this device holds: its envelope and space are checked, not whether it may leave (`unseal` adds that).
+  const envelopeOf = (value: unknown): { data: unknown; rest: Record<string, unknown> } | null => {
     if (value === null) return null;
-    assertPortableConfig(value, owner.maximumBytes);
     const { fields: row, rest } = splitFields(value, ['space_id', 'data'], refuse);
     if (!('space_id' in row) || !('data' in row)) refuse();
     if (row.space_id !== context.spaceId || row.data === null) throw syncActionError('actions.forbidden', 'sync.config_space_mismatch');
     return { data: row.data, rest };
   };
+  // What is sent or received passes the export check first (C-02).
+  const unseal = (value: unknown) => {
+    if (value !== null) assertPortableConfig(value, owner.maximumBytes);
+    return envelopeOf(value);
+  };
   const replicaDb = namespacedReplicaDatabase(db, namespace);
   const envelopeKey = (key: string) => `${key}\0envelope`;
+  const put = (key: string, parsed: ReturnType<typeof envelopeOf>) => {
+    owner.apply(key, parsed === null ? null : parsed.data);
+    writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
+  };
   return createSqliteReplica(replicaDb, {
     authorize: context.authorize, conflictState: createSyncConflictState,
     authorizeKey(key, value) {
       owner.key(key);
       if (value !== undefined) unseal(value);
+    },
+    authorizeHeld(key, value) {
+      owner.key(key);
+      envelopeOf(value);
     },
     ...(owner.canUpload ? { canUpload: owner.canUpload } : {}),
     belongsToProject: owner.belongsToProject ?? (() => false),
@@ -101,7 +114,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       if (data === null) return null;
       const envelope = readReplicaExtras(replicaDb, envelopeKey(key));
       const value = envelope ? { ...envelope, space_id: context.spaceId, data } : { space_id: context.spaceId, data };
-      unseal(value);
+      envelopeOf(value);
       return value;
     },
     readReceived(key, value) {
@@ -111,9 +124,10 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       return { ...parsed.rest, space_id: context.spaceId, data: owner.readReceived(key, parsed.data) };
     },
     apply(key, value) {
-      const parsed = unseal(value);
-      owner.apply(key, parsed === null ? null : parsed.data);
-      writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
+      put(key, unseal(value));
+    },
+    restore(key, value) {
+      put(key, envelopeOf(value));
     },
   });
 }

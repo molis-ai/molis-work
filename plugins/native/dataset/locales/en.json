@@ -85,6 +85,13 @@
     "dataset.list.empty-table": "Empty table",
     "dataset.list.failed-hint": "Try again in a moment",
     "dataset.list.failed-title": "Couldn’t load the list",
+    "dataset.list.row-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} row",
+        "other": "{count} rows"
+      }
+    },
     "dataset.list.retry": "Retry",
     "dataset.list.size": "Columns: {columns} · Rows: {rows}",
     "dataset.more.aria": "More",

@@ -396,8 +396,6 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.platform--agent-write-checkers-list.description" } },
   "platform/agent.write_checkers.save": { title: { key: "workbench.capability-library.platform--agent-write-checkers-save.title" },
     description: { key: "workbench.capability-library.platform--agent-write-checkers-save.description" } },
-  "platform/projects.settings.runtime.select": { title: { key: "workbench.capability-library.platform--projects-settings-runtime-select.title" },
-    description: { key: "workbench.capability-library.platform--projects-settings-runtime-select.description" } },
   "plugin-install/skills.authored.draft": { title: { key: "workbench.capability-library.plugin-install--skills-authored-draft.title" },
     description: { key: "workbench.capability-library.plugin-install--skills-authored-draft.description" } },
   "plugin-install/skills.authored.remove": { title: { key: "workbench.capability-library.plugin-install--skills-authored-remove.title" },

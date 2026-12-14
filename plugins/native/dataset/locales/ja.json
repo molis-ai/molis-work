@@ -83,6 +83,7 @@
     "dataset.list.empty-table": "空のテーブル",
     "dataset.list.failed-hint": "少し待ってからもう一度お試しください",
     "dataset.list.failed-title": "一覧を読み込めませんでした",
+    "dataset.list.row-count": "{count} 行",
     "dataset.list.retry": "再試行",
     "dataset.list.size": "{columns} 列 × {rows} 行",
     "dataset.more.aria": "その他の操作",

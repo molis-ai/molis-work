@@ -3,7 +3,7 @@ import { browserErrors } from "./errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
-import type { BrowserProblemCode, BrowserClientMessage, BrowserDownload, BrowserPageCapture, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
+import type { BrowserClientMessage, BrowserDownload, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
 import { CdpConnection, type CdpParams } from "./cdp.js";
 import type { BrowserHost } from "./browser-host.js";
 import { hostLog } from "../host-log.js";
@@ -61,7 +61,7 @@ export class BrowserPage {
   private canGoBack = false;
   private canGoForward = false;
   private status: BrowserPageState["status"] = "stopped";
-  private problem: { code: BrowserProblemCode; message: string } | null = null;
+  private problem: BrowserPageProblem | null = null;
   private dialog: BrowserPageState["dialog"] = null;
   private fileChooser: (BrowserPageState["file_chooser"] & { backendNodeId: number; sessionId: string }) | null = null;
   private readonly downloads = new Map<string, BrowserDownload>();
@@ -232,8 +232,14 @@ export class BrowserPage {
         this.knownSource = true;
         // Chrome commits its own error page for an address that could not load: the address stays what was asked for.
         this.url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
-        this.problem = frame.unreachableUrl ? { code: "browser.load_failed", message: this.host.forbiddenOrigins().includes(originOf(frame.unreachableUrl))
-          ? "这个地址不能在侧栏浏览器里打开（它是本机的 Molis Work 服务）。" : "页面没有打开，请检查地址或网络后刷新重试。" } : null;
+        this.problem = frame.unreachableUrl
+          ? {
+              code: "browser.load_failed",
+              detail: this.host.forbiddenOrigins().includes(originOf(frame.unreachableUrl))
+                ? "forbidden_origin"
+                : "unreachable",
+            }
+          : null;
         this.dialog = null; this.fileChooser = null;
         void this.readHistory();
       }),
@@ -290,7 +296,7 @@ export class BrowserPage {
       if (this.url && this.url !== "about:blank") this.resumeUrl = this.url;
       this.stack = []; this.screencasting = null; this.loading = false;
       this.status = crashed ? "crashed" : "stopped";
-      this.problem = crashed ? { code: "browser.page_crashed", message: "这个页面崩溃了。重新加载会回到原来的地址。" } : null;
+      this.problem = crashed ? { code: "browser.page_crashed" } : null;
       this.emit();
       return;
     }
@@ -436,7 +442,7 @@ export class BrowserPage {
     const address = this.resolveAddress(input);
     if ("query" in address) return address;
     if ("blocked" in address) {
-      this.problem = { code: "browser.blocked_scheme", message: `侧栏浏览器只打开网页地址，不打开「${address.blocked}:」这类地址。` };
+      this.problem = { code: "browser.blocked_scheme", scheme: address.blocked };
       this.emit();
       return;
     }
@@ -458,7 +464,7 @@ export class BrowserPage {
     if (result.errorText && this.connection === connection && this.top === top && this.navigation === navigation) {
       try { requireSynchronous(afterResponse?.()); } catch { return result; /* Known CDP refusal stays known; stale callers cannot update the page. */ }
       this.loading = false;
-      this.problem = { code: "browser.load_failed", message: loadFailure(result.errorText) };
+      this.problem = loadFailureProblem(result.errorText);
       this.emit();
     }
     return result;
@@ -653,15 +659,17 @@ export function shortcutCommands(code: string, modifiers: number, commandMask: n
   }
 }
 
-function loadFailure(errorText: string): string {
-  if (/NAME_NOT_RESOLVED/u.test(errorText)) return "找不到这个网站，请检查地址是否写对。";
-  if (/INTERNET_DISCONNECTED|NETWORK_CHANGED/u.test(errorText)) return "网络连接断开了，恢复后刷新即可。";
-  if (/CONNECTION_REFUSED/u.test(errorText)) return "这个网站拒绝了连接，可能暂时不可用。";
-  if (/TIMED_OUT/u.test(errorText)) return "网站响应太慢，打开超时了。可以稍后刷新。";
-  if (/CERT|SSL/u.test(errorText)) return "这个网站的安全证书有问题，已停止打开。";
-  if (/BLOCKED_BY_CLIENT/u.test(errorText)) return "这个地址不能在侧栏浏览器里打开。";
-  if (/ABORTED/u.test(errorText)) return "打开被中断了。";
-  return `页面没有打开（${errorText}）。可以刷新重试。`;
+// Decision 90: Chromium CDP Page.navigate returns an unstructured errorText string (e.g. net::ERR_NAME_NOT_RESOLVED);
+// classify third-party Chromium error text into a structured detail for the UI dictionary.
+export function loadFailureProblem(errorText: string): BrowserPageProblem {
+  if (/NAME_NOT_RESOLVED/u.test(errorText)) return { code: "browser.load_failed", detail: "name_not_resolved" };
+  if (/INTERNET_DISCONNECTED|NETWORK_CHANGED/u.test(errorText)) return { code: "browser.load_failed", detail: "network_disconnected" };
+  if (/CONNECTION_REFUSED/u.test(errorText)) return { code: "browser.load_failed", detail: "connection_refused" };
+  if (/TIMED_OUT/u.test(errorText)) return { code: "browser.load_failed", detail: "timed_out" };
+  if (/CERT|SSL/u.test(errorText)) return { code: "browser.load_failed", detail: "cert_error" };
+  if (/BLOCKED_BY_CLIENT/u.test(errorText)) return { code: "browser.load_failed", detail: "blocked_by_client" };
+  if (/ABORTED/u.test(errorText)) return { code: "browser.load_failed", detail: "aborted" };
+  return { code: "browser.load_failed", detail: "other", error_text: errorText };
 }
 
 /** A download's file name: what the file system forbids is replaced, and a name over 200 UTF-16 units is cut in whole characters,

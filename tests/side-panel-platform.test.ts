@@ -29,8 +29,9 @@ import {
   bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
+import { browserAddress, loadFailureProblem, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -772,4 +773,136 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
   timers.splice(0).forEach(fn => fn());
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.match(listNode.innerHTML, /role="alert"[^>]*>.*data-side-files-action="retry-search"/u, "search failure surfaces explicit alert with retry button instead of empty state");
+});
+
+test("M10: side browser problems store structured code/details without hardcoded Chinese and render via trilingual t()", async () => {
+  const cases: Array<[string, { code: string; detail: string; error_text?: string }]> = [
+    ["net::ERR_NAME_NOT_RESOLVED", { code: "browser.load_failed", detail: "name_not_resolved" }],
+    ["net::ERR_INTERNET_DISCONNECTED", { code: "browser.load_failed", detail: "network_disconnected" }],
+    ["net::ERR_NETWORK_CHANGED", { code: "browser.load_failed", detail: "network_disconnected" }],
+    ["net::ERR_CONNECTION_REFUSED", { code: "browser.load_failed", detail: "connection_refused" }],
+    ["net::ERR_TIMED_OUT", { code: "browser.load_failed", detail: "timed_out" }],
+    ["net::ERR_CERT_AUTHORITY_INVALID", { code: "browser.load_failed", detail: "cert_error" }],
+    ["net::ERR_BLOCKED_BY_CLIENT", { code: "browser.load_failed", detail: "blocked_by_client" }],
+    ["net::ERR_ABORTED", { code: "browser.load_failed", detail: "aborted" }],
+    ["net::ERR_FAILED", { code: "browser.load_failed", detail: "other", error_text: "net::ERR_FAILED" }],
+  ];
+  for (const [errorText, expected] of cases) {
+    const problem = loadFailureProblem(errorText);
+    assert.deepEqual(problem, expected);
+    assert.equal("message" in problem, false);
+  }
+
+  const home = await mkdtemp(join(tmpdir(), "side-browser-m10-"));
+  try {
+    const host = new BrowserHost({ homeDirectory: home, locate: () => null });
+    const page = host.page("proj-m10");
+    await page.navigate("file:///etc/passwd");
+    const blocked = page.snapshot().problem;
+    assert.deepEqual(blocked, { code: "browser.blocked_scheme", scheme: "file" });
+    assert.equal(blocked && "message" in blocked, false);
+    await assert.rejects(host.browser(), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "browser.not_found");
+      assert.equal(error.text_key, "workbench.side-panel-browser.problem-not-found");
+      assert.doesNotMatch(error.message, /[\u4e00-\u9fff]/u);
+      return true;
+    });
+    assert.deepEqual(host.hostProblem, { code: "browser.not_found" });
+    await host.close();
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+
+  const renderProblemInLocale = async (locale: "zh" | "en" | "ja", statePayload: Record<string, unknown>) => {
+    const makeEl = () => ({
+      hidden: true,
+      disabled: false,
+      value: "",
+      title: "",
+      innerHTML: "",
+      textContent: "",
+      dataset: {} as Record<string, string>,
+      style: {} as Record<string, string>,
+      clientWidth: 800,
+      clientHeight: 600,
+      addEventListener() {},
+      setAttribute() {},
+      getAttribute: () => null,
+      removeAttribute() {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getContext: () => ({ drawImage() {} }),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+      closest: () => null,
+      contains: () => false,
+      focus() {},
+    });
+    const nodes = new Map<string, ReturnType<typeof makeEl>>();
+    const getNode = (selector: string) => {
+      let node = nodes.get(selector);
+      if (!node) { node = makeEl(); nodes.set(selector, node); }
+      return node;
+    };
+    const root = makeEl();
+    root.querySelector = ((sel: string) => getNode(sel)) as never;
+    const sockets: Array<{ listeners: Record<string, Array<(e: unknown) => void>> }> = [];
+    class FakeWebSocket {
+      static OPEN = 1;
+      readyState = 1;
+      binaryType = "blob";
+      listeners: Record<string, Array<(e: unknown) => void>> = {};
+      constructor() { sockets.push(this); }
+      addEventListener(type: string, fn: (e: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
+      send() {}
+      close() {}
+    }
+    const announced: string[] = [];
+    const ctx = vm.createContext({
+      location: { protocol: "http:", host: "127.0.0.1:1" },
+      window: {
+        location: { protocol: "http:", host: "127.0.0.1:1" },
+        devicePixelRatio: 1,
+        molisAnnounce: (text: string) => announced.push(text),
+      },
+      document: {
+        activeElement: null,
+        hidden: false,
+        documentElement: {},
+        body: { dataset: { projectId: "proj-m10", routePrefix: "/projects/proj-m10", controlToken: "tok" }, hasAttribute: () => false },
+        querySelector: (sel: string) => sel === "[data-browser]" ? root : null,
+        addEventListener() {},
+        dispatchEvent() {},
+      },
+      WebSocket: FakeWebSocket,
+      ResizeObserver: class { observe() {} },
+      CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
+      setTimeout: () => 0,
+      clearTimeout() {},
+      molisWorkRequest: async () => ({ reviews: [] }),
+    });
+    vm.runInContext(pageTextScript(locale), ctx);
+    vm.runInContext(SIDE_BROWSER_SCRIPT, ctx);
+    const ws = sockets[0]!;
+    for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "state", state: statePayload }) });
+    await new Promise(resolve => setImmediate(resolve));
+    return { coverHtml: getNode("[data-browser-cover-copy]").innerHTML, stripHtml: getNode("[data-browser-strip]").innerHTML, announced };
+  };
+
+  const baseState = {
+    project_id: "proj-m10", url: "https://bad.example/", origin: "https://bad.example", title: "", secure: true,
+    loading: false, can_go_back: false, can_go_forward: false, viewport: { width: 800, height: 600 }, popup_depth: 0,
+    dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
+  };
+  const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });
+  assert.match(enLoad.stripHtml, /This site could not be found/u);
+  assert.doesNotMatch(enLoad.stripHtml, /[\u4e00-\u9fff]/u);
+
+  const jaBlocked = await renderProblemInLocale("ja", { ...baseState, status: "ready", problem: { code: "browser.blocked_scheme", scheme: "file" } });
+  assert.match(jaBlocked.stripHtml, /「file:」/u);
+  assert.doesNotMatch(jaBlocked.stripHtml, /侧栏浏览器/u);
+
+  const enNotFound = await renderProblemInLocale("en", { ...baseState, url: "", status: "unavailable", problem: { code: "browser.not_found" } });
+  assert.match(enNotFound.coverHtml, /No supported browser was found/u);
+  assert.doesNotMatch(enNotFound.coverHtml, /[\u4e00-\u9fff]/u);
 });

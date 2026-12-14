@@ -55,10 +55,37 @@ export interface BrowserPageState {
   readonly file_chooser: { readonly id: string; readonly multiple: boolean } | null;
   readonly downloads: readonly BrowserDownload[];
   readonly control: { readonly mode: BrowserControlMode; readonly work_id: string | null; readonly activity: BrowserAssistantActivity | null };
-  /** Why the page cannot be shown, in the person's words, with what to do about it. */
-  readonly problem: { readonly code: BrowserProblemCode; readonly message: string } | null;
+  /** Why the page cannot be shown: structured code and parameters rendered by the UI dictionary. */
+  readonly problem: BrowserPageProblem | null;
   /** The browser in use, e.g. "Google Chrome"; null when none was found. */
   readonly engine: string | null;
+}
+
+export type BrowserLoadFailureDetail =
+  | "forbidden_origin"
+  | "unreachable"
+  | "name_not_resolved"
+  | "network_disconnected"
+  | "connection_refused"
+  | "timed_out"
+  | "cert_error"
+  | "blocked_by_client"
+  | "aborted"
+  | "other";
+
+export type BrowserStartFailureDetail =
+  | "closed"
+  | "timeout"
+  | "launch_error"
+  | "exited"
+  | "other";
+
+export interface BrowserPageProblem {
+  readonly code: BrowserProblemCode;
+  readonly detail?: BrowserLoadFailureDetail | BrowserStartFailureDetail;
+  readonly scheme?: string;
+  readonly engine?: string;
+  readonly error_text?: string;
 }
 
 export type BrowserProblemCode =

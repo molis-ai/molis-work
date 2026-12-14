@@ -213,6 +213,36 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   root.addEventListener('keydown',event=>{if(!['Shift','Control','Alt','Meta'].includes(event.key))alertHeld=false;},true);
   const tool=(name)=>$('[data-browser-action="'+name+'"]');
   const browserButton=(action,label,kind='secondary',scope)=>'<button class="mw-btn mw-btn--'+kind+' mw-btn--sm" type="button" data-browser-action="'+action+'"'+(scope===undefined?'':' data-scope="'+esc(scope)+'"')+'>'+esc(label)+'</button>';
+  const problemText=(fault)=>{
+    if(!fault)return '';
+    switch(fault.code){
+      case 'browser.not_found':return globalThis.t.text("workbench.side-panel-browser.problem-not-found");
+      case 'browser.profile_in_use':return globalThis.t.text("workbench.side-panel-browser.problem-profile-in-use");
+      case 'browser.crashed':return globalThis.t.text("workbench.side-panel-browser.problem-crashed");
+      case 'browser.page_crashed':return globalThis.t.text("workbench.side-panel-browser.problem-page-crashed");
+      case 'browser.blocked_scheme':return globalThis.t.text("workbench.side-panel-browser.problem-blocked-scheme",{scheme:fault.scheme||''});
+      case 'browser.start_failed':
+        if(fault.detail==='closed')return globalThis.t.text("workbench.side-panel-browser.problem-start-closed");
+        if(fault.detail==='timeout')return globalThis.t.text("workbench.side-panel-browser.problem-start-timeout");
+        if(fault.detail==='launch_error'&&fault.engine)return globalThis.t.text("workbench.side-panel-browser.problem-start-engine-failed",{engine:fault.engine});
+        if(fault.detail==='exited'&&fault.engine)return globalThis.t.text("workbench.side-panel-browser.problem-start-engine-exited",{engine:fault.engine});
+        return globalThis.t.text("workbench.side-panel-browser.problem-start-failed");
+      case 'browser.load_failed':
+        switch(fault.detail){
+          case 'forbidden_origin':return globalThis.t.text("workbench.side-panel-browser.problem-load-forbidden-origin");
+          case 'name_not_resolved':return globalThis.t.text("workbench.side-panel-browser.problem-load-name-not-resolved");
+          case 'network_disconnected':return globalThis.t.text("workbench.side-panel-browser.problem-load-network-disconnected");
+          case 'connection_refused':return globalThis.t.text("workbench.side-panel-browser.problem-load-connection-refused");
+          case 'timed_out':return globalThis.t.text("workbench.side-panel-browser.problem-load-timed-out");
+          case 'cert_error':return globalThis.t.text("workbench.side-panel-browser.problem-load-cert-error");
+          case 'blocked_by_client':return globalThis.t.text("workbench.side-panel-browser.problem-load-blocked-by-client");
+          case 'aborted':return globalThis.t.text("workbench.side-panel-browser.problem-load-aborted");
+          case 'other':if(fault.error_text)return globalThis.t.text("workbench.side-panel-browser.problem-load-other",{detail:fault.error_text});
+          default:return globalThis.t.text("workbench.side-panel-browser.problem-load-unreachable");
+        }
+      default:return globalThis.t.text("workbench.side-panel-browser.problem-load-unreachable");
+    }
+  };
   const render=()=>{
     if(!state)return;
     tool('back').disabled=!state.can_go_back;tool('forward').disabled=!state.can_go_forward;
@@ -224,12 +254,13 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     view.setAttribute('aria-label',state.title||state.origin?globalThis.t.text("workbench.side-panel-browser.named-page",{title:state.title||state.origin}):globalThis.t.text("workbench.side-panel-browser.web-page"));
     // What covers the page: a problem that leaves nothing to show, or the start page.
     const fault=state.problem;
+    const faultText=problemText(fault);
     const blank=!state.url&&!state.loading;
     if(fault&&(state.status==='unavailable'||state.status==='stopped'||state.status==='crashed')){
       cover.hidden=false;
       const action=fault.code==='browser.not_found'?browserButton('retry',globalThis.t.text("common.control.retry")):fault.code==='browser.page_crashed'?browserButton('reload',globalThis.t.text("workbench.side-panel-browser.reload")):browserButton('restart',globalThis.t.text("workbench.side-panel-browser.restart-browser"));
-      coverCopy.innerHTML='<p class="side-browser-cover-title">'+esc(fault.code==='browser.not_found'?globalThis.t.text("workbench.side-panel-browser.no-browser-available"):fault.code==='browser.page_crashed'?globalThis.t.text("workbench.side-panel-browser.page-crashed"):globalThis.t.text("workbench.side-panel-browser.browser-not-running"))+'</p><p>'+esc(fault.message)+'</p>'+action;
-      say(fault.message,true);
+      coverCopy.innerHTML='<p class="side-browser-cover-title">'+esc(fault.code==='browser.not_found'?globalThis.t.text("workbench.side-panel-browser.no-browser-available"):fault.code==='browser.page_crashed'?globalThis.t.text("workbench.side-panel-browser.page-crashed"):globalThis.t.text("workbench.side-panel-browser.browser-not-running"))+'</p><p>'+esc(faultText)+'</p>'+action;
+      say(faultText,true);
     }else if(state.status==='starting'){
       cover.hidden=false;coverCopy.innerHTML='<p class="side-browser-cover-title">'+esc(globalThis.t.text("workbench.side-panel-browser.starting-browser"))+'</p>';
     }else if(blank){
@@ -237,7 +268,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
       coverCopy.innerHTML='<p class="side-browser-cover-title">'+esc(globalThis.t.text("workbench.side-panel-browser.enter-address-above-start-browsing"))+'</p><p>'+esc(globalThis.t.text("workbench.side-panel-browser.sign-ins-here-separate-own-browser-site-sign"))+(state.engine?'</p><p>'+esc(globalThis.t.text("workbench.side-panel-browser.using-name-computer",{name:state.engine})):'')+'</p>';
     }else cover.hidden=true;
     // The strip above the page: a page problem the page still shows behind, or the window a page opened.
-    if(fault&&cover.hidden){strip.hidden=false;strip.dataset.tone='problem';strip.innerHTML='<p>'+esc(fault.message)+'</p>'+(fault.code==='browser.load_failed'?browserButton('reload',globalThis.t.text("workbench.side-panel-browser.refresh")):'');say(fault.message,true);}
+    if(fault&&cover.hidden){strip.hidden=false;strip.dataset.tone='problem';strip.innerHTML='<p>'+esc(faultText)+'</p>'+(fault.code==='browser.load_failed'?browserButton('reload',globalThis.t.text("workbench.side-panel-browser.refresh")):'');say(faultText,true);}
     else if(state.popup_depth>0){strip.hidden=false;strip.dataset.tone='popup';strip.innerHTML='<p>'+esc(globalThis.t.text("workbench.side-panel-browser.window-page-opened-example-sign-closing-returns-original"))+'</p>'+browserButton('popup-close',globalThis.t.text("workbench.side-panel-browser.close-return"));}
     else{strip.hidden=true;strip.innerHTML='';}
     renderSheet();renderControl();

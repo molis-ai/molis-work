@@ -5,10 +5,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
+import type { BrowserPageProblem, BrowserStartFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
 import { BrowserSearch } from "./browser-search.js";
 import { BrowserPage } from "./browser-page.js";
-export { BrowserPage, browserAddress, safeFilename, shortcutCommands } from "./browser-page.js";
+export { BrowserPage, browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
 export type { BrowserListener } from "./browser-page.js";
 import { CdpConnection, type CdpParams } from "./cdp.js";
 import { locateBrowser, type LocatedBrowser } from "./locate.js";
@@ -45,7 +45,7 @@ export class BrowserHost {
   private readonly downloadDir: string;
   private readonly uploadDir: string;
   private engine: string | null = null;
-  private problem: { code: BrowserProblemCode; message: string } | null = null;
+  private problem: BrowserPageProblem | null = null;
   private closed = false;
 
   constructor(private readonly options: BrowserHostOptions) {
@@ -66,22 +66,22 @@ export class BrowserHost {
   existingPage(projectId: string): BrowserPage | undefined { return this.pages.get(projectId); }
 
   get engineName(): string | null { return this.engine; }
-  get hostProblem(): { code: BrowserProblemCode; message: string } | null { return this.problem; }
+  get hostProblem(): BrowserPageProblem | null { return this.problem; }
   get uploadsRoot(): string { return this.uploadDir; }
   downloadPath(guid: string): string { return path.join(this.downloadDir, guid); }
 
-  /** The running browser, started if needed. Failures become the page's problem, in the person's words. */
+  /** The running browser, started if needed. Failures become the page's structured problem. */
   async browser(): Promise<Running> {
     // A replacement must not take the profile while the old process is still exiting.
     if (this.stopping && !this.closed) await this.stopping;
-    if (this.closed) throw browserErrors.start_failed("浏览器服务已经关闭");
+    if (this.closed) throw browserErrors.start_failed("Browser service is closed.", { detail: "closed" }, { key: "workbench.side-panel-browser.problem-start-closed" });
     if (this.current && !this.current.cdp.closed) return this.current;
     this.running ??= this.launch().then(running => {
       this.current = running; this.problem = null;
       return running;
     }, error => {
       this.running = null;
-      this.problem = isBrowserError(error) ? { code: error.code, message: error.message } : { code: "browser.start_failed", message: "浏览器没有启动起来，请重试" };
+      this.problem = problemFromError(error);
       for (const page of this.pages.values()) page.hostChanged();
       throw error;
     });
@@ -117,7 +117,7 @@ export class BrowserHost {
 
   private async launch(): Promise<Running> {
     const located = (this.options.locate ?? locateBrowser)();
-    if (!located) throw browserErrors.not_found("没有找到可用的浏览器。请安装 Google Chrome（或 Chromium、Microsoft Edge），然后重试。");
+    if (!located) throw browserErrors.not_found("No supported Chrome-family browser found.", undefined, { key: "workbench.side-panel-browser.problem-not-found" });
     this.engine = located.name;
     for (const dir of [this.profile, this.downloadDir, this.uploadDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     await this.stopLeftover();
@@ -146,7 +146,7 @@ export class BrowserHost {
     }
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";
-      const timer = setTimeout(() => fail(browserErrors.start_failed("浏览器启动超时，请重试")), this.options.launchTimeoutMs ?? 20_000);
+      const timer = setTimeout(() => fail(browserErrors.start_failed("Browser launch timed out.", { detail: "timeout" }, { key: "workbench.side-panel-browser.problem-start-timeout" })), this.options.launchTimeoutMs ?? 20_000);
       const fail = (error: Error) => { clearTimeout(timer); child.kill("SIGKILL"); reject(error); };
       child.stderr!.setEncoding("utf8");
       child.stderr!.on("data", (chunk: string) => {
@@ -154,11 +154,11 @@ export class BrowserHost {
         const match = /DevTools listening on (ws:\/\/\S+)/u.exec(log);
         if (match) { clearTimeout(timer); resolve(match[1]!); }
       });
-      child.once("error", () => fail(browserErrors.start_failed(`${located.name} 没有启动起来`)));
+      child.once("error", () => fail(browserErrors.start_failed(`${located.name} failed to start.`, { detail: "launch_error", engine: located.name }, { key: "workbench.side-panel-browser.problem-start-engine-failed", args: { engine: located.name } })));
       // 决定 90 兜底：Chromium stderr 无结构化原因，只用于选择启动失败提示。
       child.once("exit", () => fail(/profile|SingletonLock|in use/iu.test(log)
-        ? browserErrors.profile_in_use("浏览器资料正被另一个进程使用。请关闭另一个 Molis Work 窗口后重试。")
-        : browserErrors.start_failed(`${located.name} 启动后立刻退出了`)));
+        ? browserErrors.profile_in_use("Browser profile is in use by another process.", undefined, { key: "workbench.side-panel-browser.problem-profile-in-use" })
+        : browserErrors.start_failed(`${located.name} exited immediately after launch.`, { detail: "exited", engine: located.name }, { key: "workbench.side-panel-browser.problem-start-engine-exited", args: { engine: located.name } })));
     });
     trackHostChildEndpoint(endpoint, child);
     // Until the browser is handed back as running, nothing else owns it: a failure here must not leave it holding the profile.
@@ -182,7 +182,7 @@ export class BrowserHost {
       this.current = null; this.running = null;
       // The process can be reported gone before its DevTools socket is: close that first, so every page sees a stopped browser.
       running.cdp.close();
-      this.problem = this.closed ? null : { code: "browser.crashed", message: "浏览器意外停止了。可以重新启动，页面会回到原来的地址。" };
+      this.problem = this.closed ? null : { code: "browser.crashed" };
       for (const page of this.pages.values()) page.hostChanged();
     });
     cdp.onClose(() => { if (this.current === running) child.kill("SIGTERM"); });
@@ -262,6 +262,23 @@ export class BrowserHost {
     if (!info || info.type !== "page") return;
     for (const page of this.pages.values()) if (page.owns(info.targetId)) apply(page, info);
   }
+}
+
+/** Convert a browser launch error into the structured page problem stored on BrowserHost. */
+function problemFromError(error: unknown): BrowserPageProblem {
+  if (isBrowserError(error)) {
+    const rawDetail = error.details?.detail;
+    const detail = rawDetail === "closed" || rawDetail === "timeout" || rawDetail === "launch_error" || rawDetail === "exited" || rawDetail === "other"
+      ? rawDetail as BrowserStartFailureDetail
+      : undefined;
+    const engine = typeof error.details?.engine === "string" ? error.details.engine : undefined;
+    return {
+      code: error.code,
+      ...(detail ? { detail } : {}),
+      ...(engine ? { engine } : {}),
+    };
+  }
+  return { code: "browser.start_failed", detail: "other" };
 }
 
 /** Waits `graceMs` for a browser already asked to quit, then signals it: SIGTERM, and SIGKILL after 3 s. */

@@ -1021,3 +1021,63 @@ Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，READ
 - **同一个包里自己组合处理器**的有 Goals 三处（`attach-actions.ts` 调绑定、解绑、固定，`presentation.ts` 调新建）。输入由 Goals 自己拼，没有再过 schema，所以这几个处理器里的检查不能只凭「schema 已保证」删。
 - **在处理器外再包一层的**（运行时设置、记忆偏好、观测保留期、Shelf、Schedule、Feed、Goals 的窗口与权限）都原样转交已检查的输入，没有问题。
 - `defineAction` 留两种写法：从 schema 读输入，和接收已有定义；后者供公开合同的定义使用，不算手写输入。
+
+### 13.10 收口核对（2026-12-14，`5dfe59ab5f`）
+
+全部在真实构建上重跑，不引用 PR 说明。
+
+**声明逐字节相同。** 每个迁移 PR 的合入前和合入后各构建一次，导出各包对外导出的全部动作，比较 `input_schema` 与 `output_schema` 的 JSON（键序照代码产生的）。#3121、#3153 另把 Local Host 的全部模块也读进来（不只对外导出的）。差异都是 0：
+
+| PR | 前 → 后 | 动作数 | 差异 |
+| --- | --- | --- | --- |
+| #3099 | `dd75d36f2b` → `0f64ab446a` | 1060 | 0 |
+| #3100 | `0f64ab446a` → `0852544ffd` | 1060 | 0 |
+| #3101 | `0852544ffd` → `0797f88fb8` | 1060 | 0 |
+| #3102 | `0797f88fb8` → `bb7781b4bf` | 1060 | 0 |
+| #3103 | `034e182ac3` → `abd5763081` | 1060 | 0 |
+| #3121 | `fb4d409c35` → `84de494a34` | 1060；含 Local Host 全部模块 1098 | 0 |
+| #3153 | `941200861e` → `f84f07948e` | 1122；含 Local Host 全部模块 1160 | 0 |
+
+**改名试验。** 在 `e949ee3a7d`、`6412d3af22` 上逐包把 schema 里的字段改名，先确认该包类型检查原本 0 错误，改后看处理器和存储层是否报错，改完还原。每一次都在读这个字段的地方报错：
+
+| 包 | 必填字段 | 可选字段 | 报错落在 |
+| --- | --- | --- | --- |
+| Issues | `draft_id` | `page_size` | `capture.ts`、`store.ts` |
+| Todo | `title` | `notes` | `store.ts`、`store-writes.ts`、`store-normalize.ts`、`organize.ts` |
+| Cognia | `files` | `locator` | `actions.ts`、`store.ts` |
+| Form | `answers` | `read_version`、`questions` | `actions.ts`、`store.ts`、`contract.ts` |
+| PPT | `id` | `page_id`、`text` | `actions.ts` 处理器 |
+| 灵光 | `id` | `page_size` | `actions.ts`、`store.ts` |
+| Images | `image_id` | `filename` | `actions.ts` 处理器 |
+| Inbox | `entry_key` | `seen_revision` | `actions.ts` |
+| Git | `worktree_id` | `side` | `writers.ts`、`actions.ts` |
+| Pages | `id` | `title` | `actions.ts`、`store.ts` |
+| Dataset | `csv` | `note` | `actions.ts` 处理器 |
+| Coding | `reference` | 见下 | `results-document.ts` |
+| Diff | 无必填字段 | `change_index` | `actions.ts` 处理器 |
+| Goals | `idempotency_key` | `source_kind` | `attach-actions.ts`、`goal-event-application.ts` 等 |
+| Shelf | `text` | `concealed` | `store.ts`、`clipboard-store.ts` |
+| 成果 | `url` | `connection_id` | `artifact-document-import.ts` |
+| 角色 | `selection` | `existing` | `action-handlers.ts` |
+| 判断规则 | `true_description` | `function_key` | `store.ts` |
+| Feed | `source_id` | `description` | `source-actions.ts`、`source-service.ts` |
+| Schedule | `text` | `repeat` | `reminders.ts` |
+| Workflows | `id` | `from` | `actions.ts`、`continuation.ts` |
+| Risk | `risk_id` | `treatment` | `actions.ts`、`store.ts` |
+| Jelly | `start_date` | `notes` | `actions.ts` |
+| Local Host | `decision`、`row_ids` | `note`、`keys` | 助理审阅、验收、提示词覆盖 |
+
+Coding 的路由桥动作按 W1-b 只声明它作用的身份（`session_id` 等），其余字段整体带给路由、由路由自己检查，schema 里没有它们，也就谈不上第二份；Coding 声明的可选字段 `workspace_id`（消费 Git 的 `git.writers.integration.results`）它自己不读，属于 13.2「处理器没用到的可选字段除外」。两个示例插件没有类型检查配置，靠下面的检查保证。
+
+**旧写法。** `no-handwritten-action-input` 在 `pnpm lint:ci` 里挡 CI，4670 个文件 0 处。直接搜索的补充：
+
+- 处理器输入上的强转、定义处手写的输入类型：0。
+- `as ActionDefinition<never, …>` 13 处，都在 Local Host 的两个 HTTP 入口（自动化建议、项目目录）：把几种定义放进同一张路由表、把请求原文交给动作服务检查，输入类型在这里本来就不可知，没有写第二份格式。
+- 名叫 `input` 但不在动作处理器上的强转 48 处：同步投影与外部数据（Issues、Images、Feed 存下的配置等，13.6「读同步和外部数据的不动」）、Agent 运行时适配层（不在本批）、连接器「连接就绪」检查参数（先过它自己的校验）。
+- 收窄强转 5 处（角色模板采用、助理子任务回答与接续）由 #3190 改成条件判断（用户 2026-12-14 定）。
+
+**同形手写类型。** 全仓（`apps/local-host`、`horizontal`、`modules`、`plugins/native`、`examples` 的非测试源码，3017 个文件）找字段集合恰好等于某个动作输入的手写对象类型，共 12 个，没有一个是处理器或存储层的第二份：8 个是名字相同的记录或引用（`{ id, title }`、`{ kind, id }`、目标与事件的连接记录、Cognia 的领域记录）；Shelf 的 `ShelfAdmitFolderInput` 是存储自己的记录（文件内容已从 base64 解出成字节，与动作输入不同）；Inbox 的 `ComposeDraft`、Issues 的 `EditorData` 是页面自己的草稿状态，不在本批「处理器和存储层」范围内，发送时由动作服务检查。
+
+**13.5、13.6 逐条。** 13.5 的 8 处都在：手册的规则与作者指南样例、Skill 的写法与存储层、PROLOGUE-AI 样例、示例插件 0 处强转、开发要求改成必须并列明两种例外、合同说明、门禁说明、本稿已归档。13.6：直接写 `handle` 的 0 处、`bindActionHandler` 644 处、`defineAction` 39 处；各包自写的 `bind` 剩 Pages、Schedule、Workflows 三份，都只是多做一步（保留授权、转换报错）且没有强转；`project(caller)` 收成 SDK 的 `callerProject`；`BL-actions-definition-casts` 和测试类型债里输入类型一段已结清；电脑记录页已走动作服务，创作台沙箱交给第 114 批。
+
+**第 57 批**尚未开工；本批的 PR 合并做法见 13.3 的用户改动注记。

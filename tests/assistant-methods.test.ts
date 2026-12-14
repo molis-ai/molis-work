@@ -501,9 +501,10 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
           method: { kind: "skill" as const, ref: off.ref } }] } : {}) }, { project_ref: h.reference });
       await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", `${picked} handle round`);
       assert.ok(inputs.length, "the reader is offered to this Assistant round");
-      const rows = methodRows(roundCatalogResult(inputs[1]!, "methods"));
-      const row = rows.find(item => item.kind === "skill" && item.name === MEETING_NOTES.id);
+      const rows = methodRows(roundCatalogResult(inputs[1]!, "methods")).filter(item => item.kind === "skill");
+      const row = rows.find(item => item.name === MEETING_NOTES.id);
       assert.ok(row && typeof row.handle === "string", JSON.stringify({ picked, choices: rows.map(item => item.name) }));
+      assert.equal(row.handle, `s${rows.indexOf(row) + 1}`);
       assert.equal(Boolean(row.selected), named);
       assert.deepEqual(row.resources, ["skills/meeting-notes/references/template.md"]);
       assert.ok(!inputs[0]!.includes(lastLine) && !inputs[1]!.includes(lastLine), "listing references must not load them");
@@ -519,7 +520,17 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
         assert.equal(activity?.state, delivery === "page" ? "completed" : "failed", "the page reader must refuse a stale Skill");
       }
       assert.equal(inputs.at(-1)!.includes(lastLine), !paged || delivery === "page", "only an authorized page can release the last line");
-      assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked }]);
+      // The first successful read owns the receipt, even when a resource read follows the body.
+      const calls = JSON.parse(inputs[named ? 2 : 3]!).messages.flatMap((message: { content: unknown }) => message.content)
+        .filter((part: { type: string; name: string }) => part.type === "tool_use" && part.name === "read-capability");
+      assert.deepEqual(calls.map((call: { input: unknown }) => call.input), [
+        ...named ? [] : [{ provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id, input: { refs: [row.handle] } }],
+        { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readResource.capability_id, input: { ref: row.handle, path: row.resources[0] } },
+      ]);
+      const receipt = { ref: off.ref, name: off.name, call_id: calls[0].id, handle: row.handle };
+      const run = await adapter.read({ session_id: sent.work.session_id!, run_id: round.run_id });
+      assert.deepEqual(run.skill_reads, [receipt]);
+      assert.deepEqual(round.skills, [named ? { ref: off.ref, name: off.name, picked } : { ...receipt, picked }]);
       assert.equal(JSON.stringify(round.skills).includes(lastLine), false);
     };
     await check("auto");

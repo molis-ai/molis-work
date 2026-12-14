@@ -524,11 +524,12 @@ test("SKL-11: a real SDK run and its reopened session keep both skill identities
   assert.equal(invocations, 1);
   assert.ok(sent[1]?.includes("untrusted-action-result"), sent[1]?.slice(-500));
   assert.ok(!sent[1]?.includes("Private document"));
-  assert.deepEqual(finished.skill_reads, reads);
+  const receipts = reads.map(read => ({ ...read, call_id: "call" }));
+  assert.deepEqual(finished.skill_reads, receipts);
   await adapter.close();
   adapter = await make();
   const restored = await adapter.readSession(session);
-  assert.deepEqual(restored.latest_run?.skill_reads, reads);
+  assert.deepEqual(restored.latest_run?.skill_reads, receipts);
   assert.equal(invocations, 1);
   assert.ok(!JSON.stringify(restored).includes("Private document"));
 });

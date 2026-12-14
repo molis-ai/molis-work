@@ -7,7 +7,7 @@ import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { hostTextGeneration, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
+import { hostTextGeneration, isModelCallFailureCode, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
 import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
 import { withPluginModelImages } from "./plugin-model-images.js";
@@ -123,7 +123,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
-          const failure = error instanceof ActionError ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
+          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
             empty ? { reason: error.code } : undefined);
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });

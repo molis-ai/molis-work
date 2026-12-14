@@ -5,6 +5,7 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentCheckpoint, AgentCheckpointsCapability, AgentReviewDecisionInput, AgentReviewReceipt, AgentReviewRequest, AgentRewindReviewDocument, AgentWorkingDirectory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentReviewQueue, ReviewDecisionCommit } from "../reviews.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
+import { agentErrors } from "../errors.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-review-effects.js";
 
@@ -131,9 +132,9 @@ async function sessionCheckpoints(runtime: Runtime, queue: AgentReviewQueue, ind
 async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, request: AgentReviewRequest, effect: Effect, currentPending: () => ReturnType<Runtime["effects"]["pendings"]["get"]>, sessionId: string, commit: ReviewDecisionCommit): Promise<AgentReviewReceipt> {
   const { runtime, queue } = ports;
   const pending = currentPending();
-  if (!pending) throw new Error("这次回退已结束或原执行者不在，不能通过旧批准重新执行");
+  if (!pending) throw agentErrors.pending_not_open("这次回退已结束或原执行者不在，不能通过旧批准重新执行");
   const receipt = await commit();
-  const assertCurrent = () => { commit.assertCurrent(); if (!currentPending()) throw new Error("原回退等待已结束，决定不会送达"); };
+  const assertCurrent = () => { commit.assertCurrent(); if (!currentPending()) throw agentErrors.pending_not_open("原回退等待已结束，决定不会送达"); };
   try {
     assertCurrent();
     await commit.effect(() => ports.decision(sessionId, pending.ref.id, receipt), assertCurrent);
@@ -141,7 +142,7 @@ async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, re
     if (decision.decision === "approve") queue.consumeApproval(request.review_id);
     const answered = await commit.effect(async () => runtime.effects.answer(pending.ref,
       { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, { assertBeforeAnswer: assertCurrent }));
-    if (!answered.authorized && decision.decision === "approve") throw new Error("执行方未接受本次批准，文件没有因此被确认回退");
+    if (!answered.authorized && decision.decision === "approve") throw agentErrors.review_not_approved("执行方未接受本次批准，文件没有因此被确认回退");
     return queue.receipt(request.review_id)!;
   } catch (error) {
     queue.deliveryFailed(request.review_id, error instanceof Error ? error.message : "决定未送达执行方");
@@ -190,7 +191,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
       const index = await requireIndex(sessionId);
       if (!index.rewinds?.length) return;
       const recovery = await runtime.effects.readRecovery();
-      if (recovery.unavailable.length) throw new Error("回退执行账暂不可读，不能猜测结果");
+      if (recovery.unavailable.length) throw agentErrors.review_unreadable("回退执行账暂不可读，不能猜测结果");
       for (const effect of recovery.effects) {
         if (effect.proposal.origin?.session !== sessionId || effect.proposal.origin.run !== undefined || !effect.pending || !effect.proposal.reviewRef) continue;
         const resource = await ports.readResource(effect.proposal.reviewRef) as { operationKey?: string };
@@ -214,11 +215,11 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
     restoring.set(sessionId, work);
     return work;
   };
-  const restore = (sessionId: string): Promise<void> => closed ? Promise.reject(new Error("执行引擎正在关闭")) : restoreHistory(sessionId);
+  const restore = (sessionId: string): Promise<void> => closed ? Promise.reject(agentErrors.runtime_closed("执行引擎正在关闭")) : restoreHistory(sessionId);
   const refresh = async (projectId: string) => {
     if (!settledBoards.has(projectId)) {
       const report = await runtime.effects.readRecovery();
-      if (report.unavailable.length) throw new Error("执行账暂不可读");
+      if (report.unavailable.length) throw agentErrors.review_unreadable("执行账暂不可读");
       const sessions = new Set(report.effects.flatMap(effect => effect.proposal.origin?.session ? [effect.proposal.origin.session] : []));
       for (const id of sessions) if ((await ports.readIndex(id))?.owner.project_id === projectId) await restoreHistory(id);
       settledBoards.add(projectId);
@@ -249,8 +250,8 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
       return sessionCheckpoints(runtime, queue, index, session.session_id);
     },
     async prepareRewind(session, checkpointId) {
-      if (closed) throw new Error("执行引擎正在关闭");
-      if (capability.busy!(session)) throw new Error("这个会话已有回退在准备或等待审查");
+      if (closed) throw agentErrors.runtime_closed("执行引擎正在关闭");
+      if (capability.busy!(session)) throw agentErrors.session_busy("这个会话已有回退在准备或等待审查");
       const operationId = randomUUID();
       const held: { operationId: string; effect?: Effect; work?: Promise<void> } = { operationId };
       active.set(session.session_id, held);
@@ -261,9 +262,9 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
         try {
           const checkpoints = await capability.list(session);
           const item = checkpoints.find(entry => entry.checkpoint_id === checkpointId);
-          if (!item?.directory) throw new Error("当前会话没有这个检查点");
+          if (!item?.directory) throw agentErrors.checkpoint_unknown("当前会话没有这个检查点");
           const open = await runtime.listOpenWork();
-          if (open.unavailable.length || open.items.some(work => work.origin.session === session.session_id)) throw new Error("会话有未结束或未知操作，核对后才能回退");
+          if (open.unavailable.length || open.items.some(work => work.origin.session === session.session_id)) throw agentErrors.session_busy("会话有未结束或未知操作，核对后才能回退");
           const root = await runtime.workspace.authorize({ path: item.directory.canonical_path });
           const now = await runtime.readClock();
           const intent: PrologueRewindIntent = { operation_id: operationId, checkpoint_id: checkpointId, directory: item.directory, root_ref: root.ref, requested_at: new Date(now.wallTimeMs).toISOString() };
@@ -273,7 +274,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
             restrict: "ask",
             awaitApproval: async (effect) => {
               held.effect = effect;
-              if (closed) { await runtime.effects.cancel(effect.ref); throw new Error("应用正在关闭，回退已撤回"); }
+              if (closed) { await runtime.effects.cancel(effect.ref); throw agentErrors.runtime_closed("应用正在关闭，回退已撤回"); }
               if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("回退没有活动审查等待");
               const request = await requestOf(session.session_id, effect, intent);
               reviewId = request.review_id;

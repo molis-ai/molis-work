@@ -17,6 +17,7 @@ import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-review-effects.js";
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
+import { agentErrors } from "../errors.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
 
 /**
@@ -193,7 +194,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
     async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
     async approvalAuthority(pending) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);
-      if (!run) throw new Error("原执行的持续授权不可读取");
+      if (!run) throw agentErrors.review_unreadable("原执行的持续授权不可读取");
       const effect = pending.effectRef && runtime.effects.get(pending.effectRef), subject = effect?.proposal.subject;
       const surfaceReview = surfaceReviews.get(pending);
       if (subject?.what === "surface" && !surfaceReview) throw new Error("原界面审查内容未核对");
@@ -203,9 +204,9 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const nativeMcp = subject?.what === "tool" && subject.name.startsWith("mcp:");
       const mcp = nativeMcp && effect && typeof subject.input === "string"
         ? run.mcp?.approval(effect.ref, effect.proposal.origin, subject.name, jsonObject(subject.input, "原 MCP 参数不可读")) : undefined;
-      if (nativeMcp && !mcp) throw new Error("原 MCP 调用、连接或工具版本已不可用");
+      if (nativeMcp && !mcp) throw agentErrors.mcp_refused("原 MCP 调用、连接或工具版本已不可用");
       const selected = subject?.what === "surface" ? surfaceReview!.control : action?.control ?? mcp;
-      if (changesAction && !selected) throw new Error("原能力审查授权不可读取");
+      if (changesAction && !selected) throw agentErrors.review_unreadable("原能力审查授权不可读取");
       const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
         && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
         ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.matchDesktopApp(index.owner.project_id, index.owner.plugin_id, subject.scope)) : undefined;
@@ -218,7 +219,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
         || mcpExact && mcp && matchExactPermission(mcpExact, mcp.activate)
         || exact && run.useExact && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
       const assertCurrent = () => {
-        if (!run.live()) throw new Error("原执行已结束"); run.assertAuthority(); selected?.assertCurrent();
+        if (!run.live()) throw agentErrors.pending_not_open("原执行已结束"); run.assertAuthority(); selected?.assertCurrent();
       };
       assertCurrent();
       return { assertCurrent, ...(run.workSelection ? { workSelection: true } : {}),
@@ -294,7 +295,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
     queue, pendings,
     async recordRequest(pending, request) {
       await remember(pending.origin!.session!, pending.ref.id, queue.receipt(request.review_id)!, () => {
-        if (!pendings.canAnswer(pending.ref) || queue.receipt(request.review_id)?.status !== "pending") throw new Error("原等待已结束，不能新增待批投影");
+        if (!pendings.canAnswer(pending.ref) || queue.receipt(request.review_id)?.status !== "pending") throw agentErrors.pending_not_open("原等待已结束，不能新增待批投影");
       });
     },
     async rememberDesktopApp(pending, request, receipt) {
@@ -303,14 +304,14 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
       if (!runId || !run || !run.live() || !run.stop || run.workSelection || document.kind !== "tool-operation" || !document.round_allow
         || original?.what !== "surface" || original.surface !== "desktop" || ["app", "upload", "download"].includes(original.action) || original.scope !== document.round_allow.app
         || effect?.proposal.kind !== "external_send" || receipt.source?.kind !== "person" || !receipt.decided_at) {
-        throw new Error("原轮次或桌面应用许可不再有效");
+        throw agentErrors.review_not_permitted("原轮次或桌面应用许可不再有效");
       }
       run.assertAuthority();
       await queue.rememberDesktopApp(request, { id: original.scope, label: document.round_allow.label }, receipt.source.actor_id, receipt.decided_at);
     },
     useRule(request, source) {
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
-      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection) throw new Error("原轮次不能继续使用这份许可");
+      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
       run.assertAuthority();
       const held = queue.holdForRun(source, request, run.stop);
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
@@ -330,7 +331,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
       // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
       const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
       if (!active || !active.live()) {
-        if (receipt.note?.trim()) throw new Error("原执行已结束，修改意见尚未交给 Agent");
+        if (receipt.note?.trim()) throw agentErrors.pending_not_open("原执行已结束，修改意见尚未交给 Agent");
         return;
       }
       const request = queue.get(receipt.review_id)!;
@@ -355,7 +356,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
   let closed = false;
   const restore = async (projectId: string) => {
     const report = await deps.runtime.effects.readRecovery();
-    if (report.unavailable.length) throw new Error("部分执行审查历史不可读，请保留当前内容后重试");
+    if (report.unavailable.length) throw agentErrors.review_unreadable("部分执行审查历史不可读，请保留当前内容后重试");
     for (const effect of report.effects) {
       const pending = effect.pending;
       if (!pending?.origin?.session || !pending.origin.run) continue;

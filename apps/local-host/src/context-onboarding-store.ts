@@ -1,6 +1,7 @@
 import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { contextOnboardingErrors } from "./context-onboarding-errors.js";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
 /** Where one part of a material, or the summary, went: the `documents` taker's object and where it opens (contract-design §2.5). */
@@ -159,7 +160,7 @@ export interface ContextJourney {
   reading_bytes?: { done: number; total: number };
 }
 export function contextJourneyId(value: unknown): string {
-  if (!isUuid(value)) throw new Error("整理标识无效，请重新开始");
+  if (!isUuid(value)) throw contextOnboardingErrors.invalid("整理标识无效，请重新开始");
   return value;
 }
 /** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */
@@ -179,7 +180,7 @@ class ContextJourneyStore {
   constructor(private readonly db: PartitionLibrary["writer"]) {}
   get(id: string): ContextJourney {
     const journey = this.find(id);
-    if (!journey) throw new Error("这轮整理不存在，请重新开始");
+    if (!journey) throw contextOnboardingErrors.invalid("这轮整理不存在，请重新开始");
     return journey;
   }
   find(id: string): ContextJourney | null {
@@ -214,7 +215,7 @@ class ContextJourneyStore {
     } satisfies ContextJourney), new Date().toISOString());
     const journey = this.get(id);
     if (journey.existing !== (projectId ? true : undefined) || (projectId && journey.project_id !== projectId)) {
-      throw new Error("这轮整理属于另一个项目");
+      throw contextOnboardingErrors.invalid("这轮整理属于另一个项目");
     }
     return journey;
   }

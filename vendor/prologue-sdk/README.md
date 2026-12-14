@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
+## 当前包 · 官方 main `0fa3f798ba`（2026-12-14，窗口 B 与窗口 C）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,983,184 字节**，SHA-256 为 `edbadfdc0ba8ef94fa221bcc87766b5e00762c0264e68486bea3c5208a8ebb8a`。官方提交为 `0fa3f798baead75e9459b18de24248c63d6c6f30`，树为 `1c5531a27591328f70f1c91a515b6126999d95ac`。用户于 2026-12-14 确认换到这一提交（先换包、再做 91-2）。相对 #248 包，主线多三个首父提交：
+
+- [#243](https://github.com/molis-ai/molis-prologue/pull/243)：纯文档。
+- [#249](https://github.com/molis-ai/molis-prologue/pull/249)：窗口 B（模型、工具、技能与进度事件，长任务压缩、持久输入与交接）与窗口 C（macOS Seatbelt / Linux bwrap 命令隔离、受控出站、记忆简化、坏行隔离与恢复，收回内部写入口）。Host 协议升到 5，SDK 与 Host 必须成对使用；应用公开面收窄。
+- [#250](https://github.com/molis-ai/molis-prologue/pull/250)：开发手册与审查 Skill，以及一轮 P0/P1/P2 代码审查修复。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[上游 Quality](https://github.com/molis-ai/molis-prologue/actions/runs/49225402080) 已通过。来源表累计记录 183 个 Prologue 提交。上一份 #248 包可按 Git blob `275908d9f6edea85db23023cfa4f55ec738e90f7` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,833,662 字节**，SHA-256 为 `1a46767ba572206cf5452863206bc7f1696dc5f686ce5408b6601a87bfd4d58a`。官方提交为 `0838792be19686ce2a2eeb7b737ba05fd385cda9`，树为 `8d91898e6d5d916a5c6088192b8988fe640eae1e`。用户于 2026-12-10 批准「改上游并换 vendor」。相对 #246 包，主线包含 [#247](https://github.com/molis-ai/molis-prologue/pull/247) 的 ask-user 文本长度修复，以及 [#248](https://github.com/molis-ai/molis-prologue/pull/248) 的可选等待期限。省略期限时，任务板等待和后台唤醒均持续等待结果或取消。
 

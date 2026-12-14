@@ -8,7 +8,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { isAbsolute } from "node:path";
 import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { withModelIdleWatchdog } from "./prologue-model-idle.js";
-import { createNodeHost } from "@prologue/sdk/node";
+import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
@@ -160,7 +160,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
-    network: { env: process.env },
+    // Commands run in the system sandbox without network unless a command asks for it (`grants.network`, reviewed like any
+    // command); one that does reaches only these hosts, through the Host's CONNECT relay and the same address check (fake-IP
+    // proxy addresses resolved as above). The common development package sources, as decided for the swap (decision 98 ④);
+    // the person's switch and rules come with 115-2.
+    network: { env: process.env, commandHosts: DEVELOPMENT_PACKAGE_HOSTS },
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather

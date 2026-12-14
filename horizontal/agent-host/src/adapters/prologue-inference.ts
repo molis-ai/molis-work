@@ -143,7 +143,7 @@ export function createPrologueInference(runtime: Runtime,
           readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material, select, input.max_output_tokens));
         }
         const toolNames = readers.map(tool => tool.registration.name);
-        // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
+        // A run that reads materials already gives the model its reader tools, so its answer is checked locally (Q7, decision 99).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
         if (route?.kind === "tool") select?.(TOOL_PROMPTS.submitAnswer);
         const params = {
@@ -228,9 +228,11 @@ export function createPrologueInference(runtime: Runtime,
             if (value.trim()) return kept("truncated");
           }
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
+          // On the tool route that is the required call missing, not a check of the text: a provider that ignored the required tool
+          // answered in text, which gets the local check. Elsewhere Prologue already checked the text; only the Host's own check remains.
           if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) {
             wait.signal.throwIfAborted();
-            const checked = accepts && checkedText();
+            const checked = (accepts || (route?.kind === "tool" && !call)) && checkedText();
             return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
           }
           // The model called the answer tool, or another name, with arguments that do not fit: those arguments are its answer.
@@ -270,8 +272,7 @@ export function createPrologueInference(runtime: Runtime,
         }
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!route) return { ...execution, state: "completed", value };
-        // Native and local answers passed Prologue's check of the text; a provider that ignored the required tool answered in text, which
-        // gets the same local check and nothing more.
+        // A local answer passed Prologue's check of the text; it gets the Host's own check too, and nothing more.
         const checked = checkedText();
         return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
       } finally { forget?.(); await session.archive(); }

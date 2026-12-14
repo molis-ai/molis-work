@@ -162,6 +162,10 @@ test("OUTT-04 Skill proposals, trial outputs and judge replies identify which an
   assert.deepEqual([second.truncated, second.cells[0]?.truncated, second.judge_truncated, second.judge_answer, second.verdict], [true, false, true, partial, "unknown"]);
 }));
 
+/** A schema-shaped answer is asked for through the one required submit tool (decision 99); a plain call carries no tool. */
+const asksForAnswer = (body: { tools?: { function?: { name?: string } }[] } | undefined) =>
+  (body?.tools ?? []).some(tool => tool.function?.name === "submit_answer");
+
 test("B42-F01 Skills and Feed use the same work records for their Prologue receipts", { timeout: 60_000 }, async () => fixture(async f => {
   configure(f);
   const { project_id } = await f.catalog.createProject({ display_name: "Shared inference receipts", actor_id: "test" });
@@ -187,7 +191,7 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const { truncated: revisionTruncated, ...revised } = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
   assert.equal(revisionTruncated, false);
   assert.equal(revised.body, "按状态归类。");
-  f.answer(async request => providerReply(request.response_format?.type === "json_schema"
+  f.answer(async request => providerReply(asksForAnswer(request)
     ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。"));
   const trial = await actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields: revised,
     case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
@@ -215,12 +219,12 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   assert.ok(usage.at(-1)?.install_id, "Feed usage belongs to the installed action provider");
   assert.doesNotMatch(JSON.stringify(usage), /只给模型看|只给调用方看|configured-fixture-key/);
 
-  // A provider may ignore the requested schema. Keep the full answer across Prologue, the Host and the draft action.
+  // A provider may ignore the required submit tool and answer in prose. Keep the full answer across Prologue, the Host and the draft action.
   const raw = `  方案如下：\n${JSON.stringify(fields)}\n等你确认。  `;
   f.answer(async () => providerReply(raw));
   assert.deepEqual(await actions.invoke(skillAuthoringActions.draft, { intent: "起草周报" }),
     { name: "", description: "", applies_to: "assistant", body: raw, truncated: false, json_invalid: true });
-  assert.equal(f.requests.at(-1)?.body.response_format?.type, "json_schema");
+  assert.ok(asksForAnswer(f.requests.at(-1)?.body));
 }));
 
 test("B42-F01 a Prologue preflight refusal has no usage, and a response held back by the final authority check keeps its actual usage", async () => {
@@ -351,16 +355,13 @@ test(`${format} accounts only for the structured answer tool actually sent and k
   const tool = register.inForce("system:agent-host", "tool.submit-answer");
   const seen = register.uses(tool.use.key);
   const request = f.requests[0]!.body;
-  if (format === "anthropic-messages") {
-    assert.deepEqual(request.tools.map((entry: { name: string; description: string }) => [entry.name, entry.description]), [["submit_answer", tool.body]]);
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.call_id, register.uses(`${SKILL_DRAFT.owner_id}/${SKILL_DRAFT.prompt_id}`)[0]!.call_id);
-    assert.ok(!JSON.stringify(seen).includes(raw));
-  } else {
-    assert.equal(request.response_format.type, "json_schema");
-    assert.equal(request.tools, undefined);
-    assert.equal(seen.length, 0, "a natively enforced schema uses no answer tool");
-  }
+  // Both lines ask through the one submit tool; no protocol's own structured-output field is sent (decision 99).
+  const declared = request.tools.map((entry: { name?: string; description?: string; function?: { name: string; description: string } }) => entry.function ?? entry);
+  assert.deepEqual(declared.map((entry: { name: string; description: string }) => [entry.name, entry.description]), [["submit_answer", tool.body]]);
+  assert.equal(request.response_format, undefined);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.call_id, register.uses(`${SKILL_DRAFT.owner_id}/${SKILL_DRAFT.prompt_id}`)[0]!.call_id);
+  assert.ok(!JSON.stringify(seen).includes(raw));
 }));
 
 test("SLIM-20-L1q the configured-model entrance delivers the full long prompt and rejects a blank one", async () => fixture(async f => {
@@ -603,7 +604,7 @@ for (const use of ["revise", "replay"] as const) test(
     const body = "# 按最新配置生成的做法";
     let answered = false, checksAfterReply = 0, switched = false;
     f.answer(async request => {
-      const judge = request.response_format?.json_schema?.name === "skill_trial_judge";
+      const judge = asksForAnswer(request);
       if (use === "revise" || judge) answered = true;
       const content = use === "revise" ? JSON.stringify({ ...fields, body }) : judge
         ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。";
@@ -635,7 +636,7 @@ test("QEA-128 replacing a connection after the Skill replies prevents sending th
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
-    if (request.response_format?.json_schema?.name === "skill_trial_judge") {
+    if (asksForAnswer(request)) {
       judged++;
       return { choices: [{ message: { content: JSON.stringify({ results: [0, 1].map(index => ({ index, verdict: "match", differences: [] })) }) } }] };
     }

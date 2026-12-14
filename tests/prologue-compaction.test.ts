@@ -26,9 +26,9 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const older = [{ role: "tool", source: "tool-result" as const, origin: "read-file", text: "未执行\r\n已批准 ≠ 已发生\n尾部青杉渡" }];
 const connection = { protocol: "anthropic-compatible", endpoint: "https://model.invalid", model: "frozen-model", credentialRef: { kind: "credential", id: "ref-only", revision: 1 } } as const;
 
-test("the native compactor keeps a provider's prose around a selection whole, with its receipt", async t => {
+test("the compactor keeps a provider's prose around a selection whole, with its receipt", async t => {
   const raw = '  Here is my pick:\n{"selections":[{"record":0,"startPart":2,"endPart":3}]}\nThat is all.  ';
-  const requests: { response_format?: { type: string }; tools?: unknown; max_tokens?: number }[] = [];
+  const requests: { response_format?: { type: string }; tools?: unknown; max_tokens?: number; messages?: unknown }[] = [];
   const endpoint = await loopbackModel(t, async (_url, request) => {
     requests.push(JSON.parse(request.body));
     const chunk = { choices: [{ index: 0, delta: { content: raw }, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 8 } };
@@ -46,7 +46,9 @@ test("the native compactor keeps a provider's prose around a selection whole, wi
     const summary = await compact({ older, reportUsage: async ({ callId }) => { receipts.push(callId); } });
     assert.ok(typeof summary === "string" && summary.endsWith(raw));
     assert.equal(receipts.length, 1);
-    assert.deepEqual(requests.map(request => [request.response_format?.type, request.tools]), [["json_schema", undefined]]);
+    assert.deepEqual(requests.map(request => [request.response_format?.type, request.tools]), [[undefined, undefined]],
+      "no protocol's own structured-output field is sent (decision 99)");
+    assert.ok(JSON.stringify(requests[0]!.messages).includes("response_schema"), "the schema is told in the instructions instead");
     assert.equal("max_tokens" in requests[0]!, false, "compaction without explicit maxOutputTokens omits max_tokens instead of forcing 60,000");
     const bounded = createPrologueCompactor({ runtime, connection: { protocol: "openai-compatible", endpoint, model: "fixture" }, prompt: "Select excerpts.", maxOutputTokens: 12_345 });
     await bounded({ older });
@@ -135,13 +137,11 @@ test("compaction copies original Unicode and line endings, keeps every pick that
 test("summary uses the frozen model without tools, retains data provenance and cleans synchronous replay listeners", async () => {
   const f = fixture([{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":2,"endPart":3}]}' }, { type: "completed" }]);
   assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
-  assert.equal(f.input().params.structured.mode, "native", "the Anthropic line takes the schema natively (the SDK's structuredOutput)");
+  assert.equal(f.input().params.structured.mode, "local", "a protocol's own structured-output field is never asked for (decision 99)");
   assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
   assert.equal(f.input().params.maxOutputTokens, undefined, "default compaction leaves maxOutputTokens unset so the provider/protocol default applies");
   const { messages, params } = f.input();
-  assert.ok(params.structured.schema, "the schema goes with the request");
-  assert.equal(messages.some((message: { role: string; text: string }) => message.role === "system" && message.text.includes("response_schema")), false,
-    "a native schema travels on the wire, not as words in the prompt");
+  assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
   const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
   assert.deepEqual(supplied.retained, [{ role: "user", text: "保留决定" }]);
   assert.equal(messages.at(-1).role, "user");
@@ -161,7 +161,7 @@ test("compactor forwards model-window maxOutputTokens passed from prologue-run",
   const compact = createPrologueCompactor({ runtime: runtime as never, connection: { ...connection, protocol: "openai-compatible" }, prompt: "仅选原文", maxOutputTokens: 32_768 });
   assert.deepEqual(await compact({ older }), { excerpts: [] });
   assert.equal(seen.params.maxOutputTokens, 32_768);
-  assert.equal(seen.params.structured.mode, "native");
+  assert.equal(seen.params.structured.mode, "local", "no protocol's own structured-output field is asked for (decision 99)");
   assert.equal(seen.tools, undefined);
 });
 

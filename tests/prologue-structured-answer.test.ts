@@ -8,11 +8,12 @@ import { createPrologueNodeAdapter, type PrologueTextInput } from "@molis-ai/mol
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
-// Decision Q7 (hardcoding remediation W0-1b): a schema-shaped answer goes the most reliable way the protocol declares — native structured
-// output, else one required "submit answer" tool whose arguments are the answer, else the text checked — and is never dug out of prose.
+// Decision Q7 (hardcoding remediation W0-1b) and decision 99: a schema-shaped answer goes through one required "submit answer" tool whose
+// arguments are the answer, else the text checked against the schema it was told — and is never dug out of prose. A protocol's own
+// structured-output field is never sent: services accept it and answer in prose anyway.
 
 const schema = { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] } as const;
-type Sent = { response_format?: { type: string; json_schema?: { schema: unknown } }; tools?: { name: string; input_schema?: unknown }[]; tool_choice?: unknown };
+type Sent = { response_format?: unknown; output_config?: { format?: unknown }; tools?: { name?: string; input_schema?: unknown; function?: { name: string; parameters: unknown } }[]; tool_choice?: unknown };
 /** What the fixture provider answers next: text, and on the Anthropic line optionally one tool call with these raw arguments. */
 type Reply = { text?: string; call?: { name: string; args: string } };
 
@@ -35,7 +36,9 @@ function anthropicStream(response: ServerResponse, reply: Reply) {
 
 function openaiStream(response: ServerResponse, reply: Reply) {
   response.write(`data: ${JSON.stringify({ model: "reported", choices: [{ index: 0, delta: { content: reply.text ?? "" }, finish_reason: null }] })}\n\n`);
-  response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
+  if (reply.call) response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_1", type: "function",
+    function: { name: reply.call.name, arguments: reply.call.args } }] }, finish_reason: null }] })}\n\n`);
+  response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: reply.call ? "tool_calls" : "stop" }], usage: { prompt_tokens: 9, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
 }
 
 async function fixture(run: (f: { ask: (protocol: "openai-compatible" | "anthropic-compatible", reply: Reply, extra?: Partial<PrologueTextInput>) => ReturnType<Awaited<ReturnType<typeof createPrologueNodeAdapter>>["inference"]["completeTextResult"]>; sent: Sent[] }) => Promise<void>) {
@@ -66,14 +69,14 @@ async function fixture(run: (f: { ask: (protocol: "openai-compatible" | "anthrop
   }
 }
 
-test("a protocol with native structured output is asked natively, with no tool", { timeout: 30_000 }, () => fixture(async f => {
-  const result = await f.ask("openai-compatible", { text: '{"title":"Weekly plan"}' });
+test("the OpenAI line gets the same one required submit tool: no protocol's own structured-output field is sent", { timeout: 30_000 }, () => fixture(async f => {
+  const result = await f.ask("openai-compatible", { call: { name: "submit_answer", args: '{"title":"Weekly plan"}' } });
   assert.deepEqual(result.structured, { title: "Weekly plan" });
   assert.equal(result.kept, undefined);
   const body = f.sent.at(-1)!;
-  assert.equal(body.response_format?.type, "json_schema");
-  assert.deepEqual(body.response_format?.json_schema?.schema, schema);
-  assert.equal(body.tools, undefined);
+  assert.deepEqual(body.tools?.map(tool => [tool.function?.name, tool.function?.parameters]), [["submit_answer", schema]]);
+  assert.equal(body.tool_choice, "required");
+  assert.equal(body.response_format, undefined);
 }));
 
 test("without native output the model gets exactly one required submit tool, and its checked arguments are the answer, prose aside", { timeout: 30_000 }, () => fixture(async f => {
@@ -84,7 +87,7 @@ test("without native output the model gets exactly one required submit tool, and
   const body = f.sent.at(-1)!;
   assert.deepEqual(body.tools?.map(tool => [tool.name, tool.input_schema]), [["submit_answer", schema]]);
   assert.deepEqual(body.tool_choice, { type: "any" }, "toolChoice required on the Anthropic line");
-  assert.equal(body.response_format, undefined);
+  assert.equal(body.output_config?.format, undefined, "the Anthropic line's own format field is not sent either");
   assert.equal(f.sent.length, 1, "one call, no retry");
 }));
 
@@ -114,7 +117,7 @@ test("a provider that ignores the required tool answers in text, which gets only
   assert.equal(kept.value, chatty, "the original text is kept whole");
 }));
 
-test("a natively asked answer with prose around it is not salvaged either: the original text is kept, marked invalid", { timeout: 30_000 }, () => fixture(async f => {
+test("on the OpenAI line too, prose around JSON instead of the submitted call is kept whole, marked invalid", { timeout: 30_000 }, () => fixture(async f => {
   const chatty = 'Here you go: {"title":"Weekly plan"}';
   const kept = await f.ask("openai-compatible", { text: chatty });
   assert.deepEqual([kept.kept, kept.value, "structured" in kept], ["structure_invalid", chatty, false]);

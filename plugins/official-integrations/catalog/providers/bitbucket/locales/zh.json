@@ -21,7 +21,7 @@
     "bitbucket.permission.connections.reason": "使用你选择的账号执行你请求的操作",
     "bitbucket.permission.secret.reason": "使用已安全保存的 Bitbucket 连接凭据",
     "bitbucket.pull.list": "Bitbucket · 列出合并请求",
-    "bitbucket.pull.list.help": "列出 Bitbucket 仓库中尚未关闭的合并请求。",
+    "bitbucket.pull.list.help": "列出 Bitbucket 仓库中还没关闭的合并请求。",
     "bitbucket.pull.read": "Bitbucket · 读取合并请求",
     "bitbucket.pull.read.help": "读取 Bitbucket 合并请求的说明和评论。",
     "bitbucket.pull.comment": "Bitbucket · 评论合并请求",

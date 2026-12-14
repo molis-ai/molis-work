@@ -188,7 +188,7 @@
     "risk.actions.links-find.title": "查找可关联的内容",
     "risk.actions.links-find.description": "按关键词和可选的内容种类分页搜索本项目中你能读取的内容，供关联风险或筛选时选择。",
     "risk.actions.review-get.title": "查看风险复查",
-    "risk.actions.review-get.description": "查看复查时间、暂停状态和上次结果或失败原因。区分尚未安排与无法访问 Schedule。",
+    "risk.actions.review-get.description": "查看复查时间、暂停状态和上次结果或失败原因。区分还没安排与无法访问 Schedule。",
     "risk.actions.review-schedule.title": "安排或改期风险复查",
     "risk.actions.review-schedule.description": "在 Schedule 里安排或改期一年以内的风险复查，并可填写本次重点。",
     "risk.actions.review-enabled.title": "暂停或恢复风险复查",

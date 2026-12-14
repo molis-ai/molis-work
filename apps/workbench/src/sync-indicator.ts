@@ -2,6 +2,7 @@ export const SYNC_INDICATOR_SCRIPT=String.raw`
 (()=>{
  if(!document.querySelector('[data-sync-indicator]'))return;
  const readText=globalThis.t.text,control=new AbortController();let busy=false,again=false,running=false;
+ const megabytes=bytes=>globalThis.numberArg(Number((bytes/1e6).toFixed(1)),'decimal');
  const paint=(phase,label,detail)=>{for(const el of document.querySelectorAll('[data-sync-indicator]')){el.hidden=false;el.dataset.syncPhase=phase;el.querySelector('[data-sync-indicator-label]').textContent=label;el.title=readText("workbench.sync-indicator.view-synchronization-details")+' · '+(detail||label);}};
  const load=async()=>{
   if(control.signal.aborted||document.hidden)return;if(busy){again=true;return;}busy=true;again=false;
@@ -13,8 +14,8 @@ export const SYNC_INDICATOR_SCRIPT=String.raw`
    if(!available){document.querySelectorAll('[data-sync-indicator]').forEach(el=>el.hidden=true);return;}
    const p=value.progress,tx=value.transfer;
    const state=running?['syncing',readText("workbench.sync-indicator.syncing")]:p.unavailable?['failed',readText("workbench.sync-indicator.sync-temporarily-unavailable")]:p.conflicts?['conflict',readText("workbench.sync-indicator.sync-conflict")]:p.failures||value.error?['failed',readText("workbench.sync-indicator.sync-not-complete")]:p.waiting?['waiting',readText("workbench.sync-indicator.waiting-linked-assets")]:p.pending?['pending',readText("workbench.sync-indicator.waiting-sync")]:p.complete?['complete',readText("workbench.sync-indicator.synced-last-check")]:['idle',readText("workbench.sync-indicator.sync-has-not-started")];
-   const xfer=running&&tx&&tx.total>0?' '+(tx.done/1e6).toFixed(1)+'/'+(tx.total/1e6).toFixed(1)+' MB':'';
-   paint(state[0],state[1],value.error||(xfer?readText("workbench.sync-indicator.syncing")+xfer:value.lastSuccess?readText("workbench.sync-indicator.last-completed")+' '+readText("common.generated.formatted",{value:{kind:"date",at:value.lastSuccess,style:"datetime-with-seconds"}}):''));
+   const xfer=running&&tx&&tx.total>0?readText("workbench.sync-indicator.syncing-progress",{done:megabytes(tx.done),total:megabytes(tx.total)}):'';
+   paint(state[0],state[1],value.error||xfer||(value.lastSuccess?readText("workbench.sync-indicator.last-completed",{time:{kind:"date",at:value.lastSuccess,style:"datetime-with-seconds"}}):''));
   }catch{running=false;if(!control.signal.aborted)paint(navigator.onLine?'failed':'offline',navigator.onLine?readText("workbench.sync-indicator.sync-temporarily-unavailable"):readText("workbench.sync-indicator.offline"));}
   finally{busy=false;if(again)void load();}
  };

@@ -117,7 +117,7 @@ async function ownerPreview(artifact: ArtifactVersionRecord | null, declaration:
       : compared === "moved" ? uiText.text("workbench.browser-ui.original-moved-notice", version)
         : compared === "missing" ? uiText.text("workbench.browser-ui.original-deleted-notice", version) : undefined;
   // A moved object is not in this project to open; only an object that is here gets the way back.
-  return { body_html: languagePreview ? "" : renderFilePreviewHtml(content, primitives), ...(notice ? { notice } : {}),
+  return { body_html: languagePreview ? "" : renderFilePreviewHtml(content, { escape: escapeHtml, text: uiText.text }), ...(notice ? { notice } : {}),
     source_href: pinned && compared !== "missing" && compared !== "moved" ? objectLinkAt(context.routePrefix, { surface: declaration.surface, id: pinned.id, title: artifact.title }) : "",
     source_label: pinned ? uiText.text("workbench.browser-ui.open-original-in-plugin", { plugin: pluginTitle ?? artifact.producer_plugin_id }) : "",
     plugin_id: declaration.surface, item_id: pinned?.id ?? "" };

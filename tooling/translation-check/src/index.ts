@@ -56,7 +56,7 @@ export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest:
 
 type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader | null };
 
-function checkCall(call: TranslationCall, words: Map<string, string>, plugin?: PluginScope): TranslationIssue | undefined {
+function checkCall(call: TranslationCall, words: Map<string, string>, prefixes: Map<string, string>, plugin?: PluginScope): TranslationIssue | undefined {
   const { key, callee, file, line } = call;
   const issue = (code: string, reason: string, fix: string) =>
     ({ file, line, locale: plugin?.reader?.default ?? "", key, code, reason, fix, blocking: !plugin || code === "ui.locale_missing_key" && !call.inferred });
@@ -66,7 +66,10 @@ function checkCall(call: TranslationCall, words: Map<string, string>, plugin?: P
   const shared = key.startsWith(SHARED_OWNER + ".");
   if (plugin && shared) return;
   if (plugin && !plugin.reader) return issue("ui.locale_missing_key", `No language files declared for ${key}.`, DECLARE_LOCALES);
-  const caller = plugin ? plugin.reader?.textOwner.prefix : file.startsWith("plugins/native/") ? ownerOf(file) : undefined;
+  // A built-in plugin reads under the `text_prefix` it declares, which need not be its folder's name; a folder that
+  // declares none is still held to its own name.
+  const caller = plugin ? plugin.reader?.textOwner.prefix
+    : file.startsWith("plugins/native/") ? prefixes.get(file.split("/", 3).join("/")) ?? ownerOf(file) : undefined;
   const owner = plugin ? key.split(".")[0] : words.get(key);
   if (!shared && caller && owner && owner !== caller) return issue("ui.locale_key_owner", `${key} belongs to another producer`, "Use your own prefix or common.*.");
   if (!words.has(key)) return issue("ui.locale_missing_key", `no registered default word for ${key}`, "Add the word in each declared language.");
@@ -115,8 +118,10 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
     checkUndeclaredPacks(snapshot, packFiles, problems);
     for (const { file, line, callee } of files.flatMap(file => file.retired)) problems.push(`${file}:${line}: retired translator ${callee}; read an owned key with t or say`);
   }
+  // By the folder that holds each owner's `locales/`.
+  const prefixes = new Map([...owners.values()].map(definition => [definition.directory.replace(/\/locales$/u, ""), definition.prefix]));
   if (!reader?.problems().length) for (const call of calls) {
-    const issue = checkCall(call, words, plugin);
+    const issue = checkCall(call, words, prefixes, plugin);
     if (issue) issues.push(issue);
   }
   // The desktop build checks references to native shell words outside TypeScript.

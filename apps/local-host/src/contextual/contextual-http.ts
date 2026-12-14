@@ -225,7 +225,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
   return async ({ state, questions, signal, recordUse }) => {
     const selected = typeSafeSource(home);
-    if (selected.source === "none") throw new Error("这个 Home 没有可用的 TypeSafe 连接");
+    if (selected.source === "none") throw new ActionError("actions.connection_required", "这个 Home 没有可用的 TypeSafe 连接");
     const configuration = JSON.stringify(selected.configuration);
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";

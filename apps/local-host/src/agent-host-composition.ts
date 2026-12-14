@@ -156,7 +156,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
   const inHostContext = AsyncLocalStorage.snapshot();
   const initialize = (): Promise<void> => {
-    if (disposed) return Promise.reject(new Error("Agent 服务已关闭"));
+    if (disposed) return Promise.reject(new ActionError("actions.host_closed", "Agent 服务已关闭"));
     return ready ??= inHostContext(async () => {
       if (options.prologue === undefined) return;
       const codeServers = codeIntelligenceConfig(options.homeDirectory);

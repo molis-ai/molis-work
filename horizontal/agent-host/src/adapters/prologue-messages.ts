@@ -208,9 +208,9 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     /** A message for people, sent on a person's behalf between two sessions of the project. */
     async sendForPeople(project: string, request: AgentPeopleMessageInput, actorId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentSessionMessage> {
       const from = await sessions.owner(request.from_session), to = await sessions.owner(request.to_session);
-      if (!from || !to || from.project !== project || to.project !== project || from.subtask || to.subtask || !sameMessageOwner(from, to)) throw new Error("只能在这个项目的两个会话之间发信");
+      if (!from || !to || from.project !== project || to.project !== project || from.subtask || to.subtask || !sameMessageOwner(from, to)) throw agentErrors.message_refused("只能在这个项目的两个会话之间发信");
       if (allowSession && (!(await allowSession(request.from_session)) || !(await allowSession(request.to_session)))) throw agentErrors.session_unknown("当前项目找不到这条会话");
-      if (request.from_session === request.to_session) throw new Error("不能发给自己");
+      if (request.from_session === request.to_session) throw agentErrors.message_refused("不能发给自己");
       if (request.in_reply_to) {
         let parent: Envelope | undefined;
         try { parent = runtime.delivery.get({ kind: "envelope", id: request.in_reply_to, revision: 1 } as ExactRef<"envelope">); }
@@ -237,9 +237,9 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async act(project: string, id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }, actorId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentSessionMessage> {
       const ref = { kind: "envelope", id, revision: 1 } as ExactRef<"envelope">;
       const envelope = runtime.delivery.get(ref);
-      if (envelope.audience !== "people") throw new Error("这不是给人处理的信");
+      if (envelope.audience !== "people") throw agentErrors.message_refused("这不是给人处理的信");
       const from = await sessions.owner(envelope.from.id), to = await sessions.owner(envelope.to.id);
-      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw new Error("这封信不属于这个项目");
+      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("这封信不属于这个项目");
       if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("这封信不属于当前会话归属");
       const at = await now(), how = { by: actorId, ...(detail.event ? { event: detail.event } : {}), ...(detail.note ? { note: detail.note } : {}), ...(detail.attachments ? { attachments: detail.attachments } : {}) };
       const moved = action === "deliver" ? runtime.delivery.markDelivered(ref, at, how)
@@ -255,9 +255,9 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async cancel(project: string, messageId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean) {
       const envelope = runtime.delivery.get({ kind: "envelope", id: messageId, revision: 1 } as ExactRef<"envelope">);
       const from = await sessions.owner(envelope.from.id), to = await sessions.owner(envelope.to.id);
-      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw new Error("这封信不属于这个项目");
+      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("这封信不属于这个项目");
       if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("这封信不属于当前会话归属");
-      if (!OPEN.includes(envelope.state)) throw new Error("这封信已经结束，不能撤回");
+      if (!OPEN.includes(envelope.state)) throw agentErrors.message_closed("这封信已经结束，不能撤回");
       runtime.delivery.cancel(envelope.ref);
       await runtime.delivery.flush();
     },

@@ -11,7 +11,7 @@ import {
   knowledgeManageActions,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeErrors, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -109,7 +109,7 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
       maxOutputTokens: "model-window" }));
     // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
     const draft = result.structured as KnowledgeLocateDraft | undefined;
-    if (!draft || typeof draft !== "object") throw new Error("模型没有给出合格式的选节结果");
+    if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("模型没有给出合格式的选节结果");
     return draft;
   };
 }

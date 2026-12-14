@@ -946,7 +946,7 @@ export function connectorBindingUseId(home: string, connectionId: string, bindin
 }
 
 /** Why a request still in flight was stopped: its connection changed under it (reauthorization, disconnect). Callers tell it by its code. */
-export const connectorRequestErrors = defineErrorCodes("connector.request", { changed: "conflict" });
+export const connectorRequestErrors = defineErrorCodes("connector.request", { changed: "conflict", native_transport: "invalid" });
 
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
@@ -962,7 +962,7 @@ export function invalidateConnectorBindingRequests(home: string, binding: Connec
   boundUses.get(name)?.delete(changed);
   for (const [connectionKey, pending] of requests) {
     if ((JSON.parse(connectionKey) as string[])[0] !== name) continue;
-    for (const [controller, request] of pending) if (request.binding === changed) controller.abort(new Error("账号连接槽已改变，请重新执行"));
+    for (const [controller, request] of pending) if (request.binding === changed) controller.abort(connectorRequestErrors.changed("账号连接槽已改变，请重新执行"));
   }
 }
 
@@ -998,7 +998,7 @@ export async function closeConnectorResources(home: string | undefined, director
     }
   }
   const closing = [...requests.entries()].filter(([connection]) => name !== undefined && (JSON.parse(connection) as string[])[0] === name).flatMap(([, pending]) => [...pending.entries()]);
-  for (const [controller] of closing) controller.abort(new Error("Host 已关闭，请重新打开接入请求"));
+  for (const [controller] of closing) controller.abort(new ActionError("actions.host_closed", "Host 已关闭，请重新打开接入请求"));
   await Promise.all(closing.map(([, request]) => request.done));
   if (name !== undefined) await Promise.all([...closers].map(close => close(name)));
   directory?.close();

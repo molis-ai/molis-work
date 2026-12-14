@@ -407,7 +407,7 @@ async function reconcileAmendedStep(options: {
   const nowMs = Math.max(Date.now(), (facts.at(-1)?.at_ms ?? 0) + 1);
   if (action === "confirm-done") {
     if (target.state === "cancelled" || target.state === "not-started") {
-      throw new Error("这一步还未执行或已跳过，不能核对为已完成");
+      throw agentErrors.plan_step_refused("这一步还未执行或已跳过，不能核对为已完成");
     }
     if (target.state === "failed") {
       setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: "用户开始核对", atMs: nowMs, human: person }));
@@ -419,7 +419,7 @@ async function reconcileAmendedStep(options: {
     if (reported) await report(target.id, `用户核对完成：${note}`, "succeeded", nowMs);
     return { kind: "confirm-done", at_ms: nowMs, note, reported };
   }
-  if (target.state === "cancelled") throw new Error("已跳过的步骤不能直接重新执行");
+  if (target.state === "cancelled") throw agentErrors.plan_step_refused("已跳过的步骤不能直接重新执行");
   if (target.state === "succeeded") {
     const seq = stepChain(runtime.boards.get(ref), place, stepKey).length;
     const rerunId = fullId(place, `rerun--${stepKey}--${seq}`);
@@ -467,7 +467,7 @@ async function removeStepFromScope(options: {
 }): Promise<void> {
   const { runtime, ref, target, reason, person, dependents, node, replaced, report, rewire, setBoard } = options;
   if (["running", "succeeded", "cancelled"].includes(target.state)) {
-    throw new Error(target.state === "running" ? "这一步正在执行，先暂停或等它回报后再移出范围" : "这一步已经结束，不需要移出范围");
+    throw agentErrors.plan_step_refused(target.state === "running" ? "这一步正在执行，先暂停或等它回报后再移出范围" : "这一步已经结束，不需要移出范围");
   }
   const after = dependents(target.id);
   if (target.state === "failed") {
@@ -499,20 +499,20 @@ async function amendPlan(
   const ref = place.ref;
   let board = runtime.boards.get(ref);
   if (amendment.kind !== "reconcile" && finished(board, place, stepFacts, unknownStepIds)) {
-    throw new Error("任务图已经结束，不能再调整；请调整计划后开始新一轮");
+    throw agentErrors.plan_step_refused("任务图已经结束，不能再调整；请调整计划后开始新一轮");
   }
   const text = (value: string | undefined, label: string) => {
     const trimmed = value?.trim();
-    if (!trimmed) throw new Error(`${label}不能为空`);
+    if (!trimmed) throw agentErrors.plan_input_invalid(`${label}不能为空`);
     return trimmed;
   };
-  const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw new Error("找不到这个步骤"); return found; };
+  const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw agentErrors.plan_step_unknown("找不到这个步骤"); return found; };
   const node = (id: string) => {
     const exact = board.nodes.find(entry => entry.id === id);
     if (exact && planStep(exact, place)) return stepChain(board, place, canonicalLocalId(place, exact.id)!).at(-1)!;
     const canonical = isBasePlanLocal(id, place) ? id : canonicalLocalId(place, id);
     const active = canonical ? stepChain(board, place, canonical).at(-1) : undefined;
-    if (!active) throw new Error("找不到这个步骤");
+    if (!active) throw agentErrors.plan_step_unknown("找不到这个步骤");
     return active;
   };
   const person = { kind: "human" as const, id: actor };
@@ -532,10 +532,10 @@ async function amendPlan(
   switch (amendment.kind) {
     case "skip": {
       const reason = amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "";
-      if (["running", "succeeded", "cancelled"].includes(target!.state)) throw new Error(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
+      if (["running", "succeeded", "cancelled"].includes(target!.state)) throw agentErrors.plan_step_refused(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
       const after = dependents(target!.id);
       if (target!.state === "failed") {
-        if (!after[0]) throw new Error("后面没有步骤，不需要越过");
+        if (!after[0]) throw agentErrors.plan_step_refused("后面没有步骤，不需要越过");
         const at = Date.now();
         await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`, undefined, at);
         await record(target!.id, { kind: "skip", at_ms: at });
@@ -551,12 +551,12 @@ async function amendPlan(
       const anchor = node(amendment.after);
       const heading = text(amendment.title, "步骤"), acceptance = text(amendment.acceptance, "完成条件");
       if (amendment.story_points !== undefined && !isValidStoryPoints(amendment.story_points)) {
-        throw new Error("故事点要是正数");
+        throw agentErrors.plan_input_invalid("故事点要是正数");
       }
       const parentNode = amendment.parent_id ? node(amendment.parent_id).id : anchor.parent;
       const id = fullId(place, `user-${activePlanNodes(board, place).filter(entry => canonicalLocalId(place, entry.id)!.startsWith("user-")).length + 1}`), after = dependents(anchor.id);
       const holder = amendment.mine ? person : roundSession;
-      if (amendment.origin !== undefined && !roundSession) throw new Error("这一轮没有会话记录，新步骤不能指向补充");
+      if (amendment.origin !== undefined && !roundSession) throw agentErrors.plan_input_invalid("这一轮没有会话记录，新步骤不能指向补充");
       const origins = amendment.origin === undefined ? {} : { origins: [{ session: roundSession!.id, input: amendment.origin }] };
       if (amendment.origin !== undefined) checkOrigin(amendment.origin, ledger());
       const reason = amendment.estimate_reason?.trim() ? text(amendment.estimate_reason, "估算依据") : undefined;
@@ -572,7 +572,7 @@ async function amendPlan(
     }
     case "estimate": {
       if (amendment.story_points !== null && !isValidStoryPoints(amendment.story_points)) {
-        throw new Error("故事点要是正数，或清空未估点");
+        throw agentErrors.plan_input_invalid("故事点要是正数，或清空未估点");
       }
       const reason = amendment.reason?.trim() ? `（理由：${text(amendment.reason, "调整理由")}）` : "";
       const at = Date.now();
@@ -582,9 +582,9 @@ async function amendPlan(
     }
     case "progress": {
       if (typeof amendment.progress !== "number" || !Number.isFinite(amendment.progress) || amendment.progress < 0 || amendment.progress > 1) {
-        throw new Error("步骤进度必须在 0 到 1 之间");
+        throw agentErrors.plan_input_invalid("步骤进度必须在 0 到 1 之间");
       }
-      if (ENDED.includes(target!.state)) throw new Error("这一步已经结束，不能再更新中间进度");
+      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("这一步已经结束，不能再更新中间进度");
       const basis = text(amendment.basis, "进度依据");
       const pct = Math.min(99, Math.max(0, Math.round(amendment.progress * 100)));
       const at = Date.now();
@@ -603,7 +603,7 @@ async function amendPlan(
       break;
     }
     case "unblock": {
-      if (target!.state !== "blocked") throw new Error("这一步没有受阻");
+      if (target!.state !== "blocked") throw agentErrors.plan_step_refused("这一步没有受阻");
       const note = text(amendment.note, "决定"), at = Date.now();
       await report(target!.id, `用户决定：${note}`, "ready", at);
       await record(target!.id, { kind: "unblock", at_ms: at, note, reported: true });
@@ -611,10 +611,10 @@ async function amendPlan(
     }
     case "move": {
       const at = order.indexOf(target!.id), upper = amendment.direction === "up" ? order[at - 1] : target!.id, lower = amendment.direction === "up" ? target!.id : order[at + 1];
-      if (!upper || !lower) throw new Error(amendment.direction === "up" ? "已经是第一步" : "已经是最后一步");
+      if (!upper || !lower) throw agentErrors.plan_step_refused(amendment.direction === "up" ? "已经是第一步" : "已经是最后一步");
       const first = node(upper), second = node(lower);
-      if (![first, second].every(entry => entry.state === "not-started" || entry.state === "ready")) throw new Error("只能调换还没开始的步骤");
-      if (!second.dependsOn.includes(first.id)) throw new Error("这两步之间还有其他依赖，不能直接对调");
+      if (![first, second].every(entry => entry.state === "not-started" || entry.state === "ready")) throw agentErrors.plan_step_refused("只能调换还没开始的步骤");
+      if (!second.dependsOn.includes(first.id)) throw agentErrors.plan_step_refused("这两步之间还有其他依赖，不能直接对调");
       const tail = dependents(second.id), base = [...first.dependsOn];
       await rewire(second.id, replaced(second.dependsOn, first.id, base));
       await rewire(first.id, [second.id]);
@@ -623,18 +623,18 @@ async function amendPlan(
       break;
     }
     case "assign": {
-      if (ENDED.includes(target!.state)) throw new Error("这一步已经结束，不能改派");
+      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("这一步已经结束，不能改派");
       const to = amendment.to === "me" ? person : roundSession;
-      if (!to) throw new Error("找不到这一轮的会话，不能交回");
-      if (same(target!.assignee, to)) throw new Error(amendment.to === "me" ? "这一步已经由你处理" : "这一步已经在本会话名下");
+      if (!to) throw agentErrors.plan_step_refused("找不到这一轮的会话，不能交回");
+      if (same(target!.assignee, to)) throw agentErrors.plan_step_refused(amendment.to === "me" ? "这一步已经由你处理" : "这一步已经在本会话名下");
       board = await runtime.boards.handOver({ ref, nodeId: target!.id, from: target!.assignee, to, note: amendment.to === "me" ? "用户改派给自己处理" : "用户交回本会话", atMs: Date.now(), human: person });
       break;
     }
     case "resolve": {
       const note = text(amendment.note, "结果说明");
-      if (!same(target!.assignee, person)) throw new Error("只有你认领的步骤才能由你标记结果");
-      if (target!.state === "not-started") throw new Error("这一步的前置步骤还没完成");
-      if (ENDED.includes(target!.state)) throw new Error("这一步已经结束");
+      if (!same(target!.assignee, person)) throw agentErrors.plan_step_refused("只有你认领的步骤才能由你标记结果");
+      if (target!.state === "not-started") throw agentErrors.plan_step_refused("这一步的前置步骤还没完成");
+      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("这一步已经结束");
       if (target!.state === "blocked") await report(target!.id, "用户开始处理", "ready");
       if (node(target!.id).state === "ready") await report(target!.id, "用户开始处理", "running");
       await report(target!.id, `用户${amendment.state === "succeeded" ? "完成" : "标记失败"}：${note}`, amendment.state);
@@ -755,9 +755,9 @@ export function createConfirmedPlanBoards(
     },
     async resume(run: AgentRunRef): Promise<PlanPlace> {
       const attempt = await original(run), place = await placeFor(run, attempt);
-      if (!place) throw new Error("那一轮没有可继续的计划图");
+      if (!place) throw agentErrors.plan_step_refused("那一轮没有可继续的计划图");
       const unknown = await unknownStepsOf?.(place, run.session_id);
-      if (finished(runtime.boards.get(place.ref), place, attempt?.step_facts, unknown)) throw new Error("那一轮的计划图已经结束");
+      if (finished(runtime.boards.get(place.ref), place, attempt?.step_facts, unknown)) throw agentErrors.plan_step_refused("那一轮的计划图已经结束");
       return place;
     },
     /** English plan-fact framing paired with `TASKBOARD_PROMPT`; dynamic state arrives in the opening snapshot. */
@@ -774,7 +774,7 @@ export function createConfirmedPlanBoards(
     },
     async amend(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
       const attempt = await original(run), place = await placeFor(run, attempt);
-      if (!place) throw new Error("这一轮没有确认计划的任务图");
+      if (!place) throw agentErrors.plan_step_refused("这一轮没有确认计划的任务图");
       const unknown = await unknownStepsOf?.(place, run.session_id);
       const board = await amendPlan(
         runtime,

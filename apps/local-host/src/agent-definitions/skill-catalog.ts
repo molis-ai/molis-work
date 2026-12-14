@@ -358,8 +358,9 @@ export class SkillCatalog {
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))
       throw skillErrors.settings_locked("请先恢复技能所在的插件", { reason: availability.reason });
     const store = this.ports.definitions.skills, scope = scopeOf(scoped);
-    // Turning off a shared Skill in one partition must mask its current and future personal setting.
-    const keepOff = skill.default_state !== undefined || scope !== "home";
+    // The person's own off is kept, never folded into the default: it masks a personal setting under a partition, and it closes a Skill a
+    // role carries (`skill_round.assembled`), which the default state does not.
+    const keepOff = true;
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;
     store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id, keepOff);

@@ -15,10 +15,16 @@ test("sandboxed commands get the PATH's toolchain prefixes and the existing pack
     for (const dir of [nvm, local, repo, store, join(home, "bin"), join(home, ".npm"), join(home, ".cargo", "registry")]) mkdirSync(dir, { recursive: true });
     const path = [nvm, local, join(home, "bin"), repo, "/usr/bin", "/bin", "relative/bin", join(scratch, "missing", "bin")].join(":");
     const { commandToolchains, commandCaches } = commandDirectories({ path, storageRoot: store, home, platform: "linux" });
-    assert.deepEqual(commandToolchains, [join(home, ".nvm", "versions", "node", "v24"), join(home, ".local")],
-      "the parent of each bin entry; not home itself, a system prefix, a .git tree, a relative or a missing entry");
+    assert.deepEqual(commandToolchains, [join(home, ".nvm", "versions", "node", "v24"), join(home, ".local"), join(home, "bin")],
+      "the parent of each bin entry, or the bin alone under home itself; no system prefix, .git tree, relative or missing entry");
     assert.deepEqual(commandCaches, [join(home, ".npm"), join(home, ".cargo", "registry")], "only the caches that exist");
     assert.deepEqual(commandDirectories({ path: undefined, storageRoot: store, home: join(scratch, "nobody"), platform: "darwin" }),
       { commandToolchains: [], commandCaches: [] });
+    // The Host keeps toolchains and caches apart: a prefix holding a cache, or holding home, is narrowed to its bin.
+    const cargo = join(home, ".cargo", "bin"), above = join(scratch, "bin");
+    for (const dir of [cargo, above]) mkdirSync(dir, { recursive: true });
+    const narrowed = commandDirectories({ path: [cargo, above, nvm].join(":"), storageRoot: store, home, platform: "linux" });
+    assert.deepEqual(narrowed.commandToolchains, [cargo, above, join(home, ".nvm", "versions", "node", "v24")]);
+    assert.ok(narrowed.commandCaches.includes(join(home, ".cargo", "registry")));
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

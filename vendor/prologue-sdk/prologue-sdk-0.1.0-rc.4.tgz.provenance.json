@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "0fa3f798baead75e9459b18de24248c63d6c6f30",
+    "commit": "f742c6ad02ad55cf6170416c9478e58e6d3edfe4",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 0fa3f798ba (Prologue PR #250 merge, tree 1c5531a27591328f70f1c91a515b6126999d95ac). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface) and #250 (development manual, review skill and P0/P1/P2 review fixes). Upstream Quality run 49225402080 succeeded on 0fa3f798ba. User confirmed this commit on 2026-12-14."
+    "note": "Official main commit f742c6ad02 (Prologue PR #252 merge, tree 236ce54fee7170b30bb1c36819f8bd1c3dc1e9df). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED). Upstream Quality run 49307190470 on f742c6ad02. User confirmed this commit on 2026-12-14."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1983184,
-    "sha256": "edbadfdc0ba8ef94fa221bcc87766b5e00762c0264e68486bea3c5208a8ebb8a",
-    "integrity": "sha512-XFz8JP7xC63JgiP3bli7fLtSFGrsi0DnXPMp029pY8Pu0mJpHR16Yexy/P95JOgJDZVKVSoXH1DNjQevdxGpNQ=="
+    "bytes": 1986731,
+    "sha256": "81b1de70c9f415ff25159d023272194e9a02f6b0e1868427a0558a458a391ba7",
+    "integrity": "sha512-EGyh7W1ii4l1/Sn947SU5Vh2ExYvnGkBa9flXsNIBepH+AMQJOSX8om/0KfcDoROjza3yoHUK1ZY5/NnBlG+eA=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,7 +27,7 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 0fa3f798baead75e9459b18de24248c63d6c6f30 into two clean source directories.",
+      "Extract git archive f742c6ad02ad55cf6170416c9478e58e6d3edfe4 into two clean source directories.",
       "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
       "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],

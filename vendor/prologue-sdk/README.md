@@ -1,14 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `0fa3f798ba`（2026-12-14，窗口 B 与窗口 C）
+## 当前包 · 官方 main `f742c6ad02`（2026-12-14，窗口 B 与窗口 C）
 
-`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,983,184 字节**，SHA-256 为 `edbadfdc0ba8ef94fa221bcc87766b5e00762c0264e68486bea3c5208a8ebb8a`。官方提交为 `0fa3f798baead75e9459b18de24248c63d6c6f30`，树为 `1c5531a27591328f70f1c91a515b6126999d95ac`。用户于 2026-12-14 确认换到这一提交（先换包、再做 91-2）。相对 #248 包，主线多三个首父提交：
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,986,731 字节**，SHA-256 为 `81b1de70c9f415ff25159d023272194e9a02f6b0e1868427a0558a458a391ba7`。官方提交为 `f742c6ad02ad55cf6170416c9478e58e6d3edfe4`，树为 `236ce54fee7170b30bb1c36819f8bd1c3dc1e9df`。用户于 2026-12-14 先确认换到 `0fa3f798ba`（先换包、再做 91-2），同日因 macOS 沙箱挡住 Coding 常用命令，改为确认换到上游修好之后的这一提交（[决定 99](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-99)）。相对 #248 包，主线多五个首父提交：
 
 - [#243](https://github.com/molis-ai/molis-prologue/pull/243)：纯文档。
 - [#249](https://github.com/molis-ai/molis-prologue/pull/249)：窗口 B（模型、工具、技能与进度事件，长任务压缩、持久输入与交接）与窗口 C（macOS Seatbelt / Linux bwrap 命令隔离、受控出站、记忆简化、坏行隔离与恢复，收回内部写入口）。Host 协议升到 5，SDK 与 Host 必须成对使用；应用公开面收窄。
 - [#250](https://github.com/molis-ai/molis-prologue/pull/250)：开发手册与审查 Skill，以及一轮 P0/P1/P2 代码审查修复。
+- [#251](https://github.com/molis-ai/molis-prologue/pull/251)：命令隔离让 Coding 常用命令能跑：App 声明的工具目录（`commandToolchains`）可读可运行、声明的包缓存（`commandCaches`）可写，每条命令各有一个用完即删的临时目录（`TMPDIR`），Git 用户配置与系统 TLS 配置和证书默认只读；凭据与私钥照旧拦，cargo 凭据也拦。
+- [#252](https://github.com/molis-ai/molis-prologue/pull/252)：模型停在输出上限时，完成后的结构核对与必交工具核对对不上，报 `MODEL_OUTPUT_TRUNCATED`，不报答错。
 
-从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[上游 Quality](https://github.com/molis-ai/molis-prologue/actions/runs/49225402080) 已通过。来源表累计记录 183 个 Prologue 提交。上一份 #248 包可按 Git blob `275908d9f6edea85db23023cfa4f55ec738e90f7` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[上游 Quality](https://github.com/molis-ai/molis-prologue/actions/runs/49307190470) 在这一提交上运行。来源表累计记录 185 个 Prologue 提交；`0fa3f798ba` 包只在换包分支上用过，未进 main，不记为历史包。上一份 #248 包可按 Git blob `275908d9f6edea85db23023cfa4f55ec738e90f7` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份：官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
 

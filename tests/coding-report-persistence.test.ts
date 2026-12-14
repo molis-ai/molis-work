@@ -108,7 +108,9 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
     runtimeAvailable = false;
     assert.deepEqual((await request("app", "failed")).body, saved, "reopen fixed Artifact even without runtime");
-    assert.equal((await request("other", "failed")).status, 400);
+    const offline = await request("other", "failed");
+    assert.equal(offline.status, 500, "a session with no saved report needs the runtime, and its failure is internal");
+    assert.doesNotMatch(JSON.stringify(offline.body), /runtime offline|旧角色/);
     api.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", ...saved.reference });
     const archived = await request("app", "failed", "POST");
     assert.equal(archived.status, 400, "never regenerate over an unavailable saved artifact");

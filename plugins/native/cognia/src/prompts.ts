@@ -11,7 +11,7 @@ export const cogniaPrompts: readonly PromptDeclaration[] = [
     title: { key: "cognia.agent-prompt.cognia-pick.title" }, purpose: { key: "cognia.agent-prompt.cognia-pick.purpose" },
     used_by: [{ key: "cognia.agent-prompt.cognia-pick.used-by-1" }] },
   // Shared by selection and drafting. The main instruction determines the reply language.
-  { prompt_id: "cognia-evidence", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "cognia-evidence", kind: "instruction", class: "editable", reply_language: "none",
     title: { key: "cognia.agent-prompt.cognia-evidence.title" }, purpose: { key: "cognia.agent-prompt.cognia-evidence.purpose" },
     used_by: [{ key: "cognia.agent-prompt.cognia-evidence.used-by-1" }, { key: "cognia.agent-prompt.cognia-evidence.used-by-2" }] },
 ];

@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
 import { renderMolisWorkKnowledgeClientScript, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
 import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
 import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from '../apps/workbench/dist/settings-personal-cross-space.js';
+import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/sync-indicator.js';
+import { pageText } from './fixtures/page-text.js';
 
 class Element {
   dataset = {}; style = {}; classList = { remove() {} };
@@ -89,7 +92,7 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
       reader = next;
       return { close() { closed = true; } };
     },
-    t:{text:(key:string)=>key}, URLSearchParams,
+    t:{text:pageText('en')}, numberArg, URLSearchParams,
     async molisWorkRequest(path:string){
       const url=new URL(path,'http://localhost');
       if(url.pathname==='/api/sync')return structuredClone(status);
@@ -108,12 +111,12 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   collection.pending=3;
   // Unrelated platform topics are ignored; matching sync frames refresh in place.
   reader.frame!({ kind: 'platform', topic: 'appearance' }); await settle();
-  assert.match(originalRow.children[1]!.textContent,/1/);
+  assert.equal(originalRow.children[1]!.textContent, '1 pending upload · 101 conflicts');
   reader.frame!({ kind: 'platform', topic: 'sync' }); await settle();
   assert.equal(fields.children.at(-1),originalRow);
   assert.equal(history.children[0],summary);
   assert.equal(conflicts.children[1],body);
-  assert.match(originalRow.children[1]!.textContent,/3/);
+  assert.equal(originalRow.children[1]!.textContent, '3 pending uploads · 101 conflicts');
   select.value='a';select.listeners.get('change')!();
   select.value='b';select.listeners.get('change')!();
   await settle();
@@ -131,6 +134,38 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   reader.frame!({ kind: 'platform', topic: 'sync' });
   assert.equal(closed, true, 'disconnecting the settings root closes the shell event subscription');
   assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
+});
+
+test('sync progress, sizes and counts are whole sentences with the language\'s own digits', async () => {
+  const state = { available:true, running:true, device:{automatic:false}, policy:{spaceId:'s',revision:1,selections:[]},
+    collections:[], unavailable:[], transfer:{done:1_200_000,total:5_000_000}, quota:{usedBytes:1_234_567,limitBytes:1_000_000_000},
+    progress:{selected:1,pending:2,conflicts:1,waiting:0,failures:1234,unavailable:0}, lastSuccess:'2026-12-13T08:00:00.000Z' };
+  for (const [locale, status, quota] of [
+    ['en', /^Syncing… 1\.2 \/ 5 MB · 2 pending uploads · 1 conflict · 1,234 items need attention · Last completed .*2026/u, 'Cloud storage 1.23 / 1,000 MB'],
+    ['ja', /^同期中… 1\.2 \/ 5 MB · アップロード待ち 2 件 · 競合 1 件 · 対応が必要な項目 1,234 件 · 前回完了 .*2026/u, 'クラウド容量 1.23 / 1,000 MB'],
+  ] as const) {
+    const root = new Element();
+    runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT, {
+      document:{ hidden:false, querySelector:(s:string)=>s==='[data-sync-settings]'?root:null, createElement:()=>new Element(), addEventListener(){} },
+      t:{text:pageText(locale)}, numberArg, URLSearchParams,
+      async molisWorkRequest(){ return structuredClone(state); },
+    });
+    await settle();
+    assert.match(root.querySelector('[data-sync-status]').textContent, status);
+    assert.equal(root.querySelector('[data-sync-quota]').textContent, quota);
+  }
+});
+
+test('the sync indicator says the running transfer as one sentence', async () => {
+  const indicator = new Element() as Element & { title?: string };
+  runInNewContext(SYNC_INDICATOR_SCRIPT, {
+    document:{ hidden:false, querySelector:()=>indicator, querySelectorAll:()=>[indicator], addEventListener(){} },
+    window:{ addEventListener(){} }, navigator:{ onLine:true }, AbortController,
+    t:{text:pageText('en')}, numberArg,
+    async molisWorkRequest(){ return { available:true, running:true, progress:{}, transfer:{done:1_200_000,total:5_000_000} }; },
+  });
+  await settle();
+  assert.equal(indicator.title, 'View synchronization details · Syncing… 1.2 / 5 MB');
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {

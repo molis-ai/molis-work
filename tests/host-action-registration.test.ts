@@ -20,7 +20,7 @@ import { hostPluginPermits } from "./fixtures/plugin-permits.js";
  */
 
 const draft = agentHostCapabilities.draftText;
-const INPUT: AgentDraftTextRequest = { purpose: "起草提交说明", prompt: "fixture.commit-draft", material: "把归档补上" };
+const INPUT: AgentDraftTextRequest = { prompt: "fixture.commit-draft", material: "把归档补上" };
 const ANSWER: AgentDraftTextResult = { text: "补上归档", truncated: false, usage: { input: 10, output: 2 } };
 
 /**
@@ -106,7 +106,7 @@ test("PG035-04 the draft's input is its schema's: no plugin id from the input, m
   const actions = drafter.actions(DEMO_PROJECT_ID);
   for (const [label, input] of [
     ["material of whitespace only", { ...INPUT, material: " \n\t " }],
-    ["no prompt", { purpose: INPUT.purpose, material: INPUT.material }],
+    ["no prompt", { material: INPUT.material }],
   ] as const) {
     await assert.rejects(actions.invoke<unknown, AgentDraftTextResult>(draft, input), { code: "actions.input_invalid" }, label);
   }

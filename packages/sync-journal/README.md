@@ -27,6 +27,6 @@
 - 不变量：
   - 日志记录与业务写入在同一个事务里提交；业务写失败时日志行一起回滚。
   - `acknowledge` 只确认匹配的冻结操作前缀，不清掉之后的新编辑；每个键的确认 revision 只增不减。
-  - 本人配置副本只收可携带的配置：密钥、连接与本机路径不进副本（`assertPortableConfig` 拒绝）。
+  - 本人配置副本只收可携带的配置：密钥、连接与本机路径不进副本（`assertPortableConfig` 拒绝）。这道检查只管发出和收到的内容（`authorizeKey`）；本机自己持有的值查看、解决冲突、放进和取回恢复记录时只核对归属与信封（`authorizeHeld`）。冲突里本机那份不能发出时带 `local_unsendable`，选另一台设备的版本不把它上传进云端历史。
 - 改动后必跑：`node scripts/run-tests.mjs tests/personal-sync.test.ts tests/security-invariants-sync-outbound-scan.test.ts`。
 - 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

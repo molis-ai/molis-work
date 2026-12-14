@@ -130,7 +130,9 @@ test("both work agents resolve the same independently editable policies at dispa
     for (const which of fixtures.keys()) {
       const wire = await run(which, index + which, changed);
       assert.deepEqual(wire.tools, initial[which]!.tools);
-      assert.equal(wire.prefix.replace(`Personal rule — ${changed}`, part.body), initial[which]!.prefix);
+      // A child role's id is derived from what it was given (so it stays in the cached prefix): an edited rule names another one.
+      const steady = (text: string) => text.replace(/molis-child-[0-9a-f-]{36}/g, "molis-child");
+      assert.equal(steady(wire.prefix.replace(`Personal rule — ${changed}`, part.body)), steady(initial[which]!.prefix));
     }
     register.reset(changed, editor);
     for (const which of fixtures.keys()) assert.deepEqual(await run(which, index + which + 1), initial[which]);

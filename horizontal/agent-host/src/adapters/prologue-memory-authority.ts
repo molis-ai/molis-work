@@ -17,6 +17,8 @@ import type { PrologueEffects } from "./prologue-effects.js";
 /** App policy and live grants; SDK types occur only at this SDK adapter boundary. */
 export interface PrologueMemoryOptions {
   policy: MemoryPolicyConfig;
+  /** Hands over the App's new policy when it changes while the runtime runs (a plugin's memory scene came or went); returns the unsubscribe. */
+  watchPolicy?(changed: (policy: MemoryPolicyConfig) => void): () => void;
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
   selection?: MemorySelection;

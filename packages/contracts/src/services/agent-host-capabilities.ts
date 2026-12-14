@@ -505,8 +505,7 @@ export const agentHostCapabilities = {
       description: "Draft from the material with the calling plugin's registered instruction. The metered draft can read its own long inputs on demand and creates no conversation or round. The Host checks model:invoke. Returns text, truncated and reported usage. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
-      input_schema: inputSchemaFor<AgentDraftTextRequest>()({ type: "object", required: ["purpose", "prompt", "material"], properties: {
-        purpose: { type: "string", minLength: 1, pattern: "\\S" },
+      input_schema: inputSchemaFor<AgentDraftTextRequest>()({ type: "object", required: ["prompt", "material"], properties: {
         prompt: { type: "string", pattern: "^[a-z0-9][a-z0-9.-]*$" },
         material: { type: "string", minLength: 1, pattern: "\\S" },
         model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } },

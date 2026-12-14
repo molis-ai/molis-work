@@ -284,9 +284,10 @@ const artifactPath = "/artifacts/versions/37cbb289-2c17-431c-969c-52ea29ef0354";
 async function artifactEdge(t: TestContext, failure: { current: unknown }, invoke: BoundActionClient["invoke"] = async () => { throw failure.current; }) {
   const actions = { discoverOne: async () => undefined, discover: async () => [], declaredMatching: async () => [], invoke };
   const handle = hostModule.createLocalArtifactHttp();
+  // As the server runs it: what the edge does not answer as a refusal goes to the Host's unhandled-error exit.
   return serve((request, response, url) => hostModule.runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
     projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
-  })), t);
+  }).catch(error => { hostModule.sendUnhandledWebError(response, error, request); return true; })), t);
 }
 
 test("the artifact edge answers by kind: a plugin that is off is 403, and the code and the details of the failure are in the body", async t => {
@@ -306,7 +307,7 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed", text_key: "common.error.internal" }]);
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed" }]);
 });
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).

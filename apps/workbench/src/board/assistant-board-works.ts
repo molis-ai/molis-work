@@ -28,7 +28,7 @@ export const boardView = (work: AssistantWork, rounds: AssistantRound[], more: P
 const said = (at: Iso, id: string, minutesAgo: number, text: string, sequence = 2) => ({ turn_id: id, kind: "assistant" as const, text, at: at(minutesAgo), sequence });
 
 /**
- * The question 「给王一骏回邮件」 waits on: a questionnaire with one choice (a recommended option and room for another), a
+ * The question 「给周航回邮件」 waits on: a questionnaire with one choice (a recommended option and room for another), a
  * choice of several (with another) and words that may stay empty, so the board shows each way a card is answered.
  */
 const boardQuestion = (word: SampleWord): AgentPendingQuestion => ({
@@ -69,7 +69,7 @@ export function boardFinishedWorks(word: SampleWord, at: Iso): AssistantWorkView
   return [asking, failed, stopped, done];
 }
 
-/** What 「给王一骏回邮件」 becomes once its question is answered: the round goes on and ends with the draft. */
+/** What 「给周航回邮件」 becomes once its question is answered: the round goes on and ends with the draft. */
 export function boardAnswered(word: SampleWord, at: Iso, asking: AssistantWorkView): AssistantWorkView {
   const [latest] = asking.rounds;
   return boardView({ ...asking.work, revision: asking.work.revision + 1, state: "completed", updated_at: at(0) }, [{ ...latest!, phase: "completed", ended_at: at(0), awaiting_input: [],

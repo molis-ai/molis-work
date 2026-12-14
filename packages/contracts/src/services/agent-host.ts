@@ -197,10 +197,9 @@ export interface AgentHostApi {
   readonly reviews: AgentReviewQueueApi;
 }
 
-/** What to draft: the purpose in a few words, how to write it, and the material it is drawn from. */
+/** What to draft: the registered instruction that says so, and the material it is drawn from. */
 export interface AgentDraftTextRequest {
-  purpose: string;
-  /** Registered instruction owned by the trusted calling Plugin. */
+  /** Registered instruction owned by the trusted calling Plugin. It says what to draft. */
   prompt: string;
   material: string;
   model_selection?: { provider_id: string; model_id: string };

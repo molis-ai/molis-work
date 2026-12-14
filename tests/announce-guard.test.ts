@@ -94,7 +94,7 @@ const reviewRound = { business: true, reply: "已处理。", facts: emptyRoundFa
 // Exercise the review from dispatch through the SDK collector and schema check.
 test("the tool-free ending review reads checked claims and lets an invalid or unfinished review through", async () => {
   let text = "", terminal: "completed" | "failed" = "completed";
-  let request: { tools?: unknown; params: { structured: { mode: string } } } | undefined;
+  let request: { tools?: unknown; messages: { role: string; text: string }[]; params: { structured: { mode: string; schema: unknown } } } | undefined;
   const runtime = { sessions: { create: async () => ({ archive: async () => {}, startRun: async (input: NonNullable<typeof request>) => {
     request = input;
     return { cancel: async () => {}, subscribe(emit: (event: unknown) => void) {
@@ -106,10 +106,13 @@ test("the tool-free ending review reads checked claims and lets an invalid or un
     return reviewEnding(runtime as never, { ...reviewModel, protocol }, { ...reviewRound, business }, new AbortController().signal);
   };
   const valid = { last: "next_step", changed: "已保存。", kept: "记住了。", forgot: " ", button: "" };
-  for (const [protocol, mode] of [["openai-compatible", "native"], ["anthropic-compatible", "local"]]) {
+  for (const protocol of ["openai-compatible", "anthropic-compatible"]) {
     assert.deepEqual(await run(JSON.stringify(valid), protocol), ["changed", "kept", "will_do"]);
-    assert.equal(request?.params.structured.mode, mode);
-    assert.equal(request?.tools, undefined);
+    assert.ok(request);
+    assert.equal(request.params.structured.mode, "local");
+    assert.equal(request.tools, undefined);
+    const schema = request.messages.filter(message => message.role === "system").at(-1)!;
+    assert.deepEqual(JSON.parse(schema.text), { response_schema: request.params.structured.schema });
     const codingReply = JSON.stringify({ last: "result", changed: "已保存。" });
     for (const invalid of [`说明\n${JSON.stringify(valid)}\n以上。`, JSON.stringify({ ...valid, last: "unknown" }),
       JSON.stringify({ ...valid, button: 123 }), codingReply]) {

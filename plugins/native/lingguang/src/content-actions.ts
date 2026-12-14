@@ -33,14 +33,14 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
       let cursor: string | null = null;
       do {
         const page: Page<LingguangSparkSummary> = await invoke(lingguangActions.list, { cursor }, caller);
-        for (const spark of page.items) items.push({ item_id: spark.id, title: spark.title || t.text("lingguang.untitled"), caption: "灵光", at: spark.updated_at });
+        for (const spark of page.items) items.push({ item_id: spark.id, title: spark.title || t.text("lingguang.untitled"), caption: t.text("lingguang.directory.name"), at: spark.updated_at });
         cursor = page.next_cursor;
       } while (cursor !== null);
       return workflowStartPage(items, request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const { spark } = await invoke(lingguangActions.get, { id: item_id }, caller);
-      return { title: spark.title || t.text("lingguang.untitled"), body: spark.body, source: "灵光" };
+      return { title: spark.title || t.text("lingguang.untitled"), body: spark.body, source: t.text("lingguang.directory.name") };
     },
     create: async ({ title, request_id }, caller) => ref((await invoke(lingguangActions.create, { title, body: "", ...(request_id ? { request_id } : {}) }, caller)).spark),
     // One delivery is one spark: a retried handoff returns the spark it created the first time.

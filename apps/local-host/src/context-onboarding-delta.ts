@@ -30,6 +30,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
     case "MODEL_RATE_LIMITED":
     case "rate_limit_exceeded":
     case "insufficient_quota": return "rate_limit";
+    case "MODEL_STRUCTURED_INVALID":
     case "agent.inference.empty": return "invalid_output";
     case "actions.timeout":
     case "MODEL_TIMEOUT":

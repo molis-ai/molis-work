@@ -24,7 +24,7 @@ test("a round the runtime refuses while packing its context leaves the session u
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  let window: number | undefined = 200;
+  let window: number | undefined = 64;
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }),
     resolveCredential: () => "test-only" });
@@ -42,7 +42,7 @@ test("a round the runtime refuses while packing its context leaves the session u
   };
   const session = await adapter.createSession({ title: "Refusal", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
   try {
-    // A 200-token window cannot hold the role's instructions: refused before any run exists.
+    // A 64-token window cannot hold even the pointer to the role's instructions beside room for a reply: refused before any run exists.
     await assert.rejects(start(), (error: { code?: string }) => error.code === "CONTEXT_BUDGET_EXCEEDED");
     assert.equal(sent, 0, "a reference without room to read it cannot start a model request");
     assert.equal((await adapter.readSession(session)).recovery, undefined, "a refusal is not an unknown outcome");

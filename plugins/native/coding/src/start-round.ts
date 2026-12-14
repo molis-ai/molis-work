@@ -337,7 +337,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // record-based digest carries the round and the page says why. Either way it is written once per round.
   let digest: HistoryDigest | undefined;
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
-    material => codingDraft(context, { purpose: "Summarize the earlier rounds of this coding conversation", prompt: "coding.history-summary", material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
+    material => codingDraft(context, { prompt: "coding.history-summary", material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
   // A local parked answer continues the session with all its waiting inputs (ai-input-receipts §4.8).
   // A delegated Work resumes only its accepted answer (subagent-interaction §12.12).

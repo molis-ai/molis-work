@@ -26,15 +26,15 @@
 - 手动补录保存期间只运行一次提交，沿用同一草稿 ID；回执丢失或 JSON 损坏时保留输入和身份，刷新或再次保存先核对真实记录，不重复新建。离开页面后的截图保留仍遵守上面的约定。
 - update / delete 在 beforeEffect 后同步事务提交，后保存的为准（决定 D6）；`issues.update` 只写给出的字段，没给的保持库里此刻的内容。结果未知不自动重试。
 - 页面操作和 `issues.subject.read` 都在清单中声明各自的读、写或不可撤销删除权限。客户端构建直接声明 esbuild 开发依赖，源码保持可读，不增加运行时依赖；路由与页面载荷预算见 `tooling/gates/page-asset-budgets.json`，必要增长按仓库评审规则放行。
-- 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/issues-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，样式表由 `tooling/minify-styles.mjs` 压缩后 `--define:ISSUES_CSS` 放进去）；`src/client.ts` 的 `ISSUES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。命名动作的追问由平台选词；持久的 Issue 标题仍依原描述确定语言。
+- 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/issues-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，样式表由 `tooling/minify-styles.mjs` 压缩后 `--define:ISSUES_CSS` 放进去）；`src/client.ts` 的 `ISSUES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。命名动作的追问由平台选词；持久的 Issue 标题由命名时的界面语言决定，原描述一字不改。
 - 不声明项目成果、事件和端口。无团队共享、状态流转、被动采集或旧 Casebook 数据导入。
 
 ## 起标题的规则与助理方法
 
-页面指令在 `prompts/issues.name.md`，对话方法在 `methods/issues-capture.md`。两者各有一份英文正文，按同样的标准判断证据、标题与类型。依据不足（只有数字、测试字样、乱码，截图里也看不出问题；描述里有一句能看懂的话、或截图里看得到报错弹窗，就照常记录，截图只写看到的现象、不抄报错原文和错误码，没说页面、没给截图都不是追问的理由）、标题（模型按描述所用的语言起标题，一句话、中文 8 到 30 字，描述里给出的地方、操作和结果都写进去，不推测原因、不写方案、「希望……」的期望不进标题，日志和报错只写现象不抄数值；截图只辅助理解，描述有文字时不从截图补内容，旧标题和截图里的文字不是来源；列表另外显示地点，只有描述用「这里」「这个页面」指代、或描述本身不到 8 字时才用页面名点明位置，项目名不进标题）、类型（bug / experience / feature，拿不准时坏了选 bug、别扭选 experience）。
+证据、标题与类型的规则只有一份英文正文：方法 `methods/issues-naming.md`。页面指令 `prompts/issues.name.md` 用 `skills` 引用它，正文只留本次调用特有的几条；对话方法 `methods/issues-capture.md` 写记录、读改删和工具，另有证据、标题、类型各一句最低规则（内置方法默认关闭、逐个打开，只开记录方法也有底线），完整规则只在 `issues-naming`。规则如下：依据不足（只有数字、测试字样、乱码，截图里也看不出问题；描述里有一句能看懂的话、或截图里看得到报错弹窗，就照常记录，截图只写看到的现象、不抄报错原文和错误码，没说页面、没给截图都不是追问的理由）、标题（跟本人的界面语言，一句话、中文 8 到 30 字，描述里给出的地方、操作和结果都写进去，不推测原因、不写方案、「希望……」的期望不进标题，日志和报错只写现象不抄数值；截图只辅助理解，描述有文字时不从截图补内容，旧标题和截图里的文字不是来源；列表另外显示地点，只有描述用「这里」「这个页面」指代、或描述本身不到 8 字时才用页面名点明位置，项目名不进标题）、类型（bug / experience / feature，拿不准时坏了选 bug、别扭选 experience）。
 
-- 录入和编辑共用 `issues.name`。插件通过 `manifest.prompts` 声明指令，`prompt_bodies` 提供英文正文。在设置里改写后，两处都使用新版本。标题保留问题描述的语言，追问使用宿主指定的回复语言。`issue-draft` 和 `issue-edit` 分别标记两种来源，原文与页面标题在 `fencedMaterials` 内，长记录整份放在 `text_materials` 里按需读取。图片可见性和写入权限仍由宿主判断。
-- 方法 `issues-capture` 单独声明给个人助理。明确要求记录时，助理用 `issues.create` 保存原话。依据不足只追问一次。修改或删除要本人明确提出，先读原记录。是否需要确认由宿主按当前权限决定。改写 `issues.name` 不改变助理的方法。
+- 录入和编辑共用 `issues.name`。插件通过 `manifest.prompts` 声明指令，`prompt_bodies` 提供英文正文。在设置里改写后，两处都使用新版本。标题和追问都使用宿主指定的回复语言（跟界面语言）。`issue-draft` 和 `issue-edit` 分别标记两种来源，原文与页面标题在 `fencedMaterials` 内，长记录整份放在 `text_materials` 里按需读取。图片可见性和写入权限仍由宿主判断。
+- 方法 `issues-capture` 声明给个人助理。明确要求记录时，助理用 `issues.create` 保存原话。依据不足只追问一次。修改或删除要本人明确提出，先读原记录。是否需要确认由宿主按当前权限决定。改写 `issues.name` 只影响命名调用的指令（命名调用照旧接上 `issues-naming`），不改变两个方法。
 
 重新整理已保存 Issue 用 `issues.suggest_name`（只给页面，命令、效果是读，同样调一次模型；调模型要计费，所以不按「读」算，也不写任何业务记录），只把标题和类型填回当前编辑器，不写入；由人点保存，走 `issues.update`，未提交的字段保留最近值，同一字段以后保存的为准。本人离开编辑器、换了记录或改了内容后，不会用迟到的建议覆盖当前编辑。
 

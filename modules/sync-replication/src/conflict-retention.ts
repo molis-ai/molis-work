@@ -24,7 +24,8 @@ export async function retainConflict(options:{home:string;namespace:string;key:s
     const receipt=await channel.json<{accepted:boolean;revision:number}>('/v1/history/pin',{namespace,key,revision:inspection.revision,policyRevision:options.policyRevision});
     channel.assert();
     if(receipt.accepted!==true||receipt.revision!==inspection.revision)throw syncError('invalid','sync.history_receipt_invalid');
-  }else{
+  }else if(!inspection.local_unsendable){
+    // An unsendable losing branch stays in this device's recovery copy only.
     pinSyncProtection(home,namespace,()=>channel.assert(),registration.protection);
     const encoded=registration.content&&inspection.local!==null?await (registration.content.encodeAsync?.(key,inspection.local) ?? registration.content.encode(key,inspection.local)):{value:inspection.local,blobs:[]};
     channel.assert();

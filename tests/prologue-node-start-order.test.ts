@@ -94,16 +94,21 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     const run = { ref: runRef, subscribe(listener: (event: { type: string }) => void) { listeners.add(listener); return () => listeners.delete(listener); } };
     const emit = () => { for (const listener of listeners) listener({ type }); };
     let begun = false, cellReleases = 0;
-    const releases: unknown[] = [], letter = { ref: { id: "question" }, state: "delivered", kind: "request", awaitReply: true };
+    const releases: unknown[] = [], letter = { ref: { id: "question" }, to: session.ref, state: "delivered", kind: "request", awaitReply: true };
     let letterEvent = "delivered", note = "";
     const runtime = { readClock: async () => ({ wallTimeMs: 1 }), hooks: { register() {} }, delivery: {
       subscribe() { return () => {}; }, list: (query: { to?: unknown }) => query.to ? [letter] : [],
-      respond: () => letter, complete() { letterEvent = "completed"; }, cancel(_ref: unknown, detail: { event: string; note: string }) { letterEvent = detail.event; note = detail.note; },
+      acknowledge({ envelope, recipient, action }: { envelope: unknown; recipient: unknown; action: string }) {
+        assert.deepEqual([envelope, recipient], [letter.ref, session.ref]);
+        assert.equal(action, letterEvent === "delivered" ? "accept" : "complete");
+        letterEvent = action === "accept" ? "accepted" : "completed";
+        return letter;
+      }, withdraw(_ref: unknown, detail: { event: string; note: string }) { letterEvent = detail.event; note = detail.note; },
       flush: async () => {},
     } };
     const messages = createSessionMessages(runtime as never, {} as never);
     const expired: unknown[][] = [];
-    const deps = { state, options: {}, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
+    const deps = { state, options: { reviewQueue: { releaseRun: (id: string) => releases.push(["reviews", id]) } }, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} },
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
       conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
       ended: async () => { cellReleases++; } } } };
@@ -135,7 +140,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
-    assert.deepEqual(releases, ["lsp", "board", ...(registration === "withdrawn" ? [] : [["graph", type]]), ["surface", end], "surface-run"], `${type} ${registration}`);
+    assert.deepEqual(releases, ["lsp", ["reviews", runRef.id], "board", ...(registration === "withdrawn" ? [] : [["graph", type]]), ["surface", end]], `${type} ${registration}`);
     // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
     // conversation reads it back after the window as before.
     assert.deepEqual(expired, [[output]], type);

@@ -1443,12 +1443,22 @@ test("H1: plugin deadlines are optional, an older work resumes follow-up, and th
     const start = jobs.definitions[0]!;
     const view: ActionView = { capability_id: start.capability_id, operation: "command", action: start.action!, provider: jobs.provider, availability: { available: true } };
     const open = await f.service.jobs.follow(work, view, { run: { jobId: "open" } });
+    const before = (await sdk().readClock()).wallTimeMs;
     const timed = await f.service.jobs.follow(work, { ...view, action: { ...view.action, background_job: { ...view.action.background_job!, deadline_ms: 60_000 } } }, { run: { jobId: "timed" } });
     assert.ok(open && timed);
     const wait = (node: string) => sdk().waits.list({ board: taskboard_id, node })[0]!;
     assert.equal(wait(open.node_id).deadlineMs, undefined);
-    assert.equal(wait(timed.node_id).deadlineMs, wait(timed.node_id).createdAtMs + 60_000);
-    await sdk().waits.check(wait(open.node_id).createdAtMs + 7 * 3600_000);
+    const deadline = wait(timed.node_id).deadlineMs!;
+    assert.equal(wait(timed.node_id).scope.kind, "board-step");
+    assert.ok(deadline >= before + 60_000 && deadline <= wait(timed.node_id).createdAtMs + 60_000);
+    // Let the SDK check its own waits on the clock, including the sibling with no deadline.
+    const now = performance.now.bind(performance);
+    t.mock.method(performance, "now", () => now() + 7 * 3600_000);
+    const wall = Date.now;
+    t.mock.method(Date, "now", () => wall() + 7 * 3600_000);
+    // A change on the board wakes the public wait registry.
+    await f.service.jobs.follow(work, view, { run: { jobId: "later" } });
+    await until(() => wait(timed.node_id).state === "expired", "the timed wait expired");
     assert.equal(wait(open.node_id).state, "waiting");
     assert.equal(wait(timed.node_id).state, "expired");
     assert.equal(f.service.notices.hasTimedWork(), true, "a graph with old work must start its runtime");
@@ -2214,9 +2224,9 @@ test("system directory, blocked action and round report use the same model contr
     const blocked = { ...report, capability_id: "tasks.blocked", availability: { available: false,
       code: "actions.connection_required", reason: title, text_key: "workbench.tasks.connection-required" } } as ActionView;
     const client = { discover: async () => [report, blocked], invoke: async () => assert.fail("unavailable") };
-    const { executors, pack } = prologueActionGateway({ operate: true, client, report: { view: report, submit: async () => ({}) } });
+    const { executors, tools } = prologueActionGateway({ operate: true, client, report: { view: report, submit: async () => ({}) } });
     const catalog = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
-    const tool = pack.tools!.find(tool => tool.registration.name === "report-round")!.registration;
+    const tool = tools.find(tool => tool.registration.name === "report-round")!.registration;
     const unavailable = JSON.parse(capabilityDirectory([], [blocked], new Set()));
     const error = await gatewayProblem({ operate: true, client }, "change-capability", { capability_id: blocked.capability_id, provider_id: provider.provider_id, input: {} });
     const sent = { catalog, tool, unavailable, error };
@@ -2840,8 +2850,8 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
   const client = { discover: async () => [], invoke: async () => ({}), offer: async () => ({ offer_id: "o" }),
     delegate: { start: async () => ({}), status: async () => [], follow_up: async () => ({}), stop: async () => ({}) },
     memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), propose: async () => ({}) } };
-  const { pack } = prologueActionGateway({ client, operate: true } as never);
-  const kinds = Object.fromEntries(pack.tools!.map(tool => [tool.registration.name, tool.registration.effectKind]));
+  const { tools } = prologueActionGateway({ client, operate: true } as never);
+  const kinds = Object.fromEntries(tools.map(tool => [tool.registration.name, tool.registration.effectKind]));
   assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "read").map(([name]) => name).sort(),
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
   for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory",
@@ -3067,9 +3077,9 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 // Seen 2026-11-13: with input allowed to be any JSON value, models sent a positional array (["kb36be7e"]); the refusal then read as
 // "not authorized", and the confirmation card showed the retry key and raw field names.
 test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
-  const { pack, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
+  const { tools, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
-    const registered = pack.tools!.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
+    const registered = tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
     assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);
   }
   // An empty tuple can omit input. A nonempty tuple keeps its own branch and its argument values.

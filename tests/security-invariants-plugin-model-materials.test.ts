@@ -280,7 +280,7 @@ test("S-15 draft overflow reaches only its caller-scoped material reader in exac
     for (const output of ["text", { schema }] as const) {
       requests.length = 0;
       pages.length = 0;
-      const result = await draftText(options, { prompt: "form.draft-questions", purpose: "Draft from this text", material, output },
+      const result = await draftText(options, { prompt: "form.draft-questions", material, output },
         { plugin: { plugin_id: definition.manifest.plugin_uuid, declaration: definition } });
       assert.equal(result.text, '{"ok":true}');
       assert.deepEqual(result.value, output === "text" ? undefined : { ok: true });

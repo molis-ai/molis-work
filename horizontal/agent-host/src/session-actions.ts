@@ -81,7 +81,13 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const canReadOriginal = runtime_id === PROLOGUE_RUNTIME_ID && offered?.use === "supplement" && send.text.length > AGENT_TEXT_MATERIAL_CHARS
         && (await adapter.read(run)).frozen.workspace !== "none";
       await fresh(call);
-      return adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal), () => call.invocation.assertAuthorityCurrent());
+      try {
+        return await adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal), () => call.invocation.assertAuthorityCurrent());
+      } catch (error) {
+        // The runtime's own code does not leave the Host (C-02); this refusal is the caller's, so it leaves under ours.
+        if ((error as { code?: unknown }).code !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;
+        throw agentErrors.input_key_reused("这条补充用过的请求编号已经带着别的内容发出过了，请重新发送");
+      }
     }),
     // Taking a supplement back: the round, or the session, still holds it and the model has not seen it.
     register(agentInputActions.withdraw, async (call, input) => {

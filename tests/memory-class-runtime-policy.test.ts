@@ -40,7 +40,9 @@ const within = (restrictions: readonly Restriction[] | undefined) => (restrictio
 
 // MEM-CLASS-01 / MEM-24: read and form switches act independently; the person's management stays.
 test("canonical read and form restrictions preserve personal management and original grants", async t => {
-  const f = await fixture(t); assert.equal(f.policy.policy.version, 1);
+  const f = await fixture(t);
+  assert.equal("version" in f.policy.policy, false);
+  assert.equal("version" in f.policy.policy.taxonomy, false);
   f.set({ class_restrictions: [row("off", "inherit")] });
   assert.equal(await f.allowed(caller, request("read")), false, "a row closing every class closes the space to that consumer");
   assert.equal(await f.allowed(caller, request("propose", { origin: "model" })), true, "reading off does not stop forming");

@@ -7,6 +7,7 @@ import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { projectSyncMap } from './project-sync-catalog.js';
 import { projectPluginJudge } from './project-action-availability.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
+import { runtimeSyncKey } from './runtime-sync-scope.js';
 export type SyncCatalogReader = ReturnType<typeof import('./web-catalog-access.js').createWebCatalogAccess>['read'];
 
 /** Supplies operation-scoped account, policy and project facts to Runtime contributions. */
@@ -63,12 +64,17 @@ export function personalRuntimeSyncAuthority(options: {
         throw new ActionError('actions.forbidden', '同步操作不能访问其他集合');
       }}, () => {
         const result = operation(authorize);
-        if (result instanceof Promise) return result.then(value => { authorize(); return value; }) as T;
+        // A failure after reach was withdrawn is answered as the refusal: withdrawing it also stops the plugin that was serving the call.
+        if (result instanceof Promise) return result.then(value => { authorize(); return value; }, error => { authorize(); throw error; }) as T;
         authorize(); return result;
       });
     };
     const content = registration.content;
-    const checkKey=(key:string,value?:unknown)=>registration.withReplica(replica=>{if(!replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');replica.authorizeKey(key,value);});
+    const checkKey=(key:string,value?:unknown)=>{
+      try{registration.withReplica(replica=>{if(!replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');replica.authorizeKey(key,value);});}
+      // Withdrawn reach also stops the instance that would have judged the key, so the key's project answers first.
+      catch(error){const {projectId}=runtimeSyncKey(key);if(projectId!==null)project(projectId);throw error;}
+    };
     return {...registration,
       ...(registration.hasReference?{hasReference(projectId:string,id:string,version?:number){
         options.authorize();if(registration.available?.()===false)return false;

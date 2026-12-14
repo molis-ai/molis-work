@@ -16,7 +16,6 @@ import { datasetTestPorts } from "./fixtures/dataset-actions.js";
 import { formTestPorts } from "./fixtures/form-actions.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
-import { emptyFixedVersions } from "./fixtures/published-object.js";
 
 // AIC-14: the five document stores no longer carry their own `normalizeProjectId`. The project id they read comes from the call's trusted
 // context (`project(caller)`) or from a placement input the schema has already checked. These actions are `scope: "project"`, so a call
@@ -36,7 +35,7 @@ test("AIC-14: a Home-level call with no project is still refused as actions.proj
   const service = new ActionService();
   const actions = bindActionClient(service, () => ({ actor_id: "test", project_id: "", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS }));
   service.registerProvider({ provider: { provider_id: lingguangManifest.plugin_uuid, title: "Lingguang", kind: "plugin", project_id: "" }, definitions: lingguangManifest.actions!,
-    handlers: [...createLingguangActionHandlers({ ...ownLingguangStores(run => run(spark)), fixedVersions: emptyFixedVersions, modelAvailability: () => ({ available: false, code: "x", reason: "x" }) }), ...createLingguangContentHandlers(actions)] });
+    handlers: [...createLingguangActionHandlers({ ...ownLingguangStores(run => run(spark)), modelAvailability: () => ({ available: false, code: "x", reason: "x" }) }), ...createLingguangContentHandlers(actions)] });
   await assert.rejects(actions.invoke(lingguangActions.list, {}), refused);
 });
 

@@ -15,9 +15,7 @@ import { DRAFT_RESULT } from "./draft-instructions.js";
 /** A draft with access only to its supplied material through the owning Home Runtime; no workspace or durable conversation is created. */
 export async function draftText(options: HostTextOptions, input: AgentDraftTextRequest,
   execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "onProgress"> & { plugin?: Pick<HostPluginCaller, "plugin_id" | "declaration"> } = {}): Promise<AgentDraftTextResult> {
-  for (const key of ["purpose", "material"] as const) {
-    if (typeof input[key] !== "string" || !input[key].trim()) throw new ActionError("actions.input_invalid", "起草的说明或材料为空");
-  }
+  if (typeof input.material !== "string" || !input.material.trim()) throw new ActionError("actions.input_invalid", "起草的材料为空");
   if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "起草需要一份已登记的指令");
   if (!execution.plugin) throw new ActionError("actions.host_context_missing", "登记指令需要原插件调用身份");
   const { plugin_id, declaration } = execution.plugin;
@@ -34,7 +32,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
       materials.push({ material_id, title, text, delivery: "on-demand" });
       return { material_id };
     };
-    const data = fencedMaterials({ source: "draft", purpose: deliver(input.purpose, "Draft purpose"), material: deliver(input.material, "Draft material") }, "DRAFT_" + randomUUID());
+    const data = fencedMaterials({ source: "draft", material: deliver(input.material, "Draft material") }, "DRAFT_" + randomUUID());
     const prompt = preparePrompt(home, { owner_id: plugin_id, prompt_id: input.prompt, data, caller: plugin_id,
       internal: [DRAFT_RESULT], material_notice_offsets: [0], declared: pluginPrompts(declaration) });
     const structured = typeof input.output === "object" ? pluginModelStructure(structuredClone(input.output)) : undefined;

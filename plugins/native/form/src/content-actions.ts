@@ -1,4 +1,5 @@
 import { createExecutionLifetime, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding, type WorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -22,7 +23,7 @@ export function formMarkdown(record: FixedForm): string {
   if (record.description) lines.push("", record.description);
   lines.push("");
   record.questions.forEach((question, index) => {
-    lines.push(`${index + 1}. ${question.title}${question.required ? "（必填）" : ""}`);
+    lines.push(`${index + 1}. ${question.required ? t.text("form.question.title-required", { title: question.title }) : question.title}`);
     for (const option of question.options ?? []) lines.push(`   - ${option.label}`);
   });
   return lines.join("\n") + "\n";
@@ -69,8 +70,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   }) satisfies NonNullable<WorkflowContentHandlers["receive"]>;
   const pending = new Map<string, ReturnType<typeof draft>>();
   return bindWorkflowContentHandlers(formContentActions, {
-    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: "问卷" }; }),
+    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: t.text("form.list.question-count", { count: form.questions.length }), at: form.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: t.text("form.create.kind-title") }; }),
     receive: async (input, caller) => {
       const id = input.request_id;
       const key = JSON.stringify([caller.actor_id, caller.project_id, id]);

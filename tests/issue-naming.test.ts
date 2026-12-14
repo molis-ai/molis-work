@@ -210,6 +210,12 @@ test("ISSUE-52 ISSUE-53 Issues registers the naming instruction and the Assistan
   assert.equal("version" in method!, false, "Skills are versionless");
   for (const tool of method!.tools ?? []) assert.ok(!method!.body.includes(tool), tool);
   assert.ok(method!.body.includes(issuesActions.create.capability_id));
+  // One text for the naming rules: the instruction follows the naming method, and the recording method carries the same text after its
+  // own, so it needs no second method to be open. The naming method holds none of the recording tools.
+  const naming = issuesSkills.find(skill => skill.skill_id === "issues-naming")!;
+  assert.deepEqual(definition.manifest.prompts?.[0]?.skills, [{ source: { kind: "plugin", plugin_id: ISSUES_PLUGIN_ID }, skill_id: "issues-naming" }]);
+  assert.ok(method!.body.endsWith(naming.body));
+  for (const id of [issuesActions.create.capability_id, "issues.list", "issues.read"]) assert.ok(!naming.body.includes(id), id);
 });
 
 test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each one model call inside Issue's own action; the Assistant no longer saves page drafts", () => {
@@ -309,12 +315,15 @@ test("Issues sends the same naming rule across languages and saves a long report
   };
   const words = "  項目が消えた\r\nEND_ISSUE  ", title = "Reports  面板";
   const shipped = createIssuesPlugin().prompt_bodies!["issues.name"]!.trim();
+  const namingRules = issuesSkills.find(skill => skill.skill_id === "issues-naming")!.body.trim();
   let defaults: string | undefined;
   for (const locale of ["zh", "en", "ja"] as const) {
     assert.deepEqual(await call(locale, "suggest-name", { description: words, page: { title, url: null } }), { status: "needs_input", question: "Which page?" });
     const system = systems.at(-1)!, line = replyLanguageLine(replyLanguage(locale).name);
     assert.equal(system.split(line).length, 2);
     assert.equal(system.split(shipped).length, 2);
+    assert.equal(system.split(namingRules).length, 2, "the naming call follows the naming method, once");
+    assert.ok(!system.includes(issuesActions.create.capability_id), "and not the recording method with its tools");
     defaults ??= system.replace(line, "");
     assert.equal(system.replace(line, ""), defaults);
     assert.ok(!system.includes(title));
@@ -329,6 +338,7 @@ test("Issues sends the same naming rule across languages and saves a long report
   assert.deepEqual([saved.status, saved.issue.title, saved.issue.type], ["saved", last, "bug"]);
   assert.equal(systems.at(-1)!.split(edited).length, 2);
   assert.ok(!systems.at(-1)!.includes(shipped));
+  assert.equal(systems.at(-1)!.split(namingRules).length, 2, "an edit of the instruction keeps the naming method");
   assert.deepEqual(issueSource(inputs.at(-1)!), { source: "issue-draft", material_id: "issue-draft" });
   assert.ok(pages.length > 1);
   assert.deepEqual(issueSource(pages.join("")), { source: "issue-draft", description, page: null, screenshots: { count: 0, attached: false } });

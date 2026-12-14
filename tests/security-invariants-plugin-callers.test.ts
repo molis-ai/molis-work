@@ -733,7 +733,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
   // Refused at the action layer: the Host's handler, which would answer `prompts.not_found` before any model, never runs.
-  await assert.rejects(client.invoke(callAs(issued, []), reference, { purpose: "p", prompt: "summary", material: "m" }),
+  await assert.rejects(client.invoke(callAs(issued, []), reference, { prompt: "summary", material: "m" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
 });
 
@@ -1010,8 +1010,8 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", connection_id: "c1", prompt: "a cat" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.connection_required", String(error.code)); return true; });
   assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { items: [], next_cursor: null }, "no job was started");
-  // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the purpose this test
+  // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the prompt id this test
   // made up (no Agent definition serves it), before any model is called.
-  await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { purpose: "p", prompt: "summary", material: "m" }),
+  await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { prompt: "summary", material: "m" }),
     (error: { code?: string }) => { assert.equal(error.code, "prompts.not_found", String(error.code)); return true; });
 });

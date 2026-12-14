@@ -1,6 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageFields } from "./pagination.js";
 import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -173,8 +174,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
 export function createDatasetContentHandlers(stores: DatasetStores): ActionHandlerBinding[] {
   const { read, write } = stores;
   return bindWorkflowContentHandlers(datasetContentActions, {
-    list: (request, caller) => read(store => workflowStartPage(store.list().map(dataset => ({ item_id: dataset.id, title: datasetDisplayTitle(dataset), caption: dataset.row_count + " 行", at: dataset.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => read(store => { const dataset = store.get(item_id); return { title: dataset.title, body: toCsv(dataset), source: "数据表" }; }),
+    list: (request, caller) => read(store => workflowStartPage(store.list().map(dataset => ({ item_id: dataset.id, title: datasetDisplayTitle(dataset), caption: t.text("dataset.list.row-count", { count: dataset.row_count }), at: dataset.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => read(store => { const dataset = store.get(item_id); return { title: dataset.title, body: toCsv(dataset), source: t.text("dataset.create.kind-title") }; }),
     receive: ({ title, body, request_id, url }, caller) => write(caller, store => {
       const sourceKey = url?.trim();
       const dataset = store.receiveCsv(request_id, title, body,

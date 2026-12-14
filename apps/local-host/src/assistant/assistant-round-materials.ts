@@ -227,11 +227,13 @@ export class AssistantRoundMaterials {
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {
-      // Catalogs go by pointer: the round reads one when it needs it, and the first prompt carries only their titles.
-      // They precede the current situation so the prompt cache prefix stays stable across rounds.
-      for (const [title, id, text] of [["Capability directory", "capabilities", capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId))], ["Knowledge directory", "knowledge", directory.text]] as const) {
-        if (text) semiStatic.push(onDemandTextMaterial({ material_id: id, title, text }));
-      }
+      // Catalogs precede the current situation so the prompt cache prefix stays stable across rounds. The capability, method and
+      // delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still be used is checked
+      // when it is used. The knowledge directory carries the person's material titles and briefs, so it stays a round material:
+      // read through a tool it would live on in the conversation history after its source is archived.
+      const capabilities = capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId));
+      if (capabilities) semiStatic.push(onDemandTextMaterial({ material_id: "capabilities", title: "Capability directory", text: capabilities }));
+      if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory" }, "knowledge", directory.text));
       // Methods Plugins offer: listed, not loaded. A round that needs one reads it; one the person chose is already here.
       // A manual Skill nobody chose is not listed (the catalog refuses it unnamed); only an auto one is readable by this round.
       // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.

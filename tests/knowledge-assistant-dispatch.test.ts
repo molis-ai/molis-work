@@ -9,20 +9,12 @@ import type { AgentRunRef, AgentRuntimeAdapter, AgentSessionLifecycleCapability 
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
-import { observeRoundCatalog, roundPointers } from "./fixtures/round-parts.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
-
-/** Request the selected directory once. The next dispatch is where the provider would see its contents. */
-function readKnowledge(request: CodingProviderRequest) {
-  if (!request.tools?.some(tool => tool.name === "read-round-text") || !roundPointers(JSON.stringify(request)).has("knowledge")) return;
-  if (request.messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_use"))) return;
-  return cogniaScriptedResponse({ name: "read-round-text", input: { id: "knowledge", offset: 0 } });
-}
 
 // These checks count every non-organizer request. Background memory learning uses the same provider.
 async function setLearningFromWork(f: Awaited<ReturnType<typeof codingProductHost>>, enabled: boolean) {
@@ -38,14 +30,16 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
   const f = await codingProductHost(t, () => { throw new Error("the old non-loopback provider must not be used"); });
   const host: MolisWorkLocalHost = f.host, title = "A4_DISPATCH_UNIQUE_TITLE_20261104", brief = "A4_DISPATCH_UNIQUE_BRIEF_20261104";
   const received: Array<{ raw: string; organize: boolean; at: number }> = [], trace: Array<{ step: string; at: number }> = [];
+  let requestToolOnce = false;
   const provider = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8"), organize = isKnowledgeOrganize(raw);
     // A new work's automatic title is the Host's own call beside the round: answered, never recorded as the round's or the organizer's.
     if (!isWorkTitle(raw)) received.push({ raw, organize, at: performance.now() });
-    const body = JSON.parse(raw);
-    const answer = organize ? organizedCardFor(raw) : endingReviewAnswer(body, () => []) ?? "已完成。";
-    const output = readKnowledge(body) ?? cogniaModelResponse(answer);
+    const answer = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
+    const tool = !organize && !isWorkTitle(raw) && requestToolOnce;
+    if (tool) requestToolOnce = false;
+    const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await output.text());
   });
   await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
@@ -90,8 +84,6 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
   const positiveAt = received.length;
   const control = await f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "正控制：查看项目资料", request_id: crypto.randomUUID() }); await complete(control.work.work_id);
   const positive = received.slice(positiveAt).filter(row => !row.organize);
-  assert.ok(roundPointers(positive[0]!.raw).has("knowledge"));
-  assert.ok(!positive[0]!.raw.includes(title) && !positive[0]!.raw.includes(brief));
   assert.ok(positive.some(row => row.raw.includes(title) && row.raw.includes(brief)), "positive control actually sends both selected markers to the loopback provider");
   assert.ok(acquiredObservations > 0, "the Run observed the selected Coding source");
   assert.equal(liveObservations, 0, "a completed real Run releases without an external Run subscription");
@@ -144,10 +136,10 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     const terminal = async (workId: string) => untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${workId}`); return view.work.state === "failed" ? view : undefined; }, "source dispatch refusal is published", 20_000);
     for (const scenario of ["final-await", "second-dispatch", "archive-restore-after-observe", "excluded-after-observe", "ordinary-card-edit"] as const) {
       let gated = false;
+      requestToolOnce = scenario === "second-dispatch";
       const selected = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
       t.mock.method(agentHost, "start", async (...args: Parameters<typeof originalStart>) => {
-        const catalog = args[1].text_materials?.find(item => item.material_id === "knowledge");
-        const hasMarkers = catalog?.text.includes(title) && catalog.text.includes(brief), original = args[2].beforeDispatch;
+        const hasMarkers = JSON.stringify(args[1].text_materials ?? []).includes(title), original = args[2].beforeDispatch;
         return originalStart(args[0], args[1], { ...args[2], beforeDispatch: async () => {
           const fence = await original?.();
           if (hasMarkers && !gated && (scenario !== "second-dispatch" || received.slice(at).some(row => !row.organize))) { gated = true; selected.resolve(); await gate.promise; }
@@ -174,10 +166,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
         assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
         const requests = received.slice(at).filter(row => !row.organize);
         assert.equal(requests.length, scenario === "second-dispatch" ? 1 : 0, scenario + " blocks precisely the new dispatch");
-        if (scenario === "second-dispatch") {
-          assert.ok(roundPointers(requests[0]!.raw).has("knowledge"));
-          assert.ok(!requests[0]!.raw.includes(title) && !requests[0]!.raw.includes(brief), "only the pointer was sent before archival");
-        }
+        if (scenario === "second-dispatch") assert.ok(requests[0]!.raw.includes(title) && requests[0]!.raw.includes(brief), "the first actual request remains sent");
         assert.equal(liveObservations, 0);
         t.diagnostic("A4_DISPATCH_FENCE " + JSON.stringify({ scenario, requests: requests.length, actual: actual.phase }));
       } finally {
@@ -260,7 +249,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
   const f = await codingProductHost(t, async request => {
     const held = providerGate;
     if (held) { held.reached.resolve(); await held.release.promise; }
-    return readKnowledge(request) ?? cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
+    return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
@@ -358,7 +347,14 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
 });
 
 test("A4-K an existing observation invalidated inside the next retained authority await cannot be refreshed by that dispatch", { timeout: 90_000 }, async t => {
-  const f = await codingProductHost(t, request => readKnowledge(request) ?? cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"));
+  let requestToolOnce = false;
+  const f = await codingProductHost(t, request => {
+    if (requestToolOnce) {
+      requestToolOnce = false;
+      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } });
+    }
+    return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
+  });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "authority await 原始来源" });
@@ -401,14 +397,12 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     if (prepared.catalog.pieces.some(piece => piece.subject.kind === subject.kind && piece.subject.id === id)) selectedCatalogReturned = true;
     return prepared;
   });
-  const knowledge = observeRoundCatalog(t, agentHost, "knowledge");
+  requestToolOnce = true;
   const sending = f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "先读资料再继续", request_id: crypto.randomUUID() });
   try {
     await reached.promise;
     assert.equal(f.requests.length - at, 1, "the first actual Provider request already succeeded");
-    const first = JSON.stringify(f.requests[at]), catalog = knowledge(first);
-    assert.ok(catalog?.includes(title) && catalog.includes(brief));
-    assert.ok(!first.includes(title) && !first.includes(brief), "the provider has only the pointer while the read awaits authority");
+    assert.match(JSON.stringify(f.requests[at]), new RegExp(title)); assert.match(JSON.stringify(f.requests[at]), new RegExp(brief));
     assert.equal(acquired, 1); assert.equal(live, 1, "the next authority await started with an existing valid observation");
     const update = { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     await client.invoke(await f.host.localPersonContext(reference), update, { session_id: id, archive: true });

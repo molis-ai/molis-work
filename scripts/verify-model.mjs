@@ -9,7 +9,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { anthropicHeaders } from "../packages/contracts/src/modules/model-providers.ts";
+import { anthropicApiUrl, anthropicHeaders } from "../packages/contracts/src/modules/model-providers.ts";
 
 const CONFIG = path.resolve(process.cwd(), ".secrets/model.local.json");
 
@@ -53,7 +53,7 @@ const SHAPES = {
       ?? (payload?.base_resp?.status_code ? payload.base_resp.status_msg : undefined),
   },
   "anthropic-messages": {
-    url: () => /\/messages$/.test(endpoint) ? endpoint : `${endpoint}/v1/messages`,
+    url: () => anthropicApiUrl(endpoint, "messages"),
     headers: () => ({
       "content-type": "application/json",
       ...anthropicHeaders(apiKey),

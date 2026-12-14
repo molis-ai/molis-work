@@ -213,14 +213,17 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
   const { opening, continued_from, receipt, savedOrigin, reask, image_materials, selectedMaterials } = await roundOpening(
     context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts);
-  // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
-  if (plan && record.runtime_session_id && continueOf === undefined) {
+  // An explicit continuation must neither replay nor replace the original start of this confirmed version.
+  const planStartKey = plan && continueOf === undefined ? `plan-start:${record.session_id}:${plan.confirmed.version_uuid}` : undefined;
+  if (planStartKey && record.runtime_session_id) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-    const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-    for (const ref of snapshot.runs) {
-      const existing = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
-      if (existing.frozen.text_materials.some(item => item.source_version_uuid === plan.confirmed!.version_uuid)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
+    const actions = codingActions(context, beforeWrite);
+    const runId = context.services!.storage!.get(planStartKey);
+    if (runId) {
+      const { ref, frozen } = await actions.invoke(agent.readRun, [session, { session_id: session.session_id, run_id: runId }]);
+      return { run: { ref, frozen }, existing: true };
     }
+    const snapshot = await actions.invoke(agent.readSession, [session]);
     if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-plan");
   }
   const role = roleForIntent(body.intent);
@@ -362,6 +365,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   }); } catch (error) { follower.cancel(); throw error; }
   try {
     await beforeWrite(); beforeWrite.assert_current();
+    if (planStartKey) context.services!.storage!.set(planStartKey, run.ref.run_id);
     if (history === "digest") context.services!.storage!.delete(`compact-next:${record.session_id}`);
     // A session created for a delegation starts its work when its person sends a round: that is its acceptance.
     // The round has started either way; the delegation shows its own last recorded state.

@@ -14,12 +14,14 @@ export function protocolSupportsKnob(protocol: string | undefined, knob: "thinki
   return listBuiltInProtocols().some(entry => entry.protocol === protocol && entry.supports.includes(knob));
 }
 
+/** Anthropic requires max_tokens. Reserve a quarter of the effective window for an ordinary reply (91-2). */
+export function defaultRunOutputTokens(protocol: string | undefined, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS): number | undefined {
+  return protocol === "anthropic-compatible" ? Math.min(32_000, Math.max(1_024, Math.floor(windowTokens / 4))) : undefined;
+}
+
 /**
- * One set of call parameters for a round. Thinking is absent when off, so the request carries no thinking field at
- * all. On, thinking and the answer share one output limit, and the SDK's default (4096) is spent on thinking before a
- * plan or file is written: the raised ceiling replaces that default only. A budget the round was given wins first,
- * followed by the person's per-model `max_output_tokens` setting; otherwise `maxOutputTokens` is left unset so each
- * provider/protocol adapter uses its own default or the model's supported max.
+ * The round budget wins over the person's per-model limit. Otherwise thinking and the answer share the raised
+ * thinking ceiling, or an ordinary call uses the protocol default for the round's window.
  * Protocols that support native `thinking` receive it directly; protocols that express reasoning via `reasoningEffort`
  * (such as OpenAI-compatible reasoning models) degrade `thinking` cleanly to `reasoningEffort` (D-53).
  */
@@ -27,6 +29,7 @@ export function runModelParams(
   model: { readonly protocol?: string; readonly thinking?: ModelThinking; readonly max_output_tokens?: number },
   budget: AgentRunBudget | null | undefined,
   effort?: AgentReasoningEffort,
+  windowTokens?: number,
 ): { thinking?: "adaptive" | { type: "enabled"; budgetTokens: number }; maxOutputTokens?: number; reasoningEffort?: AgentReasoningEffort } {
   const output = budget?.max_output_tokens ?? model.max_output_tokens, thinking = model.thinking;
   // A budget the person set (BLIND-19) keeps the answer's room above it: the ceiling is the budget plus that room when it is larger.
@@ -38,21 +41,22 @@ export function runModelParams(
     throw new ActionError("actions.input_invalid", "The output limit must leave room for an answer after the fixed thinking budget.");
   }
   const effectiveEffort = effort ?? (thinking !== undefined && !nativeThinking && protocolSupportsKnob(model.protocol, "reasoningEffort") ? "medium" : undefined);
+  const maxOutputTokens = output ?? (thinking ? ceiling : defaultRunOutputTokens(model.protocol, windowTokens));
   return {
     ...(nativeThinking ? { thinking: typeof thinking === "object" ? { type: "enabled", budgetTokens: thinking.budget_tokens } : thinking } : {}),
     ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
-    ...(output !== undefined ? { maxOutputTokens: output } : thinking ? { maxOutputTokens: ceiling } : {}),
+    ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
   };
 }
 
 /** Tokens one reply of a round may take: the limit its calls are sent with, or the SDK's default when none is. */
-export function replyTokens(input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null }): number {
-  return runModelParams({ protocol: input.protocol, thinking: input.thinking, max_output_tokens: input.max_output_tokens }, input.budget).maxOutputTokens ?? ANSWER_TOKENS;
+export function replyTokens(input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null }, windowTokens: number): number {
+  return runModelParams(input, input.budget, undefined, windowTokens).maxOutputTokens ?? ANSWER_TOKENS;
 }
 
 /** Output room reserved when sizing compaction against a context window, capped at half the window so input stays positive. */
 export function reservedOutputTokens(windowTokens: number, input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null } = {}): number {
-  return Math.min(replyTokens(input), Math.floor(windowTokens / 2));
+  return Math.min(replyTokens(input, windowTokens), Math.floor(windowTokens / 2));
 }
 
 /**

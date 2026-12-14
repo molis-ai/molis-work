@@ -15,6 +15,7 @@ import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSet
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { replyTokens, reservedOutputTokens, runModelParams } from "../horizontal/agent-host/dist/adapters/prologue-run-params.js";
 
 /**
  * 思考档是用户对每个供应商的选择：多花用量和时间，所以没选过就是关着，关着时请求里一个字段都没有；
@@ -97,6 +98,20 @@ test("思考档：关着时配置里没有这个字段；设置页保留两种�
   assert.match(openai, /data-model-thinking="openai">.*value="adaptive" selected/s);
 });
 
+test("Anthropic reply limits follow the effective window, with explicit limits and thinking taking priority", () => {
+  const model = { protocol: "anthropic-compatible" };
+  for (const [window, expected] of [[3_000, 1_024], [64_003, 16_000], [200_000, 32_000]] as const) {
+    assert.equal(runModelParams(model, null, undefined, window).maxOutputTokens, expected);
+    assert.equal(replyTokens(model, window), expected);
+    assert.equal(reservedOutputTokens(window, model), expected);
+  }
+  const configured = { ...model, max_output_tokens: 40_000 };
+  assert.equal(replyTokens(configured, 64_000), 40_000);
+  assert.equal(replyTokens({ ...configured, budget: { max_output_tokens: 900 } }, 64_000), 900);
+  assert.equal(replyTokens({ ...model, thinking: "adaptive" }, 64_000), 32_768);
+  assert.deepEqual(runModelParams({ protocol: "openai-compatible" }, null, undefined, 64_000), {});
+});
+
 test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着时请求里没有这个字段", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-thinking-")), project = join(root, "project");await mkdir(project);
   const bodies: any[] = [];
@@ -128,9 +143,10 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     assert.ok(on.activity.some(item => item.name === "reasoning"), "the thinking is shown as its own activity, not as the answer");
     assert.equal(on.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "好的。");
     thinking = undefined;
-    const off = await done((await adapter.start({ ...owner, directory, session, task: "再说一句。", role_id: "reader", role })).ref as never);
+    const off = await done((await adapter.start({ ...owner, directory, session, task: "再说一句。", role_id: "reader", role, budget: { context_window_tokens: 64_003 } })).ref as never);
     assert.equal("thinking" in bodies.at(-1), false, "off sends no thinking field at all");
-    assert.equal(bodies.at(-1).max_tokens, 4096, "off keeps the SDK's limit");
+    assert.equal(bodies.at(-1).max_tokens, 16_000, "the round's window cap narrows the default output ceiling");
+    assert.equal(replyTokens({ protocol: "anthropic-compatible" }, off.frozen.model_context!.window_tokens), bodies.at(-1).max_tokens);
     assert.equal(off.frozen.thinking, undefined);
     // The raised ceiling only replaces the SDK default: an output budget the round was given is what goes out.
     thinking = "adaptive";

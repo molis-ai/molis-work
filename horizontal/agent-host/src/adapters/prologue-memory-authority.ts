@@ -178,7 +178,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       if (!frame?.caller || !grant || calls.getStore()) return undefined;
       const unchanged = effects.observeMemoryWrites();
       let dispatch: (() => void) | undefined;
-      return { caller: frame.caller, task: frame.attempt.task, model: frame.attempt.model_selection,
+      return { caller: frame.caller, model: frame.attempt.model_selection,
         beforeDispatch: async () => { dispatch = await frame.prepareDispatch(); },
         assertCurrent: () => {
           assertOpen(); unchanged(); sourceEffects.assertCurrent(); dispatch?.();

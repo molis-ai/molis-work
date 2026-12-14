@@ -44,16 +44,15 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  let selections = 0;
+  const tasks: string[] = [];
   const selector = modelMemorySelection(root, () => async (prompt, options) => {
     await options?.beforeDispatch?.();
     options?.assertDispatchCurrent?.();
     const data = parseFencedMaterials<{ task: string; candidates: Array<{ position: number; text: string }> }>(prompt);
-    assert.equal(data.task, "Check release notes convention");
+    tasks.push(data.task);
     const chosen = data.candidates.find(entry => entry.text.includes("CHANGELOG.md"))!;
     assert.ok(data.candidates.some(entry => entry.text.includes("release notes illustration")));
     assert.ok(!data.candidates.some(entry => entry.text.includes("uncorrelated")));
-    selections++;
     return { value: "Extra prose also mentions the illustration.", structured: { positions: [chosen.position, chosen.position, -1] },
       run_ref: { kind: "run", id: "recall-fixture", revision: 1 }, state: "completed",
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
@@ -174,7 +173,22 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     if (Date.now() > until) assert.fail(`run did not finish: ${viewTaskOnly.phase}`);
   }
   assert.equal(viewTaskOnly.phase, "completed");
-  assert.equal(selections, 1, "only automatic task recall calls the selection model");
+  assert.deepEqual(tasks, ["Check release notes convention"], "without a query only task recall searches by the opening task");
   assert.deepEqual(viewTaskOnly.memory_recalled?.injected, expected);
   assert.equal(viewTaskOnly.memory_recalled?.contexts?.[0]?.status, "response-observed");
+
+  const query = "  Release notes\n  convention 📘  ";
+  const recipe = await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
+    consumer: "agent", current_scene: "coding" }, { query, scopes: ["personal"] });
+  assert.ok(recipe);
+  const next = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader",
+    task: "Continue the draft", role: { ...role, memory: recipe } });
+  const terminal = await new Promise<AgentRunView>(resolve => {
+    adapter!.observe(next.ref, run => { if (["completed", "failed", "cancelled", "stopped"].includes(run.phase)) resolve(run); });
+  });
+  assert.equal(terminal.phase, "completed", terminal.stop_reason);
+  assert.deepEqual(tasks, ["Check release notes convention", query], "the selector receives the caller's entire query");
+  assert.deepEqual(terminal.memory_recalled?.injected, expected);
+  assert.equal(JSON.parse(envelope.slice(UNTRUSTED.length)).origin, "memory", "the model sees only the generic source label");
+  assert.equal((await bound.list("user", caller.actor_id)).find(entry => entry.memory_id === memory.memory_id)?.origin, "test");
 });

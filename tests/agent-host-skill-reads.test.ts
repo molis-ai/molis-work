@@ -232,10 +232,16 @@ test("SKP-10: a coding round's tool calls carry its Skill consumer and the named
     operation: "query", availability: { available: true },
     action: { title: "读", description: "", kind: "query", audiences: ["agent"], effect: "read", subject_kinds: [], permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "object" } } } as never;
+  const selected = { capability_id: "demo.read", provider_id: "demo" };
+  const lookups: unknown[] = [];
   const authority = { manifest: { ...manifest, roles: [{ ...manifest.roles[0]!, workspace: "required" as const }] }, authorizedDirectories: [DIRECTORY],
     skillCatalog: { ...countingCatalog().catalog, workspaceConsumer: "coding" },
-    actions: async (...args: unknown[]) => { seen.push(args); return { discover: async () => [view], invoke: async () => ({}) } as never; } };
-  await host.start("probe", { ...startRequest([]), action_tools: [{ capability_id: "demo.read", provider_id: "demo" }] }, authority);
+    actions: async (...args: unknown[]) => { seen.push(args); return {
+      discover: async () => assert.fail("a fixed tool needs no directory"),
+      discoverOne: async (ref: unknown) => { lookups.push(ref); return view; }, invoke: async () => ({}),
+    }; } };
+  await host.start("probe", { ...startRequest([]), action_tools: [selected] }, authority);
+  assert.deepEqual(lookups, [selected]);
   const round = seen[0]?.[3] as { consumer: string; named: unknown[]; round?: string };
   assert.deepEqual({ consumer: round.consumer, named: round.named }, { consumer: "coding", named: [] }, "the round's tool calls read the catalog as that round");
   // SKL-02: the round's number is what the catalog counts its three automatic Skills against.

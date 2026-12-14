@@ -11,7 +11,7 @@ import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
-import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -212,8 +212,8 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
       if (!results) throw new Error(feedback("pointerBudget"));
       const original = items[0]!, total = catalog.length;
       return { items, text: results.holdDirectoryEntry(text, async () => {
-        const current = (await gateway.client.discover()).find(view => key(view) === key(original) && view.action.audiences.includes("agent"));
-        if (!current || current.provider.plugin_install_id !== original.provider.plugin_install_id ||
+        const current = await exactBoundActionView(gateway.client, { provider_id: original.provider.provider_id, capability_id: original.capability_id });
+        if (!current || !current.action.audiences.includes("agent") || key(current) !== key(original) || current.provider.plugin_install_id !== original.provider.plugin_install_id ||
           capabilityDirectory([current], total, next_cursor, gateway, feedback) !== text) {
           throw new ActionError("actions.definition_changed", feedback("changed"));
         }
@@ -771,9 +771,14 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     if (!(error instanceof ActionError) || error.code !== "actions.reference_invalid") throw error;
     return refusal(error.code, `${feedback("invalidInput")} ${error.message}`);
   }
-  const views = await gateway.client.discover();
-  const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
-  if (!view || !view.action.audiences.includes("agent")) { report?.("unavailable"); const gone = notOffered(feedback, views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
+  const listed = gateway.client.discoverOne ? undefined : await gateway.client.discover();
+  const view = listed ? actionViewFor(listed, parsed) : await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
+  if (!view || !view.action.audiences.includes("agent")) {
+    report?.("unavailable");
+    const views = listed ?? (offered?.has(identityKey(parsed)) ? [] : await gateway.client.discover());
+    const gone = notOffered(feedback, views, parsed, offered ?? new Set());
+    return refusal(gone.code, gone.message);
+  }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   gateway.declare?.(view);

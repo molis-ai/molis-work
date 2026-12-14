@@ -76,7 +76,7 @@ export function attachChildTail(runtime: Runtime, session: string, role: ChildRo
   done.addEventListener("abort", release, { once: true });
 }
 
-async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+async function ensurePublishedChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   if (delivery.instructions.length > budgets.instructionChars) {
     throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${budgets.instructionChars} 字符预算，未启动执行。`);
   }
@@ -84,7 +84,7 @@ async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, 
   try {
     const existing = runtime.characters.resolve({ kind: "character", id, revision: 1 });
     if (existing.input.name === expected.name && existing.input.role === expected.role
-      && (!existing.input.instructionsRef || runtime.resources.inspect(existing.input.instructionsRef))) {
+      && existing.input.instructionsRef && runtime.resources.inspect(existing.input.instructionsRef)) {
       return existing;
     }
   } catch (error) {
@@ -107,14 +107,14 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
       const one = runtime.characters.resolve(ref);
       const expected = modelPersona(role.execution);
       if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("原子角色登记不可用");
-      return;
+      if (one.input.instructionsRef && runtime.resources.inspect(one.input.instructionsRef)) return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
     }
     const existing = preparing.get(ref.id);
     if (existing) return existing;
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
-    const publication = registerChildRole(runtime, ref.id, role, tools, delivery, budgets).then(one => {
+    const publication = ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets).then(one => {
       if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
     });
     preparing.set(ref.id, publication);
@@ -139,12 +139,20 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   }
   const childRoles = new Map<string, ChildRole>();
   const childMaterials = new Map<string, ReturnType<typeof childPromptDelivery>>();
-  for (const role of input.subagents ?? []) {
-    if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) continue;
+  const publishing = new Map<string, ReturnType<typeof ensurePublishedChildRole>>();
+  const prepared = await Promise.all((input.subagents ?? []).map(async role => {
+    if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
-    const registered = await registerChildRole(runtime, childRoleId(role, tools, delivery), role, tools, delivery, deps.options.budgets);
+    const id = childRoleId(role, tools, delivery);
+    const publication = publishing.get(id) ?? ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets);
+    publishing.set(id, publication);
+    return { role, delivery, registered: await publication };
+  }));
+  for (const entry of prepared) {
+    if (!entry) continue;
+    const { role, delivery, registered } = entry;
     if (delivery.materials.length) childMaterials.set(registered.ref.id, delivery);
     childRoles.set(exactCharacterKey(registered.ref), role);
   }

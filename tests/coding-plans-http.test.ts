@@ -99,6 +99,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const runs = [makeRun("initial"), makeRun("proposal", "planner", "已核对文件。", { ...content, blockers: [] }), makeRun("malformed", "planner", JSON.stringify(content), { ...content, steps: [], blockers: [] }), makeRun("ordinary", "reader")];
   runs.push(makeRun("ambiguous-prose", "planner", "说明\n" + JSON.stringify(content) + "\n" + JSON.stringify(content)), makeRun("trailing", "planner", "说明\n" + JSON.stringify(content) + "\n不是唯一正文"));
   const starts: AgentStartRequest[] = [];
+  const readRuns: string[] = [];
   // The one writer directory the Host lists; the other writer actions are not asked here.
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
     if (definition.capability_id === gitActions.writersList.capability_id) return [{ worktree_id: "writer-a", canonical_path: home + "-other", branch: "writer/a", base_commit: "abc123" }];
@@ -113,7 +114,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       if (definition.capability_id === agent.availableRoles.capability_id) return ["planner", "builder", "reader", "writers"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.readSession.capability_id) return { runs: input[0].session_id === "sdk-app" ? runs.map(run => run.ref) : [] } as Output;
-      if (definition.capability_id === agent.readRun.capability_id) return structuredClone(runs.find(run => run.ref.run_id === input[1].run_id)) as Output;
+      if (definition.capability_id === agent.readRun.capability_id) {
+        readRuns.push(input[1].run_id);
+        return structuredClone(runs.find(run => run.ref.run_id === input[1].run_id)) as Output;
+      }
       if (definition.capability_id === agent.listSubagents.capability_id) return [{subagent_id:"child",role_id:"writer",role_name:"运费子任务",state:"completed",task:"补边界测试",result:"写入已返回，尚未检查",workspace_path:home+"-other"}] as Output;
       if (definition.capability_id === agent.startRun.capability_id) {
         starts.push(structuredClone(input[1]));const run=makeRun(`execute-${starts.length}`,input[1].role_id,"已收到");
@@ -215,7 +219,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start()).body.code, "coding.plan_origin_unavailable"); planning.ref = originRef;
     assert.equal(starts.length, 0, "an authorized directory alone cannot replace the original planning Run");
     assert.equal((await request("", "PATCH", { draft: "未发送的独立要求",expected_input_revision:0 })).status,200);
+    const latestRunId = runs.at(-1)!.ref.run_id;
+    readRuns.length = 0;
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
+    assert.deepEqual(readRuns, ["proposal", latestRunId], "a fresh start reads only the planning run and latest history");
     assert.deepEqual(starts[0].budget, {max_turns:60});assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
     assert.deepEqual(starts[0].material_notice_offsets, ["检查并修复边界\n\n".length]);
     assert.deepEqual(requestData(starts[0].task, "planning_notes"), ["追加检查中文标点。"]);assert.equal(starts[0].role_id, "builder");
@@ -225,9 +232,16 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(pinned.steps_verified, false);
     assert.ok(JSON.stringify(pinned.steps).includes("10000 分免运费"));
     assert.equal((await request()).body.draft, "未发送的独立要求");
-    assert.equal((await start()).body.existing, true);assert.equal(starts.length, 1, "lost-response retry does not start a second Run");
+    readRuns.length = 0;
+    const retry = await start();
+    assert.equal(retry.body.existing, true);assert.equal(starts.length, 1, "lost-response retry does not start a second Run");
+    assert.deepEqual(retry.body.run.ref, response.body.run.ref);
+    assert.deepEqual(readRuns, ["execute-1"], "a retry reads only the recorded execution");
     await server.release(store);store.close();store = new LocalProjectDatabase(dbPath);
-    assert.deepEqual((await request("/plan")).body.plan, localFixed);assert.equal((await start()).body.existing, true);
+    assert.deepEqual((await request("/plan")).body.plan, localFixed);
+    readRuns.length = 0;
+    assert.equal((await start()).body.existing, true);
+    assert.deepEqual(readRuns, ["execute-1"], "the same lookup survives reopening the plugin");
     const redo = (run: string) => start({ plan_revision: undefined, plan_version_uuid: undefined, repeat_run_id: run, auto_skills: false });
     const blocked = await redo("execute-1");
     assert.equal(blocked.status, 400);

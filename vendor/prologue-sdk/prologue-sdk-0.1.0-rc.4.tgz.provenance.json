@@ -13,7 +13,7 @@
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit f742c6ad02 (Prologue PR #252 merge, tree 236ce54fee7170b30bb1c36819f8bd1c3dc1e9df). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED). Upstream Quality run 49307190470 on f742c6ad02. User confirmed this commit on 2026-12-14."
+    "note": "Official main commit f742c6ad02 (Prologue PR #252 merge, tree 236ce54fee7170b30bb1c36819f8bd1c3dc1e9df). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED). Upstream Quality run 49307190470 succeeded on f742c6ad02. User confirmed this commit on 2026-12-14."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",

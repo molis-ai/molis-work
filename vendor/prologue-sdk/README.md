@@ -10,7 +10,7 @@
 - [#251](https://github.com/molis-ai/molis-prologue/pull/251)：命令隔离让 Coding 常用命令能跑：App 声明的工具目录（`commandToolchains`）可读可运行、声明的包缓存（`commandCaches`）可写，每条命令各有一个用完即删的临时目录（`TMPDIR`），Git 用户配置与系统 TLS 配置和证书默认只读；凭据与私钥照旧拦，cargo 凭据也拦。
 - [#252](https://github.com/molis-ai/molis-prologue/pull/252)：模型停在输出上限时，完成后的结构核对与必交工具核对对不上，报 `MODEL_OUTPUT_TRUNCATED`，不报答错。
 
-从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[上游 Quality](https://github.com/molis-ai/molis-prologue/actions/runs/49307190470) 在这一提交上运行。来源表累计记录 185 个 Prologue 提交；`0fa3f798ba` 包只在换包分支上用过，未进 main，不记为历史包。上一份 #248 包可按 Git blob `275908d9f6edea85db23023cfa4f55ec738e90f7` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[上游 Quality](https://github.com/molis-ai/molis-prologue/actions/runs/49307190470) 在这一提交上已通过。来源表累计记录 185 个 Prologue 提交；`0fa3f798ba` 包只在换包分支上用过，未进 main，不记为历史包。上一份 #248 包可按 Git blob `275908d9f6edea85db23023cfa4f55ec738e90f7` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份：官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
 

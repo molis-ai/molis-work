@@ -1,4 +1,5 @@
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
@@ -142,10 +143,24 @@ export interface SkillAuthoring {
   draftAvailability(): ActionAvailability;
 }
 
+function directInstallPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): string {
+  if (!caller.user_action || !isDirectHuman(caller)) throw new ActionError("actions.forbidden", "安装插件只接受本人在界面或命令行里的操作");
+  return caller.actor_id;
+}
+
 export function pluginInstallPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): { project_id: string; actor_id: string } {
-  if (!caller.user_action) throw new ActionError("actions.forbidden", "安装插件只接受本人在界面或命令行里的操作");
+  const actor_id = directInstallPerson(caller);
   if (!caller.project_id) throw new ActionError("actions.project_required", "请选择要安装到的项目");
-  return { project_id: caller.project_id, actor_id: caller.actor_id };
+  return { project_id: caller.project_id, actor_id };
+}
+
+/**
+ * Importing Skills declares `scope: "home"` (specs/skill-packs/contract-design.md §6, §8):
+ * absence of `project_id` resolves to the personal space (`home`), while keeping direct-human authorization intact.
+ */
+function skillImportPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): { project_id: string; actor_id: string } {
+  const actor_id = directInstallPerson(caller);
+  return { project_id: caller.project_id?.trim() ? caller.project_id : PERSONAL_SPACE_PROJECT_ID, actor_id };
 }
 
 export function pluginInstallHandlers(service: PluginInstallService, imports?: SkillImportService, authoring?: SkillAuthoring): ActionHandlerBinding[] {
@@ -185,15 +200,15 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     // The person's own, as installing is: a Skill imported here is a package installed here.
     ...imports ? [
       bindActionHandler(skillImportActions.selectDirectory, async (_input, caller) => {
-        const who = pluginInstallPerson(caller);
+        const who = skillImportPerson(caller);
         return imports.selectDirectory(who, () => caller.beforeEffect(), caller.signal);
       }),
       bindActionHandler(skillImportActions.preview, async (input, caller) => {
-        const who = pluginInstallPerson(caller); await caller.beforeEffect();
+        const who = skillImportPerson(caller); await caller.beforeEffect();
         return imports.preview(input, who, caller.locale);
       }),
       bindActionHandler(skillImportActions.confirm, async (input, caller) => {
-        const who = pluginInstallPerson(caller); await caller.beforeEffect();
+        const who = skillImportPerson(caller); await caller.beforeEffect();
         return imports.confirm(input, who, caller);
       }),
     ] : [],

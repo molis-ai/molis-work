@@ -6836,6 +6836,21 @@
     "workbench.settings-skills.find-skills": "读取技能",
     "workbench.settings-skills.for": "给谁用",
     "workbench.settings-skills.import-a-snapshot-later-changes-to-the-source": "只复制导入当时的文件内容，原文件夹后续改动不会影响已导入的技能。首次导入需确认信任「这台电脑」，可在插件设置中随时撤回。",
+    "workbench.settings-skills.import-change-new": "新建",
+    "workbench.settings-skills.import-change-upgrade": "更新",
+    "workbench.settings-skills.import-files-size": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 个文件 · {size}"
+      }
+    },
+    "workbench.settings-skills.import-will-remove-note": "重新导入会替换当前来源的技能包，未勾选或已不在来源目录中的旧技能会被移除。",
+    "workbench.settings-skills.import-will-remove-title": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "确认后将移除 {count} 个已安装的技能"
+      }
+    },
     "workbench.settings-skills.included-files": "附带文件",
     "workbench.settings-skills.last-used": "最近使用",
     "workbench.settings-skills.later": "以后再说",

@@ -6691,6 +6691,21 @@
     "workbench.settings-skills.find-skills": "スキルを読み込む",
     "workbench.settings-skills.for": "対象",
     "workbench.settings-skills.import-a-snapshot-later-changes-to-the-source": "取込時点の内容のみコピーし、元フォルダの後の変更は反映されません。初回は「この端末」を信頼登録し、プラグイン設定でいつでも取消できます。",
+    "workbench.settings-skills.import-change-new": "新規",
+    "workbench.settings-skills.import-change-upgrade": "更新",
+    "workbench.settings-skills.import-files-size": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 件のファイル · {size}"
+      }
+    },
+    "workbench.settings-skills.import-will-remove-note": "再インポートするとこの取り込み元のスキルパッケージが置き換わり、未選択または元のフォルダにないスキルは削除されます。",
+    "workbench.settings-skills.import-will-remove-title": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "確定すると {count} 件のインストール済みスキルが削除されます"
+      }
+    },
     "workbench.settings-skills.included-files": "同梱ファイル",
     "workbench.settings-skills.last-used": "最終使用",
     "workbench.settings-skills.later": "あとで",

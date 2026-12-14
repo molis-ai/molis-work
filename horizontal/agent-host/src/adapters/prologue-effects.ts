@@ -25,6 +25,7 @@ export interface PrologueEffects {
   /** First-class SDK `ScopedStorage` guard observing logical unprefixed kinds (`sessions`, `memories`, `memory-candidates`). */
   readonly storageGuard: StorageGuard;
   call<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
+  untilInputReceipt<T>(work: () => Promise<T>): Promise<T>;
   guardStorage<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
   memory<T>(control: AgentMemoryExecutionControl | undefined, work: () => Promise<T>): Promise<T>;
   start<T>(execution: AgentStartExecution | undefined, work: () => Promise<T>): Promise<T>;
@@ -317,6 +318,16 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const frame = { control, active: true, accepted: false };
     return calls.run(frame, work);
   };
+  // The SDK's progress writer can keep draining Run events after acknowledging an input. Guard the input's
+  // commit through its receipt, then release only this writer's frame, leaving the enclosing invocation guarded.
+  const untilInputReceipt = async <T>(work: () => Promise<T>): Promise<T> => {
+    const caller = calls.getStore();
+    if (!caller?.active) return work();
+    const frame = { control: caller.control, active: true, accepted: false };
+    const receipt = await calls.run(frame, work);
+    frame.active = false;
+    return receipt;
+  };
   const guardStorage = <T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T> => {
     const enclosing = calls.getStore();
     if (!enclosing?.active) return call(control, work);
@@ -350,7 +361,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const frame = calls.getStore();
     return () => { if (frame) { frame.accepted = true; frame.active = false; } };
   };
-  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, guardStorage, memory, start, bindStart, acceptance, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
+  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, untilInputReceipt, guardStorage, memory, start, bindStart, acceptance, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
     accept() { const frame = calls.getStore(); if (frame) { frame.accepted = true; frame.active = false; } },
     detach: <T>(work: () => T) => calls.exit(work), bind: (memory: AgentMemoryCapability, control: AgentMemoryExecutionControl) => wrap(memory, control) };
 }

@@ -62,6 +62,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       openTabItem: (plugin, id, title, mode) => tabWorkspace?.openItem(plugin, id, title, undefined, mode),
       saveUiState, setMobileView,
       openPlugin: (plugin) => tabWorkspace?.openPlugin(plugin),
+      executors: () => assistantIsland?.executors?.() ?? null,
     });
     (${NAVIGATION_PRESENTATION_SCRIPT})(readText);
     (${DOCK_SCRIPT})(readText, project.project_id, {
@@ -202,6 +203,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       lineConversation: (now) => workLine?.conversation(now), lineAttention: () => workLine?.conversation({ unread: false }),
       openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title), pluginTitle: (plugin) => tabWorkspace?.pluginTitle(plugin),
       project: { id: project.project_id, title: project.display_name },
+      onExecutors: (partitionId, offers) => pluginWorkbench?.syncExecutors?.(partitionId, offers),
       teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
     });
     (${CONTEXT_ACTIONS_FACTORY_SCRIPT})({ translate: readText, showToast, route, headers: () => molisWorkControlHeaders(), paneMessages, records: workRecords,

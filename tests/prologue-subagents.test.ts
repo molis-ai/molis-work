@@ -417,10 +417,11 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
 test("P1-16 KV-cache stability: deterministic child role id across rounds/restarts and child reply-language in dynamic tail on initial dispatch and continuation", { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-subagent-kvcache-")));
   type SystemBlock = { type: string; text: string; cache_control?: unknown };
-  type WireBody = { system?: SystemBlock[]; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
+  type WireBody = { max_tokens: number; system?: SystemBlock[]; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
   const parentStatic: string[] = [];
   const parentDynamic: string[] = [];
   const childStatic: string[] = [];
+  const childLimits: number[] = [];
   const childDynamic: string[] = [];
   const childIds: string[] = [];
   let parentTurn = 0;
@@ -435,6 +436,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     const staticText = blocks.filter(b => b.cache_control !== undefined).map(b => b.text).join("\n");
     const dynamicText = blocks.filter(b => b.cache_control === undefined).map(b => b.text).join("\n");
     if (firstUserText(body).startsWith("KV_CHILD_TASK")) {
+      childLimits.push(body.max_tokens);
       childStatic.push(staticText);
       childDynamic.push(dynamicText);
       return response("Child inspected.");
@@ -462,7 +464,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
       holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === root
         ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined,
     },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: 80_000 }),
     resolveCredential: () => "test-only",
   });
   let adapter = await make();
@@ -526,6 +528,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     assert.ok(parentDynamic[1]?.includes("日本語") && !parentStatic[1]?.includes("日本語"), "parent switched reply-language stays in dynamic block");
 
     assert.equal(childStatic.length, 3, "two initial child dispatches + one continuation");
+    assert.deepEqual(childLimits, [20_000, 20_000, 20_000], "the continuation uses the same frozen model window as initial dispatch");
     assert.equal(childStatic[0], childStatic[1], "child static system prefix stays byte-identical when reply_language changes");
     assert.equal(childStatic[0], childStatic[2], "continued child static system prefix stays byte-identical");
     assert.ok(!childStatic[0]?.includes("English") && !childStatic[0]?.includes("日本語"), "reply-language never enters child static cache prefix");

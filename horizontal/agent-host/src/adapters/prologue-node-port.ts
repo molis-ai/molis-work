@@ -554,7 +554,8 @@ async function continueSubagentAttempt(
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
   if (!model) throw agentErrors.model_not_configured("当前未配置可用模型，不能重试子任务");
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
-  const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
+  const { budget, reasoning_effort, model_context } = parentAttempt.frozen;
+  const params = runModelParams(model, budget, reasoning_effort, model_context?.window_tokens);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
   await deps.effects.beforeEffect();
   deps.effects.assertCurrent();

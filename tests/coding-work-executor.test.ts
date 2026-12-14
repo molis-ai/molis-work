@@ -10,7 +10,7 @@ import { WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type A
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, codingRouteActions, codingRetryRequest, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions, codingRetryRequest } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -103,9 +103,10 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     // W5-01-CODING-74: a session opened in a mode keeps the settings the page's own read shows; its next round runs with them.
     const planned = await invoke<{ session_id: string }>("session.open", { title: "", mode: "plan" });
     const page = await own(planned.session_id);
-    assert.equal(page.session.title, DEFAULT_SESSION_TITLE);
+    assert.equal(page.session.title, "");
+    assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "p", model_id: "m", workspace_id: workspace.workspace_id });
-    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: DEFAULT_SESSION_TITLE,
+    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
       mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id, mcp_tools: [] });
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");

@@ -11,7 +11,6 @@ import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from 
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
@@ -217,7 +216,7 @@ const ROUTES: RouteMaker[] = [
       const runtime = requireProjectRuntime(await runtimeDirectory(codingActions(a.context, beforeWrite), api!));
       const title = typeof body.title === "string" ? body.title.trim() : "";
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
-        untitled: !title, title: title || DEFAULT_SESSION_TITLE, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+        untitled: !title, title, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
     });
   },

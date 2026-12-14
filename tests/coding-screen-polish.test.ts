@@ -7,6 +7,8 @@ import {
   createCodingTimeline,
   renderCodingDirectory as drawCodingDirectory,
   renderCodingWorkbench as drawCodingWorkbench,
+  sessionTitleFor,
+  sessionTitleText,
   toolAvailability,
   type CodingSessionEntry,
   type CodingUiModel,
@@ -252,4 +254,27 @@ test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标�
   const html = footer({ ...edited, ref: { run_id: "r-zh" }, activity: [command] } as FooterRun);
   assert.match(html, /运行 &lt;测试&gt; &amp; 构建/, "命令原文里的中文照写，< > & 被转义");
   assert.doesNotMatch(html, /%u[0-9A-F]{4}|运行 <测试>/u, "既不是 escape() 的百分号编码，也没有未转义的标记");
+});
+
+test("M26: untitled sessions render localized titles from Coding's trilingual dictionary across zh, en, and ja", () => {
+  const untitled: CodingSessionEntry = {
+    session_id: "s-untitled", title: "", untitled: true, state: "idle",
+    archived: false, goal_id: null, runtime_id: "prologue", updated_at: "2026-12-14T10:00:00.000Z",
+  };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "coding");
+    const expected = words("coding.session.new-title");
+    withPageText(locale, ["coding"], () => {
+      assert.equal(sessionTitleFor(untitled), expected, locale);
+      assert.equal(sessionTitleText(untitled, ""), expected, `${locale} browser helper`);
+      assert.equal(
+        sessionTitleFor({ ...untitled, delegated: true }),
+        words("coding.session.delegated-title", { title: expected }),
+        `${locale} delegated`,
+      );
+      assert.equal(sessionTitleFor({ title: "新编码会话", untitled: false }), "新编码会话", `${locale} explicit user title kept verbatim`);
+      const html = drawCodingDirectory(model({ sessions: [untitled], primitives: { ...primitives, text: words } }));
+      assert.ok(html.includes(expected), `${locale} directory renders localized untitled label`);
+    });
+  }
 });

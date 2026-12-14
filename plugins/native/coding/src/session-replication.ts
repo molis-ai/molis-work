@@ -45,7 +45,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
     validate(rows){
       if(rows.coding_plan_versions!.length||rows.coding_input_versions!.length)invalid();const ids=new Set<string>();
       for(const row of rows.coding_sessions!){
-        if(!text(row.session_id)||!nonblank(row.title)||row.state!=='idle'||!text(row.runtime_id)
+        if(!text(row.session_id)||typeof row.title!=='string'||(row.untitled===1?row.title!=='':!nonblank(row.title))||row.state!=='idle'||!text(row.runtime_id)
           ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.untitled!==0&&row.untitled!==1||row.delegated!==0&&row.delegated!==1
           ||row.goal_id!==null&&!text(row.goal_id)||!stamp(row.created_at)||!stamp(row.updated_at))invalid();ids.add(String(row.session_id));
       }

@@ -787,6 +787,7 @@ export class PersonalSync {
         if(choice==='remote')await registration.content?.prepare?.(key,inspection.remote);
         check();
         await withSyncMutation(registration,{kind:'resolve',key,choice,revision:inspection.revision,state:inspection.state},check,r=>r.resolve(key,choice,inspection.revision,inspection.state));
+        this.settledPurgedCounts.delete(namespace);
       }finally{
         finish();
       }
@@ -809,6 +810,7 @@ export class PersonalSync {
       if(!inspection||inspection.revision!==revision)throw syncError('conflict','sync.history_changed');
       await registration.content?.prepare?.(inspection.key,choice==='local'?inspection.local:inspection.remote);check();
       await withSyncMutation(registration,{kind:'restore-recovery',id,choice,revision},check,r=>{if(!r.restoreRecovery)throw syncError('unsupported','sync.restore_unsupported');r.restoreRecovery(id,choice,revision);});
+      this.settledPurgedCounts.delete(namespace);
     });
     await this.run();
   }
@@ -826,6 +828,7 @@ export class PersonalSync {
     await this.exclusive(async()=>{
       const registration=this.selected(namespace);
       await this.request('/v1/trash/purge',{namespace,key,revision,confirm},'POST',()=>assertSyncRegistration(registration,()=>this.assert()));
+      this.settledPurgedCounts.delete(namespace);
     });
     await this.run();
   }

@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -79,6 +80,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   const partitionScope = options.partitionScope ?? (needsPartition && home
     ? partitionPluginScope(home.directory, options.project_id, definition.manifest.plugin_uuid, installIdentity(definition.manifest))
     : undefined);
+  if (!options.partitionScope && partitionScope) mkdirSync(partitionScope.root, { recursive: true, mode: 0o700 });
   const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { installationChanged: () => pluginChanged(home?.directory), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
   const installed = runtime.install({ definition, deployment: "local", ...(input.grants === undefined ? {} : { grants: input.grants }), retain_private_data: true });
   const id = installed.install.install_id;

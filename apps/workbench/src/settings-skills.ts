@@ -7,7 +7,8 @@ export const SKILL_SETTINGS_CLIENT_SCRIPT = String.raw`
 (() => {
 const readText = globalThis.t.text, el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ""; if (text != null) n.textContent = text; return n; };
 const button = (text, fn, variant = "secondary") => { const n = el("button", "mw-btn mw-btn--" + variant + " mw-btn--sm", readText(text)); n.type = "button"; n.addEventListener("click", fn); return n; };
-const api = (project, path, body = {}) => molisWorkRequest((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/skills/" + path, { body });
+const projectScope = project => project && project !== "personal" ? project : "";
+const api = (project, path, body = {}) => { const id = projectScope(project); return molisWorkRequest((id ? "/projects/" + encodeURIComponent(id) : "") + "/api/skills/" + path, { body }); };
 const installApi = (project, path, body = {}) => molisWorkRequest("/projects/" + encodeURIComponent(project || "personal") + "/api/plugin-trust/" + path, { body });
 const STATES = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" };
 let scenes = [];
@@ -25,8 +26,8 @@ group.disabled = !skill.availability.available && LOCKED.has(skill.availability.
 for (const state of ["off", "auto", "manual"]) {
 const label = el("label", "mw-check-row"), radio = el("input"); radio.type = "radio"; radio.name = "skill-state-" + key(skill); radio.value = state; radio.checked = skill.state === state;
 label.append(radio, el("span", "", readText(STATES[state]))); if (!compact) label.append(el("small", "settings-muted", readText(state === "off" ? "workbench.settings-skills.never-use-this-skill" : state === "auto" ? "workbench.settings-skills.let-ai-choose-when-it-applies" : "workbench.settings-skills.use-only-when-you-name-it")));
-radio.addEventListener("change", async () => { const was = skill.state, restore = skill.local_state ?? "inherit"; group.disabled = true;
-try { const next = await api(project, "set", { scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state }); Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state }); changed(next, restore, true); }
+radio.addEventListener("change", async () => { const was = skill.state, restore = skill.local_state ?? "inherit", scopeId = projectScope(project); group.disabled = true;
+try { const next = await api(scopeId, "set", { scope: scopeId ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state }); Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state }); changed(next, restore, true); }
 catch (cause) { radio.checked = false; group.querySelector('input[value="' + was + '"]').checked = true; failure(new Error(readText("workbench.settings-skills.nothing-changed") + (cause && cause.message ? " " + cause.message : "")), () => { radio.click(); }); }
 finally { group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason); }
 }); group.append(label);
@@ -48,10 +49,11 @@ if (s.runs_scripts) text.append(el("small", "", readText("workbench.settings-ski
 const detail = el("details", "mw-item__more"), summary = el("summary", "", readText("workbench.settings-skills.details")); detail.append(summary, facts(s, listScenes)); row.append(detail); list.append(row); } panel.append(list);
 };
 const enable = async (panel, project, pluginId, done) => {
-const data = await api(project, "list"); if (Array.isArray(data.scenes)) setScenes(data.scenes);
+const scopeId = projectScope(project);
+const data = await api(scopeId, "list"); if (Array.isArray(data.scenes)) setScenes(data.scenes);
 const skills = data.skills.filter(s => s.pack.plugin_id === pluginId); if (!skills.length) { done(); return; }
-panel.hidden = false; panel.replaceChildren(el("h3", "", readText(project ? "workbench.settings-skills.choose-skills-for-this-project" : "workbench.settings-skills.choose-skills-for-your-personal-space")), el("p", "settings-muted", readText("workbench.settings-skills.off-never-use-auto-let-ai-choose-manual")));
-for (const s of skills) { const row = el("div", "skill-enable-row"), fail = el("div"); fail.hidden = true; row.append(el("strong", "", s.name), el("p", "settings-muted", s.description), stateControls(s, project, () => { fail.hidden = true; }, (cause, retry) => error(fail, cause, retry), true), fail); panel.append(row); }
+panel.hidden = false; panel.replaceChildren(el("h3", "", readText(scopeId ? "workbench.settings-skills.choose-skills-for-this-project" : "workbench.settings-skills.choose-skills-for-your-personal-space")), el("p", "settings-muted", readText("workbench.settings-skills.off-never-use-auto-let-ai-choose-manual")));
+for (const s of skills) { const row = el("div", "skill-enable-row"), fail = el("div"); fail.hidden = true; row.append(el("strong", "", s.name), el("p", "settings-muted", s.description), stateControls(s, scopeId, () => { fail.hidden = true; }, (cause, retry) => error(fail, cause, retry), true), fail); panel.append(row); }
 const footer = el("div", "skill-toolbar"); footer.append(button("workbench.settings-skills.later", done, "ghost"), button("workbench.computer-record.completed", done, "primary")); panel.append(footer);
 };
 const formatBytes = bytes => bytes < 1024 ? bytes + " B" : bytes < 1048576 ? (bytes / 1024).toFixed(bytes < 10240 ? 1 : 0) + " KB" : (bytes / 1048576).toFixed(1) + " MB";
@@ -122,7 +124,7 @@ stage.append(confirm);
 // The page's own notice under the toolbar: 已保存, with 撤销 putting back the state it had.
 const saved = (notice, skill, project, restore, redraw) => {
 notice.hidden = false; notice.className = "mw-alert"; notice.replaceChildren(el("p", "", readText("workbench.placement.saved")));
-const undo = button("workbench.context-bus.undo", async () => { undo.disabled = true; try { const next = await api(project, "set", { scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: restore }); Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state }); notice.hidden = true; redraw(); } catch (cause) { error(notice, cause, redraw); } });
+const undo = button("workbench.context-bus.undo", async () => { undo.disabled = true; const scopeId = projectScope(project); try { const next = await api(scopeId, "set", { scope: scopeId ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: restore }); Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state }); notice.hidden = true; redraw(); } catch (cause) { error(notice, cause, redraw); } });
 const actions = el("div", "mw-alert__actions"); actions.append(undo); notice.append(actions);
 };
 // One Skill as 08 drew it, into box; redraw after its state changed, the notice saying so with undo.
@@ -130,7 +132,7 @@ const detail = (box, skill, project, { notice, redraw }) => {
 const header = el("header"), title = el("h3", "", skill.name); title.tabIndex = -1; header.append(title, el("p", "", skill.description), el("p", "settings-muted", [skill.pack.title, skill.pack.publisher_label].filter(Boolean).join(" · ")), el("p", "settings-muted", readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project")));
 const failure = el("div"); failure.hidden = true;
 box.append(header, stateControls(skill, project, (_, restore, committed) => { failure.hidden = true; redraw(); if (committed) saved(notice, skill, project, restore, redraw); }, (cause, retry) => error(failure, cause, retry)), failure);
-if (!skill.availability.available) { const reason = el("div", "mw-alert"); reason.setAttribute("role", "status"); reason.append(el("p", "", readText(WHY[skill.availability.reason])), ...(skill.availability.detail ? [el("p", "settings-muted", skill.availability.detail)] : [])); if (skill.availability.reason === "connection_missing") { const connect = el("a", "mw-btn mw-btn--link", readText("workbench.settings-skills.manage-connections")); connect.href = "/settings/connections" + (project ? "?project=" + encodeURIComponent(project) : ""); reason.append(connect); } box.append(reason); }
+if (!skill.availability.available) { const reason = el("div", "mw-alert"); reason.setAttribute("role", "status"); reason.append(el("p", "", readText(WHY[skill.availability.reason])), ...(skill.availability.detail ? [el("p", "settings-muted", skill.availability.detail)] : [])); if (skill.availability.reason === "connection_missing") { const scopeId = projectScope(project); const connect = el("a", "mw-btn mw-btn--link", readText("workbench.settings-skills.manage-connections")); connect.href = "/settings/connections" + (scopeId ? "?project=" + encodeURIComponent(scopeId) : ""); reason.append(connect); } box.append(reason); }
 box.append(facts(skill));
 if (skill.state !== "off" && skill.availability.available) {
 const full = el("div"), open = button("workbench.settings-skills.read-full-text", async () => { open.disabled = true; try { const result = (await api(project, "body", { refs: [skill.ref] })).results[0]; if (!result.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the")); full.replaceChildren(el("pre", "skill-full-text", result.body)); } catch (cause) { error(full, cause, redraw); open.disabled = false; } }, "link"); open.dataset.skBody = ""; box.append(open, full);

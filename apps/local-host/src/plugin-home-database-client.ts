@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
   applySqliteBaseline, bindDatabaseSpace, createLibraryPool, ensureStorageSpace, isPathInsideRoot,
   LocalSqliteJournal, nativeSqliteOwnerBoundary, onHeldHomeSqliteReleased, openPartitionLibrary,
@@ -43,6 +43,7 @@ interface PoolEntryMeta {
 }
 
 const partitionPools = new Map<string, LibraryPool<string, PartitionLibrary>>();
+const partitionPoolFiles = new Map<string, Set<string>>();
 const poolEntryMeta = new WeakMap<PartitionLibrary, PoolEntryMeta>();
 let pendingPoolOpen: (() => PartitionLibrary) | undefined;
 
@@ -116,9 +117,32 @@ onHeldHomeSqliteReleased(covers => {
   for (const [home, pool] of [...partitionPools]) {
     if (!covers(home)) continue;
     partitionPools.delete(home);
+    partitionPoolFiles.delete(home);
     pool.dispose();
   }
 });
+
+function canonicalDirectory(directory: string): string {
+  try { return realpathSync(directory); } catch { return resolve(directory); }
+}
+
+/**
+ * Evict and close every pooled partition plugin library under `partitionDirectory` for `home`,
+ * without disturbing other partitions in the same Home (called on partition release and before
+ * staging/removing a deleted or finalized project directory).
+ */
+export function closePartitionLibraries(home: string, partitionDirectory: string): void {
+  const realHome = canonicalDirectory(home);
+  const pool = partitionPools.get(realHome);
+  const files = partitionPoolFiles.get(realHome);
+  if (!pool || !files || files.size === 0) return;
+  const realTarget = canonicalDirectory(partitionDirectory);
+  for (const file of [...files]) {
+    if (!isPathInsideRoot(realTarget, file) && !isPathInsideRoot(partitionDirectory, file)) continue;
+    files.delete(file);
+    pool.close(file);
+  }
+}
 
 function assertOwnPartitionTarget(scope: PartitionPluginScope, realHome: string | null, file: string): void {
   scope.assertOwnPath(dirname(file));
@@ -134,23 +158,8 @@ function assertOwnPartitionTarget(scope: PartitionPluginScope, realHome: string 
   }
 }
 
-function ensurePartitionRoot(scope: PartitionPluginScope, realHome: string | null): void {
-  const existing = lstatSync(scope.root, { throwIfNoEntry: false });
-  if (existing !== undefined) {
-    if (existing.isSymbolicLink()) {
-      throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
-    }
-    return;
-  }
-  if (realHome !== null && !isPathInsideRoot(realHome, scope.root)) {
-    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
-  }
-  mkdirSync(scope.root, { recursive: true, mode: 0o700 });
-}
-
 function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPluginScope, file: string, declaration: PluginDatabaseDeclaration): PartitionLibrary {
   assertOwnPartitionTarget(scope, realHome, file);
-  ensurePartitionRoot(scope, realHome);
   const openDirect = () => openPartitionLibrary({
     homeDirectory: realHome,
     partitionRoot: scope.root,
@@ -159,6 +168,11 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
   });
   if (realHome === null) return openDirect();
   const pool = partitionPoolOf(realHome);
+  let trackedFiles = partitionPoolFiles.get(realHome);
+  if (trackedFiles === undefined) {
+    trackedFiles = new Set<string>();
+    partitionPoolFiles.set(realHome, trackedFiles);
+  }
   const acquire = (): { lease: LibraryLease<PartitionLibrary>; fresh: boolean } => {
     let fresh = false;
     pendingPoolOpen = () => {
@@ -167,8 +181,11 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
       poolEntryMeta.set(library, captureEntryMeta(realHome, file, library, declaration.schema));
       return library;
     };
-    try { return { lease: pool.acquire(file), fresh }; }
-    finally { pendingPoolOpen = undefined; }
+    try {
+      const lease = pool.acquire(file);
+      trackedFiles.add(file);
+      return { lease, fresh };
+    } finally { pendingPoolOpen = undefined; }
   };
   let { lease, fresh } = acquire();
   let meta = poolEntryMeta.get(lease.connection);

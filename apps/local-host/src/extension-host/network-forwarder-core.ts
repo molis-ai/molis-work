@@ -152,7 +152,11 @@ async function checkedAddresses(host: string, ports: ForwarderPorts): Promise<re
 
 function proxyAuthorization(proxy: URL): string | undefined {
   if (!proxy.username && !proxy.password) return undefined;
-  return `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`, "utf8").toString("base64")}`;
+  try {
+    return `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`, "utf8").toString("base64")}`;
+  } catch {
+    throw new Refused("connect");
+  }
 }
 
 function waitForSocket(socket: Socket, secure: boolean): Promise<boolean> {
@@ -218,6 +222,7 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
     const choice = ports.proxy ? ports.proxy(url, target) : { kind: "direct" as const };
     if (choice.kind === "direct") return undefined;
     if (choice.kind !== "proxy" || !ports.dialProxy) throw new Refused("connect");
+    proxyAuthorization(choice.url);
     return choice.url;
   };
 
@@ -225,6 +230,7 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
   const tunnelViaProxy = async (
     grant: Grant, gone: () => boolean, proxy: URL, target: ForwarderAddress, port: number,
   ): Promise<{ readonly socket: Socket; readonly head: Buffer } | null> => {
+    const auth = proxyAuthorization(proxy);
     const proxySocket = ports.dialProxy!(proxy);
     hold(grant, proxySocket);
     if (!await waitForSocket(proxySocket, proxy.protocol === "https:")) {
@@ -233,7 +239,6 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
     }
     try { assertWanted(grant, gone); } catch (error) { proxySocket.destroy(); throw error; }
     const authority = `${target.family === 6 ? `[${target.address}]` : target.address}:${port}`;
-    const auth = proxyAuthorization(proxy);
     const established = await new Promise<{ readonly socket: Socket; readonly head: Buffer } | null>(done => {
       let settled = false;
       const finish = (value: { readonly socket: Socket; readonly head: Buffer } | null) => {

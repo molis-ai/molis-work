@@ -1,6 +1,8 @@
 import { planProjectStage, stageProjectDirectory } from "./project-deletion-stage.js";
+import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import type { CatalogCommit } from "./catalog-commit.js";
 import { promises as fs } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath, removeProjectOutputDirectory,
   type ProjectsModule,
@@ -147,6 +149,7 @@ export class ManagedProjectDeletion {
             const current = this.projects.lifecycle.deletionSteps(record.deletion_id).find(entry => entry.owner_id === STAGE_DIRECTORY);
             if (current?.state === "complete") return;
             if (this.stillRecorded(record.project_id)) throw catalogErrors.project_storage_invalid("这个项目还在目录库里，不能移动它的目录");
+            closePartitionLibraries(dirname(this.projectsDirectory), join(this.projectsDirectory, record.project_id));
             stageProjectDirectory(this.projectsDirectory, record.project_id, stagedDirectory);
             this.projects.lifecycle.updateDeletionStep(record.deletion_id, STAGE_DIRECTORY, { state: "complete", error: null });
           });

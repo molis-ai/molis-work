@@ -16,8 +16,11 @@ import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/p
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
-const openIssueDb = (home: string, check: () => void = () => {}) =>
-  openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, check, { install_id: "issues-test", installation_generation: "1" });
+const openIssueDb = (home: string, check: () => void = () => {}) => {
+  const scope = partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test");
+  mkdirSync(scope.root, { recursive: true });
+  return openPartitionPluginDatabase(scope, home, issuesManifest, check, { install_id: "issues-test", installation_generation: "1" });
+};
 
 const caller: ActionExecutionContext = { actor_id: "external-client", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
 const picture = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };

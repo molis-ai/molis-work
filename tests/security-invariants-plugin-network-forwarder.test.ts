@@ -603,6 +603,13 @@ test("S-plugin-network-forwarder M20 routes checked public targets via system pr
   assert.deepEqual([socks.status, socks.refusal], [502, "connect"]);
   socks.socket.destroy();
   assert.deepEqual(dials, [PUBLIC_V4, "1.1.1.1"], "SOCKS refusal must not fall back to direct");
+
+  // Malformed percent-encoding in proxy credentials fails closed before dialing any socket.
+  proxyEnv.HTTPS_PROXY = `http://user%ZZ:pass@127.0.0.1:${proxy.port}`;
+  const badAuth = await tunnel(port, `public.example:${ECHO}`, fresh);
+  assert.deepEqual([badAuth.status, badAuth.refusal], [502, "connect"]);
+  badAuth.socket.destroy();
+  assert.equal(proxy.connects.length, 2, "malformed proxy credentials must fail closed before dialing upstream proxy");
 });
 
 test("S-plugin-network-forwarder M20 spawned forwarder process honours system proxy env while preserving C-04", async t => {

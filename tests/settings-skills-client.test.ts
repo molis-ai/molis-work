@@ -398,10 +398,12 @@ test("BL-skill-import-followups ① cancel closes preview without confirming or 
   assert.equal(cancelled.requests.some(r => r.url.endsWith("/skills/import/confirm")), false);
   assert.equal(cancelled.reloaded(), 0);
 
-  // Confirming when `project` is `"personal"` sends `scope: "home"`, never `"project"`.
+  // Confirming when `project` is `"personal"` sends `scope: "home"` for both confirm and post-import enable.
   const confirmed = mountImportPanel({ locale: "ja", project: "personal", preview });
   await confirmed.findButton().click();
   await confirmed.confirmButton().click();
   const confirmReq = confirmed.requests.find(r => r.url.endsWith("/skills/import/confirm"));
   assert.equal(confirmReq?.body.scope, "home");
+  const listReq = confirmed.requests.find(r => r.url.endsWith("/api/skills/list"));
+  assert.equal(listReq?.url, "/api/skills/list", "personal post-import enable lists Home skills, not /projects/personal");
 });

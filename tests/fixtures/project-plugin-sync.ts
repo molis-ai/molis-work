@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
@@ -21,6 +21,7 @@ export function partitionPluginSyncFixture(input: SyncFixtureInput) {
   ensureStorageSpace(home, input.space);
   return syncOwner(input, home, (check, instance) => {
     const scope = partitionPluginScope(home, input.projectId, input.definition.manifest.plugin_uuid, instance.install_id);
+    mkdirSync(scope.root, { recursive: true });
     let connections: PartitionLibrary | undefined;
     const library = openPartitionPluginDatabase(scope, home, input.definition.manifest, check, instance, (_path, open) => {
       connections = open();

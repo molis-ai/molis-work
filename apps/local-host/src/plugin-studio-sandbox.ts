@@ -26,7 +26,7 @@ import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginContribution, type Plugi
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
-import { readSnapshotFile } from "@molis-ai/molis-work-storage";
+import { readSnapshotFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ExtensionHost } from "./extension-host/extension-host.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
@@ -459,7 +459,10 @@ class StudioSandbox implements StudioSandboxPort {
         const database = openPartitionPluginDatabase(studioSandboxLibraryScope(data, manifest.plugin_uuid, install_id), data, manifest, context.requireGrant,
           { install_id, installation_generation });
         services.database = database.client;
-        releases.push(() => database.close());
+        releases.push(() => {
+          database.close();
+          releaseHeldHomeSqlite(data);
+        });
       }
       Object.assign(context, { services });
       const contribution = await definition.start(context);

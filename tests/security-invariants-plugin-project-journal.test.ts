@@ -404,6 +404,7 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
   };
   let journalAllowed = true;
   const scope = partitionPluginScope(home, DEMO_PROJECT_ID, id, id);
+  mkdirSync(scope.root, { recursive: true });
   const opened = openPartitionPluginDatabase(scope, home, manifest, permission => {
     if (permission === JOURNAL && !journalAllowed) throw new ActionError("actions.forbidden", "journal revoked");
   }, { install_id: id, installation_generation: "1" }, undefined, HOST_ACTOR);

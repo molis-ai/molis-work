@@ -1,5 +1,14 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PromptSyncBlock } from "@molis-ai/molis-work-contracts/services/prompts";
+import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readText } from "./common.js";
+
+/** The sentence under an edit that stays on this device, as the 「提示词」 page says it. */
+const SYNC_NOTE: Record<PromptSyncBlock, string> = {
+  path: "workbench.settings-prompts.sync-note-path",
+  secret: "workbench.settings-prompts.sync-note-secret",
+  too_large: "workbench.settings-prompts.sync-note-too-large",
+};
 
 export interface PromptRecordResponse {
   prompt: {
@@ -8,6 +17,7 @@ export interface PromptRecordResponse {
     body: string;
     effective: "default" | "user";
     user?: { revision: number } | null;
+    sync_blocked?: PromptSyncBlock;
   };
 }
 
@@ -71,7 +81,13 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
       });
       actions.append(undoBtn);
     }
-    form.append(text, errorEl, actions);
+    form.append(text);
+    if (prompt.sync_blocked) {
+      const holder = el("div");
+      holder.innerHTML = renderNote({ text: readText(SYNC_NOTE[prompt.sync_blocked]), tone: "warning", attrs: { "data-prompt-sync-blocked": prompt.sync_blocked } });
+      form.append(holder.firstElementChild!);
+    }
+    form.append(errorEl, actions);
 
     const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastKey: string, undo?: { effective: "default" | "user"; body: string }): Promise<void> => {
       btn.disabled = true;

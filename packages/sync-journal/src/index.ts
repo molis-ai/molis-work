@@ -7,4 +7,4 @@ export { hasReplicaBodies, hasReplicaHistory, hasUnsentReplicaChange, replicaSch
 export { replicaSerialization as createSyncBodySerialization } from './replica-serialization.js';
 export { forwardConflictPages, stableScopeConflictPages, registerPartitionConflictPages, readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
 export { syncError, syncFailureCode, syncActionError } from './project-replica-sync-errors.js';
-export { assertPortableConfig, personalConfigJournal, personalConfigReplica } from './personal-config-replica.js';
+export { assertPortableConfig, portableConfigProblem, personalConfigJournal, personalConfigReplica, type PortableConfigProblem } from './personal-config-replica.js';

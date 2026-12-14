@@ -3,6 +3,7 @@ import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile } from "@mo
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { isPromptEditBody, PromptEdits } from "./edits.js";
+import { PROMPT_RECORD_BYTES, promptRecord } from "./portable.js";
 import type { PromptRegister } from "./register.js";
 import { PROMPT_EDITS_NAMESPACE } from "./schema.js";
 
@@ -45,20 +46,22 @@ export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: 
     if (prompts.isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过同步改写或重置", { key });
   };
   return personalConfigReplica(db, PROMPT_EDITS_NAMESPACE, { spaceId, authorize }, {
-    // The physical budget is for one portable sync record, independent of local editing and model delivery.
-    maximumBytes: 384 * 1024,
+    maximumBytes: PROMPT_RECORD_BYTES,
     key: assertEditable,
-    // Skip internal or malformed keys before the outbox is read, so a tampered row cannot hold up everything behind it.
+    // Skip internal or malformed keys before the outbox is read, so a tampered row cannot hold up everything behind it. An edit that may not
+    // leave the device is not tried either: a tried and refused one is parked as failed, and would stay parked after the person rewrote it.
     canUpload(key) {
-      try { return !prompts.isInternal((readKey(key), key)); } catch { return false; }
+      let owner: string, prompt: string;
+      try { [owner, prompt] = readKey(key); } catch { return false; }
+      if (prompts.isInternal(key)) return false;
+      // One this device has not registered yet is left to `read`, which says it is waiting for that.
+      return !prompts.has(owner, prompt) || !prompts.view(key).sync_blocked;
     },
     read(key) {
       const saved = edits.read(key);
       if (!saved || saved.actor_id !== actor) return null;
       registered(key);
-      const { owner_id, prompt_id, title } = prompts.view(key);
-      return portable({ format: "molis.prompt-overrides", format_version: 1, exported_at: saved.updated_at,
-        overrides: [{ owner_id, prompt_id, title, base_hash: saved.base_hash, body: saved.body }] }, key);
+      return portable(promptRecord(prompts.view(key), saved), key);
     },
     readReceived: (key, value) => portable(value, key),
     apply(key, value) {

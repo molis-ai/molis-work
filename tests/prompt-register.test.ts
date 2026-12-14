@@ -3,7 +3,13 @@ import { READ_MATERIALS, TASK_POINTER, TEXT_MATERIAL_READER, UNMARKED_IMAGES } f
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { PersonalSync } from "@molis-ai/molis-work-module-sync-replication";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { syncRoundResponse } from "./fixtures/sync-round.js";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PromptOwnerRegistration } from "@molis-ai/molis-work-contracts/services/prompts";
 import { REPLY_LANGUAGE, PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -236,4 +242,76 @@ test("overflow after dispatch adds the reader exactly once to the same receipt a
   prepared.recordUse();
   assert.deepEqual(records().map(row => row.key), [`${PLUGIN}/request`, ...[UNMARKED_IMAGES, READ_MATERIALS, TASK_POINTER, REPLY_LANGUAGE, MATERIALS_NOTICE].map(item => `${item.owner_id}/${item.prompt_id}`)].sort());
   assert.equal(new Set(records().map(row => row.call_id)).size, 1);
+});
+
+/** A stand-in for the sync server: it keeps what is posted and gives it back as the change log. */
+function syncServer(spaceId: string, selection: { plugin_uuid: string; collection_id: string }) {
+  const log: Array<{ key: string; operationId: string; base: number; value: unknown; revision: number }> = [];
+  const policy = { spaceId, revision: 1, selections: [selection] };
+  return {
+    log,
+    async fetch(input: unknown, init?: RequestInit): Promise<Response> {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/round") return syncRoundResponse(policy, log.length);
+      if (url.pathname === "/v1/quota") return Response.json({ limitBytes: 100_000_000, usedBytes: 0 });
+      if (init?.method === "POST") {
+        const posted = JSON.parse(String(init.body)) as { changes?: unknown[] };
+        const receipts = (posted.changes ?? [posted]).map(change => {
+          const { mutation } = change as { mutation: { key: string; operationId: string; base: number; value: unknown } };
+          log.push({ ...mutation, revision: log.length + 1 });
+          return { accepted: true, revision: log.length };
+        });
+        return Response.json(posted.changes ? { receipts } : receipts[0]);
+      }
+      return Response.json({ events: log.slice(Number(url.searchParams.get("after"))), more: false });
+    },
+  };
+}
+
+const NOT_PORTABLE = { paths: "Read ~/x before you answer.\n", secret: "Call it with token: abcd1234.", big: "a".repeat(384 * 1024 + 1) };
+
+test("an edit that may not leave the device stays here with its reason, and the ones saved after it still go out", t => {
+  const { db, register } = open(), by = allowedEditor(ACTOR), key = (id: string) => `${PLUGIN}/${id}`;
+  t.after(() => db.close());
+  register.register(owner(["paths", "secret", "big", "plain"].map(id => prompt(id))));
+  const replica = promptEditsReplica(db, ACTOR, "space", () => {}, register);
+  for (const [id, body] of Object.entries({ ...NOT_PORTABLE, plain: "Be brief." })) register.save(key(id), body, by);
+  assert.deepEqual(register.views().map(view => [view.prompt_id, view.sync_blocked ?? null]),
+    [["paths", "path"], ["secret", "secret"], ["big", "too_large"], ["plain", null]]);
+  const sent = replica.next()!;
+  assert.equal(sent.key, key("plain"));
+  replica.acknowledge(sent.key, sent.operationId, 1);
+  assert.equal(replica.next(), null);
+  assert.deepEqual(replica.counts(), { pending: 0, conflicts: 0 });
+  for (const [id, body] of Object.entries(NOT_PORTABLE)) assert.equal(register.inForce(PLUGIN, id).body, body, "what was typed stays, and runs here");
+  // Written again without the path, it goes out by itself.
+  const rewritten = register.save(key("paths"), "Read the notes folder before you answer.", by);
+  assert.equal(rewritten.sync_blocked, undefined);
+  assert.equal(replica.next()?.key, key("paths"));
+});
+
+test("a sync round sends the other edits and has nothing to attend to, and a blocked edit goes out once its text allows", async t => {
+  const { db, register } = open(), by = allowedEditor(ACTOR), key = (id: string) => `${PLUGIN}/${id}`;
+  const home = mkdtempSync(join(tmpdir(), "prompt-sync-"));
+  const space = personalStorageSpace("https://auth.example.test", "work", "alice");
+  ensureStorageSpace(home, space);
+  register.register(owner(["paths", "secret", "plain"].map(id => prompt(id))));
+  const selection = { plugin_uuid: "b3aeb17c-7ece-4619-958f-9323bd6d1dec", collection_id: "prompts" };
+  const server = syncServer(space.spaceId, selection);
+  const client = new PersonalSync({ home, spaceId: space.spaceId, endpoint: "https://sync.example.test", fetch: server.fetch,
+    authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => "synthetic" },
+    registrations: [{ selection, title: "Prompts", async refresh() {}, async prepare() {},
+      withReplica: run => run(promptEditsReplica(db, ACTOR, space.spaceId, () => {}, register)) }] });
+  t.after(() => { client.close(); db.close(); rmSync(home, { recursive: true, force: true }); });
+  register.save(key("paths"), NOT_PORTABLE.paths, by);
+  register.save(key("secret"), NOT_PORTABLE.secret, by);
+  register.save(key("plain"), "Be brief.", by);
+  await client.run();
+  assert.deepEqual(server.log.map(change => change.key), [key("plain")]);
+  assert.deepEqual([client.status().error, client.status().progress.failures, client.status().progress.pending], [null, 0, 0]);
+  register.save(key("paths"), "Read the notes folder before you answer.", by);
+  await client.run();
+  assert.deepEqual(server.log.map(change => change.key), [key("plain"), key("paths")]);
+  assert.ok(!JSON.stringify(server.log).includes("abcd1234") && !JSON.stringify(server.log).includes("~/x"));
+  assert.equal(client.status().error, null);
 });

@@ -74,6 +74,7 @@ export function readSkillHeader(markdown: string, options: SkillFrontmatterOptio
 /**
  * Strips a leading YAML frontmatter block (`---\nkey: value\n---`) while preserving Markdown content
  * that begins with a horizontal rule (`---\n\n# Heading`, SKL-41-2-AU-07).
+ * Only for an installed package's SKILL.md: what the person wrote is their text as it is, so a caller never passes it here (decision 91).
  */
 export function stripSkillFrontmatter(markdown: string): string {
   const match = FRONTMATTER.exec(markdown);
@@ -114,13 +115,21 @@ function frontmatterFields(markdown: string): Map<string, Value> {
   const fields = new Map<string, Value>();
   for (const [index, line] of block.split(/\r?\n/u).entries()) {
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const match = FIELD.exec(line), value = match?.[2] === undefined ? undefined : valueOf(match[2], WORDS.has(match[1]!));
-    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行要写成一行的 key: value（不支持嵌套和多行值）` }]);
+    const match = FIELD.exec(line), raw = match?.[2], value = raw === undefined ? undefined : valueOf(raw, WORDS.has(match![1]!));
+    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行${match && raw?.trim() ? unread(match[1]!, raw) : "要写成一行的 key: value（不支持嵌套和多行值）"}` }]);
     const spelled = match[1]!.replaceAll("-", "_");
     if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行的 ${match[1]} 要写成 ${spelled}（只认下划线的写法）` }]);
     fields.set(match[1]!, value);
   }
   return fields;
+}
+
+/** Why `valueOf` did not read a value that is there, by how it opens: words as the author meant them can be another kind of YAML. */
+function unread(key: string, raw: string): string {
+  const start = raw.trim()[0]!, quote = "要保留原话，请用引号包起来";
+  if (start === "[") return `的 ${key} 以 [ 开头会按一行列表读，但这一行读不成列表；${quote}`;
+  if (start === "\"" || start === "'") return `的 ${key} 引号写法读不出：引号要配对，后面只能接 # 注释`;
+  return `的 ${key} 以 ${start} 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；${quote}`;
 }
 
 /** One value: a quoted string, a one-line list of scalars, or a plain scalar (words as written; otherwise any ` #` comment dropped). Undefined when it is none. */

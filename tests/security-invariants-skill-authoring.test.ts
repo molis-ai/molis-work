@@ -251,3 +251,18 @@ test("SKL-41-2-AU-05 the project's own Skills and the personal space's are two p
     assert.deepEqual((await h.mine()).map(skill => skill.name), ["项目里的"], "taking the personal one off leaves the project's");
   } finally { await h.close(); }
 });
+
+test("a body the person wrote that opens like a header is shown and read whole, in the install preview as well", { timeout: 90_000 }, async () => {
+  const h = await harness();
+  try {
+    const written = "---\nOwner: me\nDue: Friday\n---\n\n1. 收集。";
+    // A package under the personal UUID is the person's own Skills (decision 70), here one installed from a file.
+    const bundle = contentBundle(packageAuthor("me"), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "weekly", body: written }] });
+    const preview = await h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; skills: Array<{ excerpt: string }> };
+    assert.equal(preview.skills[0]!.excerpt, written);
+    await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+    const [entry] = await h.mine();
+    assert.equal(entry!.excerpt, written);
+    assert.equal((await h.source(entry!)).body, written);
+  } finally { await h.close(); }
+});

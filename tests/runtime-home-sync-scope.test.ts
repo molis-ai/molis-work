@@ -70,7 +70,9 @@ test('the Pages collection has stable scope across two project instances, stoppi
  let started!:()=>void,release!:()=>void;const reading=new Promise<void>(resolve=>{started=resolve;}),blocked=new Promise<void>(resolve=>{release=resolve;});
  const pending=download.content!.decode(mutation.key,encoded.value,async ref=>{started();await blocked;const blob=encoded.blobs.find(blob=>blob.digest===ref.digest)!;return blob.bytes;});
  await reading;await target.withCatalog({homeDirectory:f.homes[1]},catalog=>catalog.removeProjectPlugin({project_id:first.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'}));
- release();await assert.rejects(pending,/未授权/,'a retained codec cannot return bytes after live project reach is revoked');
+ // Withdrawing reach also stops the instance serving the codec: whichever lands first answers, and each of the three refuses.
+ const refused=(error:{code?:string})=>['actions.forbidden','actions.plugin_unavailable','extension_host.plugin_stopped'].includes(error.code!);
+ release();await assert.rejects(pending,refused,'a retained codec cannot return bytes after live project reach is revoked');
  assert.equal(f.withStore(1,store=>store.list().some(page=>page.id===large.id),first.project_id),false,'late content cannot create a business record');
- let reads=0;await assert.rejects(()=>download.content!.decode(mutation.key,encoded.value,async()=>{reads++;return new Uint8Array();}),/未授权/);assert.equal(reads,0,'an already hidden project is rejected before any blob read');
+ let reads=0;await assert.rejects(()=>download.content!.decode(mutation.key,encoded.value,async()=>{reads++;return new Uint8Array();}),refused);assert.equal(reads,0,'an already hidden project is rejected before any blob read');
 });

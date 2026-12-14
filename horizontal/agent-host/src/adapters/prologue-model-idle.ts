@@ -48,7 +48,8 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
     async executeModelNetwork(request) {
       // MCP, hooks and web requests share the network fence but never send a model prompt.
       const idleMs = models.get(request.handle);
-      let notify = models.has(request.handle) ? guards.getStore()?.bindModelDispatch?.(request.handle.id) : undefined;
+      let expired = false;
+      let notify = models.has(request.handle) ? guards.getStore()?.bindModelDispatch?.(request.handle.id, () => expired) : undefined;
       if (!notify && idleMs === undefined) return host.executeModelNetwork(request);
       const sent = () => { const record = notify; notify = undefined; record?.(); };
       let checking: Promise<void> | undefined;
@@ -64,7 +65,6 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
         void checking.catch(() => {});
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let expired = false;
       const arm = (remaining: number) => {
         const slice = Math.min(remaining, MAX_TIMER_MS);
         timer = setTimeout(() => {

@@ -41,17 +41,16 @@ async function fixture(tool?: () => { name: string; input: unknown } | undefined
   return { home, requests: server.bodies, open, start, async close() { await server.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-/** Historical Session fixture uses public SDK Session adoption and encrypted Host storage, never a product test branch. */
+/** Historical Session fixture uses public SDK Session import and encrypted Host storage, never a product test branch. */
 async function legacy(home: string, frozen: AgentRunView["frozen"], words: string[], mode: "valid" | "missing" | "duplicate" | "child" = "valid") {
   const host = createNodeHost({ storageRoot: home });
   const runtime = await createRuntime({ app, host, preset: "local-agent" });
   try {
-    const session = await runtime.sessions.create();
     const run = { kind: "run", id: "legacy-run", revision: 1 } as const;
     const events = [...words.map(word => ({ type: "prompt", role: "user", text: word, atMs: 1 })),
       { type: "prompt", role: "user", source: "peer", text: "LEGIT_PEER", atMs: 1 },
       { type: "text-delta", text: "ORDINARY_REPLY" }, { type: "completed" }];
-    await session.adoptRun(run, events);
+    const session = await runtime.sessions.import({ sessionId: "legacy", runs: [{ runId: run.id, events }] });
     const raw = await session.exportPackage();
     const kind = `molis-agent-index-${createHash("sha256").update(app.appId).digest("hex").slice(0, 24)}`;
     const attempt = { run_id: run.id, task: mode === "missing" ? "" : "EXACT_CALLER", frozen, started_at: "2026-11-04T00:00:00.000Z" };

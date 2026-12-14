@@ -33,26 +33,26 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
 export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
-  register: define<FeedSourceRegistered>()("register", "添加来源", "添加研究库、RSS、网页查询、YouTube 频道或自定义 RSS 来源；已有同一来源时返回原来源", "local_write",
+  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source from the catalog or a web query. Return the existing source if already subscribed.", "local_write",
     registerInput,
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
-  add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "为一个服务添加账号来源（service 是集成目录中可按账号拉取的服务 id）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",
+  add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "Add a source for an account-based service. Use its integration catalog ID for service. Reuse a source with the same service and name. Fetching requires the person to choose an account in source settings.", "local_write",
     addAccountInput,
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   // The account is not a field of the source: it is the person's binding on the platform.
-  update: define<{ source: FeedSourceRecord }>()("update", "修改来源", "修改来源名称、说明、范围或订阅地址", "local_write",
+  update: define<{ source: FeedSourceRecord }>()("update", "修改来源", "Change a source's name, description, scope or subscription URL.", "local_write",
     updateSourceInput, sourceResult),
   delete: define<{ source: FeedSourceRecord; history_decision: SourceHistoryDecision }>()("delete", "删除来源",
-    "删除来源；必须说明保留（retain_history）还是删除（delete_local_history）本地已收到的消息", "destructive",
+    "Delete a source. Specify retain_history to keep downloaded items or delete_local_history to remove them from this device.", "destructive",
     closed({ source_id: id, history_decision: { enum: ["retain_history", "delete_local_history"] } }, ["source_id", "history_decision"]),
     { type: "object", properties: { source, history_decision: { type: "string" } }, required: ["source", "history_decision"] }),
-  schedule: define<{ source: FeedSourceRecord }>()("schedule", "设置拉取计划", "设为仅手动拉取，或按固定分钟间隔自动拉取", "local_write",
+  schedule: define<{ source: FeedSourceRecord }>()("schedule", "设置拉取计划", "Set the source to manual fetching only or set an automatic interval in minutes.", "local_write",
     scheduleInput, sourceResult),
-  enabled: define<{ source: FeedSourceRecord }>()("enabled", "暂停或恢复来源", "暂停后不再拉取新消息，已收到的消息保留", "local_write",
+  enabled: define<{ source: FeedSourceRecord }>()("enabled", "暂停或恢复来源", "Pause or resume fetching from a source. Pausing keeps all items already received.", "local_write",
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
-  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "立即从来源拉取新消息，并按当前捕捉规则处理；已收到的消息不会重复", "local_write",
+  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Items already received are not duplicated.", "local_write",
     syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }),
   tick: define<FeedSourceSchedulerResult>()("tick", "执行到期拉取", "执行已启用来源的到期拉取计划，并更新下次拉取时间", "local_write",
     closed({}, []), closed({ due: { type: "integer" }, completed: { type: "integer" }, failed: { type: "integer" }, skipped: { type: "integer" } }, ["due", "completed", "failed", "skipped"]), LOCAL, ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
@@ -91,9 +91,6 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
   const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, idempotencyKey: string = crypto.randomUUID()) => {
     const current = ports.feed().sources.get(board, input.source_id);
     if (current.sync_kind === "public_source") {
-      // Feed sets no wall clock of its own: the platform's pull ends a request that never answers. A public feed or web query ends at the
-      // search layer's per-pull deadline, and the caller's signal (the person leaving, the plugin turned off) stops its request too. A
-      // research library ends by git's own timeout on each command; the caller's signal is checked only before and after its snapshot.
       return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal });
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
@@ -106,17 +103,17 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     (source, key, authority) => sync({ source_id: source.source_id }, { ...caller, beforeEffect: authority.beforeEffect }, key), undefined, scheduledSources)
     .tick(at, caller);
   return [
-    bindSource(a.register, (input, caller) => ports.sources(caller).register(input)),
+    bindWaiting(a.register, (input, caller) => ports.sources(caller).register(input)),
     bindWaiting(a.add_account, async (input, caller) => {
-      const sources = (await ports.accountSources?.catalog())?.filter(entry => entry.service_id === input.service);
+      const sources = (await ports.accountSources?.catalog())?.filter(entry => !entry.setup && entry.service_id === input.service);
       const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
         : sources?.find(entry => entry.integration_id === (input.integration_id ?? input.service));
       if (!entry) throw feedErrors.source_invalid_configuration("请选择该服务在目录中登记的账号来源");
       return ports.sources(caller).addAccount({ ...input, integration_id: entry.integration_id });
     }),
-    bindSource(a.update, (input, caller) => {
+    bindWaiting(a.update, async (input, caller) => {
       const { source_id, ...patch } = input;
-      return { source: ports.sources(caller).update(source_id, patch) };
+      return { source: await ports.sources(caller).update(source_id, patch) };
     }),
     bindWaiting(a.delete, async (input, caller) => ({ source: await removeFeedSource(ports.sources(caller), input.source_id, input.history_decision, ports.retire), history_decision: input.history_decision })),
     bindSource(a.schedule, (input, caller) => ({ source: ports.sources(caller).configureSchedule(input.source_id, input) })),

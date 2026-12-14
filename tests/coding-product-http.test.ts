@@ -5,7 +5,8 @@ import test from "node:test";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { SKILL_EXCERPT_CHARS } from "@molis-ai/molis-work-contracts/services/skills";
+import { mkdtemp, rm, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -160,9 +161,13 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     // The old shape is no reference, and the old routes are gone with the Runtime library (SKC-11).
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{skills:[{skill_id:'bad',version:0}]})).status,400);
     const skills=(await request(a+'/state')).body.skills;
-    assert.deepEqual(skills.filter((item:{ref:{install_id:string}})=>item.ref.install_id===ownSkill.install_id).map((item:{ref:{skill_id:string}})=>item.ref.skill_id),
+    const owned = skills.filter((item: {ref: {install_id: string}}) => item.ref.install_id === ownSkill.install_id);
+    assert.deepEqual(owned.map((item:{ref:{skill_id:string}})=>item.ref.skill_id),
       ['coding-review-change','coding-diagnose-fix','coding-implement-change','coding-git-delivery']);
-    assert.match(skills[0].excerpt,/^先确认用户要求评审的文件/);
+    for (const { ref, excerpt } of owned) {
+      const method = await readFile(new URL(`../plugins/native/coding/methods/${ref.skill_id}.md`, import.meta.url), "utf8");
+      assert.equal(excerpt, [...method.trim()].slice(0, SKILL_EXCERPT_CHARS).join(""), ref.skill_id);
+    }
     assert.equal((await request(a+'/methods/coding-review-change/1')).status,404);
     assert.equal((await request(a+'/methods/coding-review-change/2')).status,404);
     assert.equal("version" in ownSkill, false);

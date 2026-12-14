@@ -3,6 +3,14 @@
   "owner": "3fd46833-bbea-4274-a1c2-4c08bbb163c7",
   "locale": "ja",
   "messages": {
+    "salesforce.record.search": "レコードを検索",
+    "salesforce.record.search.description": "Salesforce の指定したオブジェクトをキーワードで検索します。取得する項目は API 名で選べます。",
+    "salesforce.record.read": "レコードを取得",
+    "salesforce.record.read.description": "オブジェクトの API 名とレコード ID で Salesforce のレコードを取得します。",
+    "salesforce.record.create": "レコードを作成",
+    "salesforce.record.create.description": "指定した項目で Salesforce にレコードを 1 件作成します。",
+    "salesforce.record.update": "レコードを更新",
+    "salesforce.record.update.description": "Salesforce のレコードを ID で指定し、選んだ項目を更新します。",
     "salesforce.connection.auth-help": "instanceUrl|accessToken の形式で入力してください。instance には https://yourorg.my.salesforce.com のような URL を使います（https:// を省略した場合は自動で補完されます）。",
     "salesforce.connection.inbound": "Feed で CRM レコードを取得",
     "salesforce.connection.summary": "CRM オブジェクトとレコード。",
@@ -18,7 +26,8 @@
     "salesforce.guide.token-note": "Salesforce のインスタンス URL とアクセストークンを入力してください。",
     "salesforce.oauth.login-origin": "Salesforce ログイン URL",
     "salesforce.setup.view-salesforce-connected-app-guide": "Salesforce Connected App ガイドを見る",
-    "salesforce.permission.network.reason": "Salesforce のアカウント情報と最新の更新を読み取ります",
+    "salesforce.permission.network.reason": "Salesforce のレコードを検索し、確認を得てレコードを作成・更新します",
+    "salesforce.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "salesforce.permission.secret.reason": "安全に保存された Salesforce の接続資格情報を使用します"
   }
 }

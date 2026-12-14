@@ -39,9 +39,9 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
   const project = await home.createProject("Home scene authority", ["feed", "inbox"].map(builtinPluginUuid));
-  const entry = await home.host.withProject(project.reference, runtime => {
+  const entry = await home.host.withProject(project.reference, async runtime => {
     const feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "research_library", repository: "example/research", research_source: "effect-authority" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "example/research", research_source: "effect-authority" } })).source;
     const item = feed.ingestItem({ source, externalId: "home-scene-effect", title: "Actual inbox work", summary: "A real Home subject", body: "Original facts",
       occurredAt: new Date().toISOString(), attention: false }).item;
     return feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry;

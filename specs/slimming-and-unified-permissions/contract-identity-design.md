@@ -564,7 +564,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | P | 第 3 节第 7～9、16 行的删除与改形（审卡 `lifespan`、`overview_grants` 退场、`user_confirmed`）；目录两层的 `dir_id` 形状 | 波 2～3 |
 | X | 第 3 节第 3～5、12、13 行；`PluginHostServices` 改异步 RPC；目录与选单里的 `official?: true`；`find-capabilities` 结果形状 | 波 2～3 |
 | K | `platform/plugin-builder.ts` 改为创作台新三支柱的合同（Advanced Settings、沙箱调用） | 波 2～4 |
-| N | `services/connector-host.ts`、`platform/integration-drivers.ts` 去封闭名单；搜索源合同改分页 | 波 2～3 |
+| N | `services/connector-host.ts`、`platform/plugin-readers.ts` 去封闭名单；搜索源合同改分页 | 波 2～3 |
 | U | `platform/dom-events.ts` 新事件（跑 `pnpm api:update`）、`platform/ui.ts` 失效接口、设置收三层、`HostSurfaceDescriptor` | 波 3～4 |
 | A | 第 3 节第 15、16 行；唯一 `EntityRef` | 波 3 |
 | R | 换包后 `services/agent-host*.ts` 跟着变的形状 | 波 3 |

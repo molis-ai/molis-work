@@ -12,7 +12,9 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { pdf } from "./fixtures/material-pdf.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { pageText } from "./fixtures/page-text.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
 // W3-02-G3-04: close the actual Home Host and reopen the same Home, rather than clearing an image Map. Since batch 35 (platform
@@ -49,8 +51,9 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
       "x-molis-work-filename": encodeURIComponent(file.name),
     } });
   };
-  const make = new Function("return (" + ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT + ")")();
-  const client = make({ readText: (key: string) => key, api: async (path: string, method: string, file: File) => {
+  const readText = pageText("zh");
+  const make = new Function("globalThis", "return (" + ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT + ")")({ listArg });
+  const client = make({ readText, api: async (path: string, method: string, file: File) => {
     assert.deepEqual([path, method], ["/attachments", "POST"]);
     assert.ok(file instanceof File);
     const response = await upload(file);
@@ -61,7 +64,13 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   const large = new File([pdf(["Assistant route keeps the entire PDF"]), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
   const read = await client.upload(large);
   assert.equal(read.state, "attached");
-  assert.match(client.material(read.ref).text, /keeps the entire PDF/);
+  const attached = client.material(read.ref);
+  assert.match(attached.text, /keeps the entire PDF/);
+  assert.equal(attached.title, large.name);
+  assert.equal(attached.pages, 1);
+  assert.equal(read.title, readText("workbench.assistant-attachments.title", {
+    name: large.name, notes: listArg([readText("workbench.assistant-attachments.pages", { count: 1 })]),
+  }));
   const oversized = new File([new Uint8Array(CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1)], "too-big.pdf");
   assert.equal((await client.upload(oversized)).state, "failed");
   assert.equal((await upload(oversized)).status, 413);

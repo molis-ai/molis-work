@@ -650,7 +650,7 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   const holder = consumer("callerpulls", "required", ["feed:read", "feed:write", ...pulls]);
   const { host, space, client, probe } = await homeSetup(t, [bare, holder], ["feed"]);
   // The person holds what Feed's source and stage actions name (the pulls among them, and what a sync records), so each is in their directory.
-  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "connections:use", "attention:write", "artifact:write"], space.project_id);
+  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "evidence:collect", "connections:use", "attention:write", "artifact:write"], space.project_id);
   const views = await client.discover(asPerson);
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);
@@ -658,13 +658,13 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
     return { capability_id: id, provider_id: view.provider.provider_id };
   };
   // A real source the person set up, offline (an RSS address is kept, not fetched, until a sync).
-  const { source } = await client.invoke(asPerson, named("feed.sources.register"), { kind: "custom_rss", feed_url: "https://feed.example.test/rss" }) as { source: { source_id: string } };
+  const { source } = await client.invoke(asPerson, named("feed.sources.register"), { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feed.example.test/rss" } }) as { source: { source_id: string } };
   const stage = async () => (await client.invoke(asPerson, named("feed.stage.read"), {}) as { snapshot: { sources: unknown[] } }).snapshot.sources;
   const before = await stage();
   assert.equal(before.length, 1, "the person's source is there");
   // Setting a source up changes what Feed pulls on the clock, as Feed, with the account the person bound to it; a sync pulls now.
   const changes: readonly [string, Record<string, unknown>][] = [
-    ["feed.sources.register", { kind: "custom_rss", feed_url: "https://feed.example.test/other" }],
+    ["feed.sources.register", { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feed.example.test/other" } }],
     ["feed.sources.update", { source_id: source.source_id, scope: "everything" }],
     ["feed.sources.schedule", { source_id: source.source_id, mode: "interval", interval_minutes: 5 }],
     ["feed.sources.enabled", { source_id: source.source_id, enabled: false }],

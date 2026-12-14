@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
@@ -23,8 +24,9 @@ const NON_PROTOCOL = "3f8a1c52-77d0-4a6e-9b31-0c2d5e7f9a14";
 const TOKEN = "https://oauth2.googleapis.com/token", USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
 
 /** A Gmail connection as the dedicated flow made it: `connector-connection:<id>:access` and its refresh and expiry, no protocol configuration. */
-function nonProtocolGmail(t: TestContext) {
+async function nonProtocolGmail(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "molis-oauth-nonprotocol-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "gmail");
   const refs = { access: `connector-connection:${NON_PROTOCOL}:access`, refresh: `connector-connection:${NON_PROTOCOL}:refresh`, expires: `connector-connection:${NON_PROTOCOL}:expires_at` };
   runWithMolisWorkHome(home, () => {
     const secrets = createFileSecretStore();
@@ -48,7 +50,7 @@ function silent(t: TestContext) {
 }
 
 test("RAC-2479: a Gmail connection of the dedicated flow's shape is reauth_required with a note, is never read or refreshed, and nothing is sent for it", async t => {
-  const f = nonProtocolGmail(t), sent = silent(t);
+  const f = await nonProtocolGmail(t), sent = silent(t);
   const [view] = listConnectorConnectionViews(f.home, "gmail") as Array<{ state: string; reauth_note?: string }>;
   assert.equal(view!.state, "reauth_required");
   assert.match(view!.reauth_note ?? "", /新增一条连接.*重新绑定/u);
@@ -62,6 +64,8 @@ test("RAC-2479: a Gmail connection of the dedicated flow's shape is reauth_requi
 
 test("RAC-2479: only the non-protocol shape is marked: a pasted token connection is read as before, whichever service it is for", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-oauth-nonprotocol-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "gmail");
+  await startService(home, "github");
   silent(t);
   const token = withConnectorConnections(home, store => store.createToken({ serviceId: "gmail", displayName: "Gmail token", token: "pasted-token", authMethod: "token" }));
   const github = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: "github-access", authMethod: "token" }));
@@ -75,7 +79,7 @@ test("RAC-2479: only the non-protocol shape is marked: a pasted token connection
 });
 
 test("RAC-2480: reconnecting a non-protocol Gmail connection ends with \"add a new connection\" and writes only the consumed state, whatever account comes back", async t => {
-  const f = nonProtocolGmail(t);
+  const f = await nonProtocolGmail(t);
   oauthNetwork(t, async url => url === TOKEN ? Response.json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 })
     : (assert.equal(url, USERINFO), Response.json({ sub: "sub-1", email: "me@example.test" })));
   const before = f.everything();

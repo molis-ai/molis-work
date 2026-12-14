@@ -12,9 +12,10 @@ import type { FeedChange } from "./refresh.js";
 export interface FeedApplicationPorts {
   readonly changed?: FeedChange;
   readonly historyReads: {
-    refs(sourceId: string, after: string): string[];
+    refs(sourceId: string, after: string, keptOnly?: boolean): string[];
+    interrupted(sourceId: string): string[];
+    clearInterrupted(sourceId: string): void;
     projectRefs(afterSourceId: string, afterRef: string): ReadonlyArray<{ readonly source_id: string; readonly ref: string }>;
-    operations(sourceId: string, after: string): string[];
   };
   readonly sources: SourcesApi;
   readonly signals: Pick<SignalCommands, "deleteBySource">;
@@ -24,7 +25,7 @@ export interface FeedApplicationPorts {
   readonly artifacts?: FeedArtifactProducer;
   /** Defers artifact capture until after Feed's own WAL DB transaction commits (`113-4`, pure WAL, zero cross-DB ATTACH). */
   readonly deferCapture?: (item: FeedItemRecord, matched: readonly FeedOutRuleRecord[]) => void;
-  /** Evidence bodies and search records outside the project database; without it a deleted source leaves them in place. */
+  /** Evidence bodies outside the project database; without it a deleted source leaves them in place. */
   readonly history?: FeedSourceHistory;
   readonly captureJudgment?: (item: { project_id: string; item_id: string; rule_ids: string[] }, caller?: ActionCallContext) => Promise<void>;
   subscribeInboxCreated(listener: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void): void;
@@ -34,7 +35,7 @@ export interface FeedApplicationPorts {
     listRuns(projectId: string, page?: { source_id?: string; after_id?: string; cursor?: string | null; limit: number; summaries?: boolean }): ListenerRunRecord[];
     getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;
     saveRun(run: ListenerRunRecord): ListenerRunRecord;
-    recoverInterruptedRuns(): number;
+    recoverInterruptedRuns(before: string): number;
     checkpoint(projectId: string, sourceId: string, at: string): ListenerCheckpoint;
     writeCursor(projectId: string, sourceId: string, cursor: unknown, at: string): void;
     deleteSourceState(sourceId: string): void;

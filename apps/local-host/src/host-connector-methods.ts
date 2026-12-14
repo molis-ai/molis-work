@@ -37,10 +37,15 @@ export function connectorMethodsOf(service: RegisteredConnectionService, owner?:
   return projectMethods(service, oauth("authorization_code"), oauth("device"), declaration.auth.methods.find(declaredMcpMethod), owner);
 }
 
-function projectMethods({ declaration, owner: declarer, word }: RegisteredConnectionService,
+function projectMethods(service: RegisteredConnectionService,
   oauth: PluginOAuthMethodDeclaration | undefined, device: PluginOAuthMethodDeclaration | undefined, declaredMcp: PluginMcpMethodDeclaration | undefined,
   owner?: McpServiceOwner): readonly ConnectorMethodOption[] {
+  const { declaration, owner: declarer, word } = service;
   const id = declaration.service_id;
+  const cli = connectorCli(service);
+  const cliOption = (links: readonly ConnectorSetupLink[]): ConnectorMethodOption => ({
+    kind: "cli", support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(service),
+  });
   if (declarer === PLATFORM_OWNER) return platformMethods(id);
   const mcp = mcpServerFor(declaredMcp);
   const oauthOption = (method: PluginOAuthMethodDeclaration, links: readonly ConnectorSetupLink[]): ConnectorMethodOption => ({
@@ -54,7 +59,7 @@ function projectMethods({ declaration, owner: declarer, word }: RegisteredConnec
     const { kind, support } = guide;
     const links = connectorLinks(guide.links, word);
     if (kind === "oauth" && oauth) return oauthOption(oauth, links);
-    if (kind === "cli" && connectorCli(id)) return { kind, support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(id) };
+    if (kind === "cli" && cli) return cliOption(links);
     if (kind === "mcp" && mcp) return mcpOption(id, links, guide.connected_note !== undefined ? word(guide.connected_note)
       : support === "in_app" ? word(guide.note) : "", mcp, owner);
     // A guide can describe an external method. Only a declared credential path can accept credentials.
@@ -65,6 +70,7 @@ function projectMethods({ declaration, owner: declarer, word }: RegisteredConnec
   const links = connectorLinks(declaration.setup_links ?? [], word);
   const methods: ConnectorMethodOption[] = declaration.auth.methods.some(method => method.kind === "token") ? [{ kind: "token", support: "paste", note, links }] : [];
   if (oauth) methods.push(oauthOption(oauth, links));
+  if (cli) methods.push(cliOption(links));
   if (mcp) methods.push(mcpOption(id, links, note, mcp, owner));
   return methods;
 }

@@ -141,9 +141,6 @@ export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, t
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
-export { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
-export { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
-export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type IntelligenceCollectResult, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 
 
 export { withConnectorConnections } from "./connectors/store.js";
@@ -176,7 +173,8 @@ export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
-export { createConnectorSourcePort, sourceAccountClientFor } from "./connectors/access.js";
+export { sourceAccountClientFor } from "./connectors/access.js";
+export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
 export { activateConnectorConnection } from "./connectors/oauth.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
@@ -201,7 +199,7 @@ export {
   ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, CONNECTOR_PROTOCOLS_SCHEMA, CONNECTOR_AUTH_TTL_MS,
   ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
   parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
-  type ConnectorBindingKey, type ConnectorConnectionDeclarer, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
+  type ConnectorBindingKey, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
 } from "./connectors/index.js";
 export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
 export { listConnectorConnectionViews } from "./connectors/access.js";
@@ -215,7 +213,6 @@ export { endLeftoverMcpProcessGroups } from "./connectors/mcp-transport.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connectors/directory.js";
-export type { IntegrationProviderFactory } from "./integration-providers.js";
 
 export { handleHomeDockJudgmentHttp, type HomeDockHttpOptions } from "./home-dock-http.js";
 export { handleFunctionsHttp } from "./judgment-rules-http.js";
@@ -502,7 +499,6 @@ export { observationShellDoor } from "./observation-shell-entry.js";
 export { contextOnboardingActions, contextOnboardingProvider } from "./context-onboarding-actions.js";
 export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptions } from "./sessions-ports.js";
 
-export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).

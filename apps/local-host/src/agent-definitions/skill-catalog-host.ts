@@ -1,5 +1,4 @@
 import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -8,10 +7,9 @@ import { hasStoredPackage } from "../installed-release.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
-import { platformPrompt } from "./instructions.js";
-import { SkillWorkshop } from "./skill-workshop.js";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
+import type { HostCompleteText } from "../host-complete-text.js";
+import { skillModel, SkillWorkshop } from "./skill-workshop.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { skillCatalogProvider } from "./skill-catalog-actions.js";
@@ -40,8 +38,7 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
   const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
-  const model = () => hostTextForCommit(home, completion);
-  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model, resolve: (prompt, data) => platformPrompt(home, prompt, data, SKILLS_PROVIDER_ID) }, home);
+  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model: () => skillModel(home, completion) }, home);
   return skillCatalogProvider(ports, workshop);
 }
 
@@ -98,14 +95,13 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         try {
           const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
           if (authoredHere) authoredAt = publishedAt;
-          if (declaresOnly(kept.manifest) && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
+          if (pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
           bodies = (kept.agentBodies ?? []).map(body => ({
             skill_id: body.entry_id,
             name: body.name,
             summary: body.purpose,
             tools: [],
             body: body.body,
-            ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}),
           }));
         } catch { availability = { available: false, reason: "resource_invalid" }; bodies = []; }
       }
@@ -124,7 +120,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         const display = skillDisplayWords(declaration, reader, locale);
         // The person's own Skills are in use as soon as they are saved (user decision 12-05, 「保存就打开」): on until the person turns one off.
         const own = authoredHere && storedPackage;
-        result.push({ declaration, display, exportable: storedPackage && declaresOnly(manifest), body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
+        result.push({ declaration, display, exportable: storedPackage && declaresOnly(manifest), body: body ?? "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, install_id: record.install_id },

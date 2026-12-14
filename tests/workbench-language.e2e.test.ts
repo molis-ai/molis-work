@@ -499,7 +499,7 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
   assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);
 });
 
-test("FSS-35 approved library titles and Assistant settings words preserve exact actions in both languages", { timeout: 120_000 }, async t => {
+test("FSS-35 approved library titles and Assistant settings words preserve exact actions across languages", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); assert.ok(b?.projectId);
   const go = (path: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + path }, b.sessionId));
   await go(`/projects/${b.projectId}/?settings=assistant`);
@@ -512,19 +512,42 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     await b.waitFor("document.querySelector('[data-assistant-capabilities-fold]').open");
   };
   await openCapabilities("修改");
-  const titles = await b.evaluate<string[]>(`['读取','修改'].map(word => [...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability')]
-    .find(node => node.querySelector('.assistant-capability-effect')?.textContent === word).querySelector('.mw-setting-row__copy strong').textContent)`);
-  const effects = `${JSON.stringify(titles)}.map(title => { const row = [...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability')]
-    .find(node => node.querySelector('.mw-setting-row__copy strong')?.textContent === title); const toggle = row?.querySelector('[role=switch]');
-    return [toggle?.checked, row?.querySelector('.assistant-capability-effect').textContent, toggle?.getAttribute('aria-label')]; })`;
-  const before = await b.evaluate<Array<[boolean, string, string]>>(effects);
+  // Track the same controls by provider and action even when both the title and the order change.
+  type Capability = { provider_id: string; capability_id: string; title: string; effect: string; enabled: boolean };
+  const catalog = () => b.evaluate<Capability[]>(`fetch('/projects/${b.projectId}/api/assistant/capabilities')
+    .then(response => response.json()).then(body => body.capabilities)`);
+  const initial = await catalog();
+  const selected = ["read", "local_write"].map(effect => {
+    const row = initial.find(item => item.effect === effect && item.provider_id.startsWith("system."));
+    assert.ok(row, effect);
+    return row;
+  });
+  const checkSettings = async (effects: string[]) => {
+    const current = await catalog();
+    const titles = selected.map(before => {
+      const row = current.find(item => item.provider_id === before.provider_id && item.capability_id === before.capability_id);
+      assert.ok(row);
+      assert.deepEqual([row.effect, row.enabled], [before.effect, before.enabled]);
+      return row.title;
+    });
+    const controls = await b.evaluate(`${JSON.stringify(titles)}.map(title => {
+      const rows = [...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability')]
+        .filter(node => node.querySelector('.mw-setting-row__copy strong')?.textContent === title);
+      const toggle = rows[0]?.querySelector('[role=switch]');
+      return [rows.length, toggle?.checked, rows[0]?.querySelector('.assistant-capability-effect')?.textContent, toggle?.getAttribute('aria-label')];
+    })`);
+    assert.deepEqual(controls, selected.map((row, i) => [1, row.enabled, effects[i], titles[i]]));
+    return titles;
+  };
+  const original = await checkSettings(["读取", "修改"]);
   const select = await chooseEnglishInSettings(t, b);
-  for (const locale of ["en", "zh"] as const) {
-    if (locale === "zh") await select("zh");
-    await b.waitFor(`document.documentElement?.lang === '${locale === "en" ? "en" : "zh-CN"}'`, 25000);
-    await openCapabilities(locale === "en" ? "Edit" : "修改");
-    // B27-AC01: a switch's name is its row's action title and stays exactly as declared; the switch role carries whether it is on.
-    assert.deepEqual(await b.evaluate(effects), before.map(([checked], i) => [checked, (locale === "en" ? ["Read", "Edit"] : ["读取", "修改"])[i], titles[i]]));
+  for (const [locale, read, edit] of [["en", "Read", "Edit"], ["ja", "読み取り", "編集"], ["zh", "读取", "修改"]] as const) {
+    if (locale !== "en") await select(locale);
+    await b.waitFor(`document.documentElement?.lang === '${locale === "zh" ? "zh-CN" : locale}'`, 25000);
+    await openCapabilities(edit);
+    const translated = await checkSettings([read, edit]);
+    if (locale === "zh") assert.deepEqual(translated, original);
+    else assert.notDeepEqual(translated, original);
   }
   const cases = [
     ["account.tenant.leave", "system.account", "退出租户", "Leave tenant"],

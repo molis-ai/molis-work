@@ -1,17 +1,22 @@
-
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
-import { generateCogniaDraft, ownCogniaStores } from "@molis-ai/molis-work-plugin-cognia";
-import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
+import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, ownCogniaStores, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 
 function fixture(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), "cognia-ai-")), store = openCogniaStore(home);
-  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  db.exec(COGNIA_DATABASE.schema);
+  const store = new CogniaStore({
+    get: (sql, args = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...args),
+    all: (sql, args = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...args),
+    run: (sql, args = []) => db.prepare(sql).run(...args),
+  }, run => db.inTransaction ? run() : db.transaction(run).immediate());
   return { store, stores: ownCogniaStores(run => run(store)) };
 }
 
@@ -26,7 +31,8 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
   const answer = { title: "Knowledge", body: "  # Part of the body\nA finding [S1] [S9]\n", cited: ["S2", "S2", "S9"] };
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [other.id, source.id] }, {
     complete: async input => {
-      const prompt = input.data;
+      assert.deepEqual(JSON.parse(input.data), { mode: "synthesize", task: null });
+      const prompt = promptCallData(input).text;
       const evidence = parseFencedMaterials<{ body: string }[]>(prompt);
       assert.deepEqual(evidence.map(r => r.body), [other.body, source.body]);
       assert.ok(!prompt.includes("UNSELECTED CONTENT"));
@@ -59,9 +65,10 @@ test("a query uses only the materials picked from its domain, in the model's ord
   assert.ok(store.materialPage({ domain_id: domain.id }, {}).next_cursor);
   store.createMaterial({ title: "カタログの手順", body: "Second reference.", domain_id: domain.id });
   store.createMaterial({ title: "知识导入秘密", body: "カタログ OTHER_DOMAIN_SECRET", domain_id: other.id });
-  const input = { mode: "query", question: "カタログ", domain_id: domain.id };
+  const input = { mode: "query" as const, question: "カタログ", domain_id: domain.id };
   const draft = await generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
-    const data = prompt.data;
+    const data = promptCallData(prompt).text;
+    assert.deepEqual(JSON.parse(prompt.data), prompt.prompt_id === "cognia.pick" ? { question: input.question } : { mode: "query", task: input.question });
     assert.ok(!data.includes("OTHER_DOMAIN_SECRET") && !data.includes("知识导入秘密"));
     if (prompt.prompt_id === "cognia.pick") {
       const catalog = parseFencedMaterials<{ label: string; title: string }[]>(data);
@@ -75,7 +82,7 @@ test("a query uses only the materials picked from its domain, in the model's ord
   const translated = await generateCogniaDraft(stores, { ...input, question: "What should an import keep?" }, {
     retrieval: { rank: rankTextCandidates }, complete: async prompt => {
       if (prompt.prompt_id === "cognia.pick") {
-        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(prompt.data);
+        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(promptCallData(prompt).text);
         return { value: { labels: [catalog.find(entry => entry.title === first.title)!.label] }, text: "" };
       }
       return { value: { title: "Imports", body: "Keep the original.", cited: ["S1"] }, text: "" };
@@ -92,7 +99,7 @@ test("a query uses only the materials picked from its domain, in the model's ord
 
 test("an unavailable model, an empty reply and cancellation leave the library alone", async t => {
   const { store, stores } = fixture(t);
-  const source = store.createMaterial({ title: "source", body: "evidence" }), input = { mode: "synthesize", material_ids: [source.id] };
+  const source = store.createMaterial({ title: "source", body: "evidence" }), input = { mode: "synthesize" as const, material_ids: [source.id] };
   await assert.rejects(generateCogniaDraft(stores, input, {}), { code: "cognia.model_unavailable" });
   await assert.rejects(generateCogniaDraft(stores, input, { complete: async () => ({ text: "", json_invalid: true }) }), { code: "cognia.model_invalid" });
   const abort = new AbortController();
@@ -110,7 +117,8 @@ test("the question and evidence reach the model whole, and long titles and answe
   const answer = { title: "题".repeat(800), body: "内容".repeat(60_000) + " [S1]", cited: [] };
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [large.id], question: "  " + question + "  " }, {
     complete: async input => {
-      assert.ok(input.data.includes(JSON.stringify(body)) && input.data.includes(JSON.stringify(question)));
+      assert.deepEqual(JSON.parse(input.data), { mode: "synthesize", task: question });
+      assert.equal(parseFencedMaterials<{ body: string }[]>(promptCallData(input).text)[0]!.body, body);
       return { value: answer, text: "" };
     },
   });
@@ -118,4 +126,43 @@ test("the question and evidence reach the model whole, and long titles and answe
   assert.deepEqual(draft.references, []);
   assert.equal(draft.title, answer.title);
   assert.equal(store.drafts()[0]?.body, answer.body);
+});
+
+test("Cognia stops after a cancelled selection and checks authority before storing even an uncited answer", async t => {
+  const { store, stores } = fixture(t);
+  const source = store.createMaterial({ title: "Evidence", body: "A single snapshot." });
+  const controller = new AbortController();
+  const asked: string[] = [];
+  let cancelled = true;
+  const ai: CogniaAiPorts = {
+    retrieval: { rank: rankTextCandidates },
+    async complete(prompt) {
+      asked.push(prompt.prompt_id);
+      if (prompt.prompt_id === "cognia.pick") {
+        if (cancelled) controller.abort();
+        return { text: "", value: { labels: ["M1"] } };
+      }
+      return { text: "", value: { title: "Kept", body: "No support [S1]", cited: [] } };
+    },
+  };
+  const id = COGNIA_PLUGIN_ID;
+  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+    id, actions: [{ ...actions.query, provider: { provider_id: id, kind: "plugin", title: "Cognia" }, availability: { available: true } }],
+    invoke: (reference, input, caller, runtime) => {
+      const handlers = createCogniaActionHandlers({ ...stores, fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
+        ai: () => ({ ...ai, signal: cancelled ? controller.signal : undefined }),
+        scan: async () => assert.fail("question answering has no directory access"),
+      });
+      const query = handlers.find(item => item.capability_id === reference.capability_id)!;
+      return query.handle({ ...caller, beforeEffect: async () => { throw new Error("grant revoked"); } }, input);
+    },
+  }] });
+  const ask = () => boundActions.invoke(actions.query, { question: "Where is the evidence?" });
+  await assert.rejects(ask(), { code: "cognia.cancelled" });
+  assert.deepEqual(asked, ["cognia.pick"]);
+  cancelled = false;
+  await assert.rejects(ask(), { message: "grant revoked" });
+  assert.deepEqual(asked, ["cognia.pick", "cognia.pick", "cognia.answer"]);
+  assert.deepEqual(store.drafts(), []);
+  assert.deepEqual(store.materials(), [source]);
 });

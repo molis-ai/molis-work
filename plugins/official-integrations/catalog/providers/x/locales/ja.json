@@ -3,6 +3,15 @@
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "ja",
   "messages": {
+    "x.post.search": "最近のポストを検索",
+    "x.post.search.description": "X の過去 7 日間のポストを検索します。",
+    "x.post.read": "ポストを取得",
+    "x.post.read.description": "ID を指定して X のポストの全文を取得します。",
+    "x.post.publish": "X に投稿または返信",
+    "x.post.publish.description": "X にテキストを投稿するか、指定したポストに返信します。",
+    "x.cli.note": "初回は X 開発アプリの Client ID と Client Secret を入力し、コールバック http://localhost:8080/callback を登録してください（設定済みの場合は空欄のままで構いません）。xurl がローカルで認証を更新します。",
+    "x.cli.app-client-id": "アプリのClient ID",
+    "x.cli.app-client-secret": "アプリのClient Secret",
     "x.connection.auth-help": "開発者ダッシュボードの App-Only Bearer は貼り付けないでください（/users/me が 403 になります）。tweet.read と users.read 権限を持つ OAuth 2.0 User Access Token（PKCE）またはユーザーコンテキストのトークンを使ってください。API はプラン別の従量課金となり、対応する開発者プランが必要です。",
     "x.connection.inbound": "Feed でポストとアカウントを取得",
     "x.connection.summary": "ポストとアカウント。",
@@ -13,7 +22,8 @@
     "x.guide.oauth-note": "ユーザーコンテキストと tweet.read・users.read 権限が必要です。Molis Work ではまだ認証コールバックに対応していません。",
     "x.guide.token-note": "OAuth ユーザーアクセストークンを使ってください。App-only Bearer トークンでは現在のアカウント確認エンドポイントにアクセスできません。",
     "x.setup.open-x-developer-portal": "X Developer Portal を開く",
-    "x.permission.network.reason": "X のアカウント情報と最新の更新を読み取ります",
+    "x.permission.network.reason": "X の投稿を検索・閲覧し、確認を得て投稿や返信を行います",
+    "x.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "x.permission.secret.reason": "安全に保存された X の接続資格情報を使用します"
   }
 }

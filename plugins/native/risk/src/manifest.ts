@@ -23,7 +23,7 @@ const ACTION_PERMISSIONS = [...new Set(RISK_ACTIONS.flatMap(definition => defini
 export const riskManifest: PluginManifest = {
   plugin_uuid: RISK_PLUGIN_ID,
   name: "风险", name_text: { key: "risk.directory.name" },
-  summary: "记下项目的风险，按状态看全局，到点复查。", summary_text: { key: "risk.directory.summary" },
+  summary: "Record project risks, track them by status, and review them when due.", summary_text: { key: "risk.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
@@ -35,7 +35,7 @@ export const riskManifest: PluginManifest = {
   home: { refresh: {} },
   presentation: riskPresentation,
   actions: localizeManifestActions([...RISK_ACTIONS, ...riskPublication.actions], ACTION_TEXT),
-  methods: riskMethods.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: riskMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
     description: "项目里的风险、它们的关联与进展", description_text: { key: "risk.read-group.risk.description" },

@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -80,9 +79,10 @@ export function feedInformationPlanContext(state: FeedInformationPlanState, proj
     sources: state.sources.filter(source => source.enabled).map(source => ({ source_id: source.source_id, name: redactSecrets(source.name) })), items, inbox };
 }
 
-/** The instruction's data: the project's state fenced as untrusted data, then the person's words. */
-export const feedInformationPlanData = (context: ReturnType<typeof feedInformationPlanContext>, prompt: string): string =>
-  [fencedMaterials(context, randomBytes(8).toString("hex")), `用户请求：${redactSecrets(prompt)}`].join("\n\n");
+/** The host fences project content separately from the person's request. */
+export function feedInformationPlanPrompt(context: ReturnType<typeof feedInformationPlanContext>, prompt: string): PromptCall {
+  return { prompt_id: "feed.information-plan", data: redactSecrets(prompt), materials: { source: "feed.information-plan", ...context } };
+}
 
 function noRunnableAction(message: string, context: FeedInformationPlan["context"]): FeedInformationPlan {
   const notice = uiText.text("feed.information-plan.no-runnable-action");
@@ -129,13 +129,13 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       cursor = page.next_cursor;
     } while (cursor);
     const context = feedInformationPlanContext({ sources: feed.sources.list(projectId), items, attention_entries }, projectId, { ...input, prompt });
-    const reply = await model.complete({ prompt_id: "feed.information-plan", data: feedInformationPlanData(context, prompt) }, {
+    const reply = await model.complete(feedInformationPlanPrompt(context, prompt), {
       output: { schema: FEED_INFORMATION_PLAN_REPLY_SCHEMA, name: "feed_information_plan" }, signal: caller.signal,
     });
     await caller.beforeEffect();
     reply.validateResult();
     const answer = reply.json_invalid ? { message: reply.text, action: null } : reply.value as PlanReply;
-    const plan = checkedFeedInformationPlan(answer, context);
+    let plan = checkedFeedInformationPlan(answer, context);
     // A writing proposal is offered to run only if Inbox's generation would take it as it is (the directory refuses a target this caller
     // cannot reach or an input its schema rejects); otherwise what the model said is still shown, with nothing to run directly. Its rules
     // are Inbox's, not copied.
@@ -144,9 +144,13 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       try { await ports.checkTarget(FEED_PLAN_DRAFT_TARGET, { request_id: DRAFT_CHECK_REQUEST_ID, ...draft }); }
       catch (error) {
         if (!(error instanceof ActionError)) throw error;
-        return noRunnableAction(answer.message, plan.context);
+        plan = noRunnableAction(answer.message, plan.context);
       }
+      // A directory check can outlive the call or its model binding, even when the target refuses it.
+      caller.signal?.throwIfAborted();
+      await caller.beforeEffect();
+      reply.validateResult();
     }
     return plan;
-  }, { availability: () => ports.model?.availability() ?? { available: false, code: "actions.connection_required", reason: uiText.text("feed.information-plan.connect-text-model") } });
+  }, { availability: caller => actionAvailabilityForCaller(caller, ports.model?.availability() ?? { available: false, code: "actions.connection_required", reason: uiText.text("feed.information-plan.connect-text-model") }) });
 }

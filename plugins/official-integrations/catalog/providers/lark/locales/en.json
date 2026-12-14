@@ -3,6 +3,7 @@
   "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "en",
   "messages": {
+    "lark.cli.note": "Run lark-cli config init to configure the Lark app first. The CLI uses only its current region.",
     "lark.connection.auth-help": "Use a custom Lark app with credentials in app_id:app_secret format. Lark credentials are stored separately from Feishu credentials. To import document content, grant read access and share the document with the app. Wiki links also require wiki read access. Feed requires im access to read chats.",
     "lark.connection.inbound": "Feed reads chats; Artifacts imports documents",
     "lark.connection.summary": "Messages and documents from Lark.",
@@ -15,7 +16,20 @@
     "lark.guide.oauth-link": "View Lark user authorization",
     "lark.guide.token-note": "For a custom Lark app, use app_id:app_secret.",
     "lark.setup.open-lark-open-platform": "Open Lark Open Platform",
-    "lark.permission.network.reason": "Read your Lark account info and latest updates",
-    "lark.permission.secret.reason": "Use your securely stored Lark connection credentials"
+    "lark.permission.network.reason": "Read Lark group messages and documents and, with your confirmation, send messages and replies and create documents",
+    "lark.permission.connections.reason": "Use the account you choose to run actions you request",
+    "lark.permission.secret.reason": "Use your securely stored Lark connection credentials",
+    "lark.chat.list": "List Lark group chats",
+    "lark.chat.list.help": "List groups the Lark bot belongs to with im:chat:readonly.",
+    "lark.chat.messages": "Read Lark group messages",
+    "lark.chat.messages.help": "Read messages visible to the Lark bot with im:message.history:readonly.",
+    "lark.document.read": "Read a Lark document",
+    "lark.document.read.help": "Read the plain text of a shared Lark document with docx:document:readonly.",
+    "lark.message.send": "Send a Lark message",
+    "lark.message.send.help": "Send text to a Lark group chat. Set content to a JSON string with a text field.",
+    "lark.message.reply": "Reply to a Lark message",
+    "lark.message.reply.help": "Reply to a Lark message. Set content to a JSON string with a text field.",
+    "lark.document.create": "Create a Lark document",
+    "lark.document.create.help": "Create a blank Lark document with a title and an optional folder."
   }
 }

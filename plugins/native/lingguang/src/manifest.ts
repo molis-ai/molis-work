@@ -23,7 +23,7 @@ export const lingguangManifest: PluginManifest = {
   sync: lingguangSync,
   name: "灵光",
   name_text: { key: "lingguang.directory.name" },
-  summary: "先记下想法，再决定留下或丢掉。", summary_text: { key: "lingguang.directory.summary" },
+  summary: "Capture ideas and discuss the selected ones before deciding which to keep.", summary_text: { key: "lingguang.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([

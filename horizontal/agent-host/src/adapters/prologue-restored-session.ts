@@ -1,3 +1,4 @@
+import { submittedOpening } from "./prologue-session-opening.js";
 import { modelIdleReason } from "./prologue-model-idle.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -35,13 +36,10 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
   const facts = business ? emptyRoundFacts() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
-  let firstPrompt = true;
+  const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;
   for (const event of saved.events ?? []) {
-    if (event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined && event.injection === undefined && firstPrompt) {
-      firstPrompt = false;
-      if (event.text === saved.task) continue;
-    }
+    if (isSubmitted(event)) continue;
     if (facts) noteRoundEvent(facts, event as { type: string; [key: string]: unknown });
     const atMs = (event as { atMs?: unknown }).atMs;
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;

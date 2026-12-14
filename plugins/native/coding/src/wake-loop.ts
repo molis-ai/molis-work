@@ -89,8 +89,9 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   const waitView = (view: CodingWaitView) => waitViewOf(view, noteOf(view.wait.wait_id) ?? holdReason(view));
   /** The round a wait goes on to, from the body of the round that waited, or the round the person queued. */
   const wakeBody = (record: CodingSessionRecord, view: CodingWaitView, person = false) => {
+    if (view.wait.by === "app") return wakeBodyOf(view, {}, person, queuedOf(view.wait.wait_id));
     const saved = storage()?.get(`last-start:${record.session_id}`);
-    return wakeBodyOf(view, saved ? JSON.parse(saved) as Record<string, unknown> : {}, person, queuedOf(view.wait.wait_id));
+    return wakeBodyOf(view, saved ? JSON.parse(saved) as Record<string, unknown> : {}, person);
   };
   /**
    * A wait that is over: start the next round (it takes the continuation up), or leave it for the person with a note. The round

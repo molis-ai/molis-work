@@ -7,7 +7,7 @@ Here is a development issue the person encountered. They own the original words 
 - If there is only a screenshot, record it when it shows an error, dialog or clear problem. Describe what the person saw, such as “Export says there is not enough disk space.” Do not copy an error message or code. Keep the title within the usual limit.
 - There is only one kind of insufficient evidence: the description is only numbers, one letter or word, gibberish or a test string such as “111,” “test” or “asdf,” and the screenshot shows no problem.
 - When `screenshots.attached` is false, you have no screenshot. If the description is empty, there is insufficient evidence; if it contains usable text, proceed.
-- When evidence is insufficient, ask one follow-up question, for example “What did you do, on which page, and what went wrong? You can also add a screenshot.” Leave out internal IDs. Write this question in the reply language given at the end.
+- When evidence is insufficient, ask one follow-up question, for example “What did you do, on which page, and what went wrong? You can also add a screenshot.” Leave out internal IDs. Use the reply language for the question.
 
 ### Title
 

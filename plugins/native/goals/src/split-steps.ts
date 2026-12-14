@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { arraySchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -69,7 +68,7 @@ export function splitStepsHandler(model: PluginModelClient | undefined, window: 
     const generate = async () => {
       if (!model) throw new ActionError("actions.connection_required", t.text("goals.split.model-required"));
       const passages = input.fragment.targets.map(target => target.text);
-      const reply = await model.complete({ prompt_id: "goals.fragment.split", data: fencedMaterials(passages, randomUUID()) }, { output, signal: caller.signal });
+      const reply = await model.complete({ prompt_id: "goals.fragment.split", data: "", materials: { source: "selection", passages } }, { output, signal: caller.signal });
       return window.write(caller, () => {
         reply.validateResult();
         const result = reply.json_invalid ? { json_invalid: true as const, text: reply.text }

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,7 +23,7 @@ installHostUiText();
 /** A work whose wait has ended and whose continuation may go on, as the runtime reports it; every start the Host makes is counted. */
 async function rig(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `assistant-step-gate-${name}-`));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);

@@ -1,4 +1,4 @@
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -39,13 +39,12 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
   const refusals = pluginRefusalDoor(words.prefix, instance);
-  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, binding?: ActionHandlerBinding) => {
-    // The handler's owner restriction becomes known when the worker loads.
+  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, ownerOnly?: true) => {
     const ownerMismatch = (context: ActionCallContext): ActionAvailability | null =>
-      binding?.owner_only === true && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
+      ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
     const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
-      catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少能力所需授权"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
       return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
@@ -53,7 +52,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     if (!own || !hasNonBlockingCall(own)) return sync;
     return attachNonBlockingCall(sync, async ([context], options) => {
       try { for (const permission of permissions) state.checkGrant(permission); }
-      catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少能力所需授权"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
       const stripped = withoutIssuedIdentity(context);
@@ -70,6 +69,11 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       // The Plugin's services ask which action is running; the Host answers, the Plugin does not say. The call's own `beforeEffect`
       // returning is one way it passes its last authority check (`PluginActionScope.checked`).
       return { ...h, handle: (called, input) => {
+        if (definition.action.account) {
+          const fields = Object.assign({}, input);
+          Reflect.deleteProperty(fields, "account");
+          input = fields;
+        }
         const begun = reservePluginInvocationPlace();
         // The handler, its writes and the calls it makes follow the activation as well as the caller (C-09): stopped or a grant revoked, they
         // end. The scope keeps `called` itself, which the Host and the kernel know the call by; only the handler's view carries the copy.
@@ -83,6 +87,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
           } : undefined;
           const view = pluginCallbackContext(context, copy => ({
             ...copy, provideSubjectState,
+            ...(definition.action.account ? { account: context.account, original_input: undefined } : {}),
             ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_uuid: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked, context.signal) } : {}),
@@ -97,7 +102,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
         return hasNonBlockingCall(h.availability)
           ? attachNonBlockingCall(own, ([caller]) => pluginActionAvailabilityAsync(instance, definition, caller, h.availability!))
           : own;
-      })() : undefined, h) };
+      })() : undefined, definition.action.owner_only) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;
@@ -106,14 +111,14 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     availability: () => {
       const current = state.record();
       if (!current || current.state !== "running" || !state.live()) {
-        return { available: false, code: "actions.plugin_unavailable", reason: "插件未运行或已停用" };
+        return platformActionUnavailable("actions.plugin_unavailable", "插件未运行或已停用");
       }
       return { available: true };
     },
   };
 }
 
-const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" } as const satisfies ActionAvailability;
+const OFF_HERE = platformActionUnavailable("actions.plugin_disabled", "此项目未启用该插件");
 
 /**
  * Keep the current manifest's references while the plugin is off in this project (decision 92 ②). The directory offers none of them.

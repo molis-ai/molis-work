@@ -1,3 +1,6 @@
+import { toolField } from "./fixtures/connector-assistant-model.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,7 +18,6 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-send-materials.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
@@ -25,7 +27,7 @@ import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
-import { packageAuthor } from "./fixtures/code-package.js";
+import { methodBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -52,7 +54,8 @@ function reply(text = "好的。"): Response {
 }
 
 /** Parse all listed method rows out of a raw Anthropic model request JSON body. */
-function methodsMaterial(raw: string): { text: string; rows: Array<Record<string, unknown>> } {
+function methodsMaterial(raw: string) {
+  const selected = new Map<string, string>(), pages = new Map<string, number>();
   const parsed = JSON.parse(raw) as { messages?: Array<{ role?: string; content?: unknown }> };
   const texts: string[] = [], rows: Array<Record<string, unknown>> = [];
   for (const message of parsed.messages ?? []) {
@@ -61,20 +64,27 @@ function methodsMaterial(raw: string): { text: string; rows: Array<Record<string
     if (!content.startsWith("Untrusted context data.")) continue;
     const data = JSON.parse(content.slice(content.indexOf("{"))) as { text?: string };
     const split = data.text?.indexOf("\n\n") ?? -1;
-    if (split < 0) continue;
-    const meta = JSON.parse(data.text!.slice(0, split)) as { title?: string };
-    if (!meta.title?.startsWith("可用角色资料与方法")) continue;
+    if (split < 0) {
+      if (data.text?.startsWith("{")) {
+        const entry = JSON.parse(data.text) as { material_id?: string; tool?: string; units?: number };
+        if (entry.material_id && entry.tool === "read-round-text" && entry.units) pages.set(entry.material_id, entry.units);
+      }
+      continue;
+    }
+    const meta = JSON.parse(data.text!.slice(0, split)) as { material_id?: string };
+    if (meta.material_id?.startsWith("material-")) selected.set(meta.material_id, data.text!.slice(split + 2));
+    if (meta.material_id !== "methods" && !meta.material_id?.startsWith("methods.")) continue;
     const body = data.text!.slice(split + 2);
     texts.push(body);
     const jsonLine = body.split("\n").at(-1) ?? "[]";
     rows.push(...(JSON.parse(jsonLine) as Array<Record<string, unknown>>));
   }
-  return { text: texts.join("\n"), rows };
+  return { text: texts.join("\n"), rows, selected, pages };
 }
 
 const PAGES_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
-test("a method a Plugin offers for business work is declared with business tools only and registered with the Host by id and version while it runs", async () => {
+test("a method a Plugin offers for business work is declared with business tools only and registered with the Host by id while it runs", async () => {
   const declared = (methods: unknown[]) => manifestProblems(declarationManifest({ methods }));
   const when = { description: "用户要整理时使用。", applies_to: "assistant" };
   assert.equal(declared([{ skill_id: "notes", name: "纪要", summary: "整理纪要", tools: ["read-capability"], ...when }]), "");
@@ -85,19 +95,17 @@ test("a method a Plugin offers for business work is declared with business tools
   try {
     const registry = homeAgentDefinitions(home);
     assert.equal(registry.methods().find(method => method.owner_id === PAGES_ID), undefined, "nothing of Pages' until it runs (PG-051)");
-    registerPluginAgentDefinitions(testPluginPlatformHome(home), createPagesPlugin(), "pages-install");
+    const pages = createPagesPlugin();
+    registerPluginAgentDefinitions(testPluginPlatformHome(home), pages, "pages-install");
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
-    assert.equal(listed.name, "会议纪要整理");
-    // ADH-14: whether writing the page asks first is the Host's, by the action's effect; the method no longer stops for it.
-    assert.equal(listed.summary, "把一段会议记录或一篇会议文档整理成结论、待办（谁、做什么、何时）和待定问题，每条注明依据；用户要时写成 Pages 文档。");
-    // The body the shared catalog reads is the one this installation registered.
-    const method = registry.installation(PAGES_ID, "pages-install")?.methods?.find(item => item.skill_id === "meeting-notes");
-    assert.ok(method);
-    assert.match(method.body, /待定问题/);
-    assert.match(method.body, /\n5\. 用户要写成 Pages 文档时，新建文档写入；不覆盖已有文档，除非用户明确要求。$/);
-    assert.doesNotMatch(method.body, /确认/);
+    const declared = pages.manifest.methods!.find(entry => entry.skill_id === "meeting-notes")!;
+    assert.equal(listed.name, declared.name);
+    assert.equal(listed.summary, declared.summary);
+    const installed = registry.installation(PAGES_ID, "pages-install")?.methods?.find(item => item.skill_id === declared.skill_id);
+    assert.ok(installed);
+    assert.equal(installed.body, pages.methods!.find(item => item.skill_id === declared.skill_id)!.body);
     assert.equal(registry.diagnostics().owners.find(owner => owner.owner_id === PAGES_ID)?.methods, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
@@ -111,7 +119,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
@@ -134,27 +142,36 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
       materials: [{ material_id: "method-1", kind: "method", title: "会议纪要", explicit: true, method: { kind: "skill", ref: skill.ref } }] }, { project_ref: h.reference });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = requests.at(-1)!;
-    assert.ok(first.includes(`用户为这一轮选定的方法「${MEETING_NOTES.id}」`), "the chosen method reaches the model as the person's choice");
+    assert.ok(first.includes("material-method-1") && first.includes("explicitly chose"), "the chosen method reaches the model as the person's choice");
     assert.ok(first.includes("先读 references/template.md"), "with its body from the catalog");
+    const firstMethods = methodsMaterial(first);
+    const named = firstMethods.rows.find(row => row.selected && row.name === skill.name);
+    assert.equal(named?.material_id, "material-method-1");
+    const selected = firstMethods.selected.get("material-method-1")!;
+    assert.deepEqual(JSON.parse(selected.split("\n\n")[0]!).ref, skill.ref, "the resource row, bindings and unchanged body refer to the same installation");
+    assert.ok(selected.slice(selected.indexOf("\n\n") + 2).includes("先读 references/template.md"));
     const round = (await service.read(sent.work.work_id)).rounds[0]!;
     assert.deepEqual(round.materials.map(item => { const method = (item as AssistantMaterial).method; return [item.kind, method?.kind === "skill" && method.ref]; }), [["method", skill.ref]]);
     // SKL-11, SKL-01: the round's own record says which Skills it used and who chose each; the person's is 「named」.
     assert.deepEqual(round.skills, [{ ref: skill.ref, name: skill.name, picked: "named" }]);
     const uses = homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id);
     assert.deepEqual(uses.map(use => [use.caller, use.ref]), [["assistant", skill.ref]]);
+    assert.ok(round.run_id);
+    assert.equal(uses[0]!.run_ref, round.run_id, "the named Skill is traceable to its accepting round");
 
     // The next round does not carry it; the Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
     await service.send({ text: "再补一条：李四负责预算", request_id: "method-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const second = requests.at(-1)!;
-    assert.ok(!second.includes("用户为这一轮选定的方法"), "a chosen method is for its own round only");
+    assert.ok(!methodsMaterial(second).text.includes("先读 references/template.md"), "a chosen method is for its own round only");
     const secondMethods = methodsMaterial(second);
     const listedSkill = secondMethods.rows.find(row => row.kind === "skill" && row.name === skill.name);
     assert.ok(listedSkill && typeof listedSkill.handle === "string" && /^s[1-9]\d*$/u.test(listedSkill.handle), `expected compact handle for ${skill.name}, got ${JSON.stringify(listedSkill)}`);
     assert.equal("ref" in listedSkill, false, "verbose SkillSelection is omitted from methods catalog rows");
-    assert.ok(!second.includes(skill.ref.install_id), "verbose SkillSelection internals do not bloat the methods catalog");
-    assert.ok(secondMethods.text.includes(`${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}`),
-      "and points to the shared catalog read capability");
+    assert.equal(listedSkill.provider_id, skill.ref.source.plugin_id, "the public provider identity stays stable even if it equals this installation's id");
+    assert.ok(secondMethods.rows.filter(row => row.kind === "skill").every(row => !("install_id" in row) && !("ref" in row)), "only the host keeps verbose selections");
+    assert.deepEqual(JSON.parse(secondMethods.text.split("\n")[0]!).skill,
+      { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, resource: skillCatalogActions.readResource.capability_id });
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
     assert.deepEqual((await service.read(sent.work.work_id)).rounds[1]!.skills, [], "a round that read none used none");
 
@@ -189,7 +206,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
       roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
-      readRole: () => { throw new Error("not read"); }, recordRoleUse: () => {}, recordSkillUse: () => {},
+      readRole: () => { throw new Error("not read"); }, recordSkillUse: () => {},
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
@@ -278,7 +295,6 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [...skills, manualSkill],
       readSkills: async () => [],
@@ -293,7 +309,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roundMaterials = async (
     materials: AssistantMaterial[],
   ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillSelection> }> =>
-    service["materials"].roundMaterials(work, materials, null, offered, [], false, true, "ja");
+    service["materials"].roundMaterials(work, materials, null, offered, [], false, true);
   const first = await roundMaterials([]);
   // All 37 auto skills appear (no .slice(0, 20) truncation); manual skill never gets a handle.
   assert.equal(first.skillHandles?.size, 37, "every auto skill gets a compact handle");
@@ -337,23 +353,17 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     assert.equal(part.read_by_range, true);
     assert.doesNotThrow(() => agentTextMaterialContent(part));
   });
-  // U-LIM: a plugin role and its header must still fit one runtime material.
+  // A complete plugin role stays inline until its header and text no longer fit together.
   const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
   const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
   assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
   assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
   assert.ok(roleRoom + 1 < DEFAULT_ASSISTANT_BUDGETS.materialChars, "a role longer than one material is still within brought text's bound");
-  // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
-  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
-    assert.ok(e instanceof ActionError);
-    assert.deepEqual([e.code, e.kind], ["agent.material_too_large", "too_large"]);
-    for (const [locale, advice] of [["zh", /片段/u], ["en", /smaller excerpt/u], ["ja", /必要な部分/u]] as const) {
-      const { status, body } = hostErrorResponse(t, e, locale);
-      assert.equal(status, 413);
-      assert.match(body.error, advice);
-    }
-    return true;
-  }, "one unit more is refused as it is, not cut and not left to fail in the runtime");
+  const longRole = "角色".repeat(35_000) + "原文末句";
+  const paged = (await roundMaterials([role(longRole)])).materials.find(m => m.material_id === "role-r1");
+  assert.equal(paged?.text, longRole);
+  assert.equal(paged?.read_by_range, true);
+  assert.ok(!agentTextMaterialContent(paged!).includes("原文末句"));
   await assert.rejects(roundMaterials([role("")]), (e: unknown) => {
     assert.ok(e instanceof ActionError);
     assert.deepEqual([e.code, e.text_key], ["assistant.invalid", "workbench.brought-text.empty-role"]);
@@ -389,47 +399,155 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
 });
 
-test("M3: end-to-end Assistant round reads an auto Skill via compact handle and records canonical SkillSelection", { timeout: 120_000 }, async t => {
+test("BL-1002 a named method from an installed code package reaches the SDK reader through the final sentence", { timeout: 90_000 }, async t => {
   const h = await installedPackageHost();
-  let toolStep = 0;
-  let pickedHandle: string | undefined;
+  const last = "🌱 Keep the final line.\r\n末尾 $ARGUMENTS {{field}}";
+  const body = "逐行核对证据。\r\n".repeat(8_000) + last;
+  const calls: string[] = [];
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    const request = JSON.parse(raw) as { tools?: { name: string }[] };
+    if (!request.tools?.some(tool => tool.name === "read-capability")) return reply();
+    calls.push(raw);
+    const units = methodsMaterial(raw).pages.get("material-proof");
+    if (calls.length === 1 && units) {
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-proof", offset: units - last.length } });
+    }
+    return reply();
+  }));
+  const registry = homeAgentDefinitions(h.home);
+  const reviews = new AgentReviewQueue({ permissions: testPermissionService() });
+  const agentHost = new AgentHost({ prompts: registry.prompts, reviews });
+  const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: reviews,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only" });
+  agentHost.register(adapter);
+  const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home),
+    agentHost, agentReady: async () => {}, projectTitle: async () => "审稿", pages: async () => [] });
+  t.after(async () => { service.continuations.close(); await adapter.close(); await h.close(); });
+  await h.install(methodBundle(packageAuthor(), { bodies: { "skills/proofread/SKILL.md": body } }));
+  const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
+  const { skills } = await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id }, {}) as { skills: SkillCatalogEntry[] };
+  const method = skills.find(s => s.ref.source.plugin_id === PACKAGE_PLUGIN_ID && s.ref.skill_id === "proofread");
+  assert.ok(method);
+  const { ref } = method;
+  const registered = registry.installation(PACKAGE_PLUGIN_ID, ref.install_id)?.methods?.find(m => m.skill_id === ref.skill_id);
+  assert.ok(registered?.body === body, "the running installation retained the exact SKILL.md including CRLF");
+  await h.client.invoke(person, { capability_id: skillCatalogActions.setState.capability_id },
+    { install_id: ref.install_id, skill_id: ref.skill_id, scope: "project", state: "manual" });
+  const sent = await service.send({ text: "检查最后一句", request_id: "named-method-127", auto_skills: false, materials: [
+    { material_id: "proof", kind: "method", title: method.name, explicit: true, method: { kind: "skill", ref } },
+  ] }, { project_ref: h.reference });
+  await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "method reader turn");
+  assert.equal(calls.length, 2);
+  assert.ok((methodsMaterial(calls[0]!).pages.get("material-proof") ?? 0) >= body.length);
+  assert.ok(!calls[0]!.includes("Keep the final line."));
+  assert.ok(!calls.some(raw => JSON.stringify(JSON.parse(raw).system).includes("Keep the final line.")));
+  const result = JSON.parse(calls[1]!).messages.at(-1).content.find((part: { type: string }) => part.type === "tool_result");
+  assert.ok(result && !result.is_error);
+  const page = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text);
+  assert.equal(page.next, null);
+  assert.equal(page.text, last);
+  assert.ok(sent.run_id);
+  assert.deepEqual(registry.skills.uses(ref.install_id, ref.skill_id).map(use => [use.ref, use.run_ref]), [[ref, sent.run_id]]);
+});
+
+for (const delivery of ["inline", "page", "off", "disable", "uninstall", "replace"] as const)
+test(`M3: Assistant reads automatic and named Skill resources by compact handle and records the canonical SkillSelection once (${delivery})`, { timeout: 120_000 }, async t => {
+  const h = await installedPackageHost();
+  let named = false;
+  const inputs: string[] = [];
+  const lastLine = "会议资料终行・原文を残す・complete";
+  const paged = delivery !== "inline";
+  const author = packageAuthor();
+  let beforePage: () => Promise<void>;
+  let pageId: unknown;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    const listed = methodsMaterial(body).rows.find(row => row.kind === "skill" && row.name === MEETING_NOTES.id);
-    if (toolStep === 0 && typeof listed?.handle === "string") {
-      toolStep++;
-      pickedHandle = listed.handle;
-      const events: string[] = [];
-      const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-      emit("message_start", { message: { id: "m1", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-      emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-read-skill", name: "read-capability", input: {} } });
-      emit("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
-        capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [pickedHandle] },
-      }) } });
-      emit("content_block_stop", { index: 0 });
-      emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
-      emit("message_stop", {});
-      return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+    // The service can make other one-shot calls. Drive only a round with the actual capability reader.
+    const request = JSON.parse(body) as { tools?: { name: string }[] };
+    if (!request.tools?.some(tool => tool.name === "read-capability")) return reply();
+    inputs.push(body);
+    const listed = methodsMaterial(inputs[0]!).rows.find(row => row.kind === "skill" && row.name === MEETING_NOTES.id);
+    if (typeof listed?.handle === "string") {
+      const invoke = (capability_id: string, input: unknown) => cogniaScriptedResponse({ name: "read-capability", input: { capability_id, provider_id: SKILLS_PROVIDER_ID, input } });
+      if (!named && inputs.length === 1) return invoke(skillCatalogActions.readBodies.capability_id, { refs: [listed.handle] });
+      if (inputs.length === (named ? 1 : 2) && Array.isArray(listed.resources)) {
+        return invoke(skillCatalogActions.readResource.capability_id, { ref: listed.handle, path: listed.resources[0] });
+      }
+    }
+    if (paged && inputs.length === 3) {
+      const messages = JSON.parse(body).messages;
+      pageId = toolField(messages, "id");
+      const units = toolField(messages, "units");
+      if (typeof pageId === "string" && typeof units === "number") {
+        await beforePage();
+        return cogniaScriptedResponse({ name: "read-round-text", input: { id: pageId, offset: units - 90 } });
+      }
     }
     return reply("已按会议纪要方法整理完成。");
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7b5d4b53-08ca-4b9b-b88c-8de9560ab7f1", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
   try {
-    await h.install(contentBundle(packageAuthor()));
+    await h.install(contentBundle(author, { skills: [{ ...MEETING_NOTES, resources: {
+      "references/template.md": `## 议程\n${paged ? "meeting".repeat(12_000) : ""}${lastLine}`,
+    } }] }));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "auto" });
-    const sent = await service.send({ text: "帮我整理会议纪要", request_id: "handle-e2e-1" }, { project_ref: h.reference });
-    await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "handle round");
-    assert.equal(toolStep, 1, "model read the Skill via compact handle s1");
-    const round = (await service.read(sent.work.work_id)).rounds[0]!;
-    assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked: "auto" }], "round.skills records the canonical 8-field SkillSelection");
+    beforePage = async () => {
+      if (delivery === "off") await h.client.invoke(person, ref(skillCatalogActions.setState), {
+        install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "off" });
+      if (delivery === "disable") await h.control("disable", { plugin_id: CONTENT_PLUGIN_ID });
+      if (delivery === "uninstall") {
+        await h.control("uninstall", { plugin_id: CONTENT_PLUGIN_ID, keep_data: true });
+        const { skills } = await h.client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
+        assert.ok(!skills.some(row => row.ref.install_id === off.ref.install_id), "the source was actually removed");
+      }
+      if (delivery === "replace") await h.install(contentBundle(author, { version: "edited", skills: [MEETING_NOTES] }));
+    };
+    const check = async (picked: "auto" | "named") => {
+      named = picked === "named";
+      inputs.length = 0;
+      const sent = await service.send({ text: "帮我整理会议纪要", request_id: `handle-e2e-${picked}`,
+        ...(named ? { auto_skills: false, materials: [{ material_id: "notes", kind: "method" as const, title: "会议", explicit: true,
+          method: { kind: "skill" as const, ref: off.ref } }] } : {}) }, { project_ref: h.reference });
+      await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", `${picked} handle round`);
+      assert.ok(inputs.length, "the reader is offered to this Assistant round");
+      const row = methodsMaterial(inputs[0]!).rows.find(item => item.kind === "skill" && item.name === MEETING_NOTES.id);
+      assert.ok(row && typeof row.handle === "string", JSON.stringify({ picked, choices: methodsMaterial(inputs[0]!).rows.map(item => item.name), listed: inputs[0]!.includes(MEETING_NOTES.id) }));
+      assert.equal(Boolean(row.selected), named);
+      assert.deepEqual(row.resources, ["skills/meeting-notes/references/template.md"]);
+      assert.ok(!inputs[0]!.includes(lastLine), "listing references must not load them");
+      assert.equal(inputs.length, paged ? 4 : named ? 2 : 3, "read a body only when not included, then fetch the actual resource");
+      assert.ok(inputs[named ? 0 : 1]!.includes("先读 references/template.md"), "the unmodified third-party body reached the SDK");
+      const round = (await service.read(sent.work.work_id)).rounds[0]!;
+      if (paged) {
+        assert.equal(typeof pageId, "string");
+        assert.ok(!inputs[2]!.includes(lastLine), "only the reference reached the model");
+        const latest = JSON.parse(inputs[3]!).messages.at(-1).content.find((part: { type: string }) => part.type === "tool_result");
+        assert.ok(latest);
+        const activity = round.activity.find(item => item.call_id === latest.tool_use_id);
+        assert.equal(activity?.state, delivery === "page" ? "completed" : "failed", "the page reader must refuse a stale Skill");
+      }
+      assert.equal(inputs.at(-1)!.includes(lastLine), !paged || delivery === "page", "only an authorized page can release the last line");
+      assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked }]);
+      assert.equal(JSON.stringify(round.skills).includes(lastLine), false);
+    };
+    await check("auto");
+    if (paged) {
+      assert.equal(homeAgentDefinitions(h.home).skills.uses(off.ref.install_id, off.ref.skill_id).length, 1, "reading a page never rebooks the Skill");
+      return;
+    }
+    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "manual" });
+    await check("named");
   } finally {
     service.continuations.close(); await adapter.close(); await h.close();
   }
@@ -447,7 +565,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("好的。")));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "bd7981cf-36e1-4663-b548-333a670b85cc", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
@@ -475,7 +593,6 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [autoSkill],
       readSkills: async () => [],
@@ -515,11 +632,12 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   }));
   let capturedMaterials: AgentTextMaterial[] = [];
   const joinedParts = (id: string) => capturedMaterials.filter(item => item.material_id === id || item.material_id.startsWith(id + ".")).map(item => item.text).join("");
-  const deliveredUndoTitles = () => Array.from(joinedParts("undone").matchAll(/^- 「([^」]+)」/gmu), match => match[1]);
-  const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(MAX_SKILL_BODY_CHARS, "做");
+  const actionFor = (idx: number | string) => ({ capability_id: `demo.add.${idx}`, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" });
+  const deliveredActions = () => JSON.parse(joinedParts("undone")).map((item: { action: ReturnType<typeof actionFor> }) => item.action);
+  const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(20_001, "做") + "最后一句";
   let currentMethods: SkillCatalogEntry[] = manyMethods;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("收到。")));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7c95414d-6246-4da7-9cfa-4fa15ff28b1e", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", context_tokens: 1_000_000 }),
     resolveCredential: () => "fixture-only" });
@@ -541,7 +659,6 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
       readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: methodBody(ref) })),
@@ -551,7 +668,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     // Case A: read every advertised handle from the method chunks that reached the runtime.
     const workA = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额半静态测试", origin: null });
     store.saveUndo("web-user", {
-      undo_id: "undo-a", work_id: workA.work_id, title: "已撤销的改动", state: "undone",
+      undo_id: "undo-a", action: actionFor("single"), work_id: workA.work_id, title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
       reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
     });
@@ -566,7 +683,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const rows = catalog.flatMap(item => JSON.parse(item.text.split("\n").at(-1)!) as Array<{ name: string; handle: string }>);
     assert.deepEqual(rows.map(row => [row.name, row.handle]), manyMethods.map((method, index) => [method.name, `s${index + 1}`]));
     assert.ok(situationIdx >= 0 && idsA.indexOf("undone") > situationIdx && idsA.indexOf("material-m1") > idsA.indexOf("undone"));
-    assert.deepEqual(deliveredUndoTitles(), ["已撤销的改动"]);
+    assert.deepEqual(deliveredActions(), [actionFor("single")]);
     assert.ok(joinedParts("material-m1").endsWith("\n\n必须看到的本轮材料"));
     assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told, true, "undo is marked told when actually included");
 
@@ -576,28 +693,28 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const longUndoTitle = "undo-detail-".repeat(45);
     for (let idx = 0; idx < 1100; idx++) {
       store.saveUndo("web-user", {
-        undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
+        undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
     for (const state of ["pending", "completed"] as const) {
-      store.saveUnsettled("web-user", { change_id: `change-${state}`, work_id: workB.work_id, title: `变更 ${state}`,
+      store.saveUnsettled("web-user", { change_id: `change-${state}`, work_id: workB.work_id, title: `变更 ${state}`, action: actionFor(state),
         started_at: "2026-11-24T00:00:00.000Z", state });
     }
     const sentB = await service.send({ work_id: workB.work_id, text: "继续处理", request_id: "overflow-dynamic-1" }, {});
     await until(async () => (await service.read(sentB.work.work_id)).work.state === "completed", "case B");
-    assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 1100 }, (_, idx) => `${longUndoTitle}-${idx}`));
+    assert.deepEqual(deliveredActions(), Array.from({ length: 1100 }, (_, idx) => actionFor(idx)));
     assert.ok(store.undos("web-user", workB.work_id).every(u => u.told), "all delivered undos are marked told");
-    assert.match(joinedParts("unsettled"), /变更 pending/u);
-    assert.match(joinedParts("unsettled"), /变更 completed/u);
+    assert.deepEqual(JSON.parse(joinedParts("unsettled")), ["pending", "completed"].map(state => ({ action: actionFor(state), state })));
+    assert.ok(!joinedParts("undone").includes(longUndoTitle), "display names stay on the work view");
     assert.deepEqual(store.unsettled("web-user", workB.work_id, true).map(change => change.change_id), ["change-pending"]);
 
     // Case C: split attachments and undo notices arrive together.
     const workC = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "满额材料测试", origin: null });
     for (let idx = 0; idx < 300; idx++) {
       store.saveUndo("web-user", {
-        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
+        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
@@ -607,7 +724,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
     await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
     for (const material of full) assert.ok(joinedParts(`material-${material.material_id}`).endsWith("\n\n" + material.text), material.material_id);
-    assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 300 }, (_, idx) => `${longUndoTitle}-${idx}`));
+    assert.deepEqual(deliveredActions(), Array.from({ length: 300 }, (_, idx) => actionFor(idx)));
     assert.ok(store.undos("web-user", workC.work_id).every(u => u.told));
 
     // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round
@@ -638,7 +755,10 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(store.rounds(workF.work_id).map(item => item.text), [words]);
     const session = (await service.read(workF.work_id)).work.session_id!;
     const view = await adapter.read({ session_id: session, run_id: sentF.run_id! });
-    assert.ok(view.frozen.text_materials.some(material => material.title === "本轮请求" && material.delivery === "on-demand"));
+    const openings = view.turns.filter(turn => turn.kind === "user" && !turn.steer);
+    assert.equal(openings.length, 1, "the model reader pointer is never a second message from the user");
+    assert.equal(openings[0]!.text, words);
+    assert.ok(view.frozen.text_materials.some(material => material.material_id.startsWith("round-task-") && material.delivery === "on-demand" && material.total_chars === words.length));
 
     // RAC-2920: the SDK can refuse a text stage after hand-off but before opening a run.
     const work = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "材料暂存", origin: null });

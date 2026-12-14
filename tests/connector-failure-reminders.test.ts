@@ -1,3 +1,4 @@
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -11,9 +12,10 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, t
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_STORE_NAME, AssistantStore, assistantConnectionCheckers, connectorManagementActions, connectorRecordActions, createPluginConnectionsPort, pluginSlotScope, raiseConnectionNotice,
-  withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+  homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
@@ -33,7 +35,7 @@ async function githubStandIn(t: TestContext) {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com",
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" });
   const [key, cert] = await Promise.all([readFile(join(dir, "key.pem")), readFile(join(dir, "cert.pem"))]);
-  // The path names the answer: `/503`, `/401`, `/404`, `/429`; anything else is a 200.
+  // The path names the status. A 500 counts as an outage without the read retries for 502–504.
   const server = createServer({ key, cert }, (request, response) => {
     const status = Number(/^\/(\d{3})/.exec(request.url ?? "")?.[1] ?? 200);
     response.writeHead(status, { "content-type": "application/json", ...(status === 429 ? { "retry-after": "60" } : {}) });
@@ -48,15 +50,16 @@ async function githubStandIn(t: TestContext) {
 /** A Home with a GitHub key bound to the plugin's slot, and a way to send as the plugin's own action (or outside any). */
 async function rig(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "asc58-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "github", serviceId: "github", connectionId: connection.connection_id }));
   const { testServer, lookup } = await githubStandIn(t);
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
-  const dispatch = (path: string, method: "GET" | "POST" = "POST"): PluginConnectionDispatch =>
-    ({ ...connectorControl(), url: new URL(`https://api.github.com${path}`), method, headers: {}, ...(method === "POST" ? { body: "{}" } : {}), signal: new AbortController().signal, beforeEffect: async () => {} });
+  const dispatch = (path: string): PluginConnectionDispatch =>
+    ({ ...connectorControl(), url: new URL(`https://api.github.com${path}`), method: "GET", headers: {} });
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], beforeEffect: async () => {}, current_action } as ActionExecutionContext;
-  const send = (path: string, method: "GET" | "POST" = "POST") => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
-    caller }, () => port.request(target, dispatch(path, method)));
+  const send = (path: string) => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
+    caller }, () => port.request(target, dispatch(path)));
   const call = (): ConnectorCallObservation | undefined => {
     const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const row = db.prepare("SELECT call_json FROM connector_observations WHERE connection_id=?").get(connection.connection_id) as { call_json: string | null } | undefined;
@@ -88,12 +91,12 @@ async function rig(t: TestContext) {
 test("ASC-58 a service that keeps failing is told once, after three failures at least ten minutes apart, with the way to its settings", { timeout: 60_000 }, async t => {
   const r = await rig(t);
   // Three failures in a row within a few seconds: one outage, nothing told yet.
-  for (let i = 0; i < 3; i++) assert.equal((await r.send("/503")).status, 503, "the plugin still gets the service's answer");
+  for (let i = 0; i < 3; i++) assert.equal((await r.send("/500")).status, 500, "the plugin still gets the service's answer");
   assert.deepEqual([r.call()?.failures, r.call()?.failure_class, r.call()?.outcome], [3, "unavailable", "failed"]);
   assert.equal(r.notices().length, 0, "a short run of failures is not told");
   // The same run, now going on for eleven minutes: the next failure tells the person.
   r.startedAgo(11);
-  await r.send("/503");
+  await r.send("/500");
   const [notice, ...more] = r.notices();
   assert.equal(more.length, 0);
   assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", undefined, "Work GitHub", "/settings/connectors?connector=github"]);
@@ -101,11 +104,11 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   assert.ok("key" in notice!.text);
   assert.equal(notice!.text.key, "workbench.assistant-connection.unavailable");
   assert.deepEqual(notice!.text.args, [{ name: "name", kind: "text", text: "Work GitHub" }]);
-  assert.doesNotMatch(JSON.stringify(notice), new RegExp(`${TOKEN}|upstream said|503`), "no credential and no raw error in the notice");
+  assert.doesNotMatch(JSON.stringify(notice), new RegExp(`${TOKEN}|upstream said|500`), "no credential and no raw error in the notice");
   // The problem has not changed: no second notice, and none after the person said "知道了".
-  await r.send("/503");
+  await r.send("/500");
   r.dismiss(notice!.notice_id);
-  await r.send("/503");
+  await r.send("/500");
   assert.deepEqual([r.notices().length, r.call()?.failures], [0, 6]);
   // A rate limit neither counts nor ends the run, and is not written at all.
   const before = r.call();
@@ -114,9 +117,9 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   // A request that goes through ends the run; a new run after it is a new problem and is told again.
   assert.equal((await r.send("/ok")).status, 200);
   assert.equal(r.call()?.failures, undefined);
-  for (let i = 0; i < 3; i++) await r.send("/503");
+  for (let i = 0; i < 3; i++) await r.send("/500");
   r.startedAgo(11);
-  await r.send("/503");
+  await r.send("/500");
   assert.equal(r.notices().length, 1, "a new run after the old one ended is told again");
   // Going through again settles it.
   await r.send("/ok");
@@ -132,7 +135,7 @@ test("ASC-58 a refused key is told after two refusals in a row; an answer for th
   assert.ok(notice && "key" in notice.text);
   assert.equal(notice.text.key, "workbench.assistant-connection.denied");
   // Another class starts at one; the denied notice stays until the problem is over.
-  await r.send("/503");
+  await r.send("/500");
   assert.deepEqual([r.call()?.failures, r.call()?.failure_class, r.notices().length], [1, "unavailable", 1]);
 });
 
@@ -175,11 +178,12 @@ test("ASC-58 nothing is counted for a request outside a plugin action, refused b
 
 test("ASC-58 a record read the service refuses or cannot answer is counted, and the connection's status says what the calls found", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
   const row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connections:use"] };
   let account = 401;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  oauthNetwork(t, async (input: string | URL | Request) => {
     if (String(input) === "https://api.github.com/user") return Response.json(account === 200 ? { id: 42, login: "work-account" } : { message: "upstream said no" }, { status: account });
     return Response.json([], { status: 200 });
   });

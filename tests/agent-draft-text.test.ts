@@ -1,3 +1,4 @@
+import { DRAFT_RESULT } from "../apps/local-host/dist/draft-instructions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -26,7 +27,9 @@ test("agent.draft-text and model.complete send the same activation's instruction
     await f.result();
     await draft(instruction.prompt_id);
     const systems = f.requests.map(request => request.messages.find(message => message.role === "system")?.content);
-    assert.deepEqual(systems, [instruction.body, instruction.body]);
+    assert.deepEqual(systems, [instruction.body, `${DRAFT_RESULT.body}\n\n${instruction.body}`]);
+    const sent = f.requests[1]!.messages.find(message => message.role === "user")!.content;
+    assert.deepEqual(JSON.parse(String(sent).split("\n")[2]!), { source: "draft", purpose: "Summarize", material: "Draft material" });
     await assert.rejects(draft(extra.prompt_id), { code: "prompts.not_found" });
     assert.equal(f.requests.length, 2);
     assert.deepEqual(homePrompts(f.home).uses(`${id}/private`), []);
@@ -56,7 +59,7 @@ for (const shared of [false, true]) test(`drafts follow each caller across resta
     const stop = registerPluginAgentDefinitions(home, declaration, shared ? "same" : name)!;
     const check = async (edit?: string) => {
       const execution = { plugin: { plugin_id: id, declaration } };
-      assert.equal((await draftText(options, input, execution)).text, edit ?? body);
+      assert.equal((await draftText(options, input, execution)).text, `${DRAFT_RESULT.body}\n\n${edit ?? body}`);
       const [use] = prompts.uses(key);
       assert.equal(use!.hash, promptHash(body));
       assert.equal(use!.user_revision, edit ? prompts.edit(key)!.revision : null);
@@ -77,6 +80,7 @@ for (const shared of [false, true]) test(`drafts follow each caller across resta
       prompts.reset(key, by);
       await b.check(); await a.check();
       a.stop(); await b.check();
+      if (shared) await assert.rejects(a.check(), { code: "prompts.not_found" }, "a stopped content cannot supply a stale default");
     } finally { a.stop(); b.stop(); }
   }
 });

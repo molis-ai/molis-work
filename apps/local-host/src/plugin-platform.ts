@@ -1,3 +1,8 @@
+import { definitionOrigin, onPluginActivationRevoked, pluginActivationOpen, pluginHoldsNow, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { hasIntegrationDeclarations } from "./integration-declarations.js";
+import { integrationRegistryFor } from "./integration-registry.js";
+import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
+import { buildRegistration } from "./plugin-registry.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -30,6 +35,7 @@ import {
   PluginSupervisor,
   SqlitePluginEventsRepository,
   SqlitePluginWiringRepository,
+  holdsInstalledEdition,
   outsidePluginAction,
   type InProcessAdmission,
   type PluginConsentLedger,
@@ -77,7 +83,7 @@ export type PluginPlatformDatabase = PluginEventsDatabase & PluginWiringDatabase
  * Installed plugins declare `databases.partition` for `services.database`; `assertDatabaseEntries` checks the list.
  */
 export interface PluginPlatformEntry extends PluginSupervisorEntry {
-  readonly localePacks?: PluginHostExecutorOptions["localePacks"];
+  readonly localePacks?: (definition: PluginDefinition) => PluginLocaleReader | null;
 }
 
 /** An entry in the partition directory, also usable before any partition instance has started. */
@@ -100,8 +106,8 @@ export interface PluginPlatformOptions {
   servicePermits?: import("@molis-ai/molis-work-plugin-runtime").PluginServicePermits;
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
   sourcePullFetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
-  /** Test seam for `services.sourcePull.repository`: the `git` it runs. Production never passes it. */
-  sourcePullGit?: import("./builtin-drivers.js").ResearchGit;
+  /** Test seam for the Git executable used by repository snapshots. Production never passes it. */
+  sourcePullGit?: import("./source-git-snapshot.js").SnapshotGit;
   /** Test seam for `services.sourcePull.connector`: the Home's integration registry, with providers of the test's own. Production never passes it. */
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
   /** The owner of private KV supplies whole-installation cleanup for synchronous non-retaining reinstalls. */
@@ -270,8 +276,40 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   });
   const directoryHome = options.home?.directory ?? partitionHome;
   const changed = () => pluginChanged(directoryHome);
+  const integrations = new Set<() => void>();
+  function registerIntegrations(definition: PluginDefinition, activation: PluginStartContext): void {
+    // A closing platform offers nothing, and the stop that follows ends this start like any other.
+    if (closed || !directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
+    const registry = integrationRegistryFor(directoryHome);
+    const origin = definitionOrigin(definition);
+    const reader = identity.localePacks(definition) ?? installedLocalePacks(definition);
+    const icons = installedIcons(definition) ?? buildRegistration(origin.manifest)?.iconDataUris;
+    const { plugin_id, install_id, installation_generation } = activation;
+    const current = () => {
+      if (closed || !pluginActivationOpen(activation)) return null;
+      const record = records.get(install_id);
+      return record?.installation_generation === installation_generation ? record : null;
+    };
+    const instance = {
+      definition, installId: install_id, partitionId: options.project_id,
+      contribution: () => supervisor.contribution(plugin_id),
+      current: () => !!current(),
+      live: () => current()?.state === "running" && supervisor.state(plugin_id)?.status === "running",
+      granted: (permission: string) => pluginHoldsNow(activation, permission),
+    };
+    if (!registry.attach(instance, reader, icons)) throw new ActionError("actions.plugin_unavailable", "插件启动时安装已变化");
+    const detach = () => {
+      unwatch();
+      integrations.delete(detach);
+      registry.detach(plugin_id, instance);
+    };
+    const unwatch = onPluginActivationRevoked(activation, () => {
+      if (!pluginActivationOpen(activation)) detach();
+    });
+    integrations.add(detach);
+  }
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
+    { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {
@@ -294,7 +332,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   });
   const events = new PluginEventBus({ projectId: options.project_id, lifecycle: supervisor, repository: new SqlitePluginEventsRepository(options.db) });
   const hostEvents = new PluginHostEvents({ projectId: options.project_id, lifecycle: supervisor });
-  executor.attach({ events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
+  executor.attach({ supervisor, events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
   const activeDue = new Set<{ pluginId: string; controller: AbortController; done: Promise<void> }>();
   const abortDue = (pluginId?: string) => {
@@ -329,6 +367,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     async closeCoordination() {
       closed = true; abortDue(); installations.dispose(); leaveDirectory(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
+      for (const detach of integrations) detach();
       await wiring.close(); await events.close(); await hostEvents.close();
     },
     closeOwnedStores() {
@@ -442,10 +481,13 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
         return;
       }
       const stored = base.get(record.install_id);
-      const durableChanged = !stored
+      // Installs and replacements supply a manifest. Without one, the stop of an instance whose edition the Home row no longer holds (another
+      // partition uninstalled, replaced or reinstalled it meanwhile) stays this instance's own and never brings that edition back.
+      const lateEdition = !manifest && record.state !== "running" && stored !== null && !holdsInstalledEdition(stored, record);
+      const durableChanged = !lateEdition && (!stored
         || stored.state === "uninstalled"
         || (stored.state === "disabled" && record.state === "running")
-        || durableInstallFieldsChanged(stored, record);
+        || durableInstallFieldsChanged(stored, record));
       if (durableChanged) {
         base.save({ ...record, state: "installed", recovery_count: 0, last_error_code: null }, manifest);
       } else if (manifest) {

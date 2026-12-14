@@ -3,10 +3,12 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "ja",
   "messages": {
-    "slack.connection.auth-help": "channels:read または groups:read 権限を持つ Slack Bot User OAuth Token を入力してください。",
+    "slack.message.send": "メッセージを送信",
+    "slack.message.description": "選択した Slack アカウントでメッセージを送信、または返信します。",
+    "slack.connection.auth-help": "ボットまたはユーザートークンを使えます。メッセージ検索には search:read 権限のあるユーザートークンが必要です。",
     "slack.connection.inbound": "Feed でチャンネル一覧を取得",
     "slack.connection.summary": "チャンネル、メッセージ、Canvas。",
-    "slack.connection.token-label": "Slack Bot Token",
+    "slack.connection.token-label": "Slack トークン",
     "slack.guide.mcp-connected-note": "Slack アプリおよびワークスペースの条件を満たしている必要があります。",
     "slack.guide.mcp-link": "Slack 公式 MCP を見る",
     "slack.guide.mcp-note": "Slack アプリおよびワークスペースの条件を満たしている必要があります。Molis Work ではまだ接続していません。",
@@ -14,7 +16,14 @@
     "slack.guide.token-note": "アプリをワークスペースにインストールし、対応する Bot トークンまたはユーザートークンを取得してください。",
     "slack.oauth.note": "インストール済みアプリの Bot 認証を使います。チャットの読み取りはワークスペースおよびチャンネル参加権限の範囲内に限られます。",
     "slack.setup.open-slack-app-dashboard": "Slack アプリ管理画面を開く",
-    "slack.permission.network.reason": "Slack のアカウント情報と最新の更新を読み取ります",
-    "slack.permission.secret.reason": "安全に保存された Slack の接続資格情報を使用します"
+    "slack.permission.network.reason": "Slack のチャンネルとメッセージを読み取り、確認を得てメッセージを送信・返信します",
+    "slack.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "slack.permission.secret.reason": "安全に保存された Slack の接続資格情報を使用します",
+    "slack.message.search": "Slack のメッセージを検索",
+    "slack.message.search.description": "検索権限のあるユーザートークンで Slack メッセージを検索します。",
+    "slack.channel.list": "Slack のチャンネルを一覧表示",
+    "slack.channel.list.description": "閲覧できる Slack の公開チャンネルと非公開チャンネルを表示します。",
+    "slack.channel.messages": "Slack のチャンネルのメッセージを読む",
+    "slack.channel.messages.description": "Slack チャンネルのメッセージ履歴を取得します。"
   }
 }

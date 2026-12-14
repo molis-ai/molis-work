@@ -1,10 +1,12 @@
+import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { READ_MATERIALS, TASK_POINTER, TEXT_MATERIAL_READER, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PromptOwnerRegistration } from "@molis-ai/molis-work-contracts/services/prompts";
-import { PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { REPLY_LANGUAGE, PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 
 const PLUGIN = "11111111-1111-4111-8111-111111111111", ACTOR = "web-user";
 const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({ prompt_id, kind: "instruction", class: "editable", reply_language: "follow",
@@ -18,6 +20,7 @@ function open() {
   let tick = 0;
   const register = new PromptRegister(db, { now: () => new Date(Date.UTC(2026, 11, 11) + tick++ * 1000),
     words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
+  register.register({ owner_id: REPLY_LANGUAGE.owner_id, source: { kind: "system", module: "agent-host", title: "Runtime" }, prompts: [REPLY_LANGUAGE] });
   return { db, register };
 }
 const call = (prompt_id: string, data = "DATA", extra: object = {}) => ({ owner_id: PLUGIN, prompt_id, data, caller: "test", language: "日本語", ...extra });
@@ -112,7 +115,34 @@ test("S-protected-prompt-override an internal prompt is not shown and refuses sa
   }
   assert.equal(register.edit(key), null);
   // Either account closes it: another installation of the same owner that calls it editable does not open it.
+  register.register(owner([prompt("gate")]), "other");
   assert.equal(register.inForce(PLUGIN, "gate", prompt("gate")).body, "Do gate.");
+  assert.equal(register.views().some(view => view.key === key), false);
+  assert.throws(() => register.save(key, "still closed", allowedEditor(ACTOR)), code("prompts.internal"));
+});
+
+test("a hidden running internal prompt still closes sync and suppresses overrides until its last holder stops", () => {
+  const { db, register } = open(), key = `${PLUGIN}/gate`, editor = allowedEditor(ACTOR);
+  const gate = prompt("gate", { class: "internal", body: "Held rule." }), ordinary = prompt("gate");
+  register.register(owner([ordinary]), "one");
+  register.save(key, "Keep my edit.", editor);
+  register.register(owner([gate]), "one");
+  register.unregister(PLUGIN, "one", [gate]);
+  assert.equal(register.has(PLUGIN, "gate"), false);
+  assert.equal(register.inForce(PLUGIN, "gate", gate).body, "Held rule.");
+  assert.throws(() => register.inForce(PLUGIN, "gate", ordinary), code("prompts.not_found"));
+  assert.throws(() => register.inForce(PLUGIN, "gate"), code("prompts.not_found"));
+  assert.throws(() => register.reset(key, editor), code("prompts.not_found"));
+  assert.throws(() => register.bringIn(key, { body: "New", base_hash: promptHash("x") }, editor), code("prompts.not_found"));
+  const replica = promptEditsReplica(db as never, ACTOR, "space", () => {}, register);
+  assert.throws(() => replica.receive({ revision: 1, operationId: "remove", key, base: 0, value: null }), code("prompts.internal"));
+  register.register(owner([ordinary]), "two");
+  assert.equal(register.inForce(PLUGIN, "gate", ordinary).body, ordinary.body);
+  assert.throws(() => register.save(key, "New", editor), code("prompts.internal"));
+  register.unregister(PLUGIN, "one");
+  assert.equal(register.view(key).body, "Keep my edit.");
+  assert.throws(() => register.inForce(PLUGIN, "gate", gate), code("prompts.not_found"));
+  db.close();
 });
 
 test("only someone who may change a prompt saves, resets or brings in an edit of it, and a refusal leaves everything as it was", () => {
@@ -133,7 +163,12 @@ test("what is not registered is refused, and an installation sends only what it 
   assert.throws(() => register.prepare(call("missing")), code("prompts.not_found"));
   assert.throws(() => register.prepare(call("role")), code("prompts.invalid"), "a role's prompt is not a direct call's instruction");
   assert.throws(() => register.prepare(call("write", "", { declared: [prompt("other")] })), code("prompts.not_found"));
-  assert.equal(register.prepare(call("write", "", { declared: [prompt("write", { body: "Older." })] })).system.startsWith("Older."), true);
+  const older = prompt("write", { body: "Older." });
+  assert.throws(() => register.prepare(call("write", "", { declared: [older] })), code("prompts.not_found"));
+  register.register(owner([older]), "other");
+  assert.ok(register.prepare(call("write", "", { declared: [older] })).system.startsWith("Older."));
+  register.unregister(PLUGIN, "other");
+  assert.throws(() => register.prepare(call("write", "", { declared: [older] })), code("prompts.not_found"));
   assert.throws(() => register.register(owner([prompt("write", { class: "user-owned" })])), code("prompts.invalid"));
   assert.throws(() => register.register(owner([prompt("write", { layer: "base" })])), code("prompts.invalid"));
   assert.equal(register.has(PLUGIN, "write"), true, "a refused declaration leaves the earlier one in force");
@@ -159,6 +194,8 @@ test("a use is recorded once a call is dispatched, once however often it is aske
   assert.deepEqual(register.uses(key), [], "reading the text records nothing");
   prepared.recordUse(); prepared.recordUse();
   assert.equal(register.uses(key).length, 1);
+  assert.ok(register.uses(key)[0]!.call_id);
+  assert.equal(register.uses(key)[0]!.call_id, register.uses("system:agent-host/reply-language")[0]!.call_id);
   assert.equal(register.uses(key)[0]!.hash, promptHash("Do write."));
   for (let i = 0; i < PROMPT_USES_KEPT + 5; i++) register.prepare(call("write")).recordUse();
   assert.equal(register.useCounts().get(key)!.count, PROMPT_USES_KEPT);
@@ -168,4 +205,35 @@ test("a body is composed from whole parts, and a place without a value is refuse
   assert.equal(composePrompt(" Base. ", "", "\nMore.\n"), "Base.\n\nMore.");
   assert.equal(fillPrompt("At most {{rounds}} rounds.", { rounds: 4 }), "At most 4 rounds.");
   assert.throws(() => fillPrompt("At most {{rounds}} rounds.", {}), code("prompts.invalid"));
+});
+
+test("overflow after dispatch adds the reader exactly once to the same receipt and keeps the language last", t => {
+  const { db, register } = open();
+  t.after(() => db.close());
+  register.register(owner([prompt("request")]));
+  register.register({ owner_id: REPLY_LANGUAGE.owner_id, source: { kind: "system", module: "agent-host", title: "Runtime" },
+    prompts: [REPLY_LANGUAGE, UNMARKED_IMAGES, READ_MATERIALS, TASK_POINTER, MATERIALS_NOTICE] });
+  assert.throws(() => register.prepare(call("request", "private", { material_notice_offsets: [0] })), code("prompts.invalid"));
+  const prepared = register.prepare(call("request", fencedMaterials("private", "test"), { material_notice_offsets: [0] }));
+  const system = prepared.withInternal(UNMARKED_IMAGES);
+  assert.equal(system, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${replyLanguageLine("日本語")}`);
+  const records = () => db.prepare("SELECT key, call_id FROM prompt_calls ORDER BY key").all() as { key: string; call_id: string }[];
+  assert.deepEqual(records(), []);
+  prepared.recordUse();
+  assert.ok(!records().some(row => row.key.endsWith("/" + READ_MATERIALS.prompt_id)));
+  assert.throws(() => prepared.withInternal(TASK_POINTER, { reader: TEXT_MATERIAL_READER }), code("prompts.invalid"));
+  const retry = prepared.withInternal(READ_MATERIALS);
+  assert.equal(retry, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${READ_MATERIALS.body}\n\n${replyLanguageLine("日本語")}`);
+  prepared.recordUse();
+  assert.equal(prepared.withInternal(READ_MATERIALS), retry);
+  prepared.recordUse();
+  assert.ok(!records().some(row => row.key.endsWith("/" + TASK_POINTER.prompt_id)), "invalid parameters never add a receipt");
+  const params = { reader: TEXT_MATERIAL_READER, id: "request-42" };
+  const pointed = prepared.withInternal(TASK_POINTER, params);
+  assert.equal(pointed, composePrompt("Do request.", UNMARKED_IMAGES.body, READ_MATERIALS.body,
+    fillPrompt(TASK_POINTER.body, params), replyLanguageLine("日本語")));
+  assert.equal(prepared.withInternal(TASK_POINTER, params), pointed);
+  prepared.recordUse();
+  assert.deepEqual(records().map(row => row.key), [`${PLUGIN}/request`, ...[UNMARKED_IMAGES, READ_MATERIALS, TASK_POINTER, REPLY_LANGUAGE, MATERIALS_NOTICE].map(item => `${item.owner_id}/${item.prompt_id}`)].sort());
+  assert.equal(new Set(records().map(row => row.call_id)).size, 1);
 });

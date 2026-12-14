@@ -169,7 +169,8 @@ test("SKC-10 S-skill-import confirming makes one locally built content package a
   const h = await harness();
   try {
     await writeSkill(h.skills, "notes", good("notes"), { "references/template.md": "## 模板\n" });
-    await writeSkill(h.skills, "agenda", good("agenda"));
+    const long = good("agenda") + "\r\n" + "自身の方法。\r\n".repeat(11_000) + "Do not replace $ARGUMENTS or {{literal}}. 最後の一文🌿";
+    await writeSkill(h.skills, "agenda", long);
     const source = { kind: "runtime" as const, runtime_id: "claude-code" as const };
     const first = await h.service.preview({ source }, who);
     const result = await h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes", "agenda"], scope: "project" }, who);
@@ -177,6 +178,7 @@ test("SKC-10 S-skill-import confirming makes one locally built content package a
     const [installed] = h.kept();
     assert.deepEqual(installed!.manifest.entrypoints, []);
     assert.deepEqual(installed!.manifest.methods!.map(method => method.skill_id), ["notes", "agenda"]);
+    assert.equal(installed!.agentBodies!.find(body => body.entry_id === "agenda")!.body, long);
     await assert.rejects(h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes"], scope: "project" }, who), refused("skills.import_preview_unknown"), "a preview is used once");
 
     // The folder changes: what is installed is the copy the import made.

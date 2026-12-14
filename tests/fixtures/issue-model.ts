@@ -6,7 +6,9 @@ import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/mol
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { asideReply } from "./ending-review.js";
 import { requestAsWorkTitle } from "./work-title.js";
+import { pluginPromptBody, systemTextOf } from "./prompt-body.js";
 
+const namingInstructions = pluginPromptBody("issues", "issues.name");
 const ISSUE_ASK = "你在哪个页面做了什么，出现了什么问题？也可以补充截图。";
 
 function reply(tool?: { name: string; input: unknown }, text = "已记录「切换页面后输入内容丢失」（Bug）。"): string {
@@ -58,7 +60,7 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
     if (review) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(undefined, review)); return; }
     const body = JSON.parse(raw);
     if (behavior.unavailable) { response.writeHead(503); response.end('{"error":{"message":"fixture model unavailable"}}'); return; }
-    if (raw.includes("BEGIN_ISSUE_")) {
+    if (systemTextOf(body).includes(namingInstructions)) {
       namings.push(JSON.stringify(body)); await behavior.firstReply;
       const answer = behavior.replyText ?? JSON.stringify(behavior.question ? { status: "needs_input", question: ISSUE_ASK }
         : behavior.unusable ? { status: "named", title: "", type: "question" } : { status: "named", title: behavior.title ?? FIXTURE_TITLE, type: behavior.type ?? "bug" });

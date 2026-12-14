@@ -3,6 +3,21 @@
   "owner": "a688945d-0ae3-4b58-8461-6c3c31b7ffae",
   "locale": "zh",
   "messages": {
+    "outlook.message.search": "搜索 Outlook 邮件",
+    "outlook.message.search.description": "搜索 Outlook 邮件，获取邮件 ID 和会话 ID。微软最多返回 1,000 条结果。",
+    "outlook.thread.read": "读取 Outlook 邮件会话",
+    "outlook.thread.read.description": "按会话 ID 读取 Outlook 邮件正文，不含附件。",
+    "outlook.event.list": "查看 Outlook 日程",
+    "outlook.event.list.description": "查看 Outlook 默认日历中指定时段的日程。起止时间需包含时区偏移量。",
+    "outlook.draft.create": "保存 Outlook 草稿",
+    "outlook.draft.create.description": "将纯文本邮件保存到 Outlook 草稿箱，不发送。",
+    "outlook.event.create": "新建 Outlook 日程",
+    "outlook.event.create.description": "指定起止时间和时区，在 Outlook 默认日历中新建日程。",
+    "outlook.cli.powershell": "先安装 PowerShell 与 Microsoft.Graph.Authentication；连接复用本机 CLI 当前登录。",
+    "outlook.message.send": "发送 Outlook 邮件",
+    "outlook.message.send.description": "向列出的收件人发送纯文本邮件。服务接受请求后仍可能投递失败。",
+    "outlook.message.reply": "回复 Outlook 邮件",
+    "outlook.message.reply.description": "向指定邮件的回复地址发送回复。",
     "outlook.connection.auth-help": "使用 Microsoft Graph 委托令牌，需要 Mail.Read。Outlook / OneDrive / Teams / SharePoint 可共用同一 Graph 令牌（需对应 scope）。",
     "outlook.connection.inbound": "Feed 读取邮件",
     "outlook.connection.summary": "邮件与日历。",
@@ -16,7 +31,8 @@
     "outlook.oauth.tenant": "租户 ID（个人账号或多租户应用可留空）",
     "outlook.setup.get-a-token-in-graph-explorer": "在 Graph Explorer 获取令牌",
     "outlook.setup.register-azure-app": "注册 Azure 应用",
-    "outlook.permission.network.reason": "读取 Outlook 账号信息与最新动态",
+    "outlook.permission.network.reason": "读取 Outlook 邮件和日程，经授权后保存草稿、发送和回复邮件、新建日程",
+    "outlook.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "outlook.permission.secret.reason": "使用已安全保存的 Outlook 连接凭据"
   }
 }

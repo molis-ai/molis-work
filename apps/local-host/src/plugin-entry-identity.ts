@@ -1,7 +1,6 @@
-import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definitionOrigin } from "@molis-ai/molis-work-plugin-runtime";
-import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
+import type { PluginPlatformEntry } from "./plugin-platform.js";
 
 /**
  * Only the Host's actual definition objects may inherit the Host's per-entry facts. The Runtime hands back its view of such
@@ -9,11 +8,11 @@ import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
  * object that view was made from; any other object, a copy included, is not one of the Host's.
  */
 export function pluginEntryIdentity() {
-  const locales = new WeakMap<PluginDefinition, (definition: PluginDefinition) => PluginTextReader | null>();
+  const locales = new WeakMap<PluginDefinition, NonNullable<PluginPlatformEntry["localePacks"]>>();
   return {
     localePacks: (definition: PluginDefinition) => locales.get(definitionOrigin(definition))?.(definition) ?? null,
     /** The Host's own definition objects, with the per-entry facts they carry. */
-    remember(entries: readonly (PluginOwnerFilesEntry & { localePacks?: (definition: PluginDefinition) => PluginTextReader | null })[]) {
+    remember(entries: readonly PluginPlatformEntry[]) {
       for (const entry of entries) {
         if (entry.localePacks) locales.set(entry.definition, entry.localePacks);
       }

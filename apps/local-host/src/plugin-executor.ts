@@ -8,7 +8,7 @@ import { declaredActivationSync } from "./declared-plugin-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
-import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { PluginPlatformHome } from "./home-side.js";
 import { openHostSession, pluginTextViews, type HostSession } from "./plugin-host-services.js";
@@ -35,6 +35,7 @@ export interface PluginHostExecutorOptions {
   /** Exchange data plugins record for each other, kept out of the 成果库 (specs/artifact-positioning A2). */
   processItems: ProcessItemsApplicationApi;
   actions: { registry: SurfaceInstallRegistry;
+    projectReaders?: import("./action-words.js").ActionLocaleReaders;
     client: import("@molis-ai/molis-work-contracts/platform/actions").SyncActionClient & import("@molis-ai/molis-work-contracts/platform/actions").ActionClient; project_id: string;
     /** The kernel's scene client for this project: what `services.scenes` of a plugin that declares `scenes:use` is made from (PG-032 P1). */
     scenes?: import("./local-host-types.js").HostSceneClient;
@@ -65,8 +66,8 @@ export interface PluginHostExecutorOptions {
   projects?: import("@molis-ai/molis-work-plugin-runtime").PluginProjectsPort;
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
   sourcePullFetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
-  /** Test seam for `services.sourcePull.repository`: the `git` it runs. Production never passes it. */
-  sourcePullGit?: import("./builtin-drivers.js").ResearchGit;
+  /** Test seam for the Git executable used by repository snapshots. Production never passes it. */
+  sourcePullGit?: import("./source-git-snapshot.js").SnapshotGit;
   /** Test seam for `services.sourcePull.connector`: the Home's integration registry, with providers of the test's own. Production never passes it. */
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
   /**
@@ -85,6 +86,7 @@ export interface PluginHostExecutorOptions {
    * this executor. `attach` is the one explicit seam that breaks that cycle
    * instead of hiding it behind a lazily-read global.
    */
+  supervisor?: PluginSupervisor;
   events?: PluginEventBus;
   /** What the Host itself tells one installation (X-6). Never handed to a Plugin: only `stop` reaches it. */
   hostEvents?: PluginHostEvents;
@@ -146,6 +148,7 @@ export class PluginHostExecutor implements PluginExecutor {
    * would silently run without the surfaces its Manifest promised.
    */
   attach(services: {
+    supervisor?: PluginSupervisor;
     events?: PluginEventBus;
     hostEvents?: PluginHostEvents;
     wiring?: PluginInputGraph;
@@ -184,31 +187,47 @@ export class PluginHostExecutor implements PluginExecutor {
   async start(definition: HostPluginDefinition, context: PluginStartContext, openingPartition?: boolean) {
     const execution = definition.execution;
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
+    let started = false;
     try {
-      const started = await runWithPluginText(context, () => session.starting(() =>
-        openingPartition && definition.startOnFirstUse ? definition.startOnFirstUse(session.context) : definition.start(session.context)));
-      const contribution = declaredActivationSync(definition, session.context, started, session.syncLibrary);
+      const contribution = await runWithPluginText(context, () => session.starting(() =>
+        openingPartition && definition.startOnFirstUse
+          ? definition.startOnFirstUse(session.context, async error => this.options.supervisor?.reportStartFailure(context, error))
+          : definition.start(session.context)));
+      started = true;
+      const delivered = pluginTextViews(refreshOnDelivery(declaredActivationSync(definition, session.context, contribution, session.syncLibrary),
+        definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { actor_id: this.options.actor_id, contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
+      return { actor_id: this.options.actor_id, contribution: delivered };
     } catch (error) {
-      await session.dispose();
+      // Nothing above holds a start that did not return: once the plugin's own start ran, this start ends it as a stop would. The start's
+      // failure is what the caller hears, not the stop's.
+      await this.#end(definition, session, session.context, execution, started).catch(() => {});
       throw error;
     }
   }
 
   async stop(definition: PluginDefinition, context: PluginStartContext): Promise<void> {
     const session = this.sessions.get(context.install_id)?.session;
+    try {
+      await this.#end(definition, session, session?.context ?? context, this.executions.get(context.install_id) ?? definition.execution, true);
+    } finally {
+      this.executions.delete(context.install_id);
+      this.sessions.delete(context.install_id);
+    }
+  }
+
+  /** Ends one activation: its authority first, then the plugin's own stop hook when its start ran, then the session's resources. */
+  async #end(definition: PluginDefinition, session: HostSession | undefined, context: PluginStartContext, execution: PluginStopExecution, started: boolean): Promise<void> {
     // The plugin owns its cleanup hook, so it may yield indefinitely. Revoke
     // invocation authority before waiting for it, while retaining cleanup data.
     session?.revoke();
     this.options.events?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
     this.options.hostEvents?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
     try {
-      await awaitPluginStopHook(definition, session?.context ?? context, "project", this.executions.get(context.install_id) ?? definition.execution);
+      if (started) await awaitPluginStopHook(definition, context, "project", execution);
     } finally {
-      this.executions.delete(context.install_id);
-      try { await session?.dispose(); } finally { this.sessions.delete(context.install_id); }
+      await session?.dispose();
     }
   }
 

@@ -27,8 +27,8 @@ const fieldInput = {
   due_date: { ...nullable({ ...date, format: "date" }), title: "截止日期（YYYY-MM-DD）" },
   due_time: { ...nullable(time), title: "截止时间（HH:MM）" },
   planned_date: { ...nullable({ ...date, format: "date" }), title: "计划处理日期（YYYY-MM-DD）" },
-  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "提醒时间（带时区）", description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量` },
-  important: { type: "boolean", title: "重要（只能由本人设置）" },
+  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "提醒时间（带时区）", description: `${OFFSET_TIMESTAMP_FORMAT}. Use the offset in this turn’s time zone at the target date and time.` },
+  important: { type: "boolean", title: "重要（只能由本人设置）", description: "Only the person may set this field. Omit it when acting as an agent." },
   waiting: { ...nullable(waiting), title: "在等谁、等什么、何时跟进" },
 } as const;
 const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,

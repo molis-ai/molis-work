@@ -9,6 +9,7 @@
     "deepseek-search.connection.token-label": "DeepSeek API key",
     "deepseek-search.setup.open-deepseek-api-keys": "Open DeepSeek API keys",
     "deepseek-search.permission.network.reason": "Use DeepSeek Search for web search and account checks",
+    "deepseek-search.permission.connections.reason": "Use the account you choose to search the web",
     "deepseek-search.permission.secret.reason": "Use your securely stored DeepSeek Search connection credentials"
   }
 }

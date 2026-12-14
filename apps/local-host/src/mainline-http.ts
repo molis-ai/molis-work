@@ -17,7 +17,8 @@ import { handleMainlineViewHttp } from "./mainline-view-http.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
-import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 

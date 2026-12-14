@@ -80,4 +80,4 @@ tgz 的份数（当前一份，最多再加一份在途）原由 `tooling/gates/
 - **测试**：`tests/vendor-provenance.test.ts`（CI 跑）里护栏脚本的每一条检查都有自己的用例：用例在小仓库里造出那一种违例，护栏就失败。检查方法：在脚本的副本里一次只改一处，每个 `problems.push` 去掉，每个 `&&`、`||`、`===`、`!==` 换成反的，再跑这个测试文件，每一处改动都要让某个用例变红。2026-10-08 这样改了 92 处，没有一处存活（早先的版本有 27 处存活，补了用例）。改门禁脚本时照这个办法再查一遍，不要只看新增的用例过了。
 - **门禁读不到的**：`patch-history.json` 只核对格式（字段在不在、是不是 40 位提交或 64 位 SHA-256、列表里有没有重复、引用的提交是不是都列在 `upstream.commitsChecked` 里），不去 Git 里取 `gitBlob` 重算字节数和 SHA-256，也不去上游核对提交。这些数字是 2026-10-08 写入时核对过的，之后要核对，用 `vendor/prologue-sdk/README.md`「已删除的历史补丁」里的取回命令（`git cat-file blob <gitBlob>` 再 `shasum -a 256`）。`provenance.json` 里的 `source.commit` 同样只核对形状，不核对它真是上游的提交。
 
-三个 vendored 包的 tgz（`prologue-sdk`、`intelligence-client`、`search-evidence-layer`）按决定将来改从私有 registry 或 release 附件取，不再放进公开仓库；registry 就绪前它们仍留在 `vendor/`。
+两个 vendored 包的 tgz（`prologue-sdk`、`search-evidence-layer`）按决定将来改从私有 registry 或 release 附件取，不再放进公开仓库；registry 就绪前它们仍留在 `vendor/`。

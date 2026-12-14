@@ -264,6 +264,7 @@ export class PluginEventBus implements PluginEventBusApi {
     let queued = 0;
     for (const subscriberPluginId of this.#lifecycle.enabledPluginIds()) {
       const generation = this.#lifecycle.generation(subscriberPluginId);
+      if (!this.#lifecycle.contract(subscriberPluginId)?.subscribes?.length) continue;
       const identity = this.#lifecycle.installation(subscriberPluginId);
       if (generation === undefined || !identity) continue;
       for (const record of this.#pending(subscriberPluginId, identity)) {

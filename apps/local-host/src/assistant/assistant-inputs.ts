@@ -1,3 +1,8 @@
+import { roundMaterialId } from "./assistant-method-materials.js";
+import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { composePrompt } from "@molis-ai/molis-work-service-prompts";
+import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
+import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { personalInputText } from "../memory/memory-source-identity.js";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,7 +12,7 @@ import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, A
 import type { WebLocale } from "../web-locale.js";
 import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { carriesExternalSessionInput, modelMaterialTitle } from "./assistant-external-sessions.js";
+import { carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
@@ -20,11 +25,30 @@ type RoundInputOutcome = "answered" | "steered" | "queued";
  * the person's (a page or the Host wrote them), so the runtime records them as the Host's. `about`: the earlier input
  * these words correct (D34); the runtime keeps the link, the words say what changes.
  */
-export interface SendIntent { id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
+/** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
+export type DelegationEvent =
+  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegated-delivery.js").ListedRequirement[] }
+  | { source: "handback"; results: string[]; pending: number };
+
+export function inputEvent(intent: SendIntent | undefined, text: string) {
+  const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
+  if (!event) return;
+  const prompt = { wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER }[event.source];
+  if (event.source === "report") return { prompt, event: { source: event.source,
+    tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
+  return { prompt, event };
+}
+
+export interface SendIntent { schedule_label?: string; resume_wait?: true; reask?: true;
+  /** Host-only, from the same scoped read as the supplied role bodies. */
+  roles?: readonly PromptMaterial[];
+  event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
+  id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */
   connector_categories?: ReadonlySet<string>;
+  bindings?: string;
   subtask?: AssistantSendInput["subtask"];
   resume_answer?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"];
   /**
@@ -33,8 +57,7 @@ export interface SendIntent { id?: string; answer_to?: AssistantSendInput["answe
    */
   handed?(): void;
   /** A round the Host starts only to report a task no conversation started: it reads, and does nothing else (`reportOnlyAuthority`). */
-  report_only?: true;
-  report?: { keys: readonly string[]; display: string } }
+  report_only?: true }
 
 /** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
 export interface AssistantMemorySourceRef { run_id: string; input_id: string | null; /** @record-revision Initial revision of immutable source input. */ version: "1"; original?: AgentOriginalInputRef }
@@ -157,8 +180,18 @@ export class AssistantInputs {
     port.beforeSteer?.();
     const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
     const original = !intent.byHost && intent.original_input?.written_by === "person" ? { text: intent.original_input.text, source: "person" as const } : undefined;
-    const derived = intent.byHost || !original || materials.length > 0 || Boolean(context?.selection);
-    const receipt = await port.send({ text: this.compose(text, materials, context), ...(derived && original ? { original } : {}), ...key, ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}), ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) });
+    const event = inputEvent(intent, text);
+    const attached = Boolean(materials.length || context?.selection || intent.bindings);
+    const derived = intent.byHost || !original || attached || !!event;
+    const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
+    const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
+    const payload = this.compose(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
+    const [first, ...rest] = instructions;
+    const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
+    const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
+      ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
+      ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
+      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use)));
     // A round that ended as the words arrived does not take them; they wait in its session for the next round.
     return receipt?.delivered === "queued" ? "queued" : "steered";
   }
@@ -167,11 +200,38 @@ export class AssistantInputs {
    * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 91): the
    * runtime keeps a supplement as it is, it does not cut it to a material's size.
    */
-  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): string {
-    const parts = [text];
-    if (context?.selection) parts.push(`【发送时的选区，数据】${context.selection.text}`);
-    for (const material of materials) parts.push(material.method?.kind === "role" ? `【插件资料，数据】${material.text ?? ""}` : `【附带材料「${modelMaterialTitle(material)}」，数据】${material.text ?? ""}`);
-    return parts.join("\n\n");
+  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
+    { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"]; key?: string;
+      roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
+    if (!context?.selection && !materials.length && !bindings && !event) return { text };
+    const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
+    const evidence = supplementMaterial(data, key);
+    const task = text ? joinMaterialText(text, "\n\n", evidence) : evidence;
+    if (!roles?.length) return task;
+
+    // The fenced line ends in the material array. Only Host-selected roles contribute spans. An identical quote
+    // elsewhere (including in the person's original or another attachment) must not select a page for this role.
+    const offset = task.material_notice_offsets![0]!;
+    const line = task.text.indexOf("\n", offset + MATERIALS_NOTICE.body.length + 1) + 1;
+    let at = line + JSON.stringify({ ...data, materials: [] }).length - 2;
+    const selected = new Map(roles.map(item => [item.material_id, item]));
+    const spans: TaskPromptDelivery["spans"][number][] = [];
+    for (const [index, entry] of data.materials.entries()) {
+      const size = JSON.stringify(entry).length;
+      const material = materials[index]!;
+      if (material.method?.kind === "role") {
+        const mark = selected.get(roundMaterialId("role", material.material_id));
+        if (!mark || !material.text) throw assistantErrors.invalid("角色资料已变化，请重新选择");
+        const { start, end, use } = mark;
+        const original = material.text;
+        // sentMaterial keeps text last. Measure the extra escaping inside the outer JSON string.
+        const head = JSON.stringify({ ...entry, text: original.slice(0, start) }).length - 2;
+        const tail = JSON.stringify(original.slice(end)).length;
+        spans.push({ start: at + head, end: at + size - tail, use });
+      }
+      at += size + 1;
+    }
+    return { ...task, delivery: { text: task.text, offset, spans } };
   }
 }
 

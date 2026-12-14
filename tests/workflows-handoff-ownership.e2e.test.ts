@@ -21,7 +21,7 @@ async function handoffs(t: TestContext) {
   const browser = await openWorkflowsBrowser(t, { open: false, chrome });
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const project = browser.projectId!, path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
-  const source = createLocalFeedSourceService(browser.store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "handoff-ownership" }).source;
+  const source = (await createLocalFeedSourceService(browser.store.db, project).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "handoff-ownership" } })).source;
   const feed = createLocalFeedApplication(browser.store.db);
   const runs: WorkflowInstance[] = [], flows: Workflow[] = [];
   for (const [index, flow] of [browser.a, browser.b].entries()) {

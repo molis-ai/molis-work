@@ -1,4 +1,4 @@
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { executorDelivery } from "./assistant/assistant-executor-input.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-changes.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
@@ -29,9 +29,7 @@ import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/char
 import { readCurrentRole, resolveRoleCharacter } from "./characters-host.js";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
-import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { readProjectGuidance } from "./project-guidance-actions.js";
-import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { projectPrompts } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -197,7 +195,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     },
     {
       agentHost: () => agentHost,
-      originalInput: (_runtime, caller) => currentOriginalInput(caller),
+      originalInput: (_runtime, caller) => {
+        const original = currentOriginalInput(caller);
+        return original && { ...original, delivery: executorDelivery(caller)?.supplement };
+      },
       authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
       projectId: (runtime) => runtime.project_id,
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
@@ -440,11 +441,14 @@ async function startAuthority(
   // Whose attachments a round's pictures are: this installation's, in this project, or in the Home for a Home-level one (as its materials client keeps them).
   const attachmentOwner = caller ? { plugin_id: pluginId, install_id: caller.install_id, project_id: projectRecord ? runtime.project_id : null } : null;
   const named = currentNamedSkills(caller);
+  const handed = executorDelivery(caller);
   // The round's number: the call that starts it (agent.run.start), else a new one. The Runtime calls its tools later, in its own loop,
   // outside that call, so the number goes into every tool call's context instead of being read from the scope.
   const callId = currentCallId() ?? newCallId();
   return {
     call_id: callId,
+    ...(handed?.scheduled ? { round_instructions: [handed.scheduled] } : {}),
+    ...(handed?.task ? { executor_task: handed.task } : {}),
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {
       caller?.assertActive();
@@ -523,19 +527,22 @@ async function startAuthority(
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
           }),
-        invoke: async (action, input, signal, memorySelection, review) => {
+        invoke: async (action, input, signal, memorySelection, review, holdRead) => {
           memorySelection?.assert_current();
           const authorized = await current(signal, action, memorySelection);
-          return authorized.service.invoke({ ...authorized.context, assert_authority_current: (ref, required) => {
-            review?.assertCurrent(); authorized.context.assert_authority_current?.(ref, required);
-          } }, action, input);
+          const { context } = authorized;
+          return authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
+            ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),
+            assert_authority_current: (ref, required) => {
+              review?.assertCurrent(); context.assert_authority_current?.(ref, required);
+            } }, action, input);
         },
         check: async (action, input) => checkActionInput(await currentOne(action), action, input),
       };
     },
     ...(takesRoles ? { resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version) } : {}),
-    project_prompts: await projectPrompts(runtime, localHost),
+    project_prompts: await projectPrompts(localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
     memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, task, plugin_id: pluginId,
       ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context?.character ? { character: context.character } : {}),
@@ -557,39 +564,6 @@ function withoutSkillRound(context: ActionCallContext): ActionCallContext {
   const rest = { ...context };
   delete rest.skill_round;
   return rest;
-}
-
-/**
- * The project's own layer, from the guidance its user confirmed.
- *
- * Taken from the Host rather than from the Plugin package: conventions belong
- * to the project, and a Plugin able to ship them would be speaking for every
- * project it is installed in.
- *
- * A project with nothing confirmed contributes **nothing**. The guidance view
- * still renders a prefix in that case — one that says no guidance has been
- * confirmed — and passing that along would turn "this project has said nothing"
- * into an instruction, which is a different claim.
- */
-async function projectPrompts(runtime: MolisWorkProjectRuntime, localHost: MolisWorkLocalHost): Promise<AgentPromptText[]> {
-  let view: ProjectGuidanceView;
-  try {
-    const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
-    view = await readProjectGuidance(localHost.actionClient(reference), reference);
-  } catch {
-    // Guidance is an addition, not a precondition. A project whose guidance
-    // cannot be read still starts Runs; it just starts them without this layer.
-    return [];
-  }
-  if (view.entries.length === 0) return [];
-  return [{
-    prompt_id: "project-guidance",
-    // The hash moves with the content, so a frozen Run records which
-    // guidance it actually ran with rather than just that some existed.
-    hash: promptHash(view.runtime_prompt_prefix),
-    layer: "project",
-    body: view.runtime_prompt_prefix,
-  }];
 }
 
 /** The catalog query that answers "which directory is this project bound to": its directories, with the default marked. */

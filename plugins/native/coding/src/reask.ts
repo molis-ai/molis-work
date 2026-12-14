@@ -1,9 +1,14 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { agentHostCapabilities as agent, planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import type { CodingSessionRecord } from "./store.js";
+
+export interface ReaskRef {
+  readonly run_id: string;
+  readonly pending_id: string;
+  readonly pending_revision: number | null;
+}
 
 export const codingReaskErrors = defineErrorCodes("coding", {
   reask_invalid: "invalid",
@@ -21,8 +26,10 @@ export const codingReaskErrors = defineErrorCodes("coding", {
  * call context), and the question one that can no longer be answered: an open question is answered, not asked again.
  * The draft is the one the page kept for that question, never words the request carries.
  */
-export async function reaskMaterial(context: PluginStartContext, record: CodingSessionRecord, reask: unknown, actions: PluginActionClient): Promise<AgentTextMaterial> {
-  const { run_id: runId, pending_id: pendingId } = (reask && typeof reask === "object" && !Array.isArray(reask) ? reask : {}) as { run_id?: unknown; pending_id?: unknown };
+export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, record: CodingSessionRecord, reask: unknown, actions: PluginActionClient):
+  Promise<{ reference: ReaskRef; material: AgentTextMaterial }> {
+  const { run_id: runId, pending_id: pendingId, pending_revision } =
+    (reask && typeof reask === "object" && !Array.isArray(reask) ? reask : {}) as Partial<ReaskRef>;
   if (typeof runId !== "string" || !runId || runId.length > 200 || typeof pendingId !== "string" || !pendingId || pendingId.length > 200) {
     throw codingReaskErrors.reask_invalid("重新问需要原问题所在的轮次与问题");
   }
@@ -32,9 +39,9 @@ export async function reaskMaterial(context: PluginStartContext, record: CodingS
   if (!runs.some(ref => ref.run_id === runId)) throw codingReaskErrors.reask_not_this_session("这个问题不属于这个会话");
   const run: AgentRunView = await actions.invoke(agent.readRun, [session, { session_id: session.session_id, run_id: runId }]);
   const question = run.awaiting_input.find(item => item.pending_id === pendingId);
-  if (!question) throw codingReaskErrors.reask_question_gone("这个问题已经不在了，不能重新问");
+  if (!question || pending_revision !== undefined && pending_revision !== (question.pending_revision ?? null)) throw codingReaskErrors.reask_question_gone("这个问题已经不在了，不能重新问");
   if (question.answerable !== false) throw codingReaskErrors.reask_question_open("这个问题还能回答，请直接回答");
-  const drafts = (() => { try { return JSON.parse(context.services?.storage?.get(`question-drafts:${record.session_id}`) ?? "{}") as Record<string, unknown>; } catch { return {}; } })();
+  const reference = { run_id: runId, pending_id: pendingId, pending_revision: question.pending_revision ?? null };
   const { title, text } = questionDraftMaterial(question, drafts[JSON.stringify([runId, pendingId, question.pending_revision])]);
-  return { material_id: `reask-${pendingId}`, title: tryUiText("common.question.reask-draft") ?? title, text };
+  return { reference, material: planTextMaterial({ material_id: `reask-${pendingId}`, title, text }) };
 }

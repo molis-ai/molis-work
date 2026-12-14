@@ -91,10 +91,15 @@ export function captureStartControl(control: Parameters<PluginRuntimeApi["start"
   };
 }
 
+/** Lets an activation go with the definition and context it started with. Its own cleanup failing is not the caller's failure. */
+export async function stopActivation(activation: { context: PluginStartContext; definition: PluginDefinition } | undefined, executor: PluginExecutor): Promise<void> {
+  if (activation) await Promise.allSettled([(async () => outsidePluginAction(() => executor.stop(activation.definition, activation.context)))()]);
+}
+
 /** The activation's own cleanup cannot replace the refusal that ended it. */
 export async function releaseRejectedActivation(activation: { context: PluginStartContext; definition: PluginDefinition } | undefined,
   executor: PluginExecutor, refusal: unknown): Promise<never> {
-  if (activation) await Promise.allSettled([(async () => outsidePluginAction(() => executor.stop(activation.definition, activation.context)))()]);
+  await stopActivation(activation, executor);
   throw refusal;
 }
 

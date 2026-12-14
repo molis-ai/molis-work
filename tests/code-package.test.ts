@@ -7,7 +7,7 @@ import { createHash, createHmac } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -155,17 +155,23 @@ test("a broken release fails at install and upgrade, and reopening the partition
   assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
 });
 
-test("the first call must pass the loaded action's owner and availability checks before its handler runs", sandboxTimeout, async t => {
+test("discovery checks ownership before loading code and the first call checks its live availability", sandboxTimeout, async t => {
   const h = await installedPackageHost({ catalog: true });
   t.after(() => h.close());
-  await h.install(codeBundle(packageAuthor(), files => {
+  await h.install(codeBundle(packageAuthor(), (files, declared) => {
     files[PLUGIN_PACKAGE_FILES.entry] = `let calls = 0;
       export default { start() { return { actions: [
-        { capability_id: "fixture.notes.add", owner_only: true, handle() { calls++; return true; } },
+        { capability_id: "fixture.notes.add", handle() { calls++; return true; } },
         { capability_id: "fixture.notes.list", availability() { return { available: false, code: "notes.busy", reason: String(calls) }; }, handle() { calls++; return []; } },
       ] }; } };`;
+    return { ...declared, actions: declared.actions!.map(d => d.capability_id === "fixture.notes.add" ? { ...d, action: { ...d.action, owner_only: true } } : d) };
   }));
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
   await h.reopen();
+  const other = await h.client.discover({ ...caller, actor_id: "other" });
+  const offered = other.find(item => item.capability_id === "fixture.notes.add");
+  assert.equal(offered?.availability.available, false);
+  assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
   const add = await h.operation("notes.add"), list = await h.operation("notes.list");
   assert.ok(add && list);
   await assert.rejects(h.client.invoke({ ...caller, actor_id: "other" }, add, { text: "blocked" }), { code: "actions.owner_mismatch" });
@@ -280,6 +286,41 @@ test("a worker loaded for an explicit start also unloads when idle and restarts 
   assert.equal(loads.mock.callCount(), 2);
 });
 
+test("an idle worker runs its stop hook before it goes, and a call made meanwhile waits for a fresh worker", async t => {
+  const definition = await installed(`export default {
+    async start(context) { await context.requireGrant("start"); return { actions: [{ capability_id: "counter.count", handle() { return "ok"; } }] }; },
+    async stop(context) { await context.requireGrant("stopping"); await new Promise(resolve => setTimeout(resolve, 100)); await context.requireGrant("stopped"); },
+  };`, manifest({ actions: [serviceAction("counter.count")] }));
+  const seen: string[] = [], stopping = Promise.withResolvers<void>();
+  const here = { ...context("idle-stop"), async requireGrant(step: string) { seen.push(step); if (step === "stopping") stopping.resolve(); } };
+  t.after(() => definition.stop!(here));
+  const count = action(await definition.startOnFirstUse!(here), "counter.count");
+  assert.equal(await count(), "ok");
+  const swept = host.sweepIdle(Date.now());
+  await stopping.promise;
+  assert.equal(await count(), "ok");
+  await swept;
+  assert.deepEqual(seen, ["start", "stopping", "stopped", "start"]);
+});
+
+test("a start that waits for its own action, directly or through another plugin, is refused instead of never finishing", async t => {
+  const source = `export default { async start(context) {
+    const answer = await context.requireGrant("call").then(value => value, error => error.code);
+    return { actions: [{ capability_id: "counter.count", handle() { return answer; } }] };
+  } };`;
+  const declared = manifest({ actions: [serviceAction("counter.count")] });
+  const open = async (project: string, reach: () => unknown) => {
+    const definition = await installed(source, declared), here = { ...context(project), requireGrant: async () => await reach() as void };
+    t.after(() => definition.stop!(here));
+    return action(await definition.startOnFirstUse!(here), "counter.count");
+  };
+  const alone: () => unknown = await open("alone", () => alone());
+  assert.equal(await alone(), "actions.plugin_unavailable");
+  assert.equal(await alone(), "actions.plugin_unavailable", "the plugin itself started and answers");
+  const first: () => unknown = await open("first", () => second()), second: () => unknown = await open("second", () => first());
+  assert.equal(await first(), "actions.plugin_unavailable");
+});
+
 test("binding a source loads its worker and the returned driver remains callable across a sweep", async t => {
   const loads = t.mock.method(host, "load");
   const declared = integrationPackage(undefined, { pluginId: PLUGIN }).payload.manifest;
@@ -317,6 +358,16 @@ test("a route without a page loads on first request and stays alive while stream
   assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
 });
 
+test("a handler cannot make an offered action owner-only when its worker loads", async t => {
+  const definition = await installed(`export default { start() { return { actions: [
+    { capability_id: "counter.count", owner_only: true, handle() { return 1; } }
+  ] }; } };`, manifest({ actions: [serviceAction("counter.count")] }));
+  const here = context("owner");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  await assert.rejects(async () => action(contribution, "counter.count")(), { code: "plugin.contribution_unredeemed" });
+});
+
 test("an undelivered declaration fails the first call by name and leaves no worker", async t => {
   const loads = t.mock.method(host, "load");
   const definition = await installed("export default { start() { return {}; } };");
@@ -348,6 +399,89 @@ test("an instance stopped while its start was still reaching the ExtensionHost l
   reached.resolve();
   await assert.rejects(starting, { code: "extension_host.plugin_stopped" });
   assert.equal(loads.mock.callCount(), 0, "no worker was loaded for the stopped instance");
+});
+
+function lifecycleHost(t: TestContext) {
+  const workerHost = new ExtensionHost({ launch: {
+    command: process.execPath, args: confinedNodeArgs(extensionHostCodeRoots(home)), cwd: EXTENSION_HOST_DIRECTORY,
+  } });
+  t.after(() => workerHost.stop());
+  return workerHost;
+}
+
+const syncing = manifest({ sync: { protocol_version: 1, collections: [{
+  id: "notes", title: "Notes", schema_version: 1, requires: [],
+  adapter: { projection: "owner", conflict: "keep-both", availability: "passive" },
+}] } });
+const syncCode = 'export default { start() { return {}; }, syncProjection() { return { aggregates: [] }; } };';
+
+test("a cached passive host cannot restart after stop", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(syncCode, syncing, { host: async () => workerHost });
+  const here = context("active");
+  await definition.start(here);
+  t.after(() => definition.stop!(here));
+  await definition.preparePartitionSync();
+  await workerHost.stop();
+  await assert.rejects(definition.preparePartitionSync(), { code: "extension_host.plugin_stopped" });
+});
+
+test("the last instance stop cancels passive discovery awaiting its host", async t => {
+  const workerHost = lifecycleHost(t);
+  const reached = Promise.withResolvers<void>(), resume = Promise.withResolvers<ExtensionHost>();
+  let pause = false;
+  const definition = await installed(syncCode, syncing, { host: async () => {
+    if (!pause) return workerHost;
+    reached.resolve();
+    return resume.promise;
+  } });
+  const here = context("active");
+  await definition.start(here);
+  pause = true;
+  const pending = definition.preparePartitionSync();
+  await reached.promise;
+  await definition.stop!(here);
+  pause = false;
+  const loads = t.mock.method(workerHost, "load");
+  resume.resolve(workerHost);
+  await assert.rejects(pending, { code: "extension_host.plugin_stopped" });
+  assert.equal(loads.mock.callCount(), 0);
+  // A fresh discovery can serve a closed partition with no active instance.
+  await definition.preparePartitionSync();
+  const project = () => definition.syncProjection!("notes", { projectId: "closed", spaceId: "personal", authorize() {} });
+  assert.deepEqual(project().aggregates, []);
+  await definition.start(here);
+  await definition.stop!(here);
+  assert.throws(project, { code: "extension_host.plugin_stopped" });
+});
+
+const withSkills = `export default {
+  agent_skills: [{ skill_id: "count", name: "Count", summary: "Count notes", tools: [], body: crypto.randomUUID() }],
+  start({ project_id }) { if (project_id === "failed") throw Object.assign(new Error(), { code: "counter.failed" }); return {}; },
+};`;
+
+test("a non-deferred definition drops stopped workers and keeps the remaining partition's skills", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(withSkills, view, { host: async () => workerHost });
+  const first = context("first"), second = context("second");
+  const packaged = definition.agent_skills;
+  await definition.start(first);
+  const firstBody = definition.agent_skills?.[0].body;
+  assert.ok(firstBody);
+  await definition.start(second);
+  assert.notEqual(definition.agent_skills?.[0].body, firstBody);
+  await definition.stop!(second);
+  assert.equal(definition.agent_skills?.[0].body, firstBody);
+  await definition.stop!(first);
+  assert.equal(definition.agent_skills, packaged);
+});
+
+test("a non-deferred definition drops a worker whose start failed after publishing its skills", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(withSkills, view, { host: async () => workerHost });
+  const packaged = definition.agent_skills;
+  await assert.rejects(definition.start(context("failed")), { code: "counter.failed" });
+  assert.equal(definition.agent_skills, packaged);
 });
 
 test("a code package's instance that stopped answering is started again on its next use; the hanging call is not repeated", async () => {

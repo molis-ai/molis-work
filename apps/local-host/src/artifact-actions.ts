@@ -126,9 +126,9 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
         await caller.beforeEffect();
         return bindArtifactPluginInput(platforms, artifact, input, caller.actor_id, runtime.project_id);
       },
-      importSources: () => runWithMolisWorkHome(home, documentImportConnectionStatus),
-      importOffered: () => runWithMolisWorkHome(home, documentImportOffers),
-      importConnections: () => documentImportConnections(home),
+      importSources: () => documentImportConnectionStatus(home, runtime.project_id),
+      importOffered: () => documentImportOffers(home, runtime.project_id),
+      importConnections: () => documentImportConnections(home, runtime.project_id),
       importDocument: (input, caller) => runWithMolisWorkHome(home, () => importLocalArtifactDocument({ ...input }, {
         projectId: runtime.project_id, actorId: caller.actor_id, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${encodeURIComponent(runtime.project_id)}`,
         artifacts: runtime.artifacts, signal: caller.signal,

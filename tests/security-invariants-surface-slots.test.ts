@@ -29,7 +29,7 @@ test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted re
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
-  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "inbox-origin-slot" }).source;
+  const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "inbox-origin-slot" } })).source;
   const material = feed.ingestItem({ source, externalId: "inbox-origin-slot", title: "The original report", summary: "Source summary",
     occurredAt: new Date().toISOString(), attention: false }).item;
   feed.ensureInboxEntryForFeedItem(project.project_id, material.item_id, "manual");
@@ -459,7 +459,7 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
-  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "iui-10-lost-reply" }).source;
+  const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "iui-10-lost-reply" } })).source;
   const material = feed.ingestItem({
     source, externalId: "iui-10-lost-reply", title: "Report for IUI-10 lost reply", summary: "The original report",
     occurredAt: new Date().toISOString(), attention: false,

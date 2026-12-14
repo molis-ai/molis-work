@@ -53,7 +53,7 @@ interface JobPorts {
  * latest round began (the same way as the parts it handed out, §6.0n).
  */
 export class AssistantJobs {
-  #listening?: () => void;
+  #listening?: (() => void) | null;
   /** Follows under way, by key: the round's report of a change and the card that ran it name the same job at once. */
   readonly #following = new Map<string, Promise<{ node_id: string }>>();
   constructor(private readonly ports: JobPorts) {}
@@ -178,7 +178,7 @@ export class AssistantJobs {
       && (!step.job.ended || !seen.has(step.node_id)));
     if (!told.length) return undefined;
     for (const step of told) if (step.job.ended) delivered.push(step.node_id);
-    return told.map(step => `- 「${step.title}」（任务 ${step.job.job_id}）：${step.job.ended ? { done: "已完成", failed: "没有完成", expired: "已到跟进期限", unchecked: "不再跟进" }[step.job.ended] : "仍在进行"}`).join("\n");
+    return JSON.stringify(told.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */
@@ -189,16 +189,22 @@ export class AssistantJobs {
   }
 
   /** The Host started: hear each job that ends (and at once each that ended while it was away), told once. */
-  async attach(): Promise<void> {
-    this.#listening ??= (await this.#graphs()).onJobEnded(ended => void this.#ended(ended).catch((error: unknown) => hostLog.warn("assistant", "job_end_unsettled", error)));
+  async attach(signal?: AbortSignal): Promise<void> {
+    if (this.#listening) return;
+    const graphs = await this.#graphs();
+    if (signal?.aborted || this.#listening === null) return;
+    this.#listening ??= graphs.onJobEnded(ended => void this.#ended(ended).catch((error: unknown) => hostLog.warn("assistant", "job_end_unsettled", error)));
   }
 
+  close(): void { this.#listening?.(); this.#listening = null; }
+
   async #ended(at: { taskboard_id: string; node_id: string }): Promise<void> {
+    if (this.#listening === null) return;
     const work = this.#follower(at.taskboard_id, at.node_id), told = `job:${at.taskboard_id}:${at.node_id}`;
     // Heard again at every start: one already told, with no card still waiting on it, needs nothing read.
     if (!work || this.ports.store.noticeReceipts.has(this.ports.actorId, told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
     const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
-    if (!step?.job.ended) return;
+    if (this.#listening === null || !step?.job.ended) return;
     if (step.ended_by_person) {
       this.#settleCards(work.work_id, step);
       return;

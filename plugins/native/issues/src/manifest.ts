@@ -12,7 +12,7 @@ export { ISSUES_PLUGIN_ID };
 export const ISSUES_UI_CONTRIBUTION_ID = "io.molis.work.native.issues.ui.v1";
 export const issuesManifest: PluginManifest = {
   prompts: issuesPrompts,
-  plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", name_text: { key: "issues.directory.name" }, summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" },
+  plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", name_text: { key: "issues.directory.name" }, summary: "Record, review, and organize the person’s own issues.", summary_text: { key: "issues.directory.summary" },
   publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
@@ -21,7 +21,7 @@ export const issuesManifest: PluginManifest = {
     { permission: "model:invoke", reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
   ],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS, ACTION_TEXT),
-  methods: issuesSkills.map(({ body: _body, body_by_locale: _localized, ...method }) => ({ ...method, tools: [...method.tools] })),
+  methods: issuesSkills.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools] })),
   // Each partition's own library (specs/unified-partition-plugins §4.2, batch 108): the personal space's, or a project's where it is enabled.
   databases: { partition: ISSUES_DATABASE },
   sync: issuesSync,

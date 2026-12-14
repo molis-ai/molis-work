@@ -127,8 +127,9 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
   }
   dialog.hidden = view === "messages"; workbench.dataset.feedView = view === "choose" || setup ? "add" : view;
   if (view === "messages") return;
-  const titles: Record<string, string> = { research_library: "feed.sources.research-library", custom_rss: "feed.add-source.rss-atom", rss: "feed.sources.directory-feeds", web_query: "feed.sources.web-search", youtube_channel: "feed.add-source.youtube", github: "feed.add-source.github", gmail: "feed.add-source.gmail", account: "feed.add-source.other-account" };
+  const titles: Record<string, string> = { web_query: "feed.sources.web-search", github: "feed.add-source.github", gmail: "feed.add-source.gmail", account: "feed.add-source.other-account" };
   const title = q("h2", dialog); if (title) title.textContent = uiText.text(config ? view === "rules" ? "feed.sources.capture-rules" : "feed.sources.source-settings" : setup ? (Object.hasOwn(titles, kind) ? titles[kind]! : "feed.sources.add-source") : "feed.sources.add-source");
+  if (title && setup && kind.includes(":")) title.textContent = q('[data-feed-choose-kind="' + CSS.escape(kind) + '"] strong', dialog)?.textContent ?? title.textContent;
   const description = q("[data-feed-setup-description]", dialog); if (description) description.textContent = uiText.text(config ? view === "rules" ? "feed.sources.write-preview-rules-here-then-choose-which-messages" : "feed.sources.manage-source-details-pull-frequency-connection-status" : setup ? "feed.sources.after-adding-source-set-its-pull-schedule-capture" : "feed.sources.choose-source-follow");
   for (const [selector, visible] of [["[data-feed-source-choices]", !config && !setup], ["[data-feed-source-setup]", setup], ["[data-feed-task-configs]", config]] as const) { const node = q(selector, dialog); if (node) node.hidden = !visible; }
   all("[data-feed-task-config]", dialog).forEach(node => node.hidden = node.dataset.feedTaskConfig !== page.selection);
@@ -199,7 +200,7 @@ export function feedSources(page: FeedPage) {
   page.listen("toggle", event => { const menu = event.target instanceof HTMLDetailsElement && event.target.matches("[data-feed-source-menu]") ? event.target : null; if (!menu) return; (q("[data-feed-workbench]") || host.root).dataset.railOpen = String(menu.open); q("[data-feed-rail-toggle]", menu)?.setAttribute("aria-expanded", String(menu.open)); });
   const filterSources = () => {
     const rows = all(SOURCE_ROW); let count = 0;
-    rows.forEach(row => { const kind = row.dataset.sourceKind; row.hidden = !(filter === "all" || filter === "account" && ["github", "gmail", "connector"].includes(kind || "") || filter === "public" && kind === "rss" || filter === "attention" && row.dataset.sourceStatus === "attention"); if (!row.hidden) count++; });
+    rows.forEach(row => { const kind = row.dataset.sourceKind; row.hidden = !(filter === "all" || filter === "account" && ["github", "gmail", "connector"].includes(kind || "") || filter === "public" && kind === "subscription" || filter === "attention" && row.dataset.sourceStatus === "attention"); if (!row.hidden) count++; });
     const countNode = q("[data-source-result-count]"); if (countNode) countNode.textContent = uiText.text("feed.sources.count-count", { count });
     const empty = q("[data-source-empty]"); if (empty) empty.hidden = count > 0;
   };
@@ -275,8 +276,12 @@ export function feedSources(page: FeedPage) {
       const check = page.guard();
       const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
       const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
-      const sourceValue = kind === "rss" ? field(form, "[data-feed-rss-definition]") : field(form, '[data-feed-source-value="' + CSS.escape(kind) + '"]');
-      const body = account ? { service: account, ...(option ? { integration_id: option.value } : {}), name: field(form, "[data-feed-account-name]") } : { kind, name: field(form, "[data-feed-add-name]").trim(), ...(kind === "rss" ? { definition_id: sourceValue } : kind === "research_library" ? { repository: sourceValue, research_source: field(form, "[data-feed-research-source]") } : kind === "web_query" ? { query: sourceValue } : kind === "youtube_channel" ? { channel_id: sourceValue } : { feed_url: sourceValue }) };
+      const panel = q('[data-feed-setup-kind="' + CSS.escape(kind) + '"]', form);
+      const values = Object.fromEntries(all<HTMLInputElement>("[data-feed-field]:enabled", form).map(input => [input.dataset.feedField!, input.value]));
+      const name = field(form, "[data-feed-add-name]").trim();
+      const body = account ? { service: account, ...(option ? { integration_id: option.value } : {}), name: field(form, "[data-feed-account-name]") }
+        : kind === "web_query" ? { kind, name, query: field(form, '[data-feed-source-value="web_query"]') }
+        : { kind: "configured", name, integration_id: kind.split(":")[1], values, preset_id: panel && field(panel, "[data-feed-preset-id]") || undefined };
       let id = form.dataset.createdSourceId;
       if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else show("setup", kind); }
       const minutes = Number(field(form, "[data-feed-create-frequency]"));
@@ -316,7 +321,7 @@ export function feedSources(page: FeedPage) {
     const runPager = target.closest<HTMLButtonElement>("[data-feed-run-page]");
     if (runPager) { await run(runPager, () => moreRuns(runPager)); return true; }
     const configSave = target.closest<HTMLButtonElement>("[data-source-config-save]");
-    if (configSave) { await run(configSave, async () => { const area = configSave.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]'); if (all<HTMLInputElement>("[data-source-config-field]", area).some(input => !input.reportValidity())) return; await page.api("/sources/" + encodeURIComponent(configSave.dataset.sourceId!), "PATCH", { name: read("name") === q<HTMLInputElement>('[data-source-config-field="name"]', area)?.defaultValue ? undefined : read("name"), description: read("description"), scope: read("scope") || undefined, feed_url: read("feed_url") || undefined }); await changed(configSave.dataset.sourceId); host.showToast(uiText.text("feed.sources.source-details-saved")); }); return true; }
+    if (configSave) { await run(configSave, async () => { const area = configSave.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]'); if (all<HTMLInputElement>("[data-source-config-field]", area).some(input => !input.reportValidity())) return; await page.api("/sources/" + encodeURIComponent(configSave.dataset.sourceId!), "PATCH", { name: read("name") === q<HTMLInputElement>('[data-source-config-field="name"]', area)?.defaultValue ? undefined : read("name"), description: read("description"), scope: read("scope") || undefined, values: q("[data-source-value]", area) ? Object.fromEntries(all<HTMLInputElement>("[data-source-value]", area).map(input => [input.dataset.sourceConfigField!, input.value])) : undefined }); await changed(configSave.dataset.sourceId); host.showToast(uiText.text("feed.sources.source-details-saved")); }); return true; }
     const schedule = target.closest<HTMLButtonElement>("[data-source-schedule-save]");
     if (schedule) { await run(schedule, async () => { const area = schedule.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const mode = field(area, "[data-source-schedule-mode]") || "manual"; await page.api("/sources/" + encodeURIComponent(schedule.dataset.sourceId!) + "/schedule", "PUT", mode === "manual" ? { mode } : { mode, enabled: Boolean(q<HTMLInputElement>("[data-source-schedule-enabled]", area)?.checked), interval_minutes: Number(field(area, "[data-source-schedule-interval]")) || 60 }); await changed(schedule.dataset.sourceId); }); return true; }
     const runtime = target.closest<HTMLButtonElement>("[data-source-runtime-action],[data-feed-source-toggle],[data-feed-source-sync]");

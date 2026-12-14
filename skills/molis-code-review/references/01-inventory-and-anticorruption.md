@@ -23,7 +23,7 @@
    - **特别检查冷门分支**：只有安装后、只有某个平台（如仅 macOS 或仅 Linux）、只有失败回滚或进程退出时才运行的代码。
 4. **生成物与受控外部依赖边界**：
    - 对生成代码（如 `plugin-registry.generated.ts`、`bundled-drafts`）核对生成器、输入、产物及实际消费者。
-   - 对外部依赖（含 `vendor/prologue-sdk/`、`intelligence-client`、`search-evidence-layer`）核对锁定版本、来源、`.sha256`、`.provenance.json`（确认 `source.dirty === false` 且为完整 40 位 commit）、`patch-history.json`、本仓修改及接入边界——**特别核查上游 Prologue 内建工具参数、结构化输出协议、会话压缩/交接或长度上限是否与本仓决定漂移**。
+   - 对外部依赖（含 `vendor/prologue-sdk/`、`search-evidence-layer`）核对锁定版本、来源、`.sha256`、`.provenance.json`（确认 `source.dirty === false` 且为完整 40 位 commit）、`patch-history.json`、本仓修改及接入边界——**特别核查上游 Prologue 内建工具参数、结构化输出协议、会话压缩/交接或长度上限是否与本仓决定漂移**。
    - 纯二进制、媒体和历史归档材料可按类别说明去向；有手写补丁、被运行时加载或仍参与构建的内容按实际作用审查。文件名含 `generated`、`legacy`、`compat`、`backfill`、`fixture` 或位于 `examples/` 的文件，都要先核实真实用途。
 5. **分批销账与续审锚点**：
    - 按包或目录分批推进，每个应审文件记录为「已通读」「仅检索」「待读」之一，另列排除项和理由。**跨角色文件只计一次，保留它的不同用途。**

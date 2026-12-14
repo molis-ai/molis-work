@@ -1,7 +1,8 @@
+import { requestData } from "./coding-request-data.js";
 import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -9,7 +10,7 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { closeCodingProject, codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 /** The project's folders as `projects.directories.get@1` answers them: the first is the default directory, the others read-only. */
@@ -21,7 +22,8 @@ function folders(rows: ReadonlyArray<{ workspace_id: string; canonical_path: str
 test("parallel assignment routes retain drafts, freeze trusted roots and task bodies, and reject revoked or foreign directories before execution", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-assignment-http-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
-  await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "并行分工", runtime_id: "prologue", at: new Date().toISOString() });
+  const library = codingLibrary(root, DEMO_PROJECT_ID);
+  await library.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "并行分工", runtime_id: "prologue", at: new Date().toISOString() });
   const roots = ["main", "writer-a", "writer-b", "foreign"].map(id => ({ workspace_id: id, canonical_path: join(root, id), realpath_verified: true }));
   // The project has its output; the writers' worktrees are the Host's own, listed by their `worktree_id`, never folders of the project (plan A).
   const grants = folders([roots[0]!, roots[3]!]);
@@ -79,7 +81,7 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
     assert.equal(accepted.status, 200, JSON.stringify(accepted)); assert.equal(created, 1); assert.equal(starts.length, 1);
     const frozen = structuredClone(starts[0]); assert.equal(frozen!.role_id, "writers");
     assert.deepEqual(frozen!.subagent_workspaces, worktrees.map(({ worktree_id, canonical_path }) => ({ worktree_id, directory: { canonical_path, realpath_verified: true } })));
-    const tasks = JSON.parse(frozen!.task.slice(frozen!.task.indexOf("[\n")));
+    const tasks = requestData(frozen!.task, "writer_assignments");
     assert.equal(tasks[0].task, assignments[0]!.task); assert.equal(tasks[0].directory, roots[1]!.canonical_path); assert.equal(tasks[0].branch, "writer/0"); assert.equal(tasks[0].base_commit, "abc123");
     assert.ok(!frozen!.task.includes("forged"));
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, writer_assignments: [] } })).status, 200);
@@ -91,17 +93,18 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
     assert.equal(starts.length, 2);
     const combined = starts[1]!.task;
     assert.ok(combined.startsWith(longTask), "the complete main task reaches the round");
-    assert.deepEqual(JSON.parse(combined.slice(combined.indexOf("[\n"))), tasks, "every writer gets the same whole assignment");
+    assert.deepEqual(requestData(combined, "writer_assignments"), tasks, "every writer gets the same whole assignment");
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, writer_assignments: [{ worktree_id: "writer-a", task: "" }] } })).status, 200, "incomplete drafts are retained without starting");
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); store = new LocalProjectDatabase(dbPath);
     assert.equal((await request()).body.configuration.writer_assignments[0].task, ""); assert.equal(starts.length, 2);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID); }
 });
 
 test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session pointed at one of the Host's worktrees runs its next rounds there and brings them back from it; without it they run in the output; a worktree that is gone is refused, never swapped for the output", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-worktree-use-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
-  await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "独立工作树", runtime_id: "prologue", at: new Date().toISOString() });
+  const library = codingLibrary(root, DEMO_PROJECT_ID);
+  await library.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "独立工作树", runtime_id: "prologue", at: new Date().toISOString() });
   const output = { workspace_id: "main", canonical_path: join(root, "main") }, notes = { workspace_id: "notes", canonical_path: join(root, "notes") };
   // The Host's worktree of the output, named by its own id; it is not a folder of the project (plan A).
   const tree = { worktree_id: "writer-0123456789abcdef01234567", canonical_path: join(root, ".molis-work-writers", "x", "writer-0123456789abcdef01234567"), branch: "molis-writer/a", base_commit: "abc123" };
@@ -201,5 +204,5 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.deepEqual(integrations.at(-1), [gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }]);
     // CODING-WORKTREE-04: a read-only folder stays read-only; the Host refuses the round there (tests/security-invariants-directory-read-only.test.ts).
     assert.deepEqual(sessions, [{ canonical_path: output.canonical_path, realpath_verified: true }]);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID); }
 });

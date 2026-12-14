@@ -4,7 +4,7 @@ import type { AssistantMemoryCandidate } from "@molis-ai/molis-work-contracts/se
 import type { AgentMemoryExecutionControl, AgentMemorySourceSnapshot, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
-import { characterOwner, consumerAccess, formationAllowed, memoryErrors, theirMessage, type MemoryCaller, type MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+import { characterOwner, consumerAccess, formationAllowed, memoryDuplicateState, memoryErrors, theirMessage, type MemoryCaller, type MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import type { memorySources } from "../memory/memory-sources.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { workPartition } from "./assistant-service-shared.js";
@@ -64,14 +64,14 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
         if (!prefs.enabled) throw memoryErrors.off("这个范围的记忆已关闭；仍可查看和删除，启用后才能保存或恢复");
         if (!formationAllowed(input.memory.prefsFor(input.actorId, "personal", null), prefs)) {
           if (suggesting) throw memoryErrors.off("用户关掉了“允许记住”，不要提出记忆建议");
-          throw assistantErrors.invalid("没有记住：你关掉了“允许记住”，这条没有记住，也没有留作建议");
+          throw assistantErrors.invalid("没有记住：你关掉了“允许记住”，这条没有记住，也没有留作建议", { reason: "formation-off" });
         }
         return consumerAccess(prefs, "assistant", undefined, "explicit").allowed;
       };
       if (!permitted(scope === "personal" ? "personal" : "project") || projectId && !permitted("project"))
         throw memoryErrors.forbidden("用户没有允许本次记忆写入");
       if (suggesting && !input.memory.prefsFor(input.actorId, scope === "personal" ? "personal" : "project", scope === "personal" ? null : projectId).learn_from_work)
-        throw memoryErrors.forbidden(scope === "project" ? "用户没有允许从项目工作里提出项目约定" : "用户没有允许从工作里提出个人偏好");
+        throw memoryErrors.forbidden(scope === "project" ? "用户没有允许从项目工作里提出项目约定" : "用户没有允许从工作里提出个人偏好", { reason: "suggestion-off", scope });
     }
     if (scope && owner && !input.memory.sourceAllowed(input.actorId, scope, owner, sources))
       throw memoryErrors.forbidden("这份来源已遗忘，停止记忆写入");
@@ -134,13 +134,13 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
     try {
       const candidate = await invocation.memory.propose({ ...invocation.caller, source_use: "explicit" }, { scope: request.scope, text: request.text, kind: request.scope === "project" ? "convention" : "preference", applies: request.applies.trim() ? { task: cutHead(request.applies.trim(), 200) } : {},
         basis: "inferred", why: request.why, from: "work" }, sources.length ? { sources: sources.map(({ event_id, version }) => ({ event_id, version })) } : {});
-      return { candidate_id: candidate.candidate_id, note: "已作为建议放在工作面板，等用户认可；在他认可前不会生效。" };
+      return { candidate_id: candidate.candidate_id, note: "memorySuggested" };
     } finally { invocation.dispose(); }
   };
   return {
     ...(mayPropose ? { propose } : {}),
     ...(work.delegated_by || !formsPersonal && !formsProject ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
-      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("这一轮不是由某个角色承担的，不能记为角色记忆");
+      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("这一轮不是由某个角色承担的，不能记为角色记忆", { reason: "no-character" });
       // Calling remember is the model's judgment that the person asked to keep this. “You said” is the person's only when the text is found word for word in one message they typed
       // in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept is that whole message as they wrote it.
       // A paraphrase or anything not in their messages is the Assistant's own suggestion, which waits for the person.
@@ -158,9 +158,13 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         // Only the outcome: why the gate held it is the person's to read on the card, not a rule for the model to repeat (specs/ai-input-receipts D32).
         // A suggestion means 允许记住 is on for this scope (the memory service refuses outright when it is off), so the model is told that too, rather than guessing a reason (D32-b).
         // BL-323: the card from this controlled write is the outcome; no second list read or unrelated card can replace it.
-        if (result.outcome === "candidate") return { memory_id: "", scope: request.scope, applies: result.applies_text, candidate_id: result.candidate!.candidate_id,
-          note: "没有直接记住，已作为建议放在工作面板，等用户认可；这个范围的“允许记住”是开着的，没直接记住的原因写在卡片的详情里" };
-        return { memory_id: result.memory!.memory_id, scope: request.scope, applies: result.applies_text, ...(result.outcome === "duplicate" ? { note: result.reason } : {}) };
+        if (result.outcome === "candidate") return { memory_id: "", scope: request.scope,
+          candidate_id: result.candidate!.candidate_id, note: "memoryCandidate" as const };
+        const memory = result.memory!;
+        const kept = { memory_id: memory.memory_id, scope: request.scope };
+        if (result.outcome !== "duplicate") return kept;
+        const note = { expired: "memoryExpired", disabled: "memoryDisabled", active: "memoryDuplicate" } as const;
+        return { ...kept, note: note[memoryDuplicateState(memory, new Date())] };
       } finally { invocation.dispose(); }
     } }),
     list: async call => {
@@ -174,7 +178,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
     ...(work.delegated_by || !mayRead ? {} : { forget: async (memoryId: string, call: ToolControl) => {
       // Forgetting is switching off, in the Assistant's name: it is no longer used, stays the person's to switch back on or delete in settings.
       const invocation = await memoryInvocation(input, call);
-      try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "已停用：以后不会再用到这条；它还在用户的记忆设置里，用户可以重新启用或彻底删除。" }; }
+      try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "memoryForgotten" as const }; }
       catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { forgotten: false }; throw error; }
       finally { invocation.dispose(); }
     } }),
@@ -186,11 +190,11 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       try {
         const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
         return { erased: true, ...(result.memory ? { memory_id: result.memory.memory_id, text: result.memory.text } : {}),
-          note: "已抹掉：这段换成了 ••••，原来那条和它的历史版本都已清除。告诉用户抹的是哪一条。" };
+          note: "memoryErased" as const };
       } catch (error) {
         if (error instanceof ActionError && error.code === "memory.not_found") return { erased: false };
         if (error instanceof ActionError && error.details?.erase === "done-unrecorded")
-          return { erased: true, memory_id: String(error.details.memory_id), note: "已抹掉，但记录这次变动时被打断了：最近变动里可能看不到。告诉用户抹的是哪一条。" };
+          return { erased: true, memory_id: String(error.details.memory_id), note: "memoryErasedUnrecorded" as const };
         throw error;
       } finally { invocation.dispose(); }
     } }),

@@ -52,6 +52,7 @@ export function memorySceneChoices(home: string): Array<{ scene: string; name: s
 /** One active plugin scene registered for Skill settings, authoring, import and replay in the current runtime scope. */
 export interface ActiveSkillScene {
   readonly name: string;
+  /** The author’s description of the work, used in a simulated trial. Only the name above is for display. */
   readonly summary: string;
   readonly scope: "home" | "project";
 }
@@ -83,7 +84,7 @@ export function activeSkillScenePlugins(
     if (!reader || !hasHostUiText()) return { name: manifest.name, summary: manifest.summary ?? "" };
     const matched = matchLocale(locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader.default || DEFAULT_WEB_LOCALE);
     const words = pluginNameWords(manifest, directoryWordResolver(reader, matched));
-    return { name: words.name, summary: words.summary ?? manifest.summary ?? "" };
+    return { name: words.name, summary: manifest.summary ?? "" };
   };
   for (const { manifest: base } of installedPluginDeclarations()) {
     if (!base) continue;

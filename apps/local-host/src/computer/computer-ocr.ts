@@ -3,7 +3,6 @@
  * reads it from the same target-window screenshot the person already sees: a password field in the crop refuses the
  * capture, so no text is produced then. The text is the app's content, never an instruction.
  */
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeLocale, dateTimeLocale } from "../web-locale.js";
 
 type Helper = { call<T>(op: string, payload?: Record<string, unknown>): Promise<T> };
@@ -30,8 +29,8 @@ export async function ocrText(helper: Helper, pid: number, rect: readonly [numbe
     .filter(line => typeof line.text === "string" && line.text.trim().length > 0);
   if (lines.length === 0) return "";
   const body = lines.map(line => {
-    const text = line.text.trim();
+    const text = JSON.stringify(line.text);
     return `- ${text} @(${Math.round(line.x + line.width / 2)},${Math.round(line.y + line.height / 2)})`;
   }).join("\n");
-  return `\n\n${uiText.text("workbench.computer-record.ocr")}\n${body}`;
+  return `\n\nOCR\n${body}`;
 }

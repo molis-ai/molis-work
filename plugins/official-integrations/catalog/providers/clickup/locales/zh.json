@@ -3,6 +3,10 @@
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
   "locale": "zh",
   "messages": {
+    "clickup.task.search": "ClickUp · 查找任务",
+    "clickup.task.search.help": "按状态、负责人或标签筛选 ClickUp 工作区中的任务。",
+    "clickup.task.read": "ClickUp · 读取任务",
+    "clickup.task.read.help": "读取一条 ClickUp 任务及其评论。",
     "clickup.connection.auth-help": "在 ClickUp 的 Settings › Apps 中创建 API token。请求头为 Authorization，不加 Bearer。",
     "clickup.connection.inbound": "Feed 拉任务与文档",
     "clickup.connection.summary": "任务与文档。",
@@ -12,7 +16,14 @@
     "clickup.guide.mcp-note": "ClickUp 官方 MCP 处于公开 Beta；Molis Work 暂未接入。",
     "clickup.guide.oauth-link": "查看 ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "打开 ClickUp Apps 设置",
-    "clickup.permission.network.reason": "读取 ClickUp 账号信息与最新动态",
-    "clickup.permission.secret.reason": "使用已安全保存的 ClickUp 连接凭据"
+    "clickup.permission.network.reason": "读取 ClickUp 任务，在已授权的工作区新建、修改任务和发表评论",
+    "clickup.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
+    "clickup.permission.secret.reason": "使用已安全保存的 ClickUp 连接凭据",
+    "clickup.task.create": "ClickUp · 新建任务",
+    "clickup.task.create.help": "在指定列表中新建任务。到期时间用 Unix 毫秒时间戳填写。",
+    "clickup.task.update": "ClickUp · 修改任务",
+    "clickup.task.update.help": "修改标题、状态、负责人或到期时间。时间用 Unix 毫秒时间戳填写。",
+    "clickup.task.comment": "ClickUp · 评论任务",
+    "clickup.task.comment.help": "发表纯文本评论，并选择是否通知任务创建者。"
   }
 }

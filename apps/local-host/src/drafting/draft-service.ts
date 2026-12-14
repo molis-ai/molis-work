@@ -25,7 +25,7 @@ export interface DraftPorts {
   /** Absent when no text model is configured. */
   readonly generate?: DraftModel;
   /** The drafting instruction as the person left it (设置 › 提示词), read when a model is actually asked. */
-  instruction(signal: AbortSignal): { system: string; beforeDispatch?: HostTextRequestOptions["beforeDispatch"] };
+  instruction(data: string, signal: AbortSignal): { system: string; beforeDispatch?: HostTextRequestOptions["beforeDispatch"] };
   readonly screen: DraftScreen;
   /** The person's date, `YYYY-MM-DD`: “下周三前” means something only against it. */
   today(): string;
@@ -52,7 +52,8 @@ function baseInput(input: DraftInput): Record<string, unknown> {
   const { target, material } = input;
   const base: Record<string, unknown> = { ...(input.prepared?.input ?? {}) };
   const properties = isRecord(target.input_schema.properties) ? target.input_schema.properties : {};
-  if (target.material_field && !present(base[target.material_field])) {
+  // A prepare offer owns the whole input. It can carry the passage in a structured field instead of the plain text field.
+  if (!input.prepared && target.material_field) {
     const value = materialValue(target.input_schema, target.material_field, material.text);
     if (value !== undefined) base[target.material_field] = value;
   }
@@ -102,7 +103,7 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
   try {
     // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
     // (the signal), and the reply may be as long as the selected model's window allows.
-    const result = await ports.generate(data, { ...ports.instruction(signal), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
+    const result = await ports.generate(data, { ...ports.instruction(data, signal), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
       structured: { name: "intake_draft", schema: fields.request as never }, onContextOverflow, signal });
     returned = result; model = result.configuredModel;
   } catch (error) {
@@ -146,7 +147,7 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
   // destination does not take as they are. Those are kept and named, so the draft goes to a card and is never created as it stands.
   const toFix = new Set(filled && "unfit" in filled ? filled.unfit : []);
   // The passage the Host placed is whole (decision 91): longer than its field takes, it is named for the person to shorten or move, never cut.
-  const placed = target.material_field && !present(input.prepared?.input[target.material_field]) && target.material_field in base ? target.material_field : undefined;
+  const placed = !input.prepared && target.material_field && target.material_field in base ? target.material_field : undefined;
   if (placed && isRecord(target.input_schema.properties) && !fitsField(target.input_schema.properties[placed], placed, base[placed])) toFix.add(placed);
   if (Object.keys(values).length && !toFix.size && !requiredFields(target.input_schema).some(name => !present(merged[name]))) {
     // The fields fit one by one but not together (a rule across fields): every field the model filled is the person's to check.

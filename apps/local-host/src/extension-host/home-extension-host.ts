@@ -13,10 +13,14 @@ import { startNetworkForwarder, type NetworkForwarder } from "./network-forwarde
 interface HomeHosts {
   readonly tiers: Map<string, Promise<ExtensionHost>>;
   forwarder?: Promise<NetworkForwarder>;
+  retiring?: Promise<void>;
+  closing?: Promise<void>;
 }
 
 const hosts = new Map<string, HomeHosts>();
-const standaloneHosts = new Map<string, Promise<ExtensionHost>>();
+const standaloneHosts = new Map<string, { started: Promise<ExtensionHost>; closing?: Promise<void> }>();
+const networkTiers = ["network", "files+network"];
+const stopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { kind: "unavailable" });
 
 function accessTierKey(localAccess?: LocalAccessPolicy): string {
   const files = localAccess?.files === true;
@@ -25,37 +29,67 @@ function accessTierKey(localAccess?: LocalAccessPolicy): string {
   return `${files ? "files" : ""}${files && network ? "+" : ""}${network ? "network" : ""}`;
 }
 
+// Both network tiers are pinned to this listener. Keep their exits visible to a concurrent Home close.
+async function retireNetwork(home: string, pool: HomeHosts): Promise<void> {
+  const forwarder = pool.forwarder;
+  pool.forwarder = undefined;
+  const stopping = [pool.retiring];
+  for (const key of networkTiers) {
+    const tier = pool.tiers.get(key);
+    if (!tier) continue;
+    pool.tiers.delete(key);
+    stopping.push(tier.then(host => host.stop()));
+  }
+  const retiring = Promise.allSettled(stopping).then(async () => (await forwarder)?.close());
+  pool.retiring = retiring;
+  try { await retiring; }
+  finally {
+    if (pool.retiring === retiring) pool.retiring = undefined;
+    if (!pool.closing && !pool.retiring && !pool.tiers.size) hosts.delete(home);
+  }
+}
+
 export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
   const home = resolve(homeDirectory);
   const tier = accessTierKey(localAccess);
   const pool: HomeHosts = hosts.get(home) ?? { tiers: new Map() };
+  if (pool.closing) return Promise.reject(stopped());
   hosts.set(home, pool);
   const { tiers } = pool;
   const existing = tiers.get(tier);
   if (existing) return existing;
   const effective = tier === "none" ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
-  const started = (async () => {
+  const started: Promise<ExtensionHost> = (async () => {
     const roots = extensionHostCodeRoots(home);
     const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
-    let forwarder: NetworkForwarder | undefined;
+    let listener: Promise<NetworkForwarder> | undefined;
     if (effective?.network && (process.platform === "darwin" || process.platform === "linux")) {
-      pool.forwarder ??= startNetworkForwarder({ unixSocket: process.platform === "linux" }).catch(() => {
+      listener = pool.forwarder ??= startNetworkForwarder({
+        unixSocket: process.platform === "linux",
+        onExit: () => {
+          if (!pool.closing && pool.forwarder === listener) void retireNetwork(home, pool);
+        },
+      }).catch(() => {
         pool.forwarder = undefined;
         throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
       });
-      forwarder = await pool.forwarder;
     }
+    const forwarder = listener && await listener;
     const launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
       home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port, forwarderSocket: forwarder?.socketPath,
     });
+    if (listener && pool.forwarder !== listener) throw stopped();
     return new ExtensionHost({ launch, forwarder });
-  })();
-  tiers.set(tier, started);
-  // A launch that failed (e.g. unsupported platform) is tried again on the next use, not remembered.
-  started.catch(() => {
-    if (tiers.get(tier) === started) tiers.delete(tier);
-    if (!tiers.size && !pool.forwarder && hosts.get(home) === pool) hosts.delete(home);
+  })().catch(async error => {
+    if (tiers.get(tier) === started) {
+      tiers.delete(tier);
+      if (!pool.closing && effective?.network && pool.forwarder && !networkTiers.some(key => tiers.has(key))) {
+        await retireNetwork(home, pool);
+      } else if (!pool.closing && !pool.retiring && !tiers.size) hosts.delete(home);
+    }
+    throw error;
   });
+  tiers.set(tier, started);
   return started;
 }
 
@@ -66,42 +100,39 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
 export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost> {
   const key = resolve(scopeKey);
   const existing = standaloneHosts.get(key);
-  if (existing) return existing;
+  if (existing?.closing) return Promise.reject(stopped());
+  if (existing) return existing.started;
   const started = (async () => {
     const roots = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY];
     return new ExtensionHost({ launch: await extensionHostLaunch(roots) });
   })();
-  standaloneHosts.set(key, started);
-  started.catch(() => { if (standaloneHosts.get(key) === started) standaloneHosts.delete(key); });
+  standaloneHosts.set(key, { started });
+  started.catch(() => { if (!standaloneHosts.get(key)?.closing) standaloneHosts.delete(key); });
   return started;
 }
 
 /** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. */
 export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<void> {
   const pool = hosts.get(resolve(homeDirectory));
-  if (pool) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
+  if (pool && !pool.closing) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
 }
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
   const home = resolve(homeDirectory), pool = hosts.get(home);
   if (!pool) return;
-  hosts.delete(home);
-  // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
-  const forwarder = await pool.forwarder?.catch(() => undefined);
-  forwarder?.stopIssuing();
-  await Promise.allSettled([...pool.tiers.values()].map(async started => {
-    const host = await started.catch(() => undefined);
-    await host?.stop();
-  }));
-  await forwarder?.close();
+  return pool.closing ??= (async () => {
+    // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
+    const forwarder = await pool.forwarder?.catch(() => undefined);
+    forwarder?.stopIssuing();
+    await Promise.allSettled([pool.retiring, ...Array.from(pool.tiers.values(), started => started.then(host => host.stop()))]);
+    await forwarder?.close();
+  })().finally(() => { hosts.delete(home); });
 }
 
 /** End a standalone Home-free project's ExtensionHost, when one was started. */
 export async function closeStandaloneExtensionHost(scopeKey: string): Promise<void> {
-  const key = resolve(scopeKey), started = standaloneHosts.get(key);
-  if (!started) return;
-  standaloneHosts.delete(key);
-  const host = await started.catch(() => undefined);
-  await host?.stop();
+  const key = resolve(scopeKey), entry = standaloneHosts.get(key);
+  if (!entry) return;
+  return entry.closing ??= entry.started.then(host => host.stop(), () => undefined).finally(() => { standaloneHosts.delete(key); });
 }

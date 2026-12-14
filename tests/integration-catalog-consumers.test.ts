@@ -1,3 +1,4 @@
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -18,7 +19,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const project = await home.createProject("Catalog consumers", ["feed", "inbox"].map(builtinPluginUuid));
   const client = typedActionClient(home.host.actionClient(project.reference));
   const service = "team-notebook", document = "notebook-page";
-  const base = integrationPackage(undefined, { serviceId: service }).payload.manifest;
+  const base = integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest;
   // A single installation supplies more services than fit on the old Feed options list.
   const otherServiceIds = Array.from({ length: 70 }, (_, index) => `notebook-${index}`);
   const manifest = { ...base, connection_services: [
@@ -33,7 +34,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const preview = await client.invoke(owner, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(owner, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
-  await home.web.post("/api/settings/connectors/connections", { service_id: service, display_name: "記録用", token: "fixture-catalog-source" });
+  await home.web.post("/api/settings/connectors/connections", { ...await tokenCard(home.home, service), display_name: "記録用", token: "fixture-catalog-source" });
   const installed = await services();
   const installedIds = new Set(installed.map(row => row.service_id));
   for (const id of otherServiceIds) assert.ok(installedIds.has(id), id);
@@ -60,7 +61,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const path = `/projects/${project.project_id}/api/artifacts/import`;
   const { offered } = await home.web.get<{ offered: ArtifactDocumentSourceOffer[] }>(path + "/sources");
   assert.deepEqual(offered.find(row => row.source === document), { source: document, service_id: service, plugin_id: manifest.plugin_uuid, label_ref: offer!.label_ref });
-  // This fixture declares an import but supplies no Host document reader. The request reaches driver selection.
+  // A reader returning no document cannot cause the Host to save one.
   await assert.rejects(home.web.post(path, { source: document, url: "https://example.com/page" }), { code: "artifacts.document.driver_unavailable" });
   await assert.rejects(home.web.post(path, { source: "undeclared", url: "https://example.com/page" }), { code: "artifacts.document.source_invalid" });
 

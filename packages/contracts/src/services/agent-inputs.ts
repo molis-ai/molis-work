@@ -1,3 +1,4 @@
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA, type MaterialNotices } from "../platform/model-prompts.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
@@ -44,7 +45,7 @@ export const AGENT_INPUT_KEY_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$";
 export interface AgentInputOriginalText { readonly text: string; readonly source: "person" }
 
 /** A supplement to a round: it reaches the model at its next boundary, beside what it is already doing. */
-export interface AgentInputSend {
+export interface AgentInputSend extends MaterialNotices {
   text: string;
   /** Trusted Host only; excluded from the public Action input schema. Requires source host. */
   original?: AgentInputOriginalText;
@@ -97,6 +98,13 @@ export interface AgentQueuedInput {
   about?: string;
   /** The round that ended without reading it; `applied`: it was in the context, but no reply came. Absent when it was sent straight to the session. */
   left_by?: { run_id: string; applied: boolean };
+}
+
+/** The receipt for one unanswered carry. A stale id, applied answer or ambiguous queue cannot start a new round. */
+export function queuedAnswerFor(inputs: readonly AgentQueuedInput[] | undefined, runId: string, pendingId: string): AgentQueuedInput | undefined {
+  if (!runId || !pendingId) return undefined;
+  const matches = inputs?.filter(input => input.key === `answer.${pendingId}` && input.left_by?.run_id === runId && input.left_by.applied === false);
+  return matches?.length === 1 && matches[0]!.input_id ? matches[0] : undefined;
 }
 
 /** Trusted Host report between two of its own Sessions. It is context data, never a person input or permission. */
@@ -181,18 +189,18 @@ const id = { type: "string", minLength: 1 } as const;
 export const agentInputActions = {
   send: {
     capability_id: "agent.inputs.send", operation: "command",
-    action: { title: "向一轮补充要求", description: "把一段话交给这个项目里一个会话的一轮：下一个边界读进上下文、打断当前回复，或留到下一轮；纠正或改关联时用 about 指向原来那条。回执说这一轮收下了，还是留在会话里等下一轮；同键同文只算一次。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Supplement an agent turn", description: "Plugin only. Deliver text to a turn in this project at the next boundary, interrupt the current reply or queue it for the next turn. Use about to correct or relink an earlier input. Report whether it was accepted or queued. Count identical text under the same key once.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentInputSendRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "text"], properties: {
         runtime_id: id, session_id: id, run_id: id, text: { type: "string", minLength: 1, pattern: "\\S" },
-        source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
+        material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
         materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: { via: { enum: ["materials.read", "knowledge.read"] }, ref: MATERIAL_REF_SCHEMA, read_revision: id } } } } }),
       output_schema: { type: "object", required: ["input_id", "replayed", "delivered"], properties: {
         input_id: { type: "string" }, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } } } },
   } as ActionDefinition<AgentInputSendRequest, AgentSteerReceipt>,
   withdraw: {
     capability_id: "agent.inputs.withdraw", operation: "command",
-    action: { title: "撤回一条补充", description: "撤回这个项目里一个会话还没交给模型的一条补充：这一轮还没放进上下文的，或排在会话里等下一轮的。已经放进上下文的撤不回，要改口就发一条纠正。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Withdraw a supplement", description: "Plugin only. Withdraw a supplement not yet delivered to the model in this project, including one queued for the next turn. If already in context, send a correction instead.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentInputWithdrawRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "input_id"], properties: { runtime_id: id, session_id: id, run_id: id, input_id: id } }),
       output_schema: { type: "object", required: ["input_id", "from"], properties: { input_id: { type: "string" }, from: { enum: ["run", "queued"] } } } },

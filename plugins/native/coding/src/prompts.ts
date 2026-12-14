@@ -1,3 +1,4 @@
+import { autoCatalog } from "./material-labels.js";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 /** Everything Coding tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
@@ -37,7 +38,7 @@ export const codingPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "coding.session-title", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-session-title.title" }, purpose: { key: "coding.agent-prompt.coding-session-title.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }] },
-  { prompt_id: "coding.auto-skill-catalog", kind: "instruction", class: "editable", reply_language: "none",
-    title: { key: "coding.agent-prompt.coding-auto-skill-catalog.title" }, purpose: { key: "coding.agent-prompt.coding-auto-skill-catalog.purpose" },
+  { prompt_id: autoCatalog.prompt_id, kind: "instruction", class: "editable", reply_language: "none",
+    title: autoCatalog.title, purpose: { key: "coding.agent-prompt.coding-auto-skill-catalog.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-auto-skill-catalog.used-by-1" }] },
 ];

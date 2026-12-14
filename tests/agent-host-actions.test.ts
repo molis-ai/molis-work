@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, homePrompts, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -319,7 +319,8 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
 
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
+  const prompts = homePrompts(root);
+  const composition = composeAgentHost({ prompts, localHost, workspaceFor: () => null });
   const queue = composition.agentHost.reviews;
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "17d4c274-699c-4667-8aac-41941d49a6af", appVersion: "1.0.0" },
@@ -389,6 +390,9 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
     authorizedDirectories: [workspaceDir],
   };
 
+  for (const { plugin_id } of [ownerA, ownerB]) {
+    prompts.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Worker", state: "enabled" }, prompts: authority.prompts });
+  }
   const sA1 = await adapter.createSession({ ...ownerA, directory, title: "A1" });
   const sA2 = await adapter.createSession({ ...ownerA, directory, title: "A2" });
   const sB1 = await adapter.createSession({ ...ownerB, directory, title: "B1" });
@@ -464,10 +468,11 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   for (const ref of [rA1.ref, rA2.ref, rB1.ref]) assert.equal((await settle(ref)).phase, "completed");
 
   assert.equal(seenByTag.A1!.length, 2, "A1 never received a steer from Plugin B");
-  assert.doesNotMatch(seenByTag.A1!.join("\n"), /标成了优先/);
+  assert.doesNotMatch(seenByTag.A1!.join("\n"), /session-priority/);
   assert.equal(seenByTag.B1!.length, 1, "B1 never received a steer from Plugin A");
-  assert.doesNotMatch(seenByTag.B1!.join("\n"), /标成了优先/);
-  assert.match(seenByTag.A2!.at(-1)!, /标成了优先/, "A2 received Plugin A's own legitimate prioritize steer");
+  assert.doesNotMatch(seenByTag.B1!.join("\n"), /session-priority/);
+  assert.match(seenByTag.A2!.at(-1)!, /session-priority/, "A2 received Plugin A's own legitimate prioritize steer");
+  assert.deepEqual(prompts.uses("system:agent-host/session-priority").map(use => use.caller), [`agent:${pluginA.id}`]);
 });
 
 /*
@@ -832,7 +837,7 @@ async function librarySetup(t: TestContext, home = false) {
   const reader = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
   for (const { definition } of [consumer, other]) { Object.assign(definition.manifest, { prompts: declarationsOf(reader) }); definition.prompt_bodies = bodiesOf(reader); }
   other.definition.manifest.agent = { ...READER, roles: [{ ...READER.roles[0]!, role_id: "drafter" }] };
-  const started = [];
+  const started: Awaited<ReturnType<typeof startPlugin>>[] = [];
   for (const plugin of [consumer, other, bystander, coder]) started.push(await startPlugin(localHost, reference, store, plugin, { actorId: "web-user" }));
   const ownerOf = (plugin: typeof consumer) => ({ project_id: PROJECT, plugin_id: plugin.id, install_id: plugin.context(PROJECT).install_id, actor_id: "web-user" });
   sessions.set("mine", ownerOf(consumer)); sessions.set("theirs", ownerOf(other));

@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PROJECT_SETTINGS_READS, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -109,16 +110,24 @@ test("a round told to wait for another session's work waits on it, starts on its
     // keeps starting rounds and writing after the send has returned (S-18).
     assert.equal((await call("/sessions/b")).status, 200);
     await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "a", "sdk-a", at); await sessions.setState(noEffect, DEMO_PROJECT_ID, "a", "running", at);
+    const denied = await call("/sessions/b/runs", { ...send, wait_for: "sdk-a", material_notice_offsets: [0] });
+    assert.equal(denied.status, 400);
+    assert.equal(sessions.get(DEMO_PROJECT_ID, "b").runtime_session_id, null);
+    assert.equal(calls.filter(([id]) => id === agent.createSession.capability_id || id === agent.queueProjectRound.capability_id).length, 0);
+    assert.equal(started().length, 0);
     await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "b", "sdk-b", at);
     // Before sending: A is working on the same file in the same directory.
     const check = await call("/sessions/b/scope-check", send);
     assert.equal(check.status, 200, JSON.stringify(check.body));
     assert.deepEqual(check.body.overlaps.map((overlap: any) => [overlap.session_id, overlap.title, overlap.paths]), [["a", "改标签格式", ["src/label.ts"]]]);
     // The person chooses to wait: nothing starts; the session's step waits on A's work, and the send is kept by the plugin.
-    const queued = await call("/sessions/b/runs", { ...send, wait_for: "sdk-a" });
+    const marked = joinMaterialText(send.task, "\n\n", fencedMaterialText({ source: "supplement", selection: "附件提到 @other.ts" }));
+    const queued = await call("/sessions/b/runs", { ...send, task: marked.text, material_notice_offsets: marked.material_notice_offsets, wait_for: "sdk-a" });
     assert.equal(queued.status, 200, JSON.stringify(queued.body));
     assert.deepEqual([queued.body.queued.wait_id, queued.body.queued.after.runtime_session_id, queued.body.queued.after.session_id], ["w-b", "sdk-a", "a"]);
-    assert.equal((calls.find(([id]) => id === agent.queueProjectRound.capability_id)![1] as [string, { data?: unknown }])[1].data, undefined, "the Host is not given the send");
+    const board = (calls.find(([id]) => id === agent.queueProjectRound.capability_id)![1] as [string, { data?: unknown; task: string }])[1];
+    assert.equal(board.data, undefined, "the Host is not given the send");
+    assert.equal(board.task, send.task, "the waiting conversation shows only the person's words");
     assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "queued");
     assert.equal(started().length, 0, "nothing ran while it waits");
     // BL-305 (#1304): a coded refusal answers by its kind; the session waiting is a conflict.
@@ -133,7 +142,8 @@ test("a round told to wait for another session's work waits on it, starts on its
     // A's work is done: B starts on its own, taking over the item it waited as.
     fire("w-b", "done");
     await until("B started", () => started().length === 1);
-    assert.deepEqual([started()[0].queued_wait_id, started()[0].task], ["w-b", "给 src/label.ts 加前缀"]);
+    assert.deepEqual([started()[0].queued_wait_id, started()[0].task], ["w-b", marked.text]);
+    assert.deepEqual(started()[0].material_notice_offsets, marked.material_notice_offsets);
     await until("the continuation is taken up", () => waits[0]!.continuation.state === "started");
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // A second wait whose work does not finish: nothing starts; the person is told.

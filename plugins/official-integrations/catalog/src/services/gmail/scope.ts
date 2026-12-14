@@ -28,7 +28,7 @@ export const GMAIL_SCOPE_PRESETS = [
 
 export type GmailScope = typeof GMAIL_SCOPE_PRESETS[number]["value"];
 
-export const GMAIL_DEFAULT_SCOPE: GmailScope = "in:inbox is:unread";
+export const GMAIL_DEFAULT_SCOPE: GmailScope = GMAIL_SCOPE_PRESETS[0].value;
 
 export function parseGmailScope(value: unknown): GmailScope | null {
   if (typeof value !== "string") return null;

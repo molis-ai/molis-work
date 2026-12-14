@@ -1,5 +1,5 @@
 import type { FormRecord } from "../contract.js";
-import type { FormClientHost, FormRequest, Translate } from "./types.js";
+import type { FormClientHost, FormFailure, FormRequest, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -42,6 +42,7 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
     } catch (failure) {
       const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
       if (bound && errors) { bound.showErrors(errors, { focus: true }); note("", false); }
+      else if (extra.interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);
       else note((failure as Error).message, true);
     }
   };

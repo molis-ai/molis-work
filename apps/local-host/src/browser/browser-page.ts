@@ -162,7 +162,12 @@ export class BrowserPage {
     for (const off of this.unsubscribe.splice(0)) off();
     this.listenTo(running.cdp);
     const { targetId } = await running.cdp.send("Target.createTarget", { url: "about:blank" }) as { targetId: string };
-    const layer = await this.attachTarget(targetId);
+    let layer: Layer;
+    try { layer = await this.attachTarget(targetId); }
+    catch (error) {
+      await running.cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
+      throw error;
+    }
     this.stack = [layer];
     this.pendingSessions.delete(layer.sessionId);
     this.navigation++;

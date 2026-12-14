@@ -1,4 +1,4 @@
-import { ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingsDeclaration, SettingEntryDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -7,7 +7,7 @@ import { shelfErrors, type ShelfStore } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
-  read: { capability_id: "shelf.preferences.read", title: "查看置物架本机偏好", description: "读取此设备上的置物架设置及来源", permissions: ["shelf:read"] },
+  read: { capability_id: "shelf.preferences.read", title: "查看置物架本机偏好", description: "Read the Shelf preferences on this device and the source of each setting.", permissions: ["shelf:read"] },
   write: { capability_id: "shelf.preferences.write", effect: "local_write", title: "更改置物架本机偏好", description: "在本机应用或恢复一项设置", permissions: ["shelf:read", "shelf:write"] },
 });
 export const shelfPreferences = {
@@ -54,7 +54,7 @@ export function bindShelfPreferences(context: PluginStartContext, store: () => S
   const reason = "只有本机用户能查看或更改置物架设备设置";
   function availability(caller: ActionCallContext) {
     if (caller.audience !== "user" || caller.plugin_install_id || caller.host_plugin || caller.delegated_by || caller.delegated_action)
-      return { available: false, code: "actions.forbidden", kind: "forbidden", reason } as const;
+      return { ...platformActionUnavailable("actions.forbidden", reason), kind: "forbidden" as const };
     return { available: true } as const;
   }
   return Object.values(bound).map(binding => ({ ...binding, availability, handle(caller, input) {

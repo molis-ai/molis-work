@@ -1,3 +1,4 @@
+import { personalSupplement } from "./rounds.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingText } from "./words.js";
@@ -15,7 +16,7 @@ const FACT = { received: "common.input-receipts.fact.received", applied: "common
  * is quoted under it the same way, with the step's key on the plan card (S1, S2…, 插入; stage 3d-2).
  */
 export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: string) => string): string {
-  const steers = run.turns.filter(turn => turn.kind === "user" && turn.steer);
+  const steers = run.turns.filter(turn => personalSupplement(turn) !== undefined);
   if (!steers.length) return "";
   const number = new Map(steers.map((turn, index) => [turn.steer!.id, index + 1]));
   const reports = (run.step_board?.nodes ?? []).flatMap((node, index) => node.reports.map(report => ({ step: node.inserted ? codingText("coding.report.doc.inputs-inserted") : `S${index + 1}`, report })));
@@ -27,7 +28,7 @@ export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: s
     if (corrections.length) lines.push(codingText("coding.report.doc.inputs-corrected-by", { names: listArg(corrections) }));
     const open = steer.questions?.filter(question => question.state === "open" || question.state === "unresolved").length ?? 0;
     if (open) lines.push(codingText("coding.report.doc.inputs-open-questions", { count: open }));
-    lines.push(codingText("coding.report.doc.inputs-words"), literal(turn.text));
+    lines.push(codingText("coding.report.doc.inputs-words"), literal(personalSupplement(turn)!));
     for (const { step, report } of reports.filter(each => each.report.inputs?.some(one => one.input_id === steer.id))) lines.push(codingText("coding.report.doc.inputs-step-report", { step }), literal(report.note));
     return lines.join("\n");
   });

@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, renderDatasetWorkbench, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
@@ -18,11 +18,14 @@ import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegiste
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
+import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
-  const { home, host, createProject } = await openTestHome(t, { host: { completeText }, catalogPolicy: true });
+  const { home, host, createProject } = await openTestHome(t, { host: {
+    completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
+  }, catalogPolicy: true });
   const { reference: ref } = await createProject("Dataset actions", [builtinPluginUuid("dataset")]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
@@ -115,6 +118,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   const promoted = await invoke("promote", { id: dataset.id });
   assert.equal(promoted.ordinal, 1);
   assert.deepEqual(promoted.dataset, restored);
+  assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, restored, "pinning leaves the editable table unchanged");
   assert.equal((await invoke("list")).items.find((item: { id: string }) => item.id === dataset.id).fixed_ordinal, 1);
   await f.host.withProject(f.ref, runtime => {
     const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!;
@@ -222,8 +226,11 @@ test("Dataset deletion rolls version removal back when the SQL boundary refuses 
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Dataset explicit AI ${mode} preserves current data and permissions`, async t => {
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>(); let calls = 0;
-  const f = await fixture(t, mode === "missing" ? null : async prompt => {
-    calls++; assert.match(prompt, /计划截止日期/);
+  const f = await fixture(t, mode === "missing" ? null : async (prompt, options) => {
+    calls++;
+    assert.equal(options?.structured?.name, "column_name");
+    assert.equal(prompt, "计划截止日期");
+    assert.equal(options?.text_materials, undefined);
     if (mode === "failure") throw new Error("Fixture failure");
     if (mode === "empty") return JSON.stringify({ name: " " });
     if (mode !== "success") { entered.resolve(); await released.promise; }
@@ -232,9 +239,16 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const { dataset } = await f.bound.invoke(actions.create, {});
   await f.bound.invoke(actions.generate, { id: dataset.id, prompt: "原列" }); assert.equal(calls, 0);
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["dataset:read", "dataset:write"] }, actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), { code: "actions.forbidden" });
+  assert.equal(calls, 0, "a local add or denied AI request must leave the model idle");
   const abort = new AbortController();
   const pending = f.client.invoke({ ...f.caller, signal: abort.signal }, actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
-  if (mode === "success") { assert.equal((await pending).dataset.columns.at(-1)!.name, "截止日期"); return; }
+  if (mode === "success") {
+    const added = (await pending).dataset;
+    assert.equal(added.columns.at(-1)!.name, "截止日期");
+    assert.equal(calls, 1);
+    assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, added);
+    return;
+  }
   const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
     : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found" });
   if (mode === "edit") {
@@ -307,8 +321,15 @@ test("B5 (Q7): the AI column name comes only from the structured answer; prose i
   assert.equal((asked as { name?: string } | undefined)?.name, "column_name", "the model is asked for the structure, not for formatted text");
   // A model that writes a name and then explains it: no first line is cut out as the name, and what it wrote reaches the person.
   reply = "截止日期\n这个列名概括了请求里的计划截止时间。";
-  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: Error & { code?: string }) =>
-    error.code === "dataset.invalid" && error.message.includes(reply));
+  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "dataset.invalid");
+    assert.equal(error.kind, "invalid");
+    assert.equal(error.text_key, "dataset.ai.invalid-reply");
+    assert.deepEqual(error.details, { json_invalid: true, text: reply });
+    assert.ok(!error.message.includes(reply));
+    return true;
+  });
   const kept = (await f.bound.invoke(actions.get, { id: dataset.id })).dataset;
   assert.deepEqual(kept.columns.map(column => column.name), [...dataset.columns.map(column => column.name), "截止日期"]);
   // The person moves to a Japanese table: the structured name is added as the model gave it.

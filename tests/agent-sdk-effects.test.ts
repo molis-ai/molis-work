@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -139,7 +140,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   const directory = { canonical_path: home, realpath_verified: true };
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  let adapter = await make(); const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+  let adapter = await make(); const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
   const permits = hostPluginPermits(testPluginUuid("com.example.sdk-effects"));
   const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} }, pluginPermits: permits.pluginPermits });
   const finished = Promise.withResolvers<void>(); let originalSession = "";
@@ -266,7 +267,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
         if (stage === "credential" && ref === "C" && !held) { held = true; entered.resolve(); await release.promise; }
         return "fixture-only";
       } });
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const permits = hostPluginPermits(testPluginUuid("com.example.switch-authority"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project", authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }) });
@@ -346,7 +347,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       instructions: "Verify before answering.", host_tools: null, project_id: null, owner_actor_id: "person", saved_at: "2026-10-15T00:00:00Z" };
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const readCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const permits = hostPluginPermits(testPluginUuid("com.example.switcher"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",

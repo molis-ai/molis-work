@@ -1,4 +1,4 @@
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -48,16 +48,18 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const prompts = await registeredCodingPrompts(root, owner.plugin_id);
+  const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Claims" });
   const start = () => host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "按计划执行。", execution_plan: plan, text_materials: [material],
     subagent_workspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main], worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }] });
-  const settle = async (ref: AgentRunRef): Promise<AgentRunView> => {
+  const settle = async (ref: AgentRunRef, notice?: () => void): Promise<AgentRunView> => {
     const decided = new Set<string>();
     for (const deadline = Date.now() + 40_000; ;) {
       const view = await adapter.read(ref);
+      if (view.turns.some(turn => turn.kind === "notice" && turn.steer)) notice?.();
       if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) return view;
       if (Date.now() > deadline) throw new Error("timed out: " + JSON.stringify({ phase: view.phase, turns }));
       for (const review of queue.list("b", "pending")) if (!decided.has(review.review_id)) { decided.add(review.review_id); await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); }
@@ -66,10 +68,11 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
   };
   const startPlain = (task: string) => host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main, writer] });
-  return { adapter, start, startPlain, settle, turns, close: async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); } };
+  return { adapter, start, startPlain, settle, turns, prompts, close: async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
 test("a coordinator hands a step to a subtask: only the subtask reports on it, the coordinator hears its progress, and an unfinished step comes back", { timeout: 60_000 }, async t => {
+  const updated = Promise.withResolvers<void>();
   let release!: () => void; const parentDone = new Promise<void>(resolve => { release = resolve; });
   let board = "", prefix = "", system = "", opening = "", refused = "", busy = "", delta = "", subagent = "", childSaw = "";
   const b = await bench(t, async (side, body, turn) => {
@@ -99,8 +102,8 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     if (turn === 3) return report("step-2", "running", "我自己来做 b");
     if (turn === 4) { refused = messages; return open("step-1"); }
     if (turn === 5) { busy = messages; release(); return response("", { name: "await-subagents", input: { refs: [subagent], mode: "all", timeoutMs: 10_000 } }); }
-    // Long enough for the change note about the subtask to be queued for this round.
-    if (turn === 6) { await new Promise(resolve => setTimeout(resolve, 2_000)); return response("", { name: "board-read", input: { board } }); }
+    // Wait for the actual Host receipt. An arbitrary pause races the SDK and the board's batching timer.
+    if (turn === 6) { await updated.promise; return response("", { name: "board-read", input: { board } }); }
     if (turn === 7) { delta = messages; return open("step-1"); }
     if (turn === 8) return report("step-1", "succeeded", "a 的测试通过");
     if (turn === 9) return open("step-2");
@@ -112,8 +115,8 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
   });
   try {
     const started = await b.start();
-    const done = await b.settle(started.ref);
-    assert.equal(done.phase, "completed", JSON.stringify({ phase: done.phase, turns: b.turns }));
+    const done = await b.settle(started.ref, updated.resolve);
+    assert.equal(done.phase, "completed", JSON.stringify({ phase: done.phase, reason: done.stop_reason, turns: b.turns }));
     // The round starts with the graph at a glance, given with its task: every step and who holds it. The fixed
     // instructions say the snapshot is newer than the conversation.
     assert.match(opening, /Plan board snapshot \(version \d+/);
@@ -126,6 +129,9 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     // What the subtask did reached the coordinator without it asking.
     assert.match(delta, /Plan board updated \(version \d+/);
     assert.match(delta, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*owner:`));
+    const updates = b.prompts.uses("system:agent-host/plan.update");
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0]!.call_id, b.prompts.uses("system:agent-host/plan.snapshot")[0]!.call_id);
     const nodes = done.step_board!.nodes;
     assert.deepEqual(nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["step-2", "succeeded", "session"], ["step-3", "succeeded", "session"]]);
     const two = nodes.find(node => node.id === "step-2")!;
@@ -139,7 +145,7 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
       [{ kind: "session", label: "本会话" }, "b 的测试通过"],
     ]);
     assert.ok(two.reports.filter(entry => entry.handover).length === 2);
-  } finally { await b.close(); }
+  } finally { updated.resolve(); release(); await b.close(); }
 });
 
 test("a person takes a step on, records its result, adds a step for themselves and hands one back", { timeout: 60_000 }, async t => {

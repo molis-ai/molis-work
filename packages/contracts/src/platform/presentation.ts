@@ -54,7 +54,7 @@ export const PRESENTATION_VALUES_AUDIENCES: readonly ActionAudience[] = ["user",
 export function definePresentationValuesAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[],
   scope: "project" | "home" = "project", audiences: readonly ActionAudience[] = PRESENTATION_VALUES_AUDIENCES): ActionDefinition<PresentationValuesInput, PresentationValues> {
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", scheduling: "concurrent", audiences: [...audiences],
-    description: "按调用方此刻的授权读取这些对象要显示的字段；读不了、已删除、此刻读不到的如实给出状态；不修改数据。",
+    description: "Read display fields for the requested objects with current caller permissions. Report denied, deleted or temporarily unavailable items without changing data.",
     permissions: [...permissions], subject_kinds: [...kinds], input_type: PRESENTATION_VALUES_INPUT_TYPE, output_type: PRESENTATION_VALUES_OUTPUT_TYPE,
     execution: { cost: "none" }, input_schema: inputSchemaFor<PresentationValuesInput>()(PRESENTATION_VALUES_INPUT_SCHEMA), output_schema: PRESENTATION_VALUES_OUTPUT_SCHEMA } };
 }
@@ -73,7 +73,7 @@ function answered(input: PresentationValuesInput, output: PresentationValues): P
 /** Bind the owner's reader: it answers for the subjects asked, and the helper drops whatever it gives beyond the fields asked or for an object the caller cannot see. */
 export function bindPresentationValuesHandler(definition: ActionDefinition<PresentationValuesInput, PresentationValues>,
   read: (input: PresentationValuesInput, caller: ActionExecutionContext) => PresentationValues | Promise<PresentationValues>,
-  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability" | "owner_only">): ActionHandlerBinding {
+  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability">): ActionHandlerBinding {
   return bindActionHandler(definition, async (input, caller) => answered(input, await read(input, caller)),
     typeof availability === "function" ? { availability } : availability);
 }
@@ -163,7 +163,7 @@ export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: [
 export function definePresentationOverviewAction(capabilityId: string, title: string, permissions: readonly string[],
   scope: "project" | "home" = "project"): ActionDefinition<PageRequest, PresentationOverviewPage> {
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", audiences: ["user", "workflow"],
-    description: "这个插件现在怎么样：一句概况、前几个对象和开始的入口，还可以带一棵进展树和它存下的开头几句话；只读，不调用模型。", permissions: [...permissions], subject_kinds: [],
+    description: "Read the current summary, first items and entry points, including the progress tree and saved opening text when available. No changes or model calls.", permissions: [...permissions], subject_kinds: [],
     execution: { cost: "none" }, output_type: PRESENTATION_OVERVIEW_OUTPUT_TYPE,
     input_schema: inputSchemaFor<PageRequest>()(PRESENTATION_OVERVIEW_INPUT_SCHEMA), output_schema: PRESENTATION_OVERVIEW_OUTPUT_SCHEMA } };
 }

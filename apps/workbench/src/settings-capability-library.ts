@@ -14,7 +14,8 @@ export type CapabilitySection = "library" | "history";
 export interface CapabilitiesView {
   section: CapabilitySection;
   actions: readonly ActionView[];
-  /** Only this library's display words, bound to the exact discovered record; search and uses still read the declaration. */
+  /** Display words and alternate names for search, keyed by the exact discovered record. */
+  library_names?: readonly ReadonlyMap<ActionView, string>[];
   library_titles?: ReadonlyMap<ActionView, string>;
   library_descriptions?: ReadonlyMap<ActionView, string>;
   library_providers?: ReadonlyMap<ActionView, string>;
@@ -93,7 +94,14 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
   }
   function library(): string {
     const needle = model.query.trim().toLocaleLowerCase();
-    const actions = model.actions.filter(item => (!model.kind || item.action.kind === model.kind) && (!needle || `${item.action.title} ${libraryTitleText(item)} ${item.action.description} ${libraryDescriptionText(item)} ${item.provider.title} ${libraryProviderText(item)} ${item.capability_id}`.toLocaleLowerCase().includes(needle)));
+    const actions = model.actions.filter(item => {
+      if (model.kind && item.action.kind !== model.kind) return false;
+      if (!needle) return true;
+      const words = [item.action.title, libraryTitleText(item), item.action.description, libraryDescriptionText(item),
+        item.provider.title, libraryProviderText(item), item.capability_id];
+      for (const names of model.library_names ?? []) words.push(names.get(item) ?? "");
+      return words.join(" ").toLocaleLowerCase().includes(needle);
+    });
     return `<section class="capability-library${(model.selected || model.selection_error) ? " has-selection" : ""}"><header class="capability-heading"><div class="settings-heading-title"><h1>${uiText("workbench.kit.all-capabilities")}</h1></div><a class="capability-rules-link" href="${href("library").replace("/settings/library", "/settings/judgment-rules")}">${uiText("workbench.capabilities.edit-judgment-rules")}</a><p>${uiText("workbench.capabilities.see-what-each-capability-does-what-requires")}</p>${model.preview ? `<p role="status">${uiText("workbench.capabilities.interactive-preview-sample-data-no-real-operations")}</p>` : ""}${scopeForm()}</header><div class="capability-browser"><section class="capability-index" aria-label="${uiText("workbench.capabilities.capabilities-2")}"><p class="capability-count" role="status">${uiText("workbench.capabilities.count-count", { count: actions.length })}</p><nav>${actions.map(action => `<a class="capability-row" href="${href("library", { ...filters, action: action.capability_id, provider: action.provider.provider_id })}"${action.capability_id === model.selected?.capability_id && action.provider.provider_id === model.selected.provider.provider_id ? ' aria-current="true"' : ""}><span><strong${titleId(action, "index")}>${libraryTitle(action)}</strong></span>${status(action)}</a>`).join("")}</nav>${actions.length ? "" : `<div class="settings-empty"><strong>${uiText(model.actions.length ? "workbench.capabilities.no-matching-capabilities" : "workbench.capabilities.no-capabilities-scope")}</strong><span>${uiText("workbench.capabilities.try-another-search-choose-different-project")}</span></div>`}</section>${model.selected ? detail(model.selected) : `<div class="capability-empty">${model.selection_error ? `<a class="capability-back" href="${href("library", filters)}">${uiText("workbench.capabilities.back-capabilities")}</a>` : ""}<h2>${uiText(model.selection_error ? "workbench.capabilities.capability-unavailable" : "workbench.capabilities.select-capability")}</h2><p>${e(model.selection_error ?? uiText.text("workbench.capabilities.review-its-purpose-required-input-current-uses"))}</p></div>`}</div></section>`;
   }
   function history(): string {

@@ -1,20 +1,23 @@
 import { INBOX_PLUGIN_ID } from "./identity.js";
-import { ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./scene-options.js";
 
+export const inboxNextModelTitle = "Inbox next steps";
 export const inboxNextScene: ActionSceneDefinition = {
-  scene_id: INBOX_NEXT_SCENE_ID, version: 1, title: "Inbox 下一步",
+  scene_id: INBOX_NEXT_SCENE_ID, version: 1, title_text: { key: "inbox.next.title" }, title: "Inbox 下一步",
   description: "根据事项内容推荐下一步，保存建议供用户选择，不自动执行建议。",
   trigger: "事项进入 Inbox 或用户要求重新判断", scope: "project", subject_kinds: ["inbox_entry"],
   permissions: ["inbox:read", "model:invoke", "judgments:write"], configuration_permissions: ["inbox:write"],
   event_schema: { type: "object", properties: { entry_key: { type: "string", minLength: 1 } }, required: ["entry_key"] },
   input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1",
-  default_rule: { function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "挑 Inbox 下一步", instructions: "看这条 Inbox 该显示哪个按钮。", subject_kinds: ["inbox_entry"],
+  default_rule: {
+    name_text: { key: "inbox.next.rule.title" }, description_text: { key: "inbox.next.rule.description" },
+    function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "Suggest an Inbox next step", instructions: "Recommend the next action for this Inbox item based on its original content. Choose only an available option. Leave the decision and execution to the person.", subject_kinds: ["inbox_entry"],
     joins: [HOME_DOCK_SCENE_ID],
-    options: [{ key: INBOX_DONE_OPTION_ID, description: "标记已处理" }, { key: INBOX_DISMISS_OPTION_ID, description: "忽略" }] },
+    options: [{ key: INBOX_DONE_OPTION_ID, description: "Mark the item as handled." }, { key: INBOX_DISMISS_OPTION_ID, description: "Dismiss the item without marking it as handled." }] },
   recommendation_labels: { "inbox.compose": "整理成稿", "inbox.verify": "先核查", "inbox.done": "做完了", "inbox.dismiss": "忽略" },
   result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
     suggested_behavior_ids: { type: "array", items: { enum: ["inbox.compose", "inbox.verify", "inbox.done", "inbox.dismiss"] } } },
@@ -50,7 +53,7 @@ export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHand
   return {
     scene_id: inboxNextScene.scene_id, version: inboxNextScene.version,
     bindings: () => { const binding = ports.binding(); return binding ? [binding] : []; },
-    targets: () => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: "Inbox 下一步",
+    targets: caller => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: modelReadsAction(caller) ? inboxNextModelTitle : inboxNextScene.title,
       href: objectLink(ports.projectId, { surface: INBOX_PLUGIN_ID }), revision: binding?.revision ?? null }]; },
     bind: (caller, binding, options) => {
       if (!caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "缺少 Inbox 配置权限");

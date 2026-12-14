@@ -1,6 +1,7 @@
+import { runWithLocale } from "../web-locale.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillAvailability, SkillConnectionBinding } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeConnectorDirectory } from "../connectors/directory.js";
 import { listConnectorConnectionViews } from "../connectors/access.js";
 
@@ -8,9 +9,8 @@ import { listConnectorConnectionViews } from "../connectors/access.js";
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7, ASC-38～40). A service
  * says which kinds of work it stands in for (`categories` on its declaration, the same words a skill's `connector_categories` takes);
  * a skill is usable when every category it declares has a connected, enabled account. Its body names a category as a placeholder,
- * `~~project tracker` for `project-tracker` (case aside, a space or `_` for a hyphen); before the body reaches a model each declared
- * placeholder becomes the account it will use, or — with several — the candidates, and the model is asked to ask the person once and
- * keep that one for this work. Nothing names a vendor here, and a category with no account is never filled with another kind.
+ * `~~project tracker` for `project-tracker`. Bind only declared placeholders and pass accounts as separate data.
+ * Authored instructions stay unchanged, even if a person's account label looks like a placeholder or instruction.
  */
 export interface CategoryAccount {
   readonly service_id: string;
@@ -30,7 +30,7 @@ const workConnections = new AsyncLocalStorage<WorkConnections>();
 export const withWorkSkillConnections = <T>(work: WorkConnections, read: () => T): T => workConnections.run(work, read);
 
 export async function homeCategoryAccounts(home: string): Promise<CategoryAccounts> {
-  const directory = (await homeConnectorDirectory(home)).filter(entry => entry.categories?.length);
+  const directory = (await runWithLocale("en", () => homeConnectorDirectory(home))).filter(entry => entry.categories?.length);
   if (!directory.length) return new Map();
   const connections = listConnectorConnectionViews(home).filter(row => row.enabled && row.state === "connected");
   const accounts = new Map<string, CategoryAccount[]>();
@@ -66,55 +66,36 @@ export function accountQuestion(category: string, accounts: readonly CategoryAcc
   return { id: `connection_${revision}`, choices };
 }
 
-function placeholder(category: string): RegExp {
-  const words = category.split("-").map(word => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
-  return new RegExp(`~~${words.join("[ _-]")}(?![A-Za-z0-9])`, "giu");
-}
-
-const CATEGORY_NOTE_COPY = {
-  sep: ", ",
-  single: (category: string, account: string, id: string) => `“${category}” uses ${account} (connection ID: ${id}).`,
-  candidateTag: (category: string, choices: string) => `${category} (one of: ${choices})`,
-  multiple: (category: string, choices: string) => `“${category}” has several connected accounts: ${choices}. Before using one, ask the person once which to use, and use only that one for this work; do not mix or merge them.`,
-  question: (id: string, options: string) => `Call ask-user with a questionnaire containing only one required single-choice question with id ${id}. Use these exact labels in order and use the matching connection ID: ${options}. Ask again if their former account is no longer available.`,
-  readParam: (category: string) => `On connectors.records.read, set connector_category to ${category}.`,
-  heading: "Connections (from Molis Work):",
-  close: "Name the service and account actually used in the result.",
-} as const;
-
-/**
- * The body as the model reads it: each declared category's placeholder filled, and a closing note when a category has several accounts
- * (ask once, keep it for this work, do not mix them) or to say which service and account to name in the result (ASC-40). Categories the
- * skill does not declare are left as written. The platform note has a single model-facing form; the body stays as the author wrote it otherwise.
- */
-export function resolveCategoryPlaceholders(body: string, declared: readonly string[], accounts: CategoryAccounts): string {
-  if (!declared.length) return body;
-  const copy = CATEGORY_NOTE_COPY;
+/** Parse only the declared `~~category` substitution syntax. It says nothing about the author's intent. */
+export function skillConnections(body: string, declared: readonly string[], accounts: CategoryAccounts): SkillConnectionBinding[] {
+  if (!declared.length) return [];
   const work = workConnections.getStore();
-  let text = body;
-  const lines: string[] = [];
-  // Longer categories first, so `project-tracker` is not read as `project` when both are declared.
-  for (const category of [...declared].sort((a, b) => b.length - a.length)) {
-    const found = accounts.get(category) ?? [];
-    if (!found.length) continue;
-    work?.used(category);
+  const byName = new Map(declared.map(category => [category.toLowerCase(), category]));
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length)
+    .map(category => category.split("-").map(word => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("[ _-]"));
+  const syntax = new RegExp(`~~(${names.join("|")})(?![A-Za-z0-9])`, "giu");
+  const placeholders = new Map<string, Set<string>>();
+  for (const [marker, matched] of body.matchAll(syntax)) {
+    const category = byName.get(matched!.toLowerCase().replace(/[ _]/gu, "-"));
+    if (category) {
+      const occurrences = placeholders.get(category) ?? new Set<string>();
+      occurrences.add(marker);
+      placeholders.set(category, occurrences);
+    }
+  }
+  return declared.flatMap(category => {
+    const found = accounts.get(category);
+    if (!found?.length) return [];
     const chosen = work?.chosen(category);
     const selected = chosen ? found.find(account => account.connection_id === chosen) : found.length === 1 ? found[0] : undefined;
-    if (selected) {
-      text = text.replace(placeholder(category), () => name(selected));
-      lines.push(copy.single(category, name(selected), selected.connection_id));
-    } else {
-      const choices = found.map(name).join(copy.sep);
-      text = text.replace(placeholder(category), () => copy.candidateTag(category, choices));
-      lines.push(copy.multiple(category, choices));
-      if (work) {
-        const question = accountQuestion(category, found);
-        const options = JSON.stringify(question.choices);
-        lines.push(copy.question(question.id, options));
-      }
-    }
-    if (work) lines.push(copy.readParam(category));
-  }
-  if (!lines.length) return text;
-  return `${text}\n\n---\n${copy.heading}\n${lines.map(line => `- ${line}`).join("\n")}\n- ${copy.close}\n`;
+    const question = accountQuestion(category, selected ? [selected] : found);
+    return [{ category, placeholders: [...placeholders.get(category) ?? []], selected: Boolean(selected), choices: question.choices,
+      ...(!selected && work ? { question_id: question.id } : {}) }];
+  });
+}
+
+/** Only a successful read can introduce categories to the current work's account checks. */
+export function useSkillConnections(bindings: readonly SkillConnectionBinding[]): void {
+  const work = workConnections.getStore();
+  if (work) for (const binding of bindings) work.used(binding.category);
 }

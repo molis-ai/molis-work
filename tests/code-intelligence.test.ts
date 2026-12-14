@@ -1,12 +1,13 @@
+import { offeredChild } from "./fixtures/agent-prompts.js";
 // Code intelligence on the Host side (specs/coding-plugin/next-requirements.md A4/A4-1，用户 2026-11-12 定宿主侧):
 // the executor behind the official coding pack's `coding.find-symbol`，按文件类型按需起语言服务器、会话结束关闭。
 
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, connectLanguageServer, createCodeIntelligence, createPrologueNodeAdapter, documentSymbols, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
@@ -57,7 +58,12 @@ test("A4-1 语言服务器：帧体超过上限就拒绝，不无界等待", { t
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: languageServersFrom({ servers: [{ extensions: [".ts"], command: process.execPath, args: [overlong] }] }),
       rootPath: home.root, timeoutMs: 3_000 });
-    await assert.rejects(intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), /frame body of 999999999 bytes/u);
+    await assert.rejects(intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), error => {
+      assert.ok(error instanceof Error && error.cause instanceof Error);
+      assert.match(error.cause.message, /frame body of 999999999 bytes/u);
+      assert.doesNotMatch(error.message, /999999999/);
+      return true;
+    });
   } finally { home.close(); }
 });
 
@@ -66,7 +72,7 @@ test("A4-1 查定义与引用：按文件类型起服务器，会话结束关掉
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
     const result = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
-    assert.match(result, /symbol greet in src\/a\.ts/);
+    assert.match(result, /Definitions and references · greet · src\/a\.ts/);
     assert.match(result, /definition:/);
     // 假服务器把定义指在第三行第十列（0 基 2:9），引用指在两处；输出本轮目录内的相对路径，不泄宿主机绝对路径。
     assert.match(result, /src\/a\.ts:3:10/);
@@ -100,10 +106,18 @@ test("A4-1 只读本轮的目录；没有登记的服务器就明确拒绝", { t
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
     // A real file next to the round's root: the check is about where it resolves, not about it not existing.
-    writeFileSync(join(dirname(home.root), "outside.ts"), "export const leaked = 1;\n");
-    await assert.rejects(intelligence.symbolIndex({ args: { path: "../outside.ts", symbol: "x" } } as never), /outside it/);
+    const sibling = mkdtempSync(join(dirname(home.root), "molis-symbol-sibling-"));
+    try {
+      const outside = join(sibling, "outside.ts");
+      writeFileSync(outside, "export const leaked = 1;\n");
+      await assert.rejects(intelligence.symbolIndex({ args: { path: relative(home.root, outside), symbol: "x" } } as never), /outside it/);
+    } finally { rmSync(sibling, { recursive: true, force: true }); }
     // .py 没有登记服务器：说清楚没有登记，不是空结果，也不是去装一个。
-    await assert.rejects(intelligence.symbolIndex({ args: { path: "src/b.py", symbol: "x" } } as never), /no language server is configured for \.py/);
+    await assert.rejects(intelligence.symbolIndex({ args: { path: "src/b.py", symbol: "x" } } as never), /No language server is configured.*"extension":"\.py"/);
+    writeFileSync(join(home.root, "src/large.ts"), "a".repeat(2_000_001));
+    await assert.rejects(intelligence.symbolIndex({ args: { path: "src/large.ts" } } as never), {
+      code: "actions.input_too_large", message: /2000000/,
+    });
     // 没有 path 就不猜。
     await assert.rejects(intelligence.symbolIndex({ args: { symbol: "greet" } } as never), /needs a path/);
     await intelligence.close();
@@ -145,11 +159,11 @@ test("A4-1 服务器崩溃重启后重新打开同一份文档", { timeout: 30_0
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
     const first = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
-    assert.match(first, /symbol greet in src\/a\.ts/);
+    assert.match(first, /Definitions and references · greet · src\/a\.ts/);
     for (let i = 0; i < 100 && !readFileSync(home.log, "utf8").includes("exited-after-definition"); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     await new Promise((resolve) => setTimeout(resolve, 50));
     const second = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
-    assert.match(second, /symbol greet in src\/a\.ts/);
+    assert.match(second, /Definitions and references · greet · src\/a\.ts/);
     const opened = readFileSync(home.log, "utf8").split("\n").filter((line) => line.startsWith("opened:file://"));
     assert.equal(opened.length, 2, "the restarted server must be told to open the unchanged document again");
     await intelligence.close();
@@ -199,7 +213,12 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     const poisonLog = join(home.root, "poison.log");
     const recoverable = createCodeIntelligence({ findProgram, servers: servers(poisonLog), rootPath: home.root, timeoutMs: 3_000 });
     process.env.FAKE_LSP_BAD_HEADER = "1";
-    await assert.rejects(recoverable.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), /Content-Length|ended/u);
+    await assert.rejects(recoverable.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), error => {
+      assert.ok(error instanceof Error && error.cause instanceof Error);
+      assert.match(error.cause.message, /Content-Length|ended/u);
+      assert.doesNotMatch(error.message, /Content-Length/);
+      return true;
+    });
     delete process.env.FAKE_LSP_BAD_HEADER;
     // Wait briefly so the newly spawned process reads clean env if needed; env is inherited at spawn time, and startLanguageServer spawns fresh!
     const recovered = createCodeIntelligence({ findProgram, servers: servers(poisonLog), rootPath: home.root });
@@ -255,7 +274,8 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
   const home = workspace();
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-child-symbol-"));
   let parentStep = 0;
-  let parentSymbolResult = "";
+  let parentSymbolResult = "", symbolDescription = "";
+  const lookups: string[] = [];
   let childVisited = false;
   const sse = (frames: ReadonlyArray<Record<string, unknown>>) => new Response(
     frames.map((frame) => `event: ${String(frame.type)}\ndata: ${JSON.stringify(frame)}\n\n`).join(""),
@@ -280,7 +300,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as {
       messages: Array<{ role: string; content: unknown }>;
       system?: unknown;
-      tools?: Array<{ name: string }>;
+      tools?: Array<{ name: string; description: string }>;
     };
     if (!body.tools?.length) {
       return doneText('{"last":"result","changed":""}');
@@ -292,14 +312,20 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
       return doneText("Verified src/a.ts via child reader.");
     }
     parentStep += 1;
-    const symbolTool = body.tools.find((tool) => tool.name.includes("find-symbol"))?.name;
+    const symbol = body.tools.find((tool) => tool.name.includes("find-symbol"));
+    symbolDescription = symbol?.description ?? "";
+    const symbolTool = symbol?.name;
     assert.ok(symbolTool, "coordinator parent receives scoped coding.find-symbol tool");
-    if (parentStep === 1) {
-      return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
-    }
-    if (parentStep === 2) {
+    if (parentStep > 1) lookups.push(JSON.stringify(body.messages.at(-1)));
+    if (parentStep === 1) return callTool(symbolTool, { path: "src/b.py" }, "no-server");
+    if (parentStep === 2) return callTool(symbolTool, { path: "src/missing.ts" }, "missing-file");
+    if (parentStep === 3) return callTool(symbolTool, { path: "src/a.ts", symbol: "x".repeat(201) }, "long-name");
+    if (parentStep === 4) return callTool(symbolTool, { path: "src/a.ts", symbol: "notInFile" }, "absent-symbol");
+    if (parentStep === 5) return callTool(symbolTool, { path: "src/a.ts" }, "symbol-list");
+    if (parentStep === 6) return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
+    if (parentStep === 7) {
       parentSymbolResult = JSON.stringify(body.messages);
-      const readerRef = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=:\s*代码调查)/)?.[0];
+      const readerRef = offeredChild(body.system, tools => !tools.includes("run-command"));
       assert.ok(readerRef, "coding-reader character ref is published in system prompt");
       return callTool("dispatch-subagent", {
         instruction: "CHILD_READ_CHECK: inspect src/a.ts.",
@@ -322,9 +348,10 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ reviews: queue });
-    host.register(adapter);
     const owner = { project_id: "proj-sym", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1", actor_id: "user" };
+    const prompts = await registeredCodingPrompts(runtimeDir, owner.plugin_id);
+    const host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
     const directory = { canonical_path: home.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Coordinator symbol + child" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Locate greet and dispatch child reader." }, {
@@ -349,6 +376,21 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
       { languages: [{ language: "typescript", command: process.execPath, state: "ready", source: "this_machine" }] });
     assert.match(parentSymbolResult, /src\/a\.ts:3:10/);
     assert.equal(childVisited, true, "coordinator dispatched coding-reader cleanly alongside session pack symbol tool");
+    const uses = prompts.uses("system:agent-host/tool.symbol-page");
+    assert.equal(uses.length, 1, "only the coordinator saw the paging extension");
+    assert.ok(symbolDescription.endsWith(prompts.inForce("system:agent-host", "tool.symbol-page").body));
+    for (const [index, suffix] of ["no-server", "no-file", "name", "none", "list", "locations"].entries()) {
+      const id = `tool.symbol.${suffix}`;
+      const key = `system:agent-host/${id}`;
+      assert.equal(prompts.uses(key).length, 1, `the actual parent saw ${key} once`);
+      const response = lookups[index]!;
+      assert.ok(response.includes(prompts.inForce("system:agent-host", id).body.replace("{{limit}}", "200")), id);
+      assert.ok(!response.includes(home.root));
+    }
+    assert.ok(lookups[0]!.includes(".py"));
+    assert.ok(lookups[3]!.includes("notInFile"));
+    assert.ok(lookups[5]!.includes("src/a.ts:3:10"));
+    assert.equal(prompts.uses("system:agent-host/tool.symbol.outside").length, 0);
   } finally {
     delete process.env.FAKE_LSP_LOG;
     await adapter.close();

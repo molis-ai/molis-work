@@ -73,11 +73,11 @@ packages/                    Foundation package；公开合同由 contracts 的 
 server/                      聊天与接续的事实模块，按 Module 计
 modules/                     业务事实 owner；当前包与未来目标路径见 SSOT-MATRIX §5
 horizontal/                  横向运行服务与平台产品服务（记忆、放置、搜索、项目资料）
-plugins/                     Native Plugin 与官方 Integration Plugin；清单由登记表提供
-packages/plugin-runtime/     FD3 本地 Plugin 生命周期参考实现
-packages/plugin-sdk/         FD3 Manifest 与 Integration Plugin 定义 API
+plugins/                     预装插件，清单由登记表提供
+packages/plugin-runtime/     本地插件生命周期
+packages/plugin-sdk/         Manifest、插件动作与服务声明 API
 plugins/official-integrations/
-                             官方 Manifest、Provider Adapter 与安装 package
+                             服务声明、动作与来源实现
 apps/workbench/              工作台外壳：底栏、插件选择、按 Manifest 派生的导航与插件页面接线
 apps/desktop/                AP4 Desktop Shell、Panel、菜单栏与 Tauri native adapter
 apps/cli/                    当前管理命令的解析、Host调用与输出
@@ -91,7 +91,7 @@ tooling/plugin-cli/          Plugin CLI 边界；真实开发工具由 DV3 实�
 scripts/workspace-packages.mjs
                              包清单、manifest、入口、README 与 Contract 接线检查
 apps/desktop/launchers/mcp/server.ts            MCP 启动入口；协议归 apps/mcp，装配归 Local Host
-apps/desktop/launchers/web/server.ts            Web 启动入口；HTTP/资源装配归 Local Host，页面归 Workbench/Native Plugin
+apps/desktop/launchers/web/server.ts            Web 启动入口；HTTP/资源装配归 Local Host，页面归工作台和插件
 apps/desktop/               Desktop 平台与 Native adapter；旧 src/desktop 已删除
 apps/local-host/src/installer/
                              安装、Runtime 接入、常驻服务与安全卸载的唯一实现

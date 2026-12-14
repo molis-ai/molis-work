@@ -1,9 +1,8 @@
 import { ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAX_SKILL_BODY_CHARS, type AgentManifest, type AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentManifest, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentRoundSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import type { AgentRoundSkill, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent } from "@molis-ai/molis-work-contracts/services/skills";
 import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { agentErrors } from "./errors.js";
 
@@ -30,12 +29,17 @@ export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;
 const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => own !== undefined && ref.install_id === own.install_id
   && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
 
+/** Only the body is a method. Account labels and reference paths travel as separate data for this start. */
+type ResolvedSkill = AgentRoundSkill & {
+  connections?: SkillConnectionBinding[];
+  resources?: string[];
+};
+
 export interface RoundSkillsInput {
   selected: readonly SkillSelection[];
   manifest: AgentManifest;
   /** The starting plugin's own Skill bodies, as its installation registered them. */
   own: readonly AgentSkillDefinition[];
-  locale?: string;
   source: AgentSkillSource | undefined;
   catalog: AgentRoundSkillCatalog | undefined;
   consumer: NonNullable<ActionSkillRound["consumer"]>;
@@ -50,7 +54,7 @@ export interface RoundSkillsInput {
  * Skill's `tools` must stay within the role's `host_tools`; a catalog Skill's `tools` only describe it, so they are never compared here
  * and never widen the role (the adapter registers only what the role has).
  */
-export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentRoundSkill[]> {
+export async function freezeRoundSkills(input: RoundSkillsInput): Promise<ResolvedSkill[]> {
   const { selected } = input;
   const keys = selected.map(skillSelectionKey);
   if (new Set(keys).size !== keys.length) throw agentErrors.capability_unavailable("技能选择重复");
@@ -69,10 +73,10 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentR
 function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean): AgentRoundSkill {
   const declared = input.manifest.skills!.find(skill => skill.skill_id === ref.skill_id)!;
   const definition = input.own.find(skill => skill.skill_id === ref.skill_id);
-  const body = definition && agentBodyIn(definition, input.locale);
+  const body = definition?.body;
   if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("这个技能现在不可用，请重新选择");
-  if (body.length > MAX_SKILL_BODY_CHARS || JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
-    throw agentErrors.capability_unavailable("技能正文或工具声明与发布版本不一致");
+  if (JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
+    throw agentErrors.capability_unavailable("技能工具与声明不一致");
   }
   if (declared.tools.some(tool => !input.hostTools.includes(tool))) {
     throw agentErrors.role_execution_exceeded(`技能“${declared.name}”需要当前执行方式未开放的工具，请更换方式或取消选择`);
@@ -80,7 +84,7 @@ function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean):
   return { ref: structuredClone(ref), origin: "own", name: declared.name, tools: [...declared.tools], named, body };
 }
 
-async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkillsInput, named: ReadonlySet<string>): Promise<AgentRoundSkill[]> {
+async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkillsInput, named: ReadonlySet<string>): Promise<ResolvedSkill[]> {
   const catalog = input.catalog;
   if (!catalog) throw agentErrors.capability_unavailable("这一轮不能读技能目录，只能用插件自己的技能");
   const [entries, bodies] = await readCatalog(() => Promise.all([catalog.list(input.consumer, refs), catalog.readBodies(input.consumer, refs)]));
@@ -96,7 +100,9 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
   if (refused.length) throw agentErrors.capability_unavailable(namedSkillsRefused(refused));
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
-    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: entry.name, tools: [...entry.tools], named: named.has(key), body: result.body }] : [];
+    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body,
+      ...(result.connections ? { connections: result.connections } : {}),
+      ...(entry.resources.length ? { resources: entry.resources.map(item => item.path) } : {}) }] : [];
   });
 }
 
@@ -107,4 +113,18 @@ async function readCatalog<T>(read: () => Promise<T>): Promise<T> {
     if (error instanceof ActionError && error.code === "actions.cancelled") throw error;
     throw agentErrors.capability_unavailable(`读不了技能目录：${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/** Keep only identities from a successful catalog result. Never retain content, accounts or private file paths in a receipt. */
+export function skillReadFacts(capability: string, result: unknown): AgentRunSkillRead[] {
+  const rows: AgentRunSkillRead[] = [];
+  const add = (item: AgentRunSkillRead) => {
+    if (item?.ref?.source && typeof item.name === "string") rows.push({ ref: item.ref, name: item.name });
+  };
+  if (capability === skillCatalogActions.readResource.capability_id) add(result as SkillResourceContent);
+  if (capability === skillCatalogActions.readBodies.capability_id) {
+    const results = (result as SkillBodyReadAnswer | null)?.results;
+    if (Array.isArray(results)) for (const item of results) if (item?.ok === true) add(item);
+  }
+  return rows;
 }

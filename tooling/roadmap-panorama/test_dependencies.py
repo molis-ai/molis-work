@@ -76,6 +76,40 @@ class RoadmapSync(unittest.TestCase):
         (self.source/'dependencies.md').write_text('新增未经结构化的跨批排期')
         self.assertIn('跨批',self.build()['201.1']['dependencyReview'])
 
+    def test_reviewed_step_common_blocks_later_steps_until_its_text_changes(self):
+        with (self.gen/'data.py').open('a') as data:
+            data.write("\nSTEP_COMMON = {'203': ['201', '202.2']}\n")
+        self.batch('201',[('1','无'),('2','201-1')])
+        self.batch('202',[('1','无'),('2','无')])
+        common = '适用于第 2 步以后'
+        self.batch('203',[('1','无'),('2','203-1'),('3','部分等 201-1')], common)
+        self.review['common'] = {'203': fingerprint('- **前置**：'+common)}
+        (self.gen/'reviewed-inputs.json').write_text(json.dumps(self.review))
+        first = self.build()
+        self.assertEqual(first['203.1']['deps'], [])
+        self.assertEqual(first['203.2']['deps'], [['203.1','h',0],['201.1','h',0],['201.2','h',0],['202.2','h',0]])
+        self.assertEqual(first['203.3']['deps'], [['201.1','p',0],['201.2','h',0],['202.2','h',0]])
+        items = json.loads(self.out.read_text())['batches']['203']['items']
+        self.assertEqual([item.get('commonPrereq') for item in items], [None, common, common])
+        self.batch('203',[('1','无'),('2','203-1')], '改过的条件')
+        changed = self.build()
+        self.assertEqual(changed['203.2']['deps'], [['203.1','h',0]])
+        self.assertIn('共同前置', changed['203.2']['dependencyReview'])
+
+    def test_future_batch_stays_visible_without_blocking_current_final(self):
+        self.batch('90',[('1','汇总本期交付')])
+        self.review['groups']['90']=['1']
+        self.review['exceptions']['90']=fingerprint('batch-90-item-1\n汇总本期交付')
+        (self.gen/'reviewed-inputs.json').write_text(json.dumps(self.review))
+        self.batch('201',[('1','无')])
+        self.batch('202',[('1','201-1'),('2','202-1')])
+        with (self.gen/'data.py').open('a') as config:
+            config.write("\nLATER_BATCHES = {'202'}\n")
+        graph = self.build()
+        self.assertEqual(graph['90']['deps'], [['201.1','h',0]])
+        self.assertEqual(graph['202.1']['deps'], [['201.1','h',0]])
+        self.assertEqual(graph['202.2']['deps'], [['202.1','h',0]])
+
     def test_changed_legacy_exception_and_phase_gates_do_not_restore_stale_edges(self):
         self.batch('201',[('1','无'),('2','无')])
         for gate in ('57','90'):

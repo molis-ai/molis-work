@@ -3,7 +3,17 @@
   "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
   "locale": "ja",
   "messages": {
-    "intercom.connection.auth-help": "Intercom アクセストークンを入力してください。me と会話一覧のみを読み取り専用で取得します。",
+    "intercom.conversation.reply": "会話に返信",
+    "intercom.conversation.reply.description": "管理者として Intercom の会話に返信します。",
+    "intercom.conversation.close": "会話を閉じる",
+    "intercom.conversation.close.description": "管理者として指定した Intercom の会話を閉じます。",
+    "intercom.conversation.reopen": "会話を再開",
+    "intercom.conversation.reopen.description": "管理者として指定した Intercom の会話を再開します。",
+    "intercom.conversation.read": "会話を取得",
+    "intercom.conversation.read.description": "Intercom の会話を ID で指定し、最新のメッセージを取得します。",
+    "intercom.contact.list": "連絡先を一覧表示",
+    "intercom.contact.list.description": "Intercom の連絡先の名前とメールアドレスを一覧表示します。",
+    "intercom.connection.auth-help": "Intercom アクセストークンを使用し、Developer Hub で会話または連絡先の読み取り権限を有効にしてください。返信、終了、再開には Write conversations も有効にしてください。",
     "intercom.connection.inbound": "Feed で顧客との会話を取得",
     "intercom.connection.summary": "顧客との会話。",
     "intercom.connection.token-label": "Intercom Access Token",
@@ -14,7 +24,10 @@
     "intercom.guide.token-note": "ご自身の Private App のみ接続してください。公開アプリの場合は公式の OAuth 手順に従ってください。",
     "intercom.oauth.note": "Intercom アプリには登録済みの HTTPS コールバックが必要です。下にコールバックを入力し、認証後のリダイレクト先 URL を貼り付けてください。",
     "intercom.setup.open-intercom-developer-hub": "Intercom Developer Hub を開く",
-    "intercom.permission.network.reason": "Intercom のアカウント情報と最新の更新を読み取ります",
-    "intercom.permission.secret.reason": "安全に保存された Intercom の接続資格情報を使用します"
+    "intercom.permission.network.reason": "Intercom の会話と連絡先を確認し、許可を得て返信や状態の変更を行います",
+    "intercom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "intercom.permission.secret.reason": "安全に保存された Intercom の接続資格情報を使用します",
+    "intercom.conversation.search": "会話を検索",
+    "intercom.conversation.search.description": "件名、本文中の単語、または状態で Intercom の会話を検索します。"
   }
 }

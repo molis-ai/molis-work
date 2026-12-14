@@ -80,7 +80,7 @@ test("CU-G07: a step that leaves the tree unchanged says so, and identical repea
   const notes: string[] = [];
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     const receipt = await acted(driver);
-    assert.match(receipt.tree, /没有变化/, `attempt ${attempt} should say the tree did not change`);
+    assert.match(receipt.tree, /unchanged_repeats/, `attempt ${attempt} should say the tree did not change`);
     assert.equal(counts.at(-1), attempt);
     notes.push(receipt.tree.slice(receipt.tree.indexOf("\n\n")));
     if (attempt > 1) assert.ok(notes.at(-1)!.includes(String(attempt)), `attempt ${attempt} carries how many times in a row`);
@@ -90,16 +90,16 @@ test("CU-G07: a step that leaves the tree unchanged says so, and identical repea
   assert.equal(steps.filter(step => step.kind === "act").length, 5, "every identical click was sent");
   // The act receipt reaches the model only as a picture: the next look says what the last step left, once.
   assert.ok((await look()).endsWith(notes.at(-1)!));
-  assert.doesNotMatch(await look(), /没有变化/);
+  assert.doesNotMatch(await look(), /unchanged_repeats/);
 });
 
 test("CU-G07: a changed tree resets the count, so a later unchanged click is not counted as a repeat", async () => {
   const driver = new ComputerDriver(desk({ trees: [[button], [saved], [saved]] }));
   await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT);
   const changed = await acted(driver);
-  assert.doesNotMatch(changed.tree, /没有变化/);
+  assert.doesNotMatch(changed.tree, /unchanged_repeats/);
   const unchanged = await acted(driver);
-  assert.match(unchanged.tree, /没有变化/);
+  assert.match(unchanged.tree, /unchanged_repeats/);
 });
 
 test("CU-G07: a key that changes nothing is reported, not refused", async () => {
@@ -129,13 +129,12 @@ test("CU-G09: the Window menu names the app's other windows, and the typed menu 
     calls,
   }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.match(text, /「窗口」菜单列着这些窗口/);
-  assert.match(text, /Notes/);
-  assert.match(text, /Ideas/);
+  const menu = JSON.parse(text.split("\n").at(-1)!);
+  assert.deepEqual(menu, { window_menu: "窗口", windows: ["Notes", "Ideas"] });
   assert.doesNotMatch(text, /Minimize/);
   const receipt = await acted(driver);
-  assert.match(receipt.tree, /没有变化/, "the menu hint is not part of the tree the step compares against");
-  await performSurface(driver.surface(), { what: "menu", path: ["窗口", "Ideas"] }, TEST_CONTEXT);
+  assert.match(receipt.tree, /unchanged_repeats/, "the menu hint is not part of the tree the step compares against");
+  await performSurface(driver.surface(), { what: "menu", path: [menu.window_menu, menu.windows[1]] }, TEST_CONTEXT);
   assert.deepEqual(calls.find(call => call.op === "input.menu")?.payload?.path, ["窗口", "Ideas"]);
   // A window that shows Molis Work is neither offered nor reachable by menu: S-25, tests/security-invariants-computer-driver.test.ts.
 });
@@ -156,10 +155,10 @@ test("CU-G09: Traditional Chinese Window menu offers only enabled windows by the
   assert.deepEqual(calls.find(call => call.op === "input.menu")?.payload?.path, ["視窗", "想法"]);
 });
 
-test("CU-G09: a sheet is named in the tree, not left as its raw accessibility role", async () => {
+test("CU-G09: a sheet keeps its actual role and control name", async () => {
   const driver = new ComputerDriver(desk({ nodes: [{ role: "AXSheet", name: "保存", depth: 0, frame: [0, 0, 100, 50] }] }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.match(text, /表单「保存」/);
+  assert.match(text, /AXSheet "保存"/);
 });
 
 test("CU-G10: a sparse tree gets OCR text with window-relative points", async () => {
@@ -172,8 +171,8 @@ test("CU-G10: a sparse tree gets OCR text with window-relative points", async ()
     calls,
   }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.match(text, /屏幕文字（OCR/);
-  assert.match(text, /确定 @\(20,15\)/);
+  assert.match(text, /OCR/);
+  assert.match(text, /"确定" @\(20,15\)/);
   assert.ok(text.includes(last));
   assert.equal(calls.some(call => call.op === "observe.ocr"), true);
 });
@@ -193,7 +192,8 @@ test("CU-G10: a tree cut by the text budget also gets OCR", async () => {
   const driver = new ComputerDriver(desk({ nodes, ocrLines: [{ text: "确定", x: 1, y: 1, width: 10, height: 10 }], calls }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
   assert.equal(calls.some(call => call.op === "observe.ocr"), true);
-  assert.match(text, /屏幕文字（OCR/);
+  assert.match(text, /OCR/);
+  assert.ok(text.includes('"确定" @(6,6)'));
 });
 
 test("CU-G10: OCR failing leaves the accessibility look intact", async () => {
@@ -222,10 +222,10 @@ test("CU-G06: unnamed containers are left out, and node ids still point at the r
   const calls: Call[] = [];
   const driver = new ComputerDriver(desk({ nodes: [...groups, namedGroup, secure, button], calls }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.doesNotMatch(text, /组「无名称」/);
-  assert.match(text, /组「工具栏」/);
-  assert.match(text, /密码框「密码」/);
-  assert.match(text, /\[103\] 按钮「保存」/);
+  assert.doesNotMatch(text, /AXGroup @/);
+  assert.match(text, /AXGroup "工具栏"/);
+  assert.match(text, /AXSecureTextField "密码"/);
+  assert.match(text, /\[103\] AXButton "保存"/);
   assert.ok(text.length < 1_500, `compressed tree is ${text.length} chars`);
   await performSurface(driver.surface(), { what: "pointer", node: "[103]", x: 1, y: 1, button: "left", clicks: 1 }, TEST_CONTEXT);
   assert.deepEqual(calls.find(call => call.op === "input.pointer")?.payload?.point, [30, 20]);
@@ -241,8 +241,11 @@ test("CU-G09: a long window title is offered in full, because the menu path matc
 
 test("the Japanese window menu carries the entire list and an exact menu path", async () => {
   const windows = Array.from({ length: 24 }, (_, index) => "資料 " + index);
-  const driver = new ComputerDriver(desk({ windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
+  const calls: Call[] = [];
+  const driver = new ComputerDriver(desk({ calls, windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.ok(text.includes("資料 23"));
-  assert.ok(text.includes(JSON.stringify(["ウインドウ", "資料 0"])));
+  const menu = JSON.parse(text.split("\n").at(-1)!);
+  assert.deepEqual(menu, { window_menu: "ウインドウ", windows });
+  await performSurface(driver.surface(), { what: "menu", path: [menu.window_menu, menu.windows[0]] }, TEST_CONTEXT);
+  assert.deepEqual(calls.filter(call => call.op === "input.menu").map(call => call.payload?.path), [["ウインドウ", "資料 0"]]);
 });

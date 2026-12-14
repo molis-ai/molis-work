@@ -1,4 +1,4 @@
-import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
@@ -72,7 +72,11 @@ export function resolveAction(registry: ActionResolutionSource, context: { reado
   // A call without a provider must remain unambiguous. Only offered providers may appear in the list of candidates.
   const offered = visible.filter(descriptor => !descriptor.action_provider?.call_refusal);
   const refusal = visible[0]?.action_provider?.call_refusal;
-  if (!offered.length && refusal) return !seen || visible.some(seen) ? { kind: "refused", code: refusal.code, reason: refusal.reason } : MISSING;
+  if (!offered.length && refusal) return !seen || visible.some(seen) ? {
+    kind: "refused", code: refusal.code, reason: refusal.reason,
+    ...(refusal.kind && { error_kind: refusal.kind }), ...(refusal.text_key && { text_key: refusal.text_key }),
+    ...(refusal.text_args && { text_args: refusal.text_args }),
+  } : MISSING;
   const shown = seen ? offered.filter(seen) : offered;
   // Several providers, none of which this caller may see: to the caller there is nothing there, the same answer as a capability that
   // exists nowhere, so an ambiguity with no one to name never tells a caller that hidden providers registered this identity.
@@ -146,6 +150,8 @@ export function referenceError(registry: ActionResolutionSource, context: { read
 /** The same answer as an availability, for a check that reports instead of throwing (a dependency, a directory row). */
 export function resolutionAvailability(resolution: Exclude<ActionResolution, { kind: "found" }>): ActionAvailability & { available: false } {
   return resolution.kind === "ambiguous"
-    ? { available: false, code: "actions.provider_ambiguous", reason: "同名能力有多个提供方，请指明 provider_id" }
-    : { available: false, code: resolution.code, reason: resolution.reason };
+    ? platformActionUnavailable("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id")
+    : { available: false, code: resolution.code, reason: resolution.reason,
+      ...(resolution.error_kind && { kind: resolution.error_kind }), ...(resolution.text_key && { text_key: resolution.text_key }),
+      ...(resolution.text_args && { text_args: resolution.text_args }) };
 }

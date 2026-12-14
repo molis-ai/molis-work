@@ -1,3 +1,4 @@
+import type { TextRef } from "./ui-text.js";
 import { inputSchemaFor } from "./action-input.js";
 import { ACTION_REFERENCE_SCHEMA } from "./action-offers.js";
 import type { ActionDefinition, ActionReference } from "./actions.js";
@@ -94,6 +95,9 @@ export interface FragmentActionOffer {
 export interface FragmentOfferChoice {
   readonly offer_id: string;
   readonly title: string;
+  /** The toolbar resolves these like an intake start. The judgment retains the authored hint. */
+  readonly title_text?: TextRef;
+  readonly hint_text?: TextRef;
   readonly intent: FragmentIntent;
   readonly apply: FragmentApply;
   /** One plain sentence a judgment reads to tell this choice from the others. */
@@ -159,7 +163,7 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
 
 export function defineFragmentOffersAction(capabilityId: string, kinds: string[], title: string, permissions: string[],
   choices: readonly FragmentOfferChoice[], scope: "project" | "home" = "project"): ActionDefinition<FragmentOffersInput, { offers: FragmentActionOffer[] }> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "按选中的片段准备本插件真实动作的完整参数；不会执行这些动作。", kind: "query", effect: "read", scope, scheduling: "concurrent",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "Prepare complete arguments for the provider's actual actions from the selected fragment. Do not execute those actions.", kind: "query", effect: "read", scope, scheduling: "concurrent",
     permissions, audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: kinds, fragment_offer_choices: choices,
     input_type: FRAGMENT_OFFERS_INPUT_TYPE, output_type: FRAGMENT_OFFERS_OUTPUT_TYPE, input_schema: inputSchemaFor<FragmentOffersInput>()(FRAGMENT_OFFERS_INPUT_SCHEMA), output_schema: FRAGMENT_OFFERS_OUTPUT_SCHEMA } };
 }

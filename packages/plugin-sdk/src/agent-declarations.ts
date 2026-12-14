@@ -38,6 +38,7 @@ export function inspectAgentDeclaration(
   const promptIds = declared.agentIds;
   const roles = reviewRoles(agent, promptIds);
   return [
+    ...(agent.work_policies !== undefined && agent.work_policies !== true ? ["agent.work_policies must be true or omitted"] : []),
     ...agentPortProblems(agent, declaredInputPorts),
     ...agentRolePromptProblems(agent, promptIds),
     ...declared.problems,

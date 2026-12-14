@@ -39,8 +39,14 @@ export const CONTEXT_ONBOARDING_CLIENT = String.raw`
   const keepFailure = err => err && typeof err==='object' && 'callId' in err ? err : String(err?.message||err);
   const endpoint = suffix => contextPath+'/'+journey.id+(suffix?'/'+suffix:'');
   const source = kind => journey.sources.find(s => s.kind === kind);
-  const mailboxes = () => Array.isArray(config.mailboxes) && config.mailboxes.length ? config.mailboxes : (config.mailbox ? [{ ...config.mailbox, configured: Boolean(config.mailbox.configured), connections: config.connections || [] }] : []);
-  const mailProvider = s => { const list = mailboxes(); return (s?.service_id && list.find(m => m.service_id === s.service_id)) || list[0] || null; };
+  const mailboxes = () => config.mailboxes || [];
+  const mailProvider = s => {
+    const list = mailboxes();
+    if (s?.service_id) return list.find(m => m.service_id === s.service_id);
+    if (s?.connection_id) return list.find(m => m.connections.some(c => c.connection_id === s.connection_id));
+    const connected = list.filter(m => m.connections.some(c => c.state === 'connected'));
+    return connected.length === 1 ? connected[0] : list.length === 1 ? list[0] : null;
+  };
   const mailConnections = s => (mailProvider(s)?.connections || []).filter(c => c.state === 'connected');
   const mailConfigured = s => Boolean(mailProvider(s)?.configured);
   const mailTitle = s => mailProvider(s)?.title || readText("workbench.context-onboarding.work-email");
@@ -151,9 +157,10 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
     if (row.id === 'mail') {
       const s = source('mail'), list = mailboxes(), conns = mailConnections(s), provider = mailAccountTitle(s);
       const activeService = mailProvider(s)?.service_id || '';
-      const serviceSelect = list.length > 1
-        ? '<div class="ob-cfg-block"><label class="ob-label" for="cx-mail-service">' + globalThis.t.text("workbench.context-onboarding.work-email") + '</label><select class="mw-select" data-slot="select" id="cx-mail-service" data-field="service_id" data-kind="mail">' + list.map(m => '<option value="' + esc(m.service_id) + '" ' + (m.service_id === activeService ? 'selected' : '') + '>' + esc(m.title) + '</option>').join('') + '</select></div>'
+      const serviceSelect = list.length > 1 || (list.length && !activeService)
+        ? '<div class="ob-cfg-block"><label class="ob-label" for="cx-mail-service">' + globalThis.t.text("workbench.context-onboarding.work-email") + '</label><select class="mw-select" data-slot="select" id="cx-mail-service" data-field="service_id" data-kind="mail">' + (activeService ? '' : '<option value="" disabled selected>' + mailTitle(s) + '</option>') + list.map(m => '<option value="' + esc(m.service_id) + '" ' + (m.service_id === activeService ? 'selected' : '') + '>' + esc(m.title) + '</option>').join('') + '</select></div>'
         : '';
+      if (!activeService && list.length) return serviceSelect;
       const account = '<div class="ob-cfg-block"><label class="ob-label" for="cx-account">' + globalThis.t.text("workbench.context-onboarding.use-account") + '</label><select class="mw-select" data-slot="select" id="cx-account" data-field="connection_id" data-kind="mail"><option value="">' + (conns.length ? globalThis.t.text("workbench.context-onboarding.choose-existing-account") : globalThis.t.text("workbench.context-onboarding.connect-mail-provider", { provider })) + '</option>' + conns.map(c => '<option value="' + esc(c.connection_id) + '" ' + (c.connection_id === s.connection_id ? 'selected' : '') + '>' + esc(c.account_label || c.display_name) + '</option>').join('') + '</select></div>';
       const days = '<div class="ob-cfg-block"><label class="ob-label" for="cx-days">' + globalThis.t.text("workbench.context-onboarding.time-range-2") + '</label><select class="mw-select" data-slot="select" id="cx-days" data-field="days" data-kind="mail"><option value="7" ' + (s.days === 7 ? 'selected' : '') + '>' + globalThis.t.text("workbench.context-onboarding.last-7-days") + '</option><option value="30" ' + (s.days !== 7 ? 'selected' : '') + '>' + globalThis.t.text("workbench.context-onboarding.last-30-days") + '</option></select></div>';
       return serviceSelect + account + days + note(globalThis.t.text("workbench.context-onboarding.reads-up-20-email-bodies-never-reads-attachments"), 'shield') + (!mailConfigured(s) ? note(globalThis.t.text("workbench.context-onboarding.mail-provider-not-set-up", { provider }), 'circle-alert', 'warning') : '<div class="ob-cfg-actions">' + btn({variant:'secondary', icon:'mail', label:globalThis.t.text(conns.length ? "workbench.context-onboarding.connect-another-mail-provider" : "workbench.context-onboarding.connect-mail-provider", { provider }), attrs:{'data-action':'connect'}}) + '</div>');

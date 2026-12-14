@@ -127,7 +127,10 @@ export function wirePopover(page: WorkflowsPage) {
     if (!field) return;
     const index = Number(pop.dataset.link);
     const flow = ui.workflow!;
-    flow.links[index] = { ...flow.links[index]!, [field.dataset.wfLinkField!]: field.value };
+    const changed = { ...flow.links[index]!, [field.dataset.wfLinkField!]: field.value };
+    // An edit, even clearing the field or typing the displayed example verbatim, belongs to the person.
+    if (field.dataset.wfLinkField === "instructions") delete changed.preset;
+    flow.links[index] = changed;
     checkReady(page, index);
     debounce(page, flow, { chain: chainOf(page) }, "chain", 450);
   });

@@ -2,7 +2,7 @@ import { skillScenes } from "./scenes.js";
 import type { UiRequest, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillPlaceholders } from "@molis-ai/molis-work-contracts/services/skill-placeholders";
-import type { SkillAuthoredFields, SkillAuthoredSaveRequest, SkillAuthoredSaveResult, SkillCase, SkillCaseFields, SkillFieldsProposal, SkillScope, SkillSourceFields, SkillSourceRef,
+import type { SkillAuthoredFields, SkillWorkshopFields, SkillAuthoredSaveRequest, SkillAuthoredSaveResult, SkillCase, SkillCaseFields, SkillFieldsProposal, SkillScope, SkillSourceFields, SkillSourceRef,
   SkillTrial, SkillTrialConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 
 // Editing a Skill on the 「能力包」 page (decision 70: saving takes effect, only the latest is kept; 定样 docs/design/skill-improvement
@@ -18,9 +18,20 @@ export const listCases = (project: string, scope: SkillScope, skillId: string) =
 export const putCase = (project: string, scope: SkillScope, skillId: string, fields: SkillCaseFields, caseId?: string) =>
   call<SkillCase>(project, "cases/put", { scope, skill_id: skillId, ...fields, ...(caseId ? { case_id: caseId } : {}) });
 export const removeCase = (project: string, scope: SkillScope, skillId: string, caseId: string) => call<{ case_id: string }>(project, "cases/remove", { scope, skill_id: skillId, case_id: caseId });
-export const runTrial = (project: string, w: Workshop, known: SkillCaseFields) =>
-  call<SkillTrial>(project, "trial", { scope: w.scope, ...(w.skill_id ? { skill_id: w.skill_id } : w.kind === "copy" && w.source ? { source: w.source } : {}), fields: sentFields(w.fields), case: known });
-export const revise = (project: string, w: Workshop, instruction: string) => call<SkillFieldsProposal>(project, "revise", { scope: w.scope, fields: sentFields(w.fields), instruction });
+/** Don't send a saved body back through the small settings request when the editor has
+ * not touched it. A digest lets the Host detect an intervening save without ever clipping the text. */
+async function workshopFields(w: Workshop): Promise<SkillWorkshopFields> {
+  const fields = sentFields(w.fields);
+  if (!w.skill_id || w.live?.body !== fields.body) return fields;
+  const skill_id = w.skill_id;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fields.body));
+  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return { ...fields, body: { skill_id, sha256 } };
+}
+export const runTrial = async (project: string, w: Workshop, known: SkillCaseFields) =>
+  call<SkillTrial>(project, "trial", { scope: w.scope, ...(w.skill_id ? { skill_id: w.skill_id } : w.kind === "copy" && w.source ? { source: w.source } : {}), fields: await workshopFields(w), case: known });
+export const revise = async (project: string, w: Workshop, instruction: string) =>
+  call<SkillFieldsProposal>(project, "revise", { scope: w.scope, fields: await workshopFields(w), instruction });
 export const readSourceFields = (project: string, scope: SkillScope, of: { ref: SkillRef } | { skill_id: string }) => call<SkillSourceFields>(project, "sources/read", { scope, ...of });
 /** Saving signs and installs the person's own package, so it is the install service's (as removing a Skill is). */
 export const saveSkill = (project: string, input: SkillAuthoredSaveRequest) =>

@@ -1,3 +1,4 @@
+import { serviceInstance } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -13,6 +14,7 @@ import {
   homeIntegrationRegistry,
   PLUGIN_INSTALL_PERMISSIONS,
   PluginInstallService,
+  registerHostCode,
   PluginPackageStore,
   pluginInstallActions,
   resolveApiOAuthToken,
@@ -31,7 +33,6 @@ import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connect
 import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
-import { pinnedToAnother } from "../apps/local-host/dist/connectors/access.js";
 import type { PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallConfirmInput } from "../apps/local-host/dist/plugin-install-service.js";
 import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-installation-cleanup.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -49,12 +50,18 @@ import { connectorControl } from "./fixtures/connector-control.js";
 const origin = "http://localhost:19358";
 const CALLBACK = "/api/settings/connectors/methods/oauth/callback";
 const flow = (extra: Record<string, unknown> = {}) => ({ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize",
-  token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] }, ...extra }) as OAuthServiceOwner["method"];
+  token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] }, ...extra }) as PluginAuthMethodDeclaration;
 
 interface Sent { url: string; redirect: RequestRedirect | undefined }
-function harness(method: OAuthServiceOwner["method"] = flow()) {
+async function harness(method = flow()) {
   const directory = mkdtempSync(join(tmpdir(), "molis-oauth-callback-"));
-  const declared = { owner: { plugin_id: "bbf17499-9103-410e-a91d-7f34b49bffb7", install_id: "install-1", publisher_id: "io.molis", method } as OAuthServiceOwner | undefined };
+  const registry = await homeIntegrationRegistry(directory);
+  const base = integrationPackage(undefined, { pluginId: "bbf17499-9103-410e-a91d-7f34b49bffb7", serviceId: "asana", origins: ["https://app.asana.com"] }).payload.manifest;
+  const instance = serviceInstance({ ...base, connection_services: [{ ...base.connection_services![0]!, auth_kind: "oauth",
+    auth: { methods: [method] }, request_credential: { oauth: "bearer" }, refresh: "host" }] }, "install-1");
+  registerHostCode(instance.definition);
+  registry.attach(instance);
+  const declared = { owner: registry.oauthOwner("asana") };
   const owners: OAuthOwners = async () => declared.owner;
   const sent: Sent[] = [];
   /** The token endpoint and the identity endpoint; `onToken` runs while the token request is out. */
@@ -88,7 +95,7 @@ function harness(method: OAuthServiceOwner["method"] = flow()) {
 }
 
 test("S-101 RAC-1083 a callback to a Host that is not local is refused before the store: the state is not consumed", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const started = await h.start();
     const state = h.stateOf(started);
@@ -104,7 +111,7 @@ test("S-101 RAC-1083 a callback to a Host that is not local is refused before th
 });
 
 test("S-101 RAC-1083 rule 1: a malformed or unknown state ends nothing and sends nothing; a replay cannot end the callback in flight", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const started = await h.start();
     const state = h.stateOf(started);
@@ -127,7 +134,7 @@ test("S-101 RAC-1083 rule 1: a malformed or unknown state ends nothing and sends
 });
 
 test("S-101 RAC-1083 rules 2 and 3: another local origin, or a path other than the registered callback, ends the record with no request", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     for (const wrong of [{ origin: "http://127.0.0.1:19358" }, { origin: "http://localhost:4207" }, { callback: `${origin}/api/settings/connectors/gmail/oauth/callback` }, { callback: `${origin}${CALLBACK}/` }]) {
       const started = await h.start();
@@ -142,7 +149,7 @@ test("S-101 RAC-1083 rules 2 and 3: another local origin, or a path other than t
 });
 
 test("S-101 RAC-1083 rule 4: a callback with error consumes the state, and one without a code ends it, with no request", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const denied = await h.start();
     const deniedState = h.stateOf(denied), deniedStage = h.stageOf(deniedState);
@@ -161,7 +168,7 @@ test("S-101 RAC-1083 rule 4: a callback with error consumes the state, and one w
 });
 
 test("S-101 RAC-1083 rule 5: with an issuer declared, a missing or different iss is refused before the token request", async () => {
-  const h = harness(flow({ issuer: "https://app.asana.com" }));
+  const h = await harness(flow({ issuer: "https://app.asana.com" }));
   try {
     for (const iss of [undefined, "https://evil.example", "https://app.asana.com/"]) {
       const started = await h.start();
@@ -177,7 +184,7 @@ test("S-101 RAC-1083 rule 5: with an issuer declared, a missing or different iss
 });
 
 test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, replaced, or its method changed, refuses before any request", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const owner = h.declared.owner!;
     const changes: Array<[string, OAuthServiceOwner | undefined, RegExp]> = [
@@ -211,7 +218,7 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
 });
 
 test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the connection's queue: one queued behind a refresh sends nothing once its plugin changed", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const owner = h.declared.owner!;
     const tokens = () => h.sent.filter(entry => entry.url.includes("oauth_token")).length;
@@ -248,7 +255,7 @@ test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the c
 });
 
 test("S-101 a new reauthorization fails only the previous attempt for that connection and clears its staged credentials", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const first = await h.start(), other = await h.start();
     await h.complete({ origin, state: h.stateOf(first), code: "code" });
@@ -270,7 +277,7 @@ test("S-101 a new reauthorization fails only the previous attempt for that conne
 });
 
 test("S-101 a refused protocol write rolls back the reauthorization and preserves the current credentials", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const first = await h.start();
     const complete = (state: string) => h.complete({ origin, state, code: "code" });
@@ -299,7 +306,7 @@ test("S-101 a refused protocol write rolls back the reauthorization and preserve
 });
 
 test("S-101 RAC-1084 rule 9: a plugin disabled, re-enabled or changed while the token request was out commits nothing it exchanged", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const owner = h.declared.owner!;
     for (const [why, changed] of [["disabled", undefined], ["enabled again", { ...owner, install_id: "install-2" }], ["method changed", { ...owner, method: flow({ scopes: ["default"] }) }]] as const) {
@@ -316,7 +323,7 @@ test("S-101 RAC-1084 rule 9: a plugin disabled, re-enabled or changed while the 
 });
 
 test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhile, or that came back as another account, commits nothing", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const first = await h.start();
     await h.complete({ origin, state: h.stateOf(first), code: "code" });
@@ -342,7 +349,7 @@ test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhil
 // W5-11 slice 5 (RAC-1087): the saved configuration keeps only the connection's binding (plugin UUID and endpoint fingerprint); the
 // install, the method's fingerprint and the issuer stay in the pending record.
 test("S-101 RAC-1083 every request of the generic flow refuses to follow a redirect, and the saved configuration pins only the binding (RAC-1087)", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const started = await h.start();
     await h.complete({ origin, state: h.stateOf(started), code: "code" });
@@ -383,6 +390,7 @@ describe("Decision 92 installed connector authorization", () => {
     t.after(() => rmSync(home, { recursive: true, force: true }));
     const registry = await homeIntegrationRegistry(home), project_id = "installed-auth-test";
     let row: { record: PluginInstanceRecord; manifest: PluginManifest } | undefined;
+    let instance: ReturnType<typeof serviceInstance>;
     const installService = new PluginInstallService({ packages: new PluginPackageStore(home), ledger: new MemoryPluginConsentLedger(),
       async recordInstallConsent() {}, async installed() { return row ? [row] : []; }, async control() { return { state: "disabled" }; },
       async assertIntegrationsFree(manifest) { registry.assertFree(manifest); },
@@ -401,7 +409,8 @@ describe("Decision 92 installed connector authorization", () => {
             signal_adapter: { adapter: { plugin_id: manifest.plugin_uuid }, toSignalDraft() { throw new Error("no events"); } },
           };
         } } };
-        await registry.attach(manifest, install_id, () => contribution, () => row === next, null, project);
+        instance = serviceInstance(manifest, install_id, { partitionId: project, contribution: () => contribution, live: () => row === next });
+        registry.attach(instance);
       },
     });
     const installed = { provider_id: "plugin-install", title: "Install", kind: "system" as const };
@@ -425,7 +434,7 @@ describe("Decision 92 installed connector authorization", () => {
       assert.ok(row);
       const record = { ...row.record, state: "uninstalled" as const, retain_private_data: true };
       row = undefined;
-      await registry.detach(record.plugin_id, project_id);
+      registry.detach(record.plugin_id, instance);
       forgetInstallationRecords({ home: { directory: home }, project_id }, record, [], false);
     } };
   }
@@ -443,7 +452,7 @@ describe("Decision 92 installed connector authorization", () => {
     for (const name of ["client", "access", "oauth", "expires", "verifier"]) assert.equal(connectorProtocolSecrets(home, ref).get(name), null, name);
   };
 
-  test("S-101 G1 installed OAuth requires consent for changed sources, confines credentials, and withdraws them on disconnect or uninstall", async t => {
+  test("S-101 G1 installed OAuth requires consent for changed sources, confines credentials, and keeps connected accounts on uninstall", async t => {
     const host = await installation(t), { home, preview, confirm, registry } = host, pkg = bundle(oauth());
     const first = await preview(pkg);
     assert.deepEqual(first.auth_pins?.[0]?.addresses, [provider + "/authorize", provider + "/token", provider,
@@ -451,7 +460,7 @@ describe("Decision 92 installed connector authorization", () => {
     await confirm(first, true);
     const owner = registry.oauthOwner(serviceId)!;
     assert.equal(owner.plugin_id, pkg.payload.manifest.plugin_uuid);
-    assert.ok(owner.declarer);
+    assert.ok(owner.installation_generation);
     const start = (extra = {}) => startApiOAuth(home, { serviceId, displayName: "Work", clientId: "fixture-app", clientSecret, origin, ...extra });
     const complete = (state: string, extra = {}) => completeApiOAuth(home, { origin, state, code: "fixture-code", callback: apiCallback, ...extra });
     let challenge = "", pauseExchange: (() => Promise<void>) | undefined;
@@ -490,8 +499,7 @@ describe("Decision 92 installed connector authorization", () => {
       assert.equal(vault.includes(secret), false);
     }
     withConnectorConnections(home, store => {
-      assert.equal(pinnedToAnother(store, id, owner.install_id), false);
-      assert.equal(pinnedToAnother(store, id, "another-installation"), true);
+      assert.equal(store.addressChange(store.require(id)), undefined);
     });
     const bound = await registry.bind(serviceId, "source", { source_id: "probe", connection_id: id,
       credential_ref: stored.reference("access"), config: {} }, undefined, host.project_id);
@@ -527,14 +535,16 @@ describe("Decision 92 installed connector authorization", () => {
     await entering.promise;
     try {
       await host.uninstall();
-      expectEmptyVault(home, replacementId);
+      assert.equal(connectorProtocolSecrets(home, replacementId).get("access"), access);
+      assert.equal(connectorProtocolSecrets(home, replacementId).get("oauth"), refresh);
       expectEmptyVault(home, pendingStage);
       expectEmptyVault(home, inFlightStage);
     } finally { release.resolve(); }
     await refused;
     expectEmptyVault(home, inFlight.connection_id);
     await host.install(pkg);
-    assert.notEqual(registry.oauthOwner(serviceId)?.install_id, owner.install_id);
+    assert.notEqual(registry.oauthOwner(serviceId)?.installation_generation, owner.installation_generation);
+    assert.ok(withConnectorConnections(home, store => store.view(store.require(replacementId)).confirmation));
     await assert.rejects(complete(pendingState), /不存在|已使用/u);
   });
 
@@ -603,6 +613,8 @@ describe("Decision 92 installed connector authorization", () => {
     assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
       [{ type: "text", text: "tool result" }]);
     await host.uninstall();
-    expectEmptyVault(home, result.connectionId);
+    assert.equal(connectorProtocolSecrets(home, result.connectionId).get("access"), access);
+    assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
+      [{ type: "text", text: "tool result" }]);
   });
 });

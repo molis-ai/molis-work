@@ -41,7 +41,7 @@ function innerText(shape: Record<string, unknown>): Record<string, unknown> {
 
 function requestShape(shape: Record<string, unknown>): Record<string, unknown> {
   const describe = (inner: Record<string, unknown>, own: Record<string, unknown>) => {
-    const note = [own.title, own.description, inner.title, inner.description].filter((part): part is string => typeof part === "string" && part.trim().length > 0)[0];
+    const note = [own.description, inner.description, inner.format].filter((part): part is string => typeof part === "string" && part.trim().length > 0)[0];
     return note ? { description: note } : {};
   };
   if (textList(shape)) {

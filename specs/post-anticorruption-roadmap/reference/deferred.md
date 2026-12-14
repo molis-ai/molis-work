@@ -4,6 +4,12 @@
 
 <a id="section-8"></a>
 
+<a id="later-industry-planning"></a>
+
+## 已编号的后续独立批次
+
+- [130-1 · 行业规划技能与工具、插件协作](batches/130.md#batch-130-item-1)（原 `70-10`，[BL-056](../../backlog/BL-056.md)）。[2026-12-13 调整](decisions.md#policy-industry-planning)后本期暂停，不随技术前置自动开工。现有行业方法继续可用。新增内容随本批做评测和三语验收。
+
 ## 不排进本路径的
 
 这些不是不做，是现在没有足够理由排进来；阶段 4 结束时再看一次。原条件触发项 `BL-925`（「第 3 个 `dual_instance` 插件出现时重评 Manifest 分节」）已随 2026-11-22 [决定 66](decisions.md#decision-66) 废除 `dual_instance` 与 Shelf 纯平台化而正式退役删除（记入 [已删除 BL 墓碑](../../../docs/backlog-removed.md)）。
@@ -47,7 +53,7 @@
 | 类别 / 触发时机 | 具体架构演进与接口预留项 | 现状锚点 / 关联 Backlog |
 | --- | --- | --- |
 | **对外 npm 发包前**（开放外部插件作者独立安装前必做） | ① **拆分 `packages/contracts` 公开与内部子路径**：当前 98 个 `exports` 混出 12+ 内部模块，正式公开发布 `@molis-ai/molis-work-contracts` 前将内部模块拆出公共导出面；② **独立化 `tooling/plugin-cli`**：将共享包校验函数下沉至 `packages/plugin-sdk`，切断 CLI 对私有 `@molis-ai/molis-work-plugin-runtime` 的依赖，使外部作者可直接独立 `npm install`（当前仍经本体 `molis-work plugin` 命令使用）。 | `packages/contracts/package.json`、`tooling/plugin-cli/package.json`、[`BL-plugin-cli-standalone-install`](../../backlog/BL-plugin-cli-standalone-install.md) |
-| **扩展第 23 类场景 / 新模型 / 集成平权时** | ① **解耦 3 处封闭枚举**：将 `ModelApiFormat` + `ModelAuthMode` 改为数据驱动能力描述符（消除 `model-providers.ts` 硬编码）、移除每库 SQLite `CHECK` 中的封闭 `OVERVIEW_KINDS`（`plugin-overview.ts`）、将 `PLUGIN_CONTRIBUTION_POINTS`（`refresh.ts`）改为开放注册；② **融合 `kind: "app"` 与 `kind: "integration"`**：允许单插件兼得自定义界面与 `S21` 集成槽位（消除 `integration-declarations.ts` 硬分裂），并将 `apps/local-host/src/connectors/builtin-drivers.ts` 中 10 类官方集成辅助驱动迁入统一 `ExtensionHost`。 | `packages/contracts/src/modules/model-providers.ts`、`packages/plugin-sdk/src/{overview-rows,integration-declarations}.ts`、`packages/contracts/src/platform/refresh.ts`、`apps/local-host/src/connectors/builtin-drivers.ts` |
+| **扩展第 23 类场景 / 新模型 / 集成平权时** | ① **解耦 3 处封闭枚举**：将 `ModelApiFormat` + `ModelAuthMode` 改为数据驱动能力描述符（消除 `model-providers.ts` 硬编码）、移除每库 SQLite `CHECK` 中的封闭 `OVERVIEW_KINDS`（`plugin-overview.ts`）、将 `PLUGIN_CONTRIBUTION_POINTS`（`refresh.ts`）改为开放注册；② **融合 `kind: "app"` 与 `kind: "integration"`**：允许单插件兼得自定义界面与 `S21` 集成槽位（消除 `integration-declarations.ts` 硬分裂），插件外部服务读取迁入 `ExtensionHost` 归 [129-1](batches/129.md#batch-129-item-1)。 | `packages/contracts/src/modules/model-providers.ts`、`packages/plugin-sdk/src/{overview-rows,integration-declarations}.ts`、`packages/contracts/src/platform/refresh.ts`、`packages/contracts/src/platform/plugin-readers.ts` |
 | **插件市场启动前**（衔接 `BL-058`） | 预留 `PackageVerifierPort` 与可选 `provenance` 透传字段（`package-verification.ts` 已宽容外层信封未知键，继续保持运行期零强制签名）。包体积已统一为 `SKILL_LIMITS.packageBytes` 64 MiB（`L5-02`）。 | `packages/plugin-runtime/src/package-verification.ts` |
 | **团队 / 多人空间启动前**（衔接 `BL-168`） | 为 `CallPrincipal` 预留可选 `userId` / `tenantId` / `role`，扩展 `PermissionScope` 与 `ShellEventFrame` 多用户路由，替换单人 `LOCAL_PERSON_ACTOR_ID` 硬编码，并从线性 revision 演进多成员冲突处理。 | `packages/contracts/src/platform/{permissions,actions,shell-events}.ts` |
 | **跨平台桌面与移动端**（衔接 C-6 / M3） | 补齐 Windows 沙箱实现（消除 `extension-host/launch.ts` `unsupported_platform` 与 Studio `build.ts` macOS 标志）、抽象桌面 `bundleId` 与跨平台钥匙串接口、为 Mobile 预留远端 Host 代理模式与 `"mobile"` entry。 | `apps/local-host/src/extension-host/launch.ts`、`horizontal/plugin-studio/src/build.ts` |

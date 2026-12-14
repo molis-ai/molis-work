@@ -28,7 +28,7 @@ export const ACTION_USAGES_INPUT_SCHEMA = { type: "object", properties: { action
 export const ACTION_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", items: ACTION_USAGE_SCHEMA } }, required: ["usages"] };
 
 export function defineActionUsagesAction(capabilityId: string, title: string, permissions: string[], scope: "project" | "home" = "project"): ActionDefinition<ActionUsagesInput, { usages: ActionUsage[] }> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "列出本插件保存的、引用这个能力的位置；只读，不调用该能力。", kind: "query", effect: "read", scope, scheduling: "concurrent",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "List this provider's saved references to the specified capability without invoking it.", kind: "query", effect: "read", scope, scheduling: "concurrent",
     permissions, audiences: ["user", "agent", "mcp", "plugin"], subject_kinds: [],
     input_type: ACTION_USAGES_INPUT_TYPE, output_type: ACTION_USAGES_OUTPUT_TYPE, input_schema: inputSchemaFor<ActionUsagesInput>()(ACTION_USAGES_INPUT_SCHEMA), output_schema: ACTION_USAGES_OUTPUT_SCHEMA } };
 }

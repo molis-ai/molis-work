@@ -14,7 +14,8 @@ function sourceSnapshot(source: FeedSourceRecord) {
   const { name, description, kind, definition_id, sync_kind } = source;
   const config: Record<string, unknown> = {};
   if (sync_kind === "public_source") {
-    for (const field of ["feed_url", "feed_url_input", "channel_id", "channel_input", "repository", "repository_input", "research_source", "query"]) {
+    if (source.config.input) Object.assign(config, { input: source.config.input, values: source.config.values });
+    for (const field of ["preset_id", "query"]) {
       if (typeof source.config[field] === "string") config[field] = source.config[field];
     }
   }
@@ -39,7 +40,7 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
     ...sourcePublication.bind(versions, {
       snapshot: id => sourceSnapshot(feed.sources.get(projectId, id)),
       preview: ({ title, description, kind, config }) => ({ media_type: "text/plain", text: [title, description, kind,
-        config.feed_url_input ?? config.feed_url, config.channel_input, config.repository_input, config.research_source, config.query].filter(Boolean).join("\n") }),
+        ...Object.values(config.input ?? {}), config.preset_id, config.query].filter(Boolean).join("\n") }),
       save: ({ title, description, kind, definition_id, sync_kind, config }, caller, id) => writer.commit(caller, () => {
         const prior = objectOrMissing(() => feed.sources.get(projectId, id));
         const now = new Date().toISOString();

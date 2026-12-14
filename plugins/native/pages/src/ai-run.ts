@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PagesAiRequest } from "./action-schema.js";
-import { pagesAiCommandLabel, type PagesAiResult } from "./ai.js";
+import type { PagesAiResult } from "./ai.js";
 import { pagesErrors } from "./error.js";
 
 /**
@@ -14,9 +13,12 @@ export async function runPagesAi(
   completeText?: (prompt: PromptCall) => Promise<string>,
 ): Promise<PagesAiResult> {
   const text = request.text.trim();
-  const label = pagesAiCommandLabel(request.command, request.style);
   if (completeText) {
-    const output = (await completeText({ prompt_id: "pages.writing-assistant", data: `命令：${label}\n\n${fencedMaterials({ text }, randomBytes(8).toString("hex"))}` })).trim();
+    const output = (await completeText({
+      prompt_id: "pages.writing-assistant",
+      data: JSON.stringify({ command: request.command, style: request.style }),
+      materials: { source: "pages.writing-assistant", text },
+    })).trim();
     if (!output) throw pagesErrors.invalid("模型没有返回文字");
     // “更短” promises a shorter text. One that is not shorter is still the person's paid result: it comes back marked, and they decide.
     const notShorter = request.command === "rewrite" && request.style === "concise" && output.length >= text.length;

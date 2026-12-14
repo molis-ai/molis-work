@@ -1,4 +1,7 @@
-import { providerLocale } from "../../provider-locale.js";
+import { services } from "../../service-actions.js";
+import { githubAccountReader } from "../../accounts.js";
+import { cliMethods } from "../../cli-methods.js";
+import { researchSource } from "./research-source.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
@@ -17,20 +20,25 @@ export const githubIntegrationManifest = {
   publisher: {
     publisher_id: "io.adeptify",
   },
+  runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
-    { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },
+    { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
+    { permission: "network:github.com", reason: "读取 GitHub 账号数据，并执行你确认的外部操作", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
-    { permission: "connections:use", reason: "通过本人选好的 GitHub 账号读取通知" },
+    { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "github.permission.connections.reason" } },
   ],
   capabilities: {
     provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
+  actions: services.get("github")?.actions.map(action => action.definition),
   connection_services: [{
     guides: connectionGuide,
     service_id: "github",
+    additional_scopes: services.get("github")?.additional_scopes,
+    scope_upgrade: services.get("github")?.scope_upgrade,
     mark: { svg_path: "assets/marks/github.svg" },
     title: "GitHub",
     group_id: "code",
@@ -43,7 +51,8 @@ export const githubIntegrationManifest = {
     card: { purpose: { key: "github.connection.purpose" } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person
     // types a code on GitHub's page). Both read the account the same way.
-    auth: { methods: [{
+    account_reader: {},
+    auth: { methods: [...cliMethods("github"), {
       kind: "oauth", grant: "authorization_code", authorize_url: "https://github.com/login/oauth/authorize",
       token_url: "https://github.com/login/oauth/access_token", scopes: ["notifications", "read:user"], pkce: "S256",
       identity: { url: "{service}/user", account_id: [["identity:/id"]], label: ["identity:/login"] },
@@ -61,21 +70,35 @@ export const githubIntegrationManifest = {
     origins: ["https://api.github.com"],
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
+  }, {
+    service_id: "github-repositories", title: { key: "github.repository.library" }, summary: { key: "github.repository.read" }, group_id: "code",
+    auth_kind: "none", auth: { methods: [] }, origins: ["https://github.com"],
+    capabilities: [{ label: { key: "github.repository.library" }, fulfillment: "live" }],
   }],
-  integrations: [{ integration_id: "github", kind: "source", service_id: "github" }],
+  integrations: [
+    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" } },
+    { integration_id: "research-library", kind: "source", service_id: "github-repositories", setup: {
+      fields: [
+        { key: "repository", label: { key: "github.repository.name" }, default: "molis-ai/research-library" },
+        { key: "research_source", label: { key: "github.repository.source" }, pattern: "^[a-z0-9][a-z0-9_-]{0,79}$", default: "twitter-ai-observation" },
+      ],
+      target: { transport: "git", origin: "https://github.com", repository_field: "repository" },
+    } },
+  ],
 } as const satisfies PluginManifest;
 
 export function createGithubIntegrationPlugin(input: {
-  /** The provider for one source's binding; the Host decides where the credential comes from. */
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
   const manifest = githubIntegrationManifest;
-  const definition = definePlugin({
+  return definePlugin({
     manifest,
     async start(context) {
       return {
-        sources: { github: pollingSource({
+        actions: services.get("github")?.actions.map(action => action.handler),
+        accounts: { github: githubAccountReader },
+        sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest, now: input.now,
           createProvider(binding) {
             context.requireGrant("network:github.com");
@@ -87,5 +110,4 @@ export function createGithubIntegrationPlugin(input: {
       };
     },
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path) } };
 }

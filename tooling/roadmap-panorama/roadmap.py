@@ -371,6 +371,36 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
             n['review'] = '。'.join(filter(None, [n.get('review'), *notes]))
 
 
+def apply_step_common(batches, nodes, review, table, moved):
+    """Add a special batch's reviewed common prerequisites to every step after its first.
+
+    Returns the anchors that now carry them. A common text that no longer matches
+    its reviewed fingerprint gets no edges; resolve_nodes already flags it.
+    """
+    _, by_batch = indexes(batches, nodes)
+    anchors = set()
+    for b, labels in table.items():
+        batch = batches.get(b)
+        if not batch or not batch['_common_source'] or review['common'].get(b) != fingerprint(batch['_common_source']):
+            continue
+        targets = []
+        for label in labels:
+            if '.' in label or label not in by_batch:
+                targets.append(label)  # An unknown batch stays visible as a missing node.
+            else:
+                targets.extend(u for u in by_batch[label] if u not in moved)
+        for u in by_batch.get(b, []):
+            if u == b+'.1':
+                continue
+            deps = nodes[u]['deps']
+            for t in targets:
+                # A reviewed edge of the step itself wins, so "partial" stays partial.
+                if t not in (d.lstrip('~?^').rstrip('*') for d in deps):
+                    deps.append(t)
+            anchors.update(i['anchor'] for i in batch['items'] if i['id'] in nodes[u]['members'])
+    return anchors
+
+
 def cross_sections(text):
     """Index prose and table rows by stable Markdown section and batches named there.
 

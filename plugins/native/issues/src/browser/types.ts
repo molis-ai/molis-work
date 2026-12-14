@@ -124,7 +124,7 @@ export interface IssuesPage {
   toast(text: string, action?: string, then?: (() => Promise<void>) | null, failed?: boolean): void;
   primary(key: string, yes?: boolean): void;
   confirm(title: string, text: string, label: string, run?: () => Promise<unknown>): Promise<boolean>;
-  flag(text?: string, models?: boolean): void;
+  flag(note?: IssueNote, missingShots?: boolean): void;
   pick(type?: string): void;
   fit(area: HTMLElement): void;
   values(): EditorData;

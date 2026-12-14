@@ -1,3 +1,4 @@
+import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,12 +20,12 @@ async function boundSource(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), "observation-source-classes-")), observation = createHostObservation(home);
   t.after(async () => { observation.close(); await rm(home, { recursive: true, force: true }); });
   const seen: (string | undefined)[] = [];
-  const registry = homeIntegrationRegistry(home, (): IntegrationProviderPort => ({
+  const registry = await fixtureIntegrations((): IntegrationProviderPort => ({
     type: "github",
     async health() { return { ok: true, status: "connected", message: "ok" }; },
     async sync() { seen.push(currentObservationSource()); return { ok: true, mode: "live", items: [{ externalId: "n1", title: "Review requested", summary: "Wants review" }], cursor: "c1" }; },
-  }));
-  const port = createConnectorSourcePort({ home, registry: () => registry });
+  }), "p-1", await homeIntegrationRegistry(home));
+  const port = createConnectorSourcePort({ home, partitionId: "p-1", registry: async () => registry });
   const target = { plugin_id: PLUGIN, install_id: INSTALL, slot_id: "github", service_id: "github", project_id: "p-1", record_key: "src-1" };
   const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-token-for-source-classes" }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginBindingScope({ install_id: INSTALL, project_id: "p-1", record_key: "src-1" }), pluginId: PLUGIN,

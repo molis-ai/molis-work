@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { startService } from "./fixtures/integration-plugins.js";
+import { connectorProtocolSecrets, withConnectorsStore, withConnectorConnections } from "../apps/local-host/dist/connectors/store.js";
 import { homeIntegrationRegistry, startApiOAuth } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
 import { installedAuthPins } from "../apps/local-host/dist/connectors/install-auth.js";
-import { createConnectorMcpHost, resolveMcpServer } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { activeMcpOperation, createConnectorMcpHost, resolveMcpServer, type McpConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -99,7 +102,7 @@ test("an installed local program requires consent to the Host's pinned launch, i
   await sheet.confirm(preview.preview_id, true);
   const server = await resolveMcpServer(h.home, serviceId);
   assert.deepEqual(server.server.stdio, stdio);
-  assert.ok(server.owner?.declarer);
+  assert.ok(server.owner?.installation_generation);
   const client = createConnectorMcpHost();
   try {
     const connected = await client.startMcpConnection(h.home, {
@@ -121,4 +124,31 @@ test("an installed desktop MCP server can only use its declared loopback address
   assert.equal((await resolveMcpServer(h.home, serviceId)).endpoint, loopback);
   await assert.rejects(resolveMcpServer(h.home, serviceId, loopback + "/other"), { code: "connector.mcp.configuration" });
   await assert.rejects(resolveMcpServer(h.home, serviceId, provider), { code: "connector.mcp.configuration" });
+});
+
+test("S-104 confirming existing desktop and local program accounts restores their MCP source without another login", async t => {
+  const h = await openTestHome(t);
+  for (const serviceId of ["feishu", "lark", "figma"]) {
+    await startService(h.home, serviceId);
+    const { endpoint, server } = await resolveMcpServer(h.home, serviceId);
+    const connectionId = randomUUID(), displayName = "Workspace";
+    const config: McpConfiguration = { protocol: "mcp", serviceId, connectionId, displayName, endpoint,
+      mode: "none", transport: "http", redirectUri: "", sessionId: randomUUID() };
+    const secrets = connectorProtocolSecrets(h.home, connectionId);
+    if (server.stdio) secrets.put("client", "fixture-application");
+    withConnectorConnections(h.home, store => store.saveProtocol({ connectionId, displayName, serviceId, endpoint, credentialRef: null }, config));
+    withConnectorsStore(h.home, db => db.prepare("DELETE FROM connector_connection_confirmations WHERE connection_id=?").run(connectionId));
+    await assert.rejects(activeMcpOperation(h.home, connectionId), { code: "connector.mcp.configuration" });
+    const path = "/api/settings/connectors/connections/" + connectionId;
+    const { connection: { confirmation } } = await h.web.get<{ connection: { confirmation: { generation: string; revision: string } } }>(path);
+    const response = await fetch(h.origin + path, { method: "PATCH",
+      headers: { origin: h.origin, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": h.controlToken, "content-type": "application/json" },
+      body: JSON.stringify({ confirm_addresses: confirmation.generation, revision: confirmation.revision }),
+    });
+    assert.ok(response.ok, await response.text());
+    const operation = await activeMcpOperation(h.home, connectionId);
+    operation.authority.check();
+    assert.equal(operation.authority.source?.endpoint, endpoint);
+    if (server.stdio) assert.equal(secrets.get("client"), "fixture-application");
+  }
 });

@@ -1,19 +1,22 @@
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { AgentHost, emptyCapabilityMatrix, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { } from "@molis-ai/molis-work-plugin-coding";
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -29,7 +32,7 @@ const AUTO_SKILLS = "coding.auto-skill-catalog";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
-const READ_LABEL = "技能 · 读取 · 读取技能正文";
+const READ_LABEL = `[${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}]`;
 
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
@@ -98,7 +101,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
         ...(request.action_tools?.length ? { action_tools: [...request.action_tools] } : {}) } };
     },
   };
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY],
     // Coding's declared scene, as the Host's composition passes it (`skillConsumerOf`, BL-b44-coding-scene-enum).
     skillCatalog: { workspaceConsumer: "coding", named: [named], list: async (_consumer, refs) => refs.map(entry), readBodies: async (_consumer, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })) },
@@ -119,7 +122,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
 /** Tools offered to the model on a round. The fixture answers background title drafts separately. */
 const roundTools = (request: unknown): Array<{ name: string; description: string }> => ((request as { tools?: Array<{ name: string; description: string }> }).tools) ?? [];
 
-test("SKP-10: Coding's round lists the automatic Skills for Coding and offers the round's read tool only while some exist", { timeout: 120_000 }, async t => {
+async function skillMenu(t: TestContext) {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。"));
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
@@ -142,73 +145,117 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   await setState(codingAuto, "auto"); await setState(bothAuto, "auto");
   await setState(codingManual, "manual"); await setState(refOf("auto-assistant"), "auto"); // off-coding stays off.
 
-  const startRound = async (task: string, locale?: "en" | "zh") => {
-    const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, {});
+  const startRound = async (task: string, locale?: "en" | "zh" | "ja", skills: SkillSelection[] = []) => {
+    const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, { title: task });
     assert.equal(session.status, 200, JSON.stringify(session.body));
     const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(projectId,
       `/api/plugins/${CODING}/sessions/${session.body.session.session_id}/runs`,
-      { task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
+      { task, skills, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    return f.ended(started.body.run.ref);
+    const run = await f.ended(started.body.run.ref);
+    assert.equal(run.phase, "completed", run.stop_reason);
+    assert.equal(run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "好的。");
+    return run;
   };
   const mark = () => f.requests.length;
   const roundRequests = (from: number) => f.requests.slice(from).filter(request => roundTools(request).length);
 
-  // a. The automatic Skills that apply to Coding reach the round as one material; manual (unnamed), assistant-only and off ones do not; and the
-  // round carries `skills.body.read@1` for the model to read one (the Host writes that call's `skill_round`, §2.3; the round's own tool calls
-  // are covered below by the catalog and authority tests, the coding fixture has no scripted model tool call here).
-  let from = mark();
-  const first = await startRound("整理这次会议纪要");
-  assert.ok(first.frozen.text_materials.some(item => item.material_id === "coding-auto-skills"), "the round carries 「可自动使用的技能」");
-  assert.ok(first.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id && tool.provider_id === SKILLS_PROVIDER_ID),
-    "the round carries the read tool beside the person's own choices");
-  const firstRequests = roundRequests(from);
-  assert.equal(firstRequests.length, 1);
-  const firstTools = roundTools(firstRequests[0]!), firstPack = JSON.stringify(firstRequests[0]!.messages);
-  assert.ok(firstTools.some(tool => tool.description.startsWith(READ_LABEL)), "the model is offered the round's Skill read tool");
-  assert.ok(firstPack.includes("Skills available automatically") && firstPack.includes("自动纪要") && firstPack.includes("通用纪要"), "the material names the automatic coding Skills");
-  assert.ok(!firstPack.includes("手动纪要") && !firstPack.includes("助理纪要") && !firstPack.includes("关着的纪要"), "manual, assistant-only and off Skills are not offered");
-  assert.ok(firstPack.includes(codingAuto.install_id), "each entry carries the complete exact reference");
-  assert.match(firstPack, /\[system\.skills \/ skills\.body\.read\]/, "and says which round tool reads a body, by the tag its description carries");
+  const prompt = codingPrompts.find(item => item.prompt_id === AUTO_SKILLS);
+  assert.ok(prompt && "key" in prompt.title);
+  const dict = JSON.parse(await readFile(new URL("../plugins/native/coding/locales/en.json", import.meta.url), "utf8"));
+  const title = dict.messages[prompt.title.key];
+  assert.ok(title);
+  const definitions = homeAgentDefinitions(f.home), autoKey = `${CODING}/${AUTO_SKILLS}`;
+  const task = "整理这次会议纪要";
+  const override = "任意开头はタイトルではない\n\nKeep the author's wording.  最後の行";
+  return { f, projectId, codingAuto, codingManual, bothAuto, setState, startRound, mark, roundRequests,
+    prompt, dict, title, definitions, autoKey, task, override };
+}
 
-  from = mark();
-  await startRound("Summarize the meeting", "en");
-  const englishRequest = roundRequests(from)[0];
-  const english = JSON.stringify(englishRequest?.messages);
-  assert.match(english, /Skills available automatically/u);
-  assert.match(english, /自动纪要/u, "a Skill author’s own name stays as authored");
-  assert.doesNotMatch(english, /可自动使用的技能|技能 · 读取 · 读取技能正文/u, "English catalog instructions carry no Chinese label leak");
-  assert.match(english, /\[system\.skills \/ skills\.body\.read\]/u, "English catalog references the stable action tag");
-  const englishTools = roundTools(englishRequest!);
-  const actionToolsOf = (list: Array<{ name: string; description: string }>) =>
-    list.filter(tool => tool.name.startsWith("molis-action-")).map(tool => [tool.name, tool.description]);
-  assert.ok(englishTools.some(tool => tool.description.includes("[system.skills / skills.body.read]")),
-    "action tool description carries the stable action reference tag");
-  assert.deepEqual(actionToolsOf(englishTools), actionToolsOf(firstTools),
-    "Decision 67 #5: Coding action tool names and descriptions stay identical across zh and en rounds so toolsFingerprint and KV-Cache hold");
-  assert.ok(codingPrompts.some(prompt => prompt.prompt_id === AUTO_SKILLS), "coding.auto-skill-catalog is formally registered");
-
-  // P1 #3: coding.auto-skill-catalog is resolved via AgentDefinitions (recording prompt_uses and honoring Settings overrides).
-  const definitions = homeAgentDefinitions(f.home);
-  const autoKey = `${CODING}/${AUTO_SKILLS}`;
-  const afterDefault = definitions.prompts.view(autoKey);
-  assert.ok(afterDefault.last_used, "default Coding round recorded a prompt_uses row for coding.auto-skill-catalog");
-  assert.equal(afterDefault.last_used?.user_revision, null);
-  definitions.prompts.save(autoKey, "自定义自动技能目录\n\n仅在必要时选用与当前任务直接相关的自动技能。", allowedEditor("web-user"));
-  from = mark();
-  await startRound("按自定义技能提示整理这次会议纪要");
-  const overriddenPack = JSON.stringify(roundRequests(from)[0]?.messages);
-  assert.match(overriddenPack, /自定义自动技能目录/u, "Settings override title reaches the next Coding round");
-  assert.match(overriddenPack, /仅在必要时选用与当前任务直接相关的自动技能/u, "Settings override body reaches the next Coding round");
-  assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, 1, "prompt_uses records the overridden user_revision");
-  definitions.prompts.reset(autoKey, allowedEditor("web-user"));
-
-  // d. With nothing set to 「自动」 there is no material and no Skill tool on the round.
-  const revised = (await client.invoke(person, action(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] };
-  for (const id of ["auto-coding", "auto-both"]) {
-    const found = revised.skills.find(row => row.ref.skill_id === id)!;
-    await setState(found.ref, "off");
+test("SKP-10: changing language or editing the catalog instructions preserves the title, scope and tools", { timeout: 120_000 }, async t => {
+  const { f, codingAuto, startRound, mark, roundRequests, prompt, title, definitions, autoKey, task, override } = await skillMenu(t);
+  // Allow both Skill readers but no project catalog, which would contribute its own material notice.
+  const characters = openCharacters(f.home, "web-user");
+  try {
+    const role = characters.service.create({ title: "Skill reader", instructions: "Use the meeting notes.", host_tools: null,
+      action_tools: [skillCatalogActions.readBodies, skillCatalogActions.readResource].map(tool => ({ capability_id: tool.capability_id, provider_id: SKILLS_PROVIDER_ID })) });
+    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
+  } finally { characters.close(); }
+  let baseline: unknown;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    if (locale === "zh") {
+      const before = mark();
+      const first = await startRound(task, locale);
+      const messages = JSON.stringify(roundRequests(before)[0]!.messages);
+      assert.ok(messages.includes(prompt.body.split("\n")[0]!));
+      assert.equal(first.frozen.text_materials.find(m => m.material_id === "coding-auto-skills")?.title, title);
+      assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, null);
+      definitions.prompts.save(autoKey, override, allowedEditor("web-user"));
+    }
+    const from = mark();
+    const run = await startRound(task, locale);
+    assert.equal(run.frozen.text_materials.find(m => m.material_id === "coding-auto-skills")?.title, title);
+    assert.ok(run.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id && tool.provider_id === SKILLS_PROVIDER_ID));
+    const requests = roundRequests(from);
+    assert.equal(requests.length, 1);
+    const wire = requests[0]!, messages = JSON.stringify(wire.messages);
+    const system = Array.isArray(wire.system) ? wire.system.map(block => block.text).join("\n") : wire.system ?? "";
+    const tail = replyLanguageLine(replyLanguage(locale).name);
+    assert.ok(system.endsWith(tail), locale);
+    assert.equal(system.split(tail).length, 2);
+    for (const id of ["coding-base", "coding-reader"]) {
+      const body = codingPrompts.find(p => p.prompt_id === id)!.body;
+      assert.equal(system.split(body).length, 2, `${id} is used once in ${locale}`);
+    }
+    assert.ok(messages.includes(title) && messages.includes(codingAuto.install_id));
+    assert.equal(messages.split(MATERIALS_NOTICE.body).length, 2, "only the automatic directory contributes a notice");
+    assert.ok(!run.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
+    const autoUse = definitions.prompts.uses(autoKey)[0]!;
+    const noticeUses = definitions.prompts.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+    assert.equal(autoUse.caller, "agent:" + CODING);
+    assert.deepEqual(noticeUses.filter(use => use.call_id === autoUse.call_id).map(use => use.caller), [autoUse.caller]);
+    assert.ok(override.split("\n\n").every(line => messages.includes(line)));
+    assert.ok(!system.includes(override.split("\n")[0]!));
+    assert.ok(messages.includes("自动纪要") && messages.includes("通用纪要"));
+    assert.ok(!messages.includes("手动纪要") && !messages.includes("助理纪要") && !messages.includes("关着的纪要"));
+    const tools = roundTools(wire);
+    assert.ok(tools.some(tool => tool.description.includes(READ_LABEL)));
+    assert.ok(!tools.some(tool => tool.description.includes(`[${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readResource.capability_id}]`)),
+      "an automatic skill without any files needs no file reader");
+    const signature = { actions: run.frozen.action_tools, host: run.frozen.host_tools, tools: tools.map(({ name, description }) => ({ name, description })) };
+    baseline ??= signature;
+    assert.deepEqual(signature, baseline, "the locale does not change grants or tool declarations");
+    assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, 1);
   }
+});
+
+test("SKP-10: a selected method and skill are available directly, while turning off automatic skills removes the directory and tool", { timeout: 120_000 }, async t => {
+  const { f, projectId, codingAuto, codingManual, bothAuto, setState, startRound, mark, roundRequests,
+    prompt, dict, definitions, autoKey, task, override } = await skillMenu(t);
+  // Pick an own method and an automatic skill from the actual menu. The manual skill of a different
+  // plugin can only be named by the Assistant. Selecting a method never confers that authority.
+  const state = await f.call<{ skills: Array<{ ref: SkillSelection; name: string; assistant_only: boolean }> }>(
+    projectId, `/api/plugins/${CODING}/state`, undefined, "ja");
+  assert.equal(state.status, 200);
+  const own = state.body.skills.find(skill => skill.ref.skill_id === "coding-review-change")!;
+  const ja = JSON.parse(await readFile(new URL("../plugins/native/coding/locales/ja.json", import.meta.url), "utf8"));
+  assert.equal(own.name, ja.messages["coding.skill.coding-review-change.name"]);
+  assert.equal(state.body.skills.find(skill => skill.ref.skill_id === codingManual.skill_id)?.assistant_only, true);
+  definitions.prompts.save(autoKey, override, allowedEditor("web-user"));
+  definitions.prompts.reset(autoKey, allowedEditor("web-user"));
+  const namedAt = mark();
+  const named = await startRound(task, "ja", [own.ref, codingAuto]);
+  const method = named.frozen.skills.find(skill => skill.ref.skill_id === own.ref.skill_id);
+  assert.equal(method?.origin, "own");
+  assert.equal(method?.name, dict.messages["coding.skill.coding-review-change.name"]);
+  assert.ok(named.frozen.skills.some(skill => skill.ref.skill_id === codingAuto.skill_id));
+  const selected = JSON.stringify(roundRequests(namedAt)[0]);
+  assert.ok(!selected.includes("只按点名使用。") && selected.includes("先读模板，再整理。"));
+  assert.ok(selected.includes(prompt.body.split("\n")[0]!));
+  assert.ok(!selected.includes(override.split("\n")[0]!));
+  assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, null);
+
+  for (const ref of [codingAuto, bothAuto]) await setState(ref, "off");
   const plain = await startRound("普通一轮");
   assert.ok(!plain.frozen.text_materials.some(item => item.material_id === "coding-auto-skills"), "no automatic Skills, no material");
   assert.ok(!plain.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id), "and no Skill read tool");
@@ -221,7 +268,7 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
   const f = await codingProductHost(t, request => {
     const body: typeof request & { tools?: Array<{ name: string; description?: string }> } = request;
     const hasToolResult = JSON.stringify(body.messages ?? "").includes("tool_result");
-    const read = (body.tools ?? []).find(tool => (tool.description ?? "").startsWith(READ_LABEL));
+    const read = (body.tools ?? []).find(tool => (tool.description ?? "").includes(READ_LABEL));
     if (!hasToolResult && read && autoRef && manualRef) {
       seen.tool = read.name;
       return cogniaScriptedResponse({ name: read.name, input: { refs: [autoRef, manualRef] } }, "好的。");

@@ -10,6 +10,7 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly permissions?: PluginManifest["permissions"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly actions?: PluginManifest["actions"];
+  readonly action_scenes?: PluginManifest["action_scenes"];
   readonly overview_projection?: PluginManifest["overview_projection"];
 };
 export type DirectoryWordManifest = NameFields & {
@@ -52,9 +53,18 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
     ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),
   ]),
+  ...(manifest.action_scenes ?? []).flatMap(({ scene_id, title_text, default_rule }) => [
+    ...(title_text === undefined ? [] : [[`消费场景 ${scene_id} 的 title_text`, title_text] as const]),
+    ...(default_rule?.name_text === undefined ? [] : [[`消费场景 ${scene_id} 的 default_rule.name_text`, default_rule.name_text] as const]),
+    ...(default_rule?.description_text === undefined ? [] : [[`消费场景 ${scene_id} 的 default_rule.description_text`, default_rule.description_text] as const]),
+  ]),
   ...(manifest.actions ?? []).flatMap(({ capability_id, action }) => [
     ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text] as const]),
     ...(action.description_text === undefined ? [] : [[`动作 ${capability_id} 的 description_text`, action.description_text] as const]),
+    ...(action.fragment_offer_choices ?? []).flatMap(choice => [
+      [`动作 ${capability_id} 的 ${choice.offer_id}.title_text`, choice.title_text] as const,
+      [`动作 ${capability_id} 的 ${choice.offer_id}.hint_text`, choice.hint_text] as const,
+    ]),
   ]),
   ...(typeof manifest.overview_projection === "object" && manifest.overview_projection !== null && manifest.overview_projection.title_text !== undefined
     ? [["overview_projection.title_text", manifest.overview_projection.title_text] as const] : []),
@@ -151,7 +161,10 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
       fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
     }];
   });
-  const documents = (manifest.integrations ?? []).map(item => [`集成 ${item.integration_id} 的 title`, item.title] as const);
+  const documents = (manifest.integrations ?? []).flatMap(item => [
+    item.title, ...item.setup?.fields.map(field => field.label) ?? [],
+    ...item.setup?.presets?.flatMap(preset => [preset.label, preset.group, ...preset.limitations ?? []]) ?? [],
+  ].map(ref => ["集成 " + item.integration_id, ref] as const));
   const connector = [...(manifest.connection_services ?? []).flatMap(connectionFields), ...documents].flatMap(([field, ref]) => {
     if (!ref || typeof ref !== "object" || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");

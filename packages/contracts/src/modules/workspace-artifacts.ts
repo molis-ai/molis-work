@@ -465,19 +465,19 @@ export type WorkspaceSymbols =
 
 export const workspaceReadActions = {
   readiness: { capability_id: "projects.workspace.languages.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("查看语言服务", "查看工作目录使用的语言及已安装的服务",
+    action: /* @__PURE__ */ workspaceRead("Check language services", "List the languages used in a working folder and the language services installed for them.",
       /* @__PURE__ */ inputSchemaFor<{ workspace_id: string }>()({ type: "object", properties: { workspace_id: { type: "string" } }, required: ["workspace_id"] }), ["plugin"]),
   } as ActionDefinition<{ workspace_id: string }, import("../services/agent-host-start.js").AgentRunCodeIntelligence>,
   symbols: { capability_id: "projects.workspace.symbols.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("读取文件定义", "用已安装的只读语言服务列出授权文件里的定义",
+    action: /* @__PURE__ */ workspaceRead("Read file symbols", "List definitions in an authorized file using an installed read-only language service.",
       /* @__PURE__ */ inputSchemaFor<{ workspace_id: string; path: readonly string[] }>()({ type: "object", properties: {
         workspace_id: { type: "string" }, path: { type: "array", items: { type: "string" } },
       }, required: ["workspace_id", "path"] }), ["plugin"]),
   } as ActionDefinition<{ workspace_id: string; path: readonly string[] }, WorkspaceSymbols>,
   file: { capability_id: "projects.workspace.files.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
-      /* @__PURE__ */ inputSchemaFor<WorkspaceFileQuery>()({ type: "object", properties: { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
+    action: /* @__PURE__ */ workspaceRead("Read a project workspace file", "List a directory or read text in a linked project workspace using a relative path. Use kind=directory or text. Whole-file bytes for image or PDF previews require a host-run plugin with workspace:read. People, built-in agents, workflows, MCP clients and generated sandbox plugins receive actions.forbidden for bytes. Read only.",
+      /* @__PURE__ */ inputSchemaFor<WorkspaceFileQuery>()({ type: "object", properties: { workspace_id: { type: "string", minLength: 1, title: "Working folder" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "Path" },
         max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-        kind: { enum: ["directory", "text", "bytes"], title: "读取目录、文本，或整份文件（bytes，仅限宿主运行的插件）" } }, required: ["workspace_id", "path", "kind"] })),
+        kind: { enum: ["directory", "text", "bytes"], title: "Read a directory, text or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;

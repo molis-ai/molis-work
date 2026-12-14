@@ -1,7 +1,7 @@
 import { syncErrorKey } from "./sync-error-keys.js";
 import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
-import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -212,8 +212,12 @@ function fallbackReaderFor(locale: string) {
 
 /** Read any workbench locale key from its single source of truth (`apps/workbench/resources/locales/*.json`), with or without `installHostUiText()`. */
 export function readWorkbenchText(key: string, localeOverride?: string | null, args?: readonly TextArg[]): string {
+  return readWorkbenchRef({ owner: workbenchPlatformText.owner, key, ...(args?.length ? { args } : {}) }, localeOverride);
+}
+
+/** A saved Host message already binds its owner and arguments. Render it with the same locale selection and cached packs. */
+export function readWorkbenchRef(ref: Extract<OwnedTextRef, { key: string }>, localeOverride?: string | null): string {
   const locale = resolveWorkbenchLocale(localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE);
-  const ref = { owner: workbenchPlatformText.owner, key, ...(args?.length ? { args } : {}) };
   if (hasHostUiText()) return say.text(ref, { locale });
   return fallbackReaderFor(locale).text(ref);
 }

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -93,7 +94,7 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
   const world = await fixture(true, undefined, opened.length > 0);
   let adapter = await world.make();
   try {
-    const host = new AgentHost({ reviews: world.queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: world.queue }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
     const directory = { canonical_path: world.root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [world.root] };
@@ -142,7 +143,7 @@ test("PA-07: a child is not dispatched once the round's own check fails: the Hos
   const world = await fixture(false, () => { revoked = true; });
   const adapter = await world.make();
   try {
-    const host = new AgentHost({ reviews: world.queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: world.queue }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
     const directory = { canonical_path: world.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "P3a dispatch check" });

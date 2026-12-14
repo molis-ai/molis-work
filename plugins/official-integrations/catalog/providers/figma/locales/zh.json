@@ -13,7 +13,14 @@
     "figma.guide.mcp-note": "本机桌面 MCP 需在 Figma 中启用；云端 MCP 仅限获准的客户端。",
     "figma.guide.oauth-link": "查看 Figma OAuth 应用",
     "figma.setup.open-figma-account-settings": "打开 Figma 账号设置",
-    "figma.permission.network.reason": "读取 Figma 账号信息与最新动态",
-    "figma.permission.secret.reason": "使用已安全保存的 Figma 连接凭据"
+    "figma.permission.network.reason": "读取 Figma 文件和评论，经你确认后发表评论",
+    "figma.permission.connections.reason": "使用你选择的账号执行你请求的操作",
+    "figma.permission.secret.reason": "使用已安全保存的 Figma 连接凭据",
+    "figma.file.read": "读取 Figma 文件结构",
+    "figma.file.read.description": "读取 Figma 文件的文档树，可指定读取深度。",
+    "figma.comment.list": "读取 Figma 评论",
+    "figma.comment.list.description": "查看 Figma 文件上的评论。",
+    "figma.comment.create": "发表 Figma 评论",
+    "figma.comment.create.help": "在指定的 Figma 文件上发表评论。"
   }
 }

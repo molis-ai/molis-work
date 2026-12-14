@@ -9,6 +9,7 @@
     "tavily.connection.token-label": "Tavily API Key",
     "tavily.setup.open-tavily-api-keys": "打开 Tavily 控制台",
     "tavily.permission.network.reason": "使用 Tavily 进行网页搜索与账号状态检查",
+    "tavily.permission.connections.reason": "使用你选择的账号搜索网页",
     "tavily.permission.secret.reason": "使用已安全保存的 Tavily 连接凭据"
   }
 }

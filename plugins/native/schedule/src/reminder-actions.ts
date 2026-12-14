@@ -15,10 +15,10 @@ const define = <O>() => <const S extends ActionSchema>(capability_id: string, ti
     invalidates: ["self", "overview"], input_schema: input, output_schema: output });
 /** Stable ids preserve already-published contracts; Schedule now owns their implementation and declaration. */
 export const reminderActions = {
-  add: define<{ reminderId: string }>()("reminders.add", "到点提醒", "由 Schedule 在设定时间把提醒放入收件箱，不运行插件代码；每日和每周为固定间隔，每个安装最多 200 条",
+  add: define<{ reminderId: string }>()("reminders.add", "到点提醒", "Schedule an Inbox reminder without running plugin code. Run once or at a fixed daily or weekly interval. Limit 200 reminders per plugin in this project.",
     reminderInput,
     object({ reminderId: { type: "string" } })),
-  cancel: define<{ cancelled: boolean }>()("reminders.cancel", "取消提醒", "只能取消当前插件安装创建的提醒；已投递的一次性提醒返回 false",
+  cancel: define<{ cancelled: boolean }>()("reminders.cancel", "取消提醒", "Cancel a reminder owned by the calling plugin in this project. Return false for another plugin’s reminder or an already delivered one-time reminder.",
     cancelReminderInput, object({ cancelled: { type: "boolean" } })),
 };
 export const REMINDER_ACTIONS = Object.values(reminderActions);

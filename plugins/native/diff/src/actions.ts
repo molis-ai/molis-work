@@ -20,18 +20,18 @@ const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode
 const base = { kind: "query" as const, effect: "read" as const, scope: "project" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, subject_kinds: ["text", "artifact"] };
 const define = <O>() => <const S extends ActionSchema>(name: string, metadata: Omit<ActionMetadata, "input_schema" | "output_schema">, input: S, output: ActionSchema) =>
   createActionDefinition<InferActionInput<S>, O>(`diff.${name}`, "query", { ...metadata, input_schema: input, output_schema: output });
-const stateInput = object({ reference: ARTIFACT_REFERENCE_SCHEMA, change_index: { ...count, description: "看编码会话的一轮变更时，第几个文件（从 0 数）；别的固定差异没有这一项" } }, []);
+const stateInput = object({ reference: ARTIFACT_REFERENCE_SCHEMA, change_index: { ...count, description: "For a coding round, choose the file by zero-based index. The default is the first file. Omit for other kinds of saved diff." } }, []);
 /** `html` is the comparison drawn for a page, in the page's language; a model or a workflow reads `view` alone. */
 interface DiffState { view: DiffView; html?: string }
 export const diffActions = {
   state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
     title: "读取固定差异", title_text: { key: "diff.cap.state.title" },
-    description: "读取明确指定的固定成果或当前已选输入组，保留原版本、来源和失效状态，不读取当前磁盘", description_text: { key: "diff.cap.state.description" },
+    description: "Read the specified pinned artifact or the selected comparison inputs with their original versions, provenance and availability. Do not read live files from disk.", description_text: { key: "diff.cap.state.description" },
     permissions: ["artifact:read"],
   }, stateInput, object({ view, html: text }, ["view"])),
   compare: define<TextDiff>()("compare", { ...base,
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
-    description: "比较提供的两段文本，保留原行尾；超出计算预算时返回完整删除与新增，不改文件或保存成果", description_text: { key: "diff.cap.compare.description" },
+    description: "Compare two supplied texts line by line, preserving line endings. If the calculation budget is exceeded, return a full deletion and insertion. Neither modify files nor save an artifact.", description_text: { key: "diff.cap.compare.description" },
     permissions: [],
   }, object({ before: { type: "string" }, after: { type: "string" } }),
     object({ identical: boolean, empty: boolean, coarse: boolean,

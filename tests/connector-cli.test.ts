@@ -1,3 +1,5 @@
+import { startService } from "./fixtures/integration-plugins.js";
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,10 +14,11 @@ import { HOST_SEARCH_PATH_ENV, hostSearchPath, hostSearchPathNow, resolveLocalEx
 
 // C-06: a client on PATH gets the Host's environment without C-06's launch group, an inherited *_SECRET, the Host's own MOLIS_WORK_* settings
 // or a relative PATH entry; the redirect group the person set (their gitconfig, cargo home, npmrc: user decisions 95 and 96) and the rest,
-// and a variable its driver sets, reach it.
+// and a variable its method declares, reach it.
 test("C-06 a CLI client gets the Host's environment without C-06's launch group, an inherited *_SECRET or MOLIS_WORK_* settings; the person's redirect settings are kept", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-env-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  await startService(home, "github");
   const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE", "GIT_CONFIG_GLOBAL",
     "CARGO_HOME", "NPM_CONFIG_USERCONFIG"] as const;
   const prior = Object.fromEntries(names.map(name => [name, process.env[name]]));
@@ -44,6 +47,7 @@ test("C-06 a CLI client gets the Host's environment without C-06's launch group,
 test("ASC-03 ASC-04: official CLI fixed commands bind separate account identities and reject a later account switch", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  await startService(home, "github");
   const prior = process.env.PATH;
   const identityFile = join(home, "identity.json"), recordsFile = join(home, "records.json"), calls = join(home, "calls.jsonl");
   writeFileSync(recordsFile, JSON.stringify(Array.from({ length: 50 }, (_, id) => ({ id, body: "record-body ".repeat(200) }))));
@@ -53,7 +57,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     const setIdentity = (id: number, name: string) => writeFileSync(identityFile, JSON.stringify({ id, login: name, access_token: "must-stay-private" }));
     setIdentity(1, "Alex");
     const a = await connectCli(home, { serviceId: "github", displayName: "First" });
-    assert.equal(JSON.stringify(a.result).includes("must-stay-private"), false);
+    assert.equal(JSON.stringify(a).includes("must-stay-private"), false);
     setIdentity(2, "Alex");
     const b = await connectCli(home, { serviceId: "github", displayName: "Second" });
     assert.notEqual(a.connection.connection_id, b.connection.connection_id);
@@ -69,6 +73,8 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
       assert.match(JSON.stringify(records).slice(0, 65_536), /"record_count":50/, "the count remains in the visible prefix");
       assert.doesNotMatch(JSON.stringify(records), /must-stay-private/);
       assert.equal("record_count" in await inspectCliConnection(home, a.connection.connection_id), false, "identity is not a record list");
+      writeFileSync(recordsFile, JSON.stringify([{ body: "Bearer fixture-credential" }]));
+      await assert.rejects(inspectCliConnection(home, a.connection.connection_id, true), error => error instanceof ConnectorCliError && !error.message.includes("fixture-credential"));
       writeFileSync(recordsFile, "[]");
       assert.equal((await inspectCliConnection(home, a.connection.connection_id, true)).record_count, 0);
       writeFileSync(recordsFile, '{"details":"no list"}');
@@ -86,6 +92,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
 
 test("ASC-19 ASC-20: an explicit CLI reconnect restores its own account, but late identity checks cannot undo removal", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-reconnect-")), prior = process.env.PATH;
+  await startService(home, "github");
   const gate = join(home, "hold"), entered = join(home, "entered");
   writeFileSync(join(home, "gh"), `#!${process.execPath}\nconst fs=require('node:fs');const gate=${JSON.stringify(gate)};
 const finish=()=>process.stdout.write(JSON.stringify({id:1,login:'work-account'}));
@@ -111,6 +118,7 @@ if(fs.existsSync(gate)){fs.writeFileSync(${JSON.stringify(entered)},'entered');c
 
 test("ASC-16 ASC-25: cancelling or toggling a connection aborts an active CLI check before the business read", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-cancel-")), prior = process.env.PATH;
+  await startService(home, "github");
   const hold = join(home, "hold"), entered = join(home, "entered"), stopped = join(home, "stopped"), reads = join(home, "reads");
   writeFileSync(join(home, "gh"), `#!${process.execPath}
 const fs=require('node:fs');
@@ -161,12 +169,26 @@ test("CLI adapters consume the official identity shapes, reject ambiguous tenant
   try {
     process.env.PATH = `${home}:${prior}`;
     for (const [serviceId, binary, payload] of fixtures) {
+      await startService(home, serviceId);
       writeFileSync(response, typeof payload === "string" ? payload : JSON.stringify(payload));
       writeFileSync(join(home, binary), `#!${process.execPath}\nif(${JSON.stringify(serviceId)}==='sentry'&&(process.env.SENTRY_HOST!=='https://sentry.io'||process.env.SENTRY_URL!=='https://sentry.io'))process.exit(2); process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(response)}));`, { mode: 0o755 });
       const connected = await connectCli(home, { serviceId, displayName: serviceId });
       assert.equal(connected.connection.state, "connected", serviceId);
       await inspectCliConnection(home, connected.connection.connection_id);
     }
+    const organizations = join(home, "organizations.json");
+    writeFileSync(join(home, "sentry"), `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "auth whoami --json --fresh") console.log(JSON.stringify({type:"org-auth-token",organization:"work",id:"not-the-organization"}));
+else if (args === "org list --json --fresh") process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(organizations)}));
+else process.exit(1);`, { mode: 0o755 });
+    writeFileSync(organizations, JSON.stringify([{ slug: "other", id: "1" }, { slug: "work", id: "2" }]));
+    const org = await connectCli(home, { serviceId: "sentry", displayName: "Organization" });
+    assert.equal(org.connection.account_label, "work");
+    writeFileSync(organizations, JSON.stringify([{ slug: "work", id: "1" }]));
+    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), /账号已改变/u);
+    writeFileSync(organizations, "[]");
+    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), /账号身份/u);
     writeFileSync(response, JSON.stringify({ loggedIn: true, authType: "API Token", accounts: [{ id: "account-1", name: "Account" }] }));
     await assert.rejects(connectCli(home, { serviceId: "cloudflare", displayName: "Ambiguous" }), /账号身份/u);
   } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }
@@ -174,6 +196,7 @@ test("CLI adapters consume the official identity shapes, reject ambiguous tenant
 
 test("CLI login uses a real PTY and never returns echoed interactive credentials", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-pty-")), prior = process.env.PATH;
+  await startService(home, "github");
   writeFileSync(join(home, "gh"), `#!${process.execPath}\nprocess.stdin.setRawMode(true); process.stdout.write('Enter value:'); process.stdin.on('data', data=>{ process.stdout.write(data); if(data.includes(13)||data.includes(10))process.exit(0); });`, { mode: 0o755 });
   process.env.PATH = `${home}:${prior}`;
   let jobId: string | undefined;
@@ -214,15 +237,16 @@ test("D5-04 a CLI the Host's own PATH misses but the Home's search path reaches 
 
   process.env[HOST_SEARCH_PATH_ENV] = empty;
   assert.equal(resolveLocalExecutable("molis-d504-only-at-home", await hostSearchPath()), null, "the pin replaces the Home's search path");
-  assert.equal(cliAvailability("github").state, "missing_program");
+  assert.equal(cliAvailability(builtinIntegrationDeclarations().connectionService("github")).state, "missing_program");
   process.env[HOST_SEARCH_PATH_ENV] = bin;
-  assert.equal(cliAvailability("github").state, "ready");
+  assert.equal(cliAvailability(builtinIntegrationDeclarations().connectionService("github")).state, "ready");
 });
 
 // D5-04: the person's check runs the client once per Home and client at a time; a caller that leaves stops only its own wait, and the
 // client is stopped only when every caller has gone, after which the next check starts afresh.
 test("D5-04 concurrent checks of one client share one run; leaving stops only the caller's wait", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-once-")), bin = join(home, "bin"), calls = join(home, "calls.log");
+  await startService(home, "github");
   const prior = process.env[HOST_SEARCH_PATH_ENV];
   t.after(() => { if (prior === undefined) delete process.env[HOST_SEARCH_PATH_ENV]; else process.env[HOST_SEARCH_PATH_ENV] = prior; rmSync(home, { recursive: true, force: true }); });
   mkdirSync(bin);
@@ -269,7 +293,7 @@ test("RAC-2415 a service id that names a prototype member is no CLI this Host kn
 // "constructor" and the status entry then failed with a TypeError instead of "no configured CLI".
 test("RAC-2730 a service id that names a prototype member is not a configured CLI", () => {
   const refusal = (service: string): unknown => {
-    try { cliAvailability(service); return null; } catch (error) { return error; }
+    try { cliAvailability(builtinIntegrationDeclarations().connectionService(service)); return null; } catch (error) { return error; }
   };
   const missing = refusal("no-such-service");
   assert.ok(missing instanceof ConnectorCliError, "an unregistered service is refused by the CLI table");

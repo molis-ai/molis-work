@@ -1,9 +1,14 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { finishCursorPage, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { OutlineDocument } from "./contract.js";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageResult = { next_cursor: pageFields.cursor };
 export const DEFAULT_PAGE_SIZE = 50;
+
+export function outlineDocumentKey({ id, page_source }: OutlineDocument): string {
+  return JSON.stringify([id, page_source.provider_id, page_source.capability_id]);
+}
 
 export function comparePageKeys([time, id]: readonly [string, string], [otherTime, otherId]: readonly [string, string]): number {
   if (time !== otherTime) return time > otherTime ? -1 : 1;

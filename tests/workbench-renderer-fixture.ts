@@ -2,8 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, feedManifest, feedUiContribution, feedSourcePresentationId, FEED_UI_CONTRIBUTION_ID, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
-import { gmailSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
-import { rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
+import { gmailIntegrationManifest, gmailSourcePresentation, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 export { countGoalDecisions } from "@molis-ai/molis-work-plugin-goals";
 export type MolisWorkWebView = ReturnType<typeof buildMolisWorkWebView>;
@@ -30,11 +29,13 @@ type FixtureGoalListItem = { goal: { goal_id: string; title: string } };
 function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readonly FixtureGoalListItem[]; archived_goals: readonly FixtureGoalListItem[]; trashed_goals: readonly FixtureGoalListItem[] }> & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
   const facts = view.feed ?? { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] };
   const { attention_entries, feed_items, ...snapshot } = facts;
-  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
+  const gmail = gmailIntegrationManifest.integrations[0];
+  const source_catalog = [...view.feed_source_catalog ?? [], { id: gmail.integration_id, name: "Gmail", presentation: gmail.presentation }];
+  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog,
     connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: true,
     source_messages: Object.fromEntries(facts.sources.map(source => [source.source_id, facts.feed_items.filter(item => item.source_id === source.source_id).slice(0, 3).map(item => item.title)])),
     source_presentations: Object.fromEntries(facts.sources.flatMap(source => {
-      const id = feedSourcePresentationId(source);
+      const id = feedSourcePresentationId(source, source_catalog);
       return id ? [[source.source_id, id === "rss-http" ? rssSourcePresentation({ cursor: source.cursor }) : gmailSourcePresentation()]] : [];
     })) };
   const subjects = attention_entries.map(entry => {

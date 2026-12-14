@@ -1,3 +1,6 @@
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { systemTextOf } from "./fixtures/prompt-body.js";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,14 +8,14 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { openBaselineHomeSqlite, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -24,8 +27,8 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 type StoredWork = ReturnType<AssistantStore["create"]>;
 const P = { project_id: "p", storage_key: "memory:p" }, Q = { project_id: "q", storage_key: "memory:q" };
 /** The conversations the system opens for reports, as the service opens them: a new work in the project, titled by what ended. */
-const opener = (store: AssistantStore, opened: StoredWork[] = []) => async (project: typeof P, title: string) => {
-  const work = store.create({ actor_id: "user", title, scope: project.project_id, project_ref: project, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" } });
+const opener = (store: AssistantStore, opened: StoredWork[] = []) => async (project: typeof P, title: string, pending: NonNullable<StoredWork["report"]>["pending"] = []) => {
+  const work = store.create({ actor_id: "user", title, scope: project.project_id, project_ref: project, report: { pending }, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" } });
   opened.push(work);
   return work;
 };
@@ -107,7 +110,7 @@ test("PWA-156 the report's round runs as a read-only role with no host tools, an
   assert.deepEqual(role?.host_tools, [], "it waits on nothing and asks nothing: no host tool, so it takes up no continuation of the conversation");
   assert.deepEqual(role?.prompts, ["assistant-base"], "read-only report role omits the work prompt whose tools are unavailable");
   const work = { work_id: "w", title: "整理周报", scope: { kind: "project", project_id: "p" }, project_ref: P } as never;
-  const round = { actor_id: "user", session: { runtime_id: "prologue", session_id: "s" }, role_id: ASSISTANT_REPORT_ROLE_ID, task: "t", text_materials: [], materials: [] } as never;
+  const round = { actor_id: "user", session: { runtime_id: "prologue", session_id: "s" }, role_id: ASSISTANT_REPORT_ROLE_ID, task: { text: "t" }, text_materials: [], materials: [] } as never;
   assert.equal(roundStartInput(work, { ...(round as object), report_only: true } as never).browser, false);
   assert.equal(roundStartInput(work, round).browser, undefined, "an ordinary round keeps the side panel");
 });
@@ -116,16 +119,17 @@ test("PWA-156 the report's round runs as a read-only role with no host tools, an
 test("PWA-155 PWA-157 the Assistant tells the person once and starts one round that only reports, in a conversation opened for the report", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
-  const started: Array<{ work: string; text: string }> = [], followed = new Set<string>(), opened: StoredWork[] = [];
-  const rounds = (on: AssistantStore) => new AssistantReportRounds({ store: on, actorId: "user", open: opener(on, opened),
-    start: async (work, text) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text }); }, followed: async () => followed });
+  const started: Array<{ work: string; text: string; facts: {title:string; outcome:string; detail?:string}[] }> = [], followed = new Set<string>(), opened: StoredWork[] = [];
+  const rounds = (on: AssistantStore) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
+    start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => followed });
   const reportRounds = rounds(store);
   const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
   try {
     assert.equal(await reportRounds.report(report, P), "reported");
     assert.deepEqual(opened.map(work => [work.title, work.scope]), [["整理周报", { kind: "project", project_id: "p" }]], "a new conversation in the project, named by what ended");
     assert.deepEqual(started.map(one => one.work), [opened[0]!.work_id]);
-    assert.equal(JSON.parse(started[0]!.text.split("\n").at(-1)!)[0].title, "整理周报");
+    assert.deepEqual(started[0]!.facts.map(({ title, outcome }) => [title, outcome]), [["整理周报", "done"]]);
+    assert.match(started[0]!.text, /整理周报/);
     const notices = () => (db.prepare("SELECT kind, work_id FROM assistant_notices").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
     assert.deepEqual(notices(), [["completed", opened[0]!.work_id]], "the notice opens the conversation the report is in");
     // A round that could not start yet: the report waits and nothing is marked told. The conversation opened for it stays as it was,
@@ -158,11 +162,15 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   const intents: unknown[] = [];
-  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push({ byHost: args[9]?.byHost, report_only: args[9]?.report_only }); roundIn(store, args[0], args[1]); return {} as never; };
+  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); roundIn(store, args[0], args[1]); return {} as never; };
   try {
+    await assert.rejects(service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, Q), { code: "assistant.scope" });
+    assert.deepEqual([store.list("user").length, intents.length], [0, 0]);
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
-    assert.deepEqual(intents, [{ byHost: true, report_only: true }, { byHost: true, report_only: true }], "as the Host, a round that only reports");
+    assert.deepEqual(intents, ["整理周报", "导出名单"].map(title => ({
+      byHost: true, report_only: true, event: { source: "report", tasks: [{ origin: "示例", source: SOURCE, title, outcome: "done", detail: undefined }] },
+    })), "as the Host, a round that only reports");
     assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
   } finally { service.continuations.close(); db.close(); }
 });
@@ -175,27 +183,196 @@ const projectWork = (store: AssistantStore) => {
 };
 const roundOf = (runId: string, over: Record<string, unknown> = {}) => ({ run_id: runId, text: "t", materials: [], context: null, started_at: new Date().toISOString(), ...over });
 
-test("RRC-01 the report's round, started the real way (the service's own report, the Host's start), is stored marked as one that only reports", { timeout: 90_000 }, async t => {
+for (const [race, name] of [
+  ["ordinary turn", "a late report cannot become a supplement to the person's first turn"],
+  ["page", "a page with the same surface keeps its own caption, work and authority"],
+  ["round", "a restart after runtime acceptance repairs the missing report round and sends only new tasks"],
+  ["notice", "a restart during notices never starts an accepted report again"],
+  ["archive", "a restart after archiving an interrupted report does not replay it"],
+  ["speaking", "a restart after the person continued a report restores its first turn in order"],
+  ["live", "a restart while the accepted report is still running keeps the person out of that round"],
+  ["empty", "a restart reconciles a report even if the task table is empty"],
+  ["none", "the report's round, started the real way (the service's own report, the Host's start), is stored marked as one that only reports"],
+] as const) test(`RRC-01 ${name}`, { timeout: 90_000 }, async t => {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), "molis-report-real-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "整理周报已经办完。")));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  host.register(adapter);
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const prompts = homePrompts(home), reportKey = "system:assistant/round.report-only";
+  const instruction = prompts.definition("system:assistant", "round.report-only").body;
+  const calls: string[] = [], systems: string[] = [];
+  const releaseModel = Promise.withResolvers<void>(), inReport = Promise.withResolvers<void>();
+  t.signal.addEventListener("abort", () => releaseModel.resolve(), { once: true });
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    calls.push(JSON.stringify(body.messages));
+    systems.push(systemTextOf(body));
+    if (race === "live" && calls.length === 1) { inReport.resolve(); await releaseModel.promise; }
+    if (calls.at(-1)!.includes("PERSON_RUNNING")) await releaseModel.promise;
+    return reply(undefined, "整理周报已经办完。");
+  }));
+  const openRuntime = async () => {
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts, reviews: queue });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    host.register(adapter);
+    return { adapter, host };
+  };
+  const openStore = () => openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  let { adapter, host } = await openRuntime();
+  let db = openStore();
+  const store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
-    assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
+    const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
+    if (race !== "page" && race !== "ordinary turn" && race !== "none") {
+      const speaks = race === "speaking" || race === "live";
+      const missingRound = race === "round" || speaks;
+      const fault = t.mock.method(store, missingRound ? "addRound" : "raiseNotice", () => { throw new Error("report interrupted"); });
+      try { await assert.rejects(service.reports.report(report, P), /report interrupted/u); }
+      finally { fault.mock.restore(); }
+      const [first] = store.list("user");
+      assert.ok(first?.session_id);
+      const ref = { runtime_id: "prologue", session_id: first.session_id };
+      const started = (await adapter.readSession(ref)).latest_run!;
+      assert.equal(started.frozen.role_id, ASSISTANT_REPORT_ROLE_ID);
+      if (race === "live") await inReport.promise;
+      else for (let i = 0; i < 300 && (await adapter.read(started.ref)).phase === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(store.rounds(first.work_id).length, missingRound ? 0 : 1);
+      assert.equal(store.openNotices("user").length, 0);
+      const acceptedCalls = calls.length;
+      if (race !== "live") {
+        // Only a live handoff shares the running adapter. The remaining recoveries have to work from disk alone.
+        service.continuations.close();
+        await adapter.close();
+        db.close();
+        db = openStore();
+        ({ adapter, host } = await openRuntime());
+        const recovered = (await adapter.readSession(ref)).latest_run!;
+        assert.deepEqual([recovered.ref.run_id, recovered.frozen.role_id], [started.ref.run_id, ASSISTANT_REPORT_ROLE_ID]);
+        assert.equal(calls.length, acceptedCalls);
+      }
+      const again = new AssistantStore(db);
+      const restarted: AssistantService = new AssistantService(again, { personalSpace, pages: async () => ["home"], host: async () => host,
+        authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, restarted.delegation(work)) }, "user");
+      try {
+        const notices = () => db.prepare("SELECT work_id FROM assistant_notices WHERE dedupe LIKE 'task-report-%'").all().map(item => item.work_id).sort();
+        if (race === "archive") await restarted.archive(first.work_id, true);
+        if (speaks) {
+          const sent = await restarted.send({ work_id: first.work_id, text: "MY_NEXT_661", request_id: "report-later-person" }, { project_ref: P });
+          releaseModel.resolve();
+          assert.equal(sent.outcome, "started");
+          for (let i = 0; i < 300 && (await restarted.read(first.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        if (race === "empty") {
+          let changed!: (id: string) => void;
+          const watcher = new AssistantTaskReports({ changes: next => { changed = next; return () => {}; },
+            table: async () => table(), report: read => restarted.reports.report(read, P) });
+          watcher.start();
+          try { changed("p"); await watcher.idle(); } finally { watcher.close(); }
+          assert.deepEqual(notices(), [first.work_id], "the interrupted report's own receipt was missing");
+        }
+        const before = calls.length;
+        assert.equal(before, acceptedCalls + Number(speaks), "recovering the accepted task never sends another report request");
+        // A new result can be in the same read. Never replace the original title or tell the first story twice.
+        const next: TaskReport = { project_id: "p", tasks: [{ row: ended("FOLLOWING_661"), end: "done" }, ...report.tasks] };
+        assert.equal(await restarted.reports.report(next, P), "reported");
+        assert.equal(await restarted.reports.report(next, P), "none");
+        const original = again.rounds(first.work_id);
+        assert.deepEqual(original.map(round => round.text), speaks ? ["整理周报", "MY_NEXT_661"] : ["整理周报"]);
+        assert.deepEqual([original[0]!.run_id, original[0]!.written_by, original[0]!.report_only], [started.ref.run_id, "host", true]);
+        assert.equal(again.get("user", first.work_id).archived, race === "archive");
+        const old = await runWithLocale("ja", () => restarted.read(first.work_id));
+        assert.equal(old.work.title, "整理周报");
+        assert.ok(old.rounds[0]?.text.includes(ORIGIN.title));
+        const second = again.list("user").find(item => item.work_id !== first.work_id)!;
+        assert.deepEqual(again.rounds(second.work_id).map(round => round.text), ["任务FOLLOWING_661"]);
+        assert.deepEqual(notices(), [first.work_id, second.work_id].sort());
+        for (let i = 0; i < 300 && (await restarted.read(second.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(calls.length, before + 1);
+        assert.deepEqual(systems.map(system => system.split(instruction).length - 1), speaks ? [1, 0, 1] : [1, 1]);
+        const receipts = prompts.uses(reportKey);
+        assert.equal(receipts.length, 2);
+        assert.notEqual(receipts[0]!.call_id, receipts[1]!.call_id);
+        assert.ok(!calls.at(-1)?.includes("整理周报"));
+        assert.equal(calls.filter(messages => messages.includes("FOLLOWING_661")).length, 1);
+      } finally { restarted.continuations.close(); }
+      return;
+    }
+    if (race === "page") {
+      const origin = { surface: REPORT_SURFACE, title: "CARD_PAGE_49" };
+      const page = store.create({ actor_id: "user", title: "MY_CARD_TASK", scope: "p", project_ref: P, origin });
+      assert.equal(await service.reports.report(report, P), "reported");
+      const own = await service.read(page.work_id);
+      assert.deepEqual([own.work.title, own.work.origin, own.rounds.length], [page.title, origin, 0]);
+      const other = store.list("user").find(item => item.work_id !== page.work_id)!;
+      assert.deepEqual(store.rounds(other.work_id).map(round => round.report_only), [true]);
+      for (let i = 0; i < 300 && (await service.read(other.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.ok(calls.some(messages => messages.includes("整理周报")));
+      assert.ok(calls.every(messages => !messages.includes(origin.title)));
+      return;
+    }
+    if (race === "ordinary turn") {
+      // The report has opened its own session but another window reaches the runtime first.
+      const ready = Promise.withResolvers<string>(), resume = Promise.withResolvers<void>();
+      const read = adapter.readSession.bind(adapter);
+      let held = false;
+      const pause = t.mock.method(adapter, "readSession", async (...args: Parameters<typeof read>) => {
+        const pending = store.list("user").find(work => work.session_id === args[0].session_id);
+        if (!held && pending) { held = true; ready.resolve(pending.work_id); await resume.promise; }
+        return read(...args);
+      });
+      try {
+        const earlier = service.reports.report(report, P);
+        const id = await Promise.race([ready.promise, earlier.then(() => assert.fail("report never checked its own session"))]);
+        await service.send({ work_id: id, text: "PERSON_RUNNING", request_id: "report-race-request" }, { project_ref: P });
+        resume.resolve();
+        assert.equal(await earlier, "later");
+        assert.equal(store.rounds(id).length, 1);
+        const current = await service.read(id);
+        assert.equal(current.work.state, "running");
+        assert.ok(!current.rounds.some(round => round.turns.some(turn => turn.steer)));
+        releaseModel.resolve();
+        assert.equal(await service.reports.report(report, P), "reported");
+        assert.equal(await service.reports.report(report, P), "none");
+        assert.equal(store.list("user").length, 2);
+        const other = store.list("user").find(work => work.work_id !== id)!;
+        assert.deepEqual(store.rounds(other.work_id).map(round => round.report_only), [true]);
+        for (const work of store.list("user")) {
+          for (let i = 0; i < 300 && (await service.read(work.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        assert.ok(calls.some(messages => messages.includes("PERSON_RUNNING")));
+        assert.ok(calls.some(messages => messages.includes(SOURCE.provider_id)));
+        assert.ok(!calls.some(messages => messages.includes("PERSON_RUNNING") && messages.includes(SOURCE.provider_id)));
+        return;
+      } finally { resume.resolve(); releaseModel.resolve(); pause.mock.restore(); }
+    }
+    assert.equal(await service.reports.report(report, P), "reported");
     const [work] = store.list("user");
     assert.ok(work);
     let view = await service.read(work.work_id);
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
-  } finally { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+    assert.deepEqual(systems.map(system => system.split(instruction).length - 1), [1]);
+    assert.ok(systems.every(system => !system.includes("整理周报")));
+    const receipt = prompts.uses(reportKey);
+    assert.equal(receipt.length, 1);
+    assert.ok(receipt[0]!.call_id);
+    assert.equal(receipt[0]!.call_id, prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`)[0]!.call_id);
+    assert.equal(prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-work`).length, 0);
+    const captions = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await service.read(work.work_id)).rounds[0]!.text)));
+    assert.equal(new Set(captions).size, 3);
+    assert.ok(captions.every(text => text.includes("整理周报") && text.includes(ORIGIN.title)));
+    assert.ok(calls.some(messages => messages.includes("整理周报") && messages.includes(SOURCE.provider_id)));
+    assert.ok(calls.every(messages => !messages.includes(ORIGIN.title) && !captions.some(text => messages.includes(text))));
+    assert.equal(store.rounds(work.work_id)[0]?.text, "整理周报");
+    const origins = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await service.read(work.work_id)).work.origin!.title!)));
+    assert.ok(calls.every(messages => !origins.some(title => messages.includes(title))));
+    assert.equal(new Set(origins).size, 3);
+  } finally { releaseModel.resolve(); service.continuations.close(); db.close(); await adapter.close(); await local.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); }
 });
 
 test("RRC-01 RRC-02 rounds that only report neither use up nor start again what a work may do on its own, across a restart: it still stops at the cap", async () => {
@@ -302,17 +479,24 @@ test("report recovery reuses the stored round and preserves the full task facts 
     let runs = 0;
     const make = (on: AssistantStore) => new AssistantReportRounds({
       store: on, actorId: "user", open: opener(on), followed: async () => new Set(),
+      firstRun: async () => assert.fail("the Host already saved the first round"),
       start: async (work, text, report) => {
         runs++;
-        assert.ok(text.includes(title) && text.includes(step));
-        assert.ok(report.display.includes(title) && report.display.includes(step));
-        on.addRound(work.work_id, { run_id: "started", text: report.display, materials: [], context: null,
-          started_at: new Date().toISOString(), written_by: "host", report_only: true, report_keys: report.keys });
+        assert.equal(text, title);
+        assert.deepEqual(report.map(task => [task.title, task.detail]), [[title, step]]);
+        on.addRound(work.work_id, { run_id: "started", text, materials: [], context: null,
+          started_at: new Date().toISOString(), written_by: "host", report_only: true, opening: { kind: "report", tasks: report } });
       },
     });
     store.raiseNotice = () => { throw new Error("notice interrupted"); };
     await assert.rejects(make(store).report(batch, P), /notice interrupted/);
-    const reopened = make(new AssistantStore(db));
+    const restored = new AssistantStore(db);
+    const reopened = make(restored);
+    const seen = restored.rounds(restored.list("user")[0]!.work_id);
+    assert.equal(seen.length, 1);
+    const event = seen[0]!.opening;
+    assert.ok(event?.kind === "report");
+    assert.deepEqual(event.tasks.map(task => [task.title, task.detail]), [[title, step]]);
     assert.equal(await reopened.report(batch, P), "noticed");
     assert.equal(await reopened.report(batch, P), "none");
     assert.equal(runs, 1);
@@ -323,9 +507,9 @@ test("report recovery reuses the stored round and preserves the full task facts 
 test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot start waits whole, a retry tells each task once, and another project stays apart", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
-  const started: Array<{ work: string; text: string }> = [], opened: StoredWork[] = [];
-  const rounds = (on: AssistantStore) => new AssistantReportRounds({ store: on, actorId: "user", open: opener(on, opened),
-    start: async (work, text) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text }); }, followed: async () => new Set() });
+  const started: Array<{ work: string; text: string; facts: {title:string; outcome:string; detail?:string}[] }> = [], opened: StoredWork[] = [];
+  const rounds = (on: AssistantStore) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
+    start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => new Set() });
   const reportRounds = rounds(store);
   const notices = () => (db.prepare("SELECT work_id, body FROM assistant_notices ORDER BY created_at").all() as Array<{ work_id: string; body: string }>)
     .map(one => [one.work_id, [...one.body.matchAll(/任务[a-z]/gu)].at(-1)?.[0]]); // the task told, not the conversation it is in
@@ -338,14 +522,14 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
     assert.equal(await reportRounds.report(both, P), "reported");
     assert.deepEqual([opened.length, started.length], [1, 1], "one conversation and one round for both");
     assert.equal(started[0]!.work, opened[0]!.work_id);
-    assert.deepEqual(JSON.parse(started[0]!.text.split("\n").at(-1)!).map(({ title, end, step }: { title: string; end: string; step?: string }) =>
-      [title, end, step ?? null]), [["任务a", "done", null], ["任务b", "failed", "缺少权限"]]);
+    assert.deepEqual(started[0]!.facts.map(({ title, outcome }) => [title, outcome]), [["任务a","done"], ["任务b","failed"]]);
+    assert.equal(started[0]!.facts[1]!.detail, "缺少权限");
     assert.deepEqual(notices(), [[opened[0]!.work_id, "任务a"], [opened[0]!.work_id, "任务b"]], "each task told once, by its own notice");
     // Retried with one already told and one new: only the new one, in a conversation of its own.
     assert.equal(await reportRounds.report({ project_id: "p", tasks: [{ row: ended("a"), end: "done" }, { row: ended("d"), end: "done" }] }, P), "reported");
     assert.equal(started.length, 2);
     assert.doesNotMatch(started[1]!.text, /任务a/u, "what was told before is not told again");
-    assert.equal(JSON.parse(started[1]!.text.split("\n").at(-1)!)[0].title, "任务d");
+    assert.deepEqual(started[1]!.facts.map(({ title, outcome }) => [title, outcome]), [["任务d", "done"]]);
     assert.equal(await rounds(new AssistantStore(db)).report(both, P), "none", "after a restart, the same ends are not told again");
     // Another project's end is told in a conversation of that project only.
     assert.equal(await reportRounds.report({ project_id: "q", tasks: [{ row: ended("c"), end: "done" }] }, Q), "reported");
@@ -405,7 +589,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
                 node_id: `job.${oldestWorkId}.${AssistantReportRounds.followedKey("plugin:demo", "job-oldest")}`,
                 title: "旧后台任务",
                 state: "done",
-                job: { job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
+                job: { action: SOURCE, job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
               }];
             }
             return [];
@@ -590,7 +774,7 @@ test("WRB-06 transient failures retry via pending, each project read stays toget
   const store = new AssistantStore(db);
   let startError: Error | undefined;
   const startedTexts: string[] = [];
-  const rounds = new AssistantReportRounds({
+  const rounds = new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"),
     store,
     actorId: "user",
     open: opener(store),
@@ -648,7 +832,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   try {
-    const rounds = new AssistantReportRounds({
+    const rounds = new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"),
       store,
       actorId: "user",
       open: opener(store),
@@ -738,7 +922,7 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), opened: StoredWork[] = [];
   const refuse = Object.assign(new Error("no model"), { code: "agent.model_not_configured" });
   let starts: string[] = [];
-  const rounds = (start: (work: StoredWork) => Promise<void>) => new AssistantReportRounds({ store, actorId: "user", open: opener(store, opened), start, followed: async () => new Set() });
+  const rounds = (start: (work: StoredWork) => Promise<void>) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store, actorId: "user", open: opener(store, opened), start, followed: async () => new Set() });
   try {
     const open = { kind: "item" as const, surface: "demo", id: "t1", title: "整理周报", label: "打开" };
     assert.equal(await rounds(async () => { throw refuse; }).report({ project_id: "p", tasks: [{ row: row({ open }), end: "done" }] }, P), "noticed");

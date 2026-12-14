@@ -3,7 +3,7 @@ import type { PluginDeclarationProblem, PluginManifest, PluginPackagePayload } f
 import { refuseDeclarations } from "./declaration-problems.js";
 import { parsePluginManifest } from "./manifest.js";
 import { promptBodyPath } from "./agent-prompt-files.js";
-import { skillBodyPath, skillTranslationPath } from "./skill-declarations.js";
+import { skillBodyPath } from "./skill-declarations.js";
 import { pluginLocaleFilePaths } from "./ui/plugin-locales.js";
 import { manifestSvgIconPaths } from "./view-placement-declarations.js";
 
@@ -12,7 +12,6 @@ export function codePackageFiles(manifest: PluginManifest) {
   const prompts = (manifest.prompts ?? []).map(prompt => promptBodyPath(prompt.prompt_id));
   const methods = [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
     ...(method.body ? [method.body] : []),
-    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
     ...(method.resources ?? []).map(resource => resource.path),
   ]);
   const icons = manifestSvgIconPaths(manifest);

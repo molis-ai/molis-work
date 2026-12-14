@@ -1,3 +1,4 @@
+import type { ActionAccount } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -11,17 +12,16 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  type PluginLocaleRead,
   type TextOwner,
   UI_TEXT_UNAVAILABLE,
   WORKBENCH_TEXT_OWNER,
   directoryPackProblems,
-  pluginLocaleReader,
   pluginTextOwner,
   tryOwnedTextRef,
   ownedTextRef,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import type { HomeServices } from "./connectors/service-records.js";
 import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
 import { WORKBENCH_LANGUAGES } from "./web-locale.js";
 
@@ -31,14 +31,6 @@ export const literalConnectorWord: ConnectorWordReader = word => typeof word ===
 export interface ConnectorTextSource {
   readonly reader: PluginLocaleReader | null;
   current?(): boolean;
-}
-
-export interface BuiltinConnectorText {
-  readonly readLocale: PluginLocaleRead;
-}
-
-export function builtinConnectorText(manifest: PluginManifest, source?: BuiltinConnectorText): ConnectorTextSource | undefined {
-  return source ? { reader: pluginLocaleReader(manifest, source.readLocale) } : undefined;
 }
 
 /** Project the declaration's actual words while keeping every machine value, URL and setting in the source declaration. */
@@ -55,7 +47,7 @@ export function connectorWords(owner: TextOwner, reader: PluginTextReader | null
 export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
-/** These declarations reserve names in the Home for as long as the plugin is enabled. */
+/** Declarations supplied at registration, before any code is called. */
 export function hasIntegrationDeclarations(manifest: PluginManifest): boolean {
   return !!(manifest.connection_services || manifest.integrations || manifest.source_presentations);
 }
@@ -104,13 +96,30 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
   },
 ];
 
+/** The account may outlive the executable plugin. A read and a delivery can share a path. */
+export function serviceDeclaration(manifest: PluginManifest, declaration: PluginConnectionServiceDeclaration) {
+  const sendRequests = (manifest.actions ?? []).flatMap(({ action }) =>
+    action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
+      ? [{ method: action.account.send.method, path: action.account.send.path }] : []);
+  return { declaration, sendRequests };
+}
+
 export interface RegisteredConnectionService {
+  readonly sendRequests: readonly Pick<NonNullable<ActionAccount["send"]>, "method" | "path">[];
+  readonly installId?: string;
+  readonly generation?: string;
+  readonly pluginName?: string;
   readonly markUri?: string;
   readonly declaration: PluginConnectionServiceDeclaration;
+  readonly facts?: { readonly origins: readonly string[] };
   /** A plugin id, or `platform`. */
   readonly owner: string;
   readonly word: ConnectorWordReader;
   readonly textOwner: TextOwner;
+}
+
+export function acceptsAccounts(service: RegisteredConnectionService | undefined): boolean {
+  return !!service && (service.declaration.auth_kind !== "none" || service.declaration.auth.methods.length > 0);
 }
 
 /** Catalog provenance, including the localized fallback for a surface without the producer's language pack. */
@@ -119,8 +128,14 @@ export function catalogLabel(service: RegisteredConnectionService, title = servi
   return { plugin_id: service.owner, label_ref: "key" in ref ? { ...ref, fallback: service.word(title) } : ref };
 }
 
-export interface RegisteredIntegration {
-  readonly declaration: PluginIntegrationDeclaration;
+/** Wildcards include subdomains, never the name itself. Two wildcard suffixes may overlap. */
+export function matchesSite(pattern: string, hostname: string): boolean {
+  return pattern === hostname || pattern.startsWith("*.") && hostname.endsWith(pattern.slice(1));
+}
+
+export interface RegisteredIntegration<K extends IntegrationKind = IntegrationKind> {
+  readonly declaration: PluginIntegrationDeclaration & { readonly kind: K };
+  readonly limits?: PluginManifest["limits"];
   readonly plugin_id: string;
 }
 
@@ -137,34 +152,54 @@ export class IntegrationDeclarations {
   /** The display name each declaring plugin's Manifest gives it, for the cards that say where a service comes from. */
   private readonly names = new Map<string, () => string>();
 
-  constructor(platform: readonly PluginConnectionServiceDeclaration[] = []) {
+  constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`平台声明了重复的连接服务 ${declaration.service_id}`);
-      this.services.set(declaration.service_id, { declaration, owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
+      this.services.set(declaration.service_id, { declaration, sendRequests: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
 
-  /** Refuse when an id this Manifest declares is held by another. Nothing is recorded. */
-  assertFree(manifest: PluginManifest): void {
+  /** The build can reserve a service after a different owner registered it in this Home. */
+  assertFree(manifest: PluginManifest, build?: () => IntegrationDeclarationsView) {
+    const displaced = new Map<string, string>();
     for (const id of manifest.source_presentations ?? []) {
       const holder = this.presentations.get(id);
       if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("来源展示", id, holder.plugin_id);
     }
     for (const service of manifest.connection_services ?? []) {
-      const holder = this.services.get(service.service_id);
-      if (holder && holder.owner !== manifest.plugin_uuid) throw conflict("连接服务", service.service_id, holder.owner);
+      const holder = this.connectionService(service.service_id);
+      if (!holder || holder.owner === manifest.plugin_uuid) continue;
+      if (!this.home || this.services.has(service.service_id) || build?.().connectionService(service.service_id)?.owner !== manifest.plugin_uuid)
+        throw conflict("连接服务", service.service_id, holder.owner);
+      displaced.set(service.service_id, holder.owner);
     }
     // T-302 二审登记 (T-330): a document import is known by its document_source, which the Home's `documentImports` reads as a table.
     // Two plugins writing one source would silently replace the first (an artifact document import would read with the later plugin's
     // service); one Manifest writing it twice is the same collision one step earlier.
     const documentSources = new Map<string, string>();
     const searchServices = new Set<string>();
+    const mailServices = new Set<string>();
+    const sites = this.listIntegrations("site_reader").filter(entry => entry.plugin_id !== manifest.plugin_uuid)
+      .flatMap(entry => entry.declaration.hosts.map(host => ({ host, owner: entry.plugin_id })));
     for (const integration of manifest.integrations ?? []) {
       const holder = this.integrations.get(integration.integration_id);
       if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("集成", integration.integration_id, holder.plugin_id);
+      if (integration.kind === "site_reader") {
+        for (const host of integration.hosts) {
+          const held = sites.find(site => matchesSite(site.host, host) || matchesSite(host, site.host));
+          if (held) throw conflict("网站读取", host, held.owner);
+          sites.push({ host, owner: manifest.plugin_uuid });
+        }
+      }
+      if (integration.kind === "recent_mail") {
+        if (mailServices.has(integration.service_id)) throw conflict("最近邮件", integration.service_id, manifest.plugin_uuid);
+        mailServices.add(integration.service_id);
+      }
       // The saved web search source is an account of one service, so it must have one search driver.
       if (integration.kind === "web_search") {
         if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`服务 ${integration.service_id} 在同一个 Manifest 里声明了两个网页搜索集成`);
+        const owner = this.listIntegrations("web_search").find(entry => entry.declaration.service_id === integration.service_id && entry.plugin_id !== manifest.plugin_uuid);
+        if (owner) throw conflict("网页搜索", integration.service_id, owner.plugin_id);
         searchServices.add(integration.service_id);
       }
       if (integration.kind !== "document_import" || integration.document_source === undefined) continue;
@@ -176,29 +211,33 @@ export class IntegrationDeclarations {
         && entry.declaration.document_source === integration.document_source && entry.plugin_id !== manifest.plugin_uuid);
       if (owner) throw conflict("文档来源", integration.document_source, owner.plugin_id);
     }
+    return displaced;
   }
 
-  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>): void {
-    if (this.declared.has(manifest.plugin_uuid)) return;
-    this.assertFree(manifest);
-    const services = manifest.connection_services ?? [];
+  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>, installId = manifest.plugin_uuid,
+    build?: () => IntegrationDeclarationsView): void {
+    const displaced = this.assertFree(manifest, build);
+    this.home?.register(manifest, installId, source?.reader ?? null, icons, displaced);
+    const services = this.home ? [] : manifest.connection_services ?? [];
     const integrations = manifest.integrations ?? [];
     const presentations = manifest.source_presentations ?? [];
     const held = { services: services.map(item => item.service_id), integrations: integrations.map(item => item.integration_id), presentations };
     const current = () => this.declared.get(manifest.plugin_uuid) === held && source?.current?.() !== false;
     const textOwner = pluginTextOwner(manifest);
     const word = connectorWords(textOwner, source?.reader ?? null, current);
+    // Keep the current activation until validation and the Home transaction have succeeded.
+    this.release(manifest.plugin_uuid);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri });
+      this.services.set(declaration.service_id, { ...serviceDeclaration(manifest, declaration), facts: { origins: declaration.origins ?? [] }, owner: manifest.plugin_uuid, textOwner, word, markUri });
     }
-    for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
+    for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid, ...(manifest.limits && { limits: manifest.limits }) });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });
     this.declared.set(manifest.plugin_uuid, held);
   }
 
-  /** The ids this plugin held are free again. */
+  /** A partition releases live integrations and presentations. Home services have their own lifetime. */
   release(pluginId: string): void {
     const held = this.declared.get(pluginId);
     if (!held) return;
@@ -220,28 +259,28 @@ export class IntegrationDeclarations {
 
   /** Every registered service: the platform's first, then each plugin's in the order they were declared. */
   connectionServices(): readonly RegisteredConnectionService[] {
-    return [...this.services.values()];
+    return [...this.services.values(), ...this.home?.list() ?? []];
   }
 
   /** One registered service by id, or undefined when undeclared. */
   connectionService(serviceId: string): RegisteredConnectionService | undefined {
-    return this.services.get(serviceId);
+    return this.services.get(serviceId) ?? this.home?.get(serviceId);
   }
 
   /** Manifest-declared outbound HTTP request profile (`origins`/`tenant`/`request_credential`/`refresh`), or undefined. */
   requestService(serviceId: string): ConnectorRequestService | undefined {
-    const declaration = this.services.get(serviceId)?.declaration;
+    const declaration = this.connectionService(serviceId)?.declaration;
     return declaration ? connectorRequestServiceFrom(declaration) : undefined;
   }
 
   /** Manifest-declared OAuth identity/context origins (`{account}`), kept strictly separate from plugin request origins (S-69). */
   accountOrigins(serviceId: string): readonly string[] {
-    return this.services.get(serviceId)?.declaration.account_origins ?? [];
+    return this.connectionService(serviceId)?.declaration.account_origins ?? [];
   }
 
   /** Whether a Feed can pull from this service's account. */
   hasSource(serviceId: string): boolean {
-    return this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
+    return acceptsAccounts(this.connectionService(serviceId)) && this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
   }
 
   integration(integrationId: string): RegisteredIntegration | undefined {
@@ -252,8 +291,8 @@ export class IntegrationDeclarations {
     return this.presentations.get(id);
   }
 
-  listIntegrations(kind?: IntegrationKind): readonly RegisteredIntegration[] {
-    return [...this.integrations.values()].filter(entry => kind === undefined || entry.declaration.kind === kind);
+  listIntegrations<K extends IntegrationKind = IntegrationKind>(kind?: K): readonly RegisteredIntegration<K>[] {
+    return [...this.integrations.values()].filter((entry): entry is RegisteredIntegration<K> => kind === undefined || entry.declaration.kind === kind);
   }
 }
 

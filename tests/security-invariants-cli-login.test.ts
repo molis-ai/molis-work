@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectorCliActions as m_cli_configuration_connectorCliActions, connectorManagementActions as m_cli_configuration_connectorManagementActions, connectorRecordActions as m_cli_configuration_connectorRecordActions, CONNECTOR_RECORDS_READ as m_cli_configuration_CONNECTOR_RECORDS_READ, withConnectorConnections as m_cli_configuration_withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext as m_cli_configuration_ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ConnectorCliError, inspectCliConnection } from "../apps/local-host/dist/connectors/cli.js";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { openTestHome as m_cli_configuration_openTestHome } from "./fixtures/test-home.js";
 
@@ -142,16 +143,16 @@ else if(args[0]==='calendar')process.stdout.write(JSON.stringify({events:[{title
 m_cli_configuration_test("S-36 ASC-07 ASC-14: X application credentials enter only the declared login environment and never process arguments, output or model status", { timeout: 30_000 }, async t => {
   const home = await fixture(t, "x", "xurl", `
 if(args[0]==='auth'){
- if(process.env.CLIENT_ID!=='fixture-x-app'||process.env.CLIENT_SECRET!=='fixture-x-private-secret')process.exit(2);
+ if(process.env.CLIENT_ID!=='fixture-x-app'||process.env.CLIENT_SECRET!=='fixture-x-private-secret/+')process.exit(2);
  process.stdout.write(process.env.CLIENT_SECRET+' Enter fixture login:');process.stdin.setRawMode(true);
  process.stdin.on('data',data=>{if(data.includes(13)){fs.writeFileSync(path.join(own,'identity'),'yes');process.exit(0);}});
 }else if(!fs.existsSync(path.join(own,'identity')))process.exit(3);
-else process.stdout.write(JSON.stringify({data:{id:'fixture-x-user',username:'fixture-x'}}));
+else process.stdout.write(JSON.stringify({data:{id:'fixture-x-user',username:'fixture-x',opaque:encodeURIComponent('fixture-x-private-secret/+')}}));
 `);
   const body = { service_id: "x", setup_id: home.prepared.authorization_id };
   await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app" } }), { name: "LocalHostHttpError" });
   await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { NODE_OPTIONS: "--require=untrusted" } }), { name: "LocalHostHttpError" });
-  const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app", CLIENT_SECRET: "fixture-x-private-secret" } });
+  const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app", CLIENT_SECRET: "fixture-x-private-secret/+" } });
   await eventually(async () => {
     const result = await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id });
     m_cli_configuration_assert.doesNotMatch(result.output, /fixture-x-private-secret/); return result.output.includes("Enter fixture login:");
@@ -160,5 +161,10 @@ else process.stdout.write(JSON.stringify({data:{id:'fixture-x-user',username:'fi
   m_cli_configuration_assert.doesNotMatch(readFileSync(join(home.state, "calls.jsonl"), "utf8"), /fixture-x-app|fixture-x-private-secret/);
   await home.web.post("/api/settings/connectors/methods/cli/job", { job_id: job.job_id, input: "continue" });
   await eventually(async () => (await home.status()).status === "connected", "login without retained environment completes through CLI-owned configuration");
+  const id = (await home.status()).connection_id;
+  const checked = await inspectCliConnection(home.home, id);
+  assert.equal(checked.verified_account.login, "fixture-x");
+  assert.doesNotMatch(JSON.stringify(checked), /fixture-x-private-secret/);
+  await assert.rejects(inspectCliConnection(home.home, id, true), error => error instanceof ConnectorCliError && !error.message.includes("fixture-x-private-secret"));
 });
 }

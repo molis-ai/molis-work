@@ -7,7 +7,7 @@ import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -182,7 +182,11 @@ test("待办整理师 and both organizing methods are registered with the Host w
     ["todo-organize", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
     ["todo-advance", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
   ]);
-  assert.match(todo[0]!.methods![1]!.body, /状态不擅改/u);
+  for (const method of todo[0]!.methods!) {
+    const shipped = readFileSync(new URL(`../plugins/native/todo/methods/${method.skill_id}.md`, import.meta.url), "utf8");
+    assert.equal(method.body, shipped);
+  }
+  assert.match(todo[0]!.methods![1]!.body, /todo\.items\.status[^.\n]*only (?:after|with) [^.\n]*(?:agree|confirm|consent)/u);
   assert.match(todo[0]!.methods![0]!.body, /todo\.organize\.extract/u);
   assert.equal(manifestProblems(todoManifest), "");
 });

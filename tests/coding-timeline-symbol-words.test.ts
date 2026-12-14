@@ -2,9 +2,9 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingTimelineWords } from "@molis-ai/molis-work-plugin-coding";
+import { buildRoundMaterialsHtml, codingTimelineWords, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pagePack } from "./fixtures/page-text.js";
+import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 test("A4-1: the scoped symbol tool reads as its own kind, never as the internal name", () => {
   const seen: string[] = [];
@@ -34,3 +34,22 @@ test("a full pool reads as the Home handling too much at once; the runtime's oth
   assert.equal(failureOf("AGENT_BUDGET_EXCEEDED: this turn used its allowance"), "coding.failure.budget", "the turn's own budget keeps its words");
 });
 
+
+test("a frozen catalog keeps its registered display title on language changes, including a Host-split part", () => {
+  const prompt = createCodingPlugin().manifest.prompts!.find(item => item.prompt_id === "coding.auto-skill-catalog");
+  assert.ok(prompt && "key" in prompt.title);
+  const run = { frozen: { text_materials: [
+    { material_id: "coding-auto-skills", title: "An edited first line" },
+    { material_id: "coding-auto-skills.2", title: "An edited first line (2)" },
+    { material_id: "knowledge-catalog", title: "Only a model-facing label" },
+    { material_id: "page:actual@2", title: "Person’s own title" },
+  ] }, activity: [] };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "coding");
+    const card = withPageText(locale, ["coding"], () => buildRoundMaterialsHtml(run));
+    assert.equal(card.split(words(prompt.title.key!)).length, 3);
+    assert.ok(card.includes(words("coding.material.knowledge-catalog")));
+    assert.ok(card.includes("Person’s own title"));
+    assert.ok(!card.includes("An edited first line") && !card.includes("Only a model-facing label"));
+  }
+});

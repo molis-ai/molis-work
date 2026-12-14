@@ -3,6 +3,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
+import { projectMembership } from "./project-action-availability.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
 /**
@@ -21,18 +22,18 @@ interface MembershipRound {
   home: string;
   runner: ReturnType<typeof pluginCatalogFor>;
   catalog?: MolisWorkProjectCatalog;
-  membership?: { partitionId: string; stamp: string; value: PartitionPluginMembershipSet };
 }
 const membershipCatalog = new AsyncLocalStorage<MembershipRound>();
 
 /** Borrow one connection for the round. After each await, membership is still read live, including at lease acquisition. */
 export async function withPartitionMembershipCatalog<T>(home: string, run: () => Promise<T>): Promise<T> {
   const runner = pluginCatalogFor(home);
-  if (!runner) return run();
+  const current = membershipCatalog.getStore();
+  if (!runner || (current?.home === home && current.runner === runner && current.catalog)) return run();
   return runner({ homeDirectory: home }, async catalog => {
     const loan: MembershipRound = { home, runner, catalog };
     try { return await membershipCatalog.run(loan, run); }
-    finally { loan.catalog = undefined; loan.membership = undefined; }
+    finally { loan.catalog = undefined; }
   });
 }
 
@@ -66,19 +67,7 @@ export async function readPartitionPluginMembershipSet(
   everyWithoutCatalog = false,
 ): Promise<PartitionMembershipRead<PartitionPluginMembershipSet>> {
   if (!home) return { state: "unknown" };
-  return readPartitionMembership(home, catalog => {
-    const round = membershipCatalog.getStore();
-    const stamp = round?.catalog === catalog ? catalog.catalogDataStamp() : null;
-    const kept = round?.membership;
-    if (kept?.partitionId === partitionId && kept.stamp === stamp) return kept.value;
-    if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
-    const membership = catalog.projectPluginMembership(partitionId);
-    const members = new Set(membership.plugins);
-    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId));
-    const value = { members, disabled };
-    if (round && stamp !== null && catalog.catalogDataStamp() === stamp) round.membership = { partitionId, stamp, value };
-    return value;
-  }, everyWithoutCatalog);
+  return readPartitionMembership(home, catalog => projectMembership(catalog, partitionId), everyWithoutCatalog);
 }
 
 /**

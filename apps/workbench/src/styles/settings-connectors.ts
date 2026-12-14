@@ -50,6 +50,9 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
   .connection-facts .mw-setting-row__control > [data-connection-state], .connection-facts [data-connection-retry-at] { display: flex; }
   .connection-facts .mw-setting-row__control .mw-status { max-width: 100%; min-width: 0; }
   .connection-facts .mw-status > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .connection-addresses .mw-setting-row { align-items: start; }
+  .connection-addresses .mw-setting-row__copy > :is(strong, span) { white-space: normal; }
+  .connection-addresses .mw-setting-row__control > div { min-width: 0; overflow-wrap: anywhere; text-align: start; }
   .connection-facts small { color: var(--muted); font-size: 12px; }
   [data-connectors-settings] :is(.settings-connection-account, .settings-connection-manage, .settings-connection-switch) .settings-connection-row__actions { grid-column: auto; border-top: 0; padding-top: 0; }
   .settings-connection-switch { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 10px; min-width: 0; }

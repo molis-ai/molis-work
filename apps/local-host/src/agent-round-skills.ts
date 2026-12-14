@@ -59,7 +59,7 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
     named: readers.named,
     workspaceConsumer: readers.workspaceConsumer,
     list: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>
-      (await readers.client.invoke(reading(group.caller, consumer), list, {}) as { skills: SkillCatalogEntry[] }).skills))).flat(),
+      (await readers.client.invoke(reading(group.caller, consumer), list, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills))).flat(),
     readBodies: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>
       (await readers.client.invoke(reading(group.caller, consumer), read, { refs: group.refs }) as { results: SkillBodyReadResult[] }).results))).flat(),
   };

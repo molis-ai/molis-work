@@ -3,6 +3,12 @@
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
   "locale": "en",
   "messages": {
+    "box.file.search": "Search Box files",
+    "box.file.search.description": "Search files visible to the selected Box account.",
+    "box.cli.app-client-id": "App Client ID",
+    "box.cli.app-client-secret": "App Client Secret",
+    "box.file.rename": "Rename a Box file",
+    "box.file.rename.description": "Change the file name in its current Box folder.",
     "box.connection.auth-help": "Use a Box developer token or OAuth access token.",
     "box.connection.inbound": "Project sources can read Box files",
     "box.connection.summary": "Cloud files.",
@@ -15,7 +21,12 @@
     "box.guide.token-note": "Create an app and a temporary developer token in the Box Developer Console. Developer tokens expire.",
     "box.oauth.note": "Set read permissions in the Box app dashboard.",
     "box.setup.open-box-developer-console": "Open Box Developer Console",
-    "box.permission.network.reason": "Read your Box account info and latest updates",
-    "box.permission.secret.reason": "Use your securely stored Box connection credentials"
+    "box.permission.network.reason": "Search and download Box files and, with permission, upload and rename them",
+    "box.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "box.permission.secret.reason": "Use your securely stored Box connection credentials",
+    "box.file.read": "Read a Box file",
+    "box.file.read.description": "Download the selected Box file as a material.",
+    "box.file.upload": "Upload to Box",
+    "box.file.upload.description": "Upload the selected file under a new name in the specified Box folder."
   }
 }

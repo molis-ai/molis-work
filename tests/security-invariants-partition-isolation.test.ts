@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -36,6 +36,7 @@ import { PLUGIN_PACKAGE_FILES, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, pluginErrors,
 import type { PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSettingsActions, overviewRows, partitionDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
+import { partitionPluginMembershipChanged } from "../apps/local-host/dist/partition-plugin-host.js";
 
 const PLUGIN = "ca40ecb6-778e-44c1-948d-8f419406872e";
 const declaration: PluginDatabaseDeclaration = { version: 1, schema: "CREATE TABLE notes (note_id TEXT PRIMARY KEY, partition_id TEXT NOT NULL);",
@@ -562,6 +563,8 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
 // project platform: each partition it is enabled in has its own instance, with the installation in the Home's install table and its lifecycle
 // kept by that instance alone (in memory, per (install, partition)).
 const DATASET = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
+const datasetMembers = [DATASET, SCHEDULE, ...PLATFORM_PLUGIN_REGISTRATIONS
+  .filter(({ manifest }) => manifest.runtime?.scope === "home").map(({ manifest }) => manifest.plugin_uuid)].sort();
 
 test("B2R-04 a dormant future series enters its reminder window after a ten-day shutdown", async t => {
   const f = await serveHomeRuntime(t), a = await f.project("Remote calendar", [builtinPluginUuid("jelly")]), b = await f.project("Other calendar", [builtinPluginUuid("jelly")]);
@@ -761,9 +764,9 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
 
     second.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
     await until("the open partition starts its member once the catalog is bound", () => startedIn().includes(DATASET));
-    // A round queues behind the one binding started, so this returns once that one has finished starting the members (Dataset + default-enabled Schedule).
+    // A round queues behind the one binding started, so this returns once that one has finished starting the members.
     await second.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id));
-    assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort(), "only the enabled members start");
+    assert.deepEqual(startedIn(), datasetMembers, "only the enabled members start");
     assert.ok((await enabledIn()).includes(DATASET));
     await second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {});
     assert.deepEqual(dueIn(), [a.project_id]);
@@ -788,7 +791,7 @@ test("UPP-21 a failed round when the catalog is bound converges on the next requ
     assert.equal(refreshOpen.mock.callCount(), 1);
     assert.deepEqual(startedIn(), [], "the failed round started nothing");
     await list();
-    assert.deepEqual(startedIn().sort(), [DATASET, SCHEDULE].sort(), "the next request read membership again and started the members");
+    assert.deepEqual(startedIn().sort(), datasetMembers, "the next request read membership again and started the members");
     assert.equal(refreshOpen.mock.callCount(), 1, "nothing retried the binding round on its own");
   } finally { await second.close(); }
 });
@@ -816,7 +819,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
     try { return runtime.store.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => JSON.stringify({ table, row })); }
     catch (error) { if (/no such table/u.test(String(error))) return []; throw error; }
   }));
-  assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort());
+  assert.deepEqual(startedIn(), datasetMembers);
   const enabledBefore = await enabledIn(), wiringBefore = await wiringRows();
   assert.ok(enabledBefore.includes(DATASET));
 
@@ -826,7 +829,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
 
   assert.deepEqual(await host.refresh(a.project_id), [], "a round with unknown membership switches nothing");
   assert.deepEqual(await f.host.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id)), []);
-  assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort(), "the running members are not stopped");
+  assert.deepEqual(startedIn(), datasetMembers, "the running members are not stopped");
   assert.deepEqual(await enabledIn(), enabledBefore, "and still counted enabled");
   assert.equal(disabled.mock.callCount(), 0, "nothing was disabled: no due entry or overview row is dropped");
   assert.deepEqual(dueIn(), [a.project_id]);
@@ -894,6 +897,86 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   assert.equal(running().includes(here.project_id), true, "the restored project runs its plugin again");
   assert.deepEqual(dueIn(), [here.project_id, synced.project_id].sort());
 });
+
+test("partition release joins a failing disable without restoring its stopped instance", async () => withPartitions(async (home, a) => {
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const failure = new Error("stop failed");
+  let starts = 0, stops = 0;
+  const assembly = new PartitionPluginAssembly({ home, partitioned: () => true, members: () => [PLUGIN], installation: () => record,
+    async start() {
+      starts++;
+      return { async stop() {
+        stops++;
+        if (stops === 1) { entered.resolve(); await finish.promise; throw failure; }
+      } };
+    } });
+  try {
+    (await assembly.acquire(PLUGIN, a, "due")).release();
+    const disabling = assembly.stopPlugin(PLUGIN, a);
+    await entered.promise;
+    let released = false;
+    const closing = assembly.stopPartition(a).finally(() => { released = true; });
+    const disabled = assert.rejects(disabling, error => error === failure);
+    await new Promise(resolve => setImmediate(resolve));
+    const early = released;
+    finish.resolve();
+    await Promise.all([disabled, closing]);
+    assert.equal(early, false, "the store cannot close while its instance is still stopping");
+    assert.equal(stops, 1);
+    assert.equal(assembly.started(PLUGIN, a), undefined);
+    (await assembly.acquire(PLUGIN, a, "open")).release();
+    assert.equal(starts, 2, "reopening starts a fresh instance");
+  } finally { finish.resolve(); await assembly.close(); }
+}));
+
+test("a shared stop cannot pass a failed disable that restores the old instance", async () => withPartitions(async (home, a) => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const failure = new Error("stop failed");
+  let stops = 0;
+  const instance = { async stop() {
+    if (++stops === 1) { entered.resolve(); await release.promise; throw failure; }
+  } };
+  const assembly = new PartitionPluginAssembly({ home, partitioned: () => true, members: () => [PLUGIN], installation: () => record,
+    async start() { return instance; } });
+  try {
+    (await assembly.acquire(PLUGIN, a, "due")).release();
+    const disabling = assert.rejects(assembly.stopPlugin(PLUGIN, a), error => error === failure);
+    await entered.promise;
+    const changing = assert.rejects(assembly.stopPlugin(PLUGIN), error => error === failure);
+    release.resolve();
+    await Promise.all([disabling, changing]);
+    assert.equal(assembly.started(PLUGIN, a), instance);
+    assert.equal(stops, 1);
+  } finally { release.resolve(); await assembly.close(); }
+}));
+
+test("removing a sleeping partition member invalidates the due wake's pending catalog read", async () => withPartitions(async (home, a) => {
+  const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const read = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let pause = false;
+  try {
+    const catalog = local.configurePersonalPlanning(home, async (options, operation) => {
+      const result = await withMolisWorkProjectCatalog(options, operation);
+      if (pause) { pause = false; read.resolve(); await resume.promise; }
+      return result;
+    });
+    const member = (enabled: boolean) => catalog({ homeDirectory: home }, current => current.setProjectPlugin(a, "local-person", {
+      plugin_id: DATASET, enabled, expected_revision: current.projectPluginMembershipWithRevision(a).revision,
+    }));
+    await member(true);
+    const host = existingPartitionPluginHost(home)!;
+    assert.equal(host.isPartitionOpen(a), false);
+    pause = true;
+    const waking = host.assembly.acquire(DATASET, a, "due");
+    await read.promise;
+    await member(false);
+    partitionPluginMembershipChanged(home, DATASET, a, false);
+    resume.resolve();
+    await assert.rejects(waking.then(lease => lease.release()), unavailable);
+    assert.equal(host.platform(DATASET, a), undefined);
+    assert.equal(local.projects().some(project => project.project_id === a), false, "no runtime was opened");
+  } finally { resume.resolve(); await local.close(); }
+}));
 
 test("UPP-21 idle sweeps and unrelated stops leave a pending membership read valid", async () => withPartitions(async (home, a, b) => {
   const gate = Promise.withResolvers<void>();
@@ -1034,6 +1117,47 @@ test("UPP-06 S-75 ⑥ production startPartitionPluginInstance without installedB
     assert.equal(existsSync(join(partitionRoot(home, a), "libraries")), false, "no partition library created on refusal");
   } finally { installs.db.close(); store.close(); }
 }));
+
+for (const change of ["uninstall", "upgrade", "reinstall"] as const) {
+  test(`a late partition stop cannot overwrite a committed ${change} in the Home install table`, async () => withPartitions(async (home, a, b) => {
+    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const storeA = new LocalProjectDatabase(join(partitionRoot(home, a), "molis-work.db"));
+    const storeB = new LocalProjectDatabase(join(partitionRoot(home, b), "molis-work.db"));
+    const installs = openHomePluginStore(home), rows = new SqlitePluginRuntimeRepository(installs.db);
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const definition: PluginDefinition = { ...partitionNotes(), async stop(context) {
+      if (context.project_id === b) { entered.resolve(); await release.promise; }
+    } };
+    const next = { ...definition, manifest: { ...definition.manifest, name: "Updated notes" } };
+    const start = (projectId: string, store: LocalProjectDatabase) => startPartitionPluginInstance({
+      store, ...openProjectVersionStores(store), projectId, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home,
+      actions: pluginActions(store, projectId), installedByHand: new Set([definition, next]),
+    }, partitionPluginScope(home, projectId, PLUGIN, installIdentity(definition.manifest)), [{ definition }], installs.db);
+    try {
+      const first = await start(a, storeA);
+      try {
+        const other = await start(b, storeB), original = rows.get(PLUGIN)!;
+        const closing = other.stop();
+        let committed: PluginInstanceRecord | null;
+        try {
+          await Promise.race([entered.promise, closing]);
+          if (change === "upgrade") {
+            assert.equal((await first.platform.upgrade(PLUGIN, next))?.status, "running");
+          } else {
+            await first.platform.runtime.uninstall(PLUGIN, { retain_private_data: true });
+            if (change === "reinstall") first.platform.runtime.install({ definition, deployment: "local", grants: original.grants });
+          }
+          committed = rows.get(PLUGIN);
+          assert.ok(committed);
+          assert.equal(committed.state, change === "uninstall" ? "uninstalled" : "installed");
+          assert.equal(committed.manifest_digest, change === "upgrade" ? pluginManifestDigest(next.manifest) : original.manifest_digest);
+          assert.equal(committed.installation_generation === original.installation_generation, change !== "reinstall");
+        } finally { release.resolve(); await closing; }
+        assert.deepEqual(rows.get(PLUGIN), committed);
+      } finally { await first.stop(); }
+    } finally { installs.db.close(); storeA.close(); storeB.close(); await host.close(); }
+  }));
+}
 
 test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instance runtime state: stopping or crashing B never breaks A or skips A's stop hook", async () => withPartitions(async (home, a, b) => {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

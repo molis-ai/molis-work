@@ -1,5 +1,6 @@
 // Stage 1 of specs/ai-input-receipts (§3.3, §11): the run view says what the runtime's ledger says about each supplement.
 // The ledgers here are ones the runtime writes: a read always follows the supplement's applied (the SDK reads only applied ones).
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
@@ -73,4 +74,13 @@ test("original acceptance and speaker survive carried prompt projection; a promp
   applyRunEvent(older, { type: "prompt", role: "user", text: "Old host text", steerId: "old", source: "app" }, null);
   assert.equal(older.turns[0]?.steer?.source, "host");
   assert.equal(older.turns[0]?.steer?.accepted_at_ms, undefined);
+});
+
+test("a stopped question can resume only with its single still-pending receipt", () => {
+  const answer = { input_id: "saved", source: "person" as const, text: "45", key: "answer.question", left_by: { run_id: "first", applied: false } };
+  const wrong = [{ ...answer, key: "answer.other" }, { ...answer, left_by: { run_id: "first", applied: true } },
+    { ...answer, left_by: { run_id: "second", applied: false } }, { ...answer, left_by: undefined }];
+  assert.equal(queuedAnswerFor(wrong, "first", "question"), undefined);
+  assert.equal(queuedAnswerFor([...wrong, answer], "first", "question")?.input_id, "saved");
+  assert.equal(queuedAnswerFor([answer, { ...answer, input_id: "conflict" }], "first", "question"), undefined);
 });

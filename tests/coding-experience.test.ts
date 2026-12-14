@@ -1,6 +1,8 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mentionedPaths, attachMentions, workspaceFileIndex, MENTIONS_MARKER } from "@molis-ai/molis-work-plugin-coding";
+import { mentionedPaths, attachMentions, workspaceFileIndex } from "@molis-ai/molis-work-plugin-coding";
 import { codeTokens, codeLanguage, diffRowTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 
 const kinds = (text: string, language: string) => codeTokens(text, language).filter(([kind]) => kind).map(([kind, value]) => `${kind}:${value}`);
@@ -27,11 +29,24 @@ test("AC-16 @ 提到的文件：只认词首的路径，不认邮箱；发送时
     return query.path.join("/") === "src/streaks.ts" ? { outcome: "text" as const, text: "export const a = 1;\n", fingerprint: "f" } : { outcome: "missing" as const }; };
   const { task, attached } = await attachMentions(read as never, "w", "看看 @src/streaks.ts 和 @docs/gone.md", unexpectedSymbols);
   assert.deepEqual(attached, ["src/streaks.ts"]); assert.deepEqual(reads, ["text:src/streaks.ts", "text:docs/gone.md", "directory:docs/gone.md"], "a path that is not a readable file is tried as a folder once");
-  assert.ok(task.startsWith("看看 @src/streaks.ts 和 @docs/gone.md" + MENTIONS_MARKER));
-  assert.match(task, /### src\/streaks\.ts\n```\nexport const a = 1;\n\n```/);
-  assert.match(task, /### docs\/gone\.md\n（没有附上：工作区里没有这个文件/);
+  assert.ok(task.startsWith("看看 @src/streaks.ts 和 @docs/gone.md" + "\n\n"));
+  assert.deepEqual(requestData(task, "workspace_mentions")[0], { path: "src/streaks.ts", text: "export const a = 1;\n", omitted: 0, total_lines: 2 });
+  assert.deepEqual(requestData(task, "workspace_mentions").at(-1), { path: "docs/gone.md", unavailable: "missing" });
   const big = await attachMentions((async () => ({ outcome: "text", text: "x\n".repeat(20_000), fingerprint: "f" })) as never, "w", "@big.txt", unexpectedSymbols);
-  assert.match(big.task, /只附了前 \d+ 行，共 20001 行；其余请用读取工具查看/);
+  reads.length = 0;
+  const resumed = await attachMentions(read as never, "w", "任务 @src/streaks.ts\n回执里引用 @private.txt", unexpectedSymbols, "任务 @src/streaks.ts");
+  assert.deepEqual(reads, ["text:src/streaks.ts"]);
+  assert.deepEqual(resumed.attached, ["src/streaks.ts"]);
+  const controller = new AbortController();
+  let attempts = 0;
+  await assert.rejects(attachMentions(async () => {
+    attempts++; controller.abort(); throw controller.signal.reason;
+  }, "w", "@first.ts @second.ts", unexpectedSymbols, "@first.ts @second.ts", controller.signal), { name: "AbortError" });
+  assert.equal(attempts, 1, "cancelling the file read must not start a fallback or read another path");
+  const clipped = requestData(big.task, "workspace_mentions")[0];
+  assert.ok(clipped.omitted > 0);
+  assert.equal(clipped.total_lines, 20_001);
+  assert.equal(clipped.text.length + clipped.omitted, 40_000);
 });
 
 test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附上；带 . 或 / 的路径维持原行为", async () => {
@@ -47,9 +62,8 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
     const { task, attached } = await attachMentions(read as never, "w", "看一下 @Makefile", unexpectedSymbols);
     assert.deepEqual(attached, ["Makefile"]);
     assert.deepEqual(reads, ["Makefile"]);
-    assert.match(task, /### Makefile\n```\nall:\n\ttrue\n\n```/);
-    assert.doesNotMatch(task, /没有附上/);
-    assert.ok(task.startsWith("看一下 @Makefile" + MENTIONS_MARKER));
+    assert.equal(requestData(task, "workspace_mentions")[0].text, "all:\n\ttrue\n");
+    assert.ok(task.startsWith("看一下 @Makefile" + "\n\n"));
   }
   // (c) @Makefile 歧义（工作区里同名多份）→ 默默丢弃，不附、不写说明
   {
@@ -60,9 +74,8 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
     };
     const { task, attached } = await attachMentions(read as never, "w", "看一下 @Makefile", unexpectedSymbols);
     assert.deepEqual(attached, []);
+    assert.equal(task, "看一下 @Makefile");
     assert.deepEqual(reads, ["Makefile", "Makefile"], "tried as a text file, then once as a folder");
-    assert.doesNotMatch(task, /### Makefile/);
-    assert.doesNotMatch(task, /没有附上/);
   }
   // (d) @todo 不在工作区根目录 → 默默丢弃，read 仍会调用一次，但不写说明、不附上
   {
@@ -74,8 +87,6 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
     const { task, attached } = await attachMentions(read as never, "w", "提一下 @todo", unexpectedSymbols);
     assert.deepEqual(attached, []);
     assert.deepEqual(reads, ["todo", "todo"], "tried as a text file, then once as a folder");
-    assert.doesNotMatch(task, /### todo/);
-    assert.doesNotMatch(task, /没有附上/);
     assert.equal(task, "提一下 @todo", "没有任何可附内容时原样返回任务");
   }
   // (f) 带 / 的路径 @docs/gone.md 在工作区里没有 → 仍按原行为输出"工作区里没有这个文件"说明
@@ -88,7 +99,7 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
     const { task, attached } = await attachMentions(read as never, "w", "看一下 @docs/gone.md", unexpectedSymbols);
     assert.deepEqual(attached, []);
     assert.deepEqual(reads, ["docs/gone.md", "docs/gone.md"], "tried as a text file, then once as a folder");
-    assert.match(task, /### docs\/gone\.md\n（没有附上：工作区里没有这个文件/);
+    assert.deepEqual(requestData(task, "workspace_mentions").at(-1), { path: "docs/gone.md", unavailable: "missing" });
   }
 });
 
@@ -117,7 +128,7 @@ test("@ 一个目录时附上它这一层的列表，子目录标上 /；索引�
   };
   const { task, attached } = await attachMentions(read as never, "w", "看看 @src/ 里有什么", unexpectedSymbols);
   assert.deepEqual(attached, ["src/"]);
-  assert.match(task, /### src\/（目录，列出一层）\n```\nlib\/\nhabits\.ts\nstreaks\.ts\n```/, "folders first, then files, by name");
+  assert.deepEqual(requestData(task, "workspace_mentions")[0], { directory: "src/", entries: ["lib/", "habits.ts", "streaks.ts"], truncated: false });
   const bare = await attachMentions(read as never, "w", "@src 下面的文件", unexpectedSymbols);
   assert.deepEqual(bare.attached, ["src/"], "a bare folder name is attached too");
   const index = await workspaceFileIndex(read as never, "w");
@@ -132,13 +143,13 @@ test("a symbol mention uses the service range in the same file revision and keep
   const attach = (fingerprint: string) => attachMentions(read, "w", input, async () => ({ outcome: "symbols", fingerprint, symbols: [symbol] }));
   const result = await attach("current");
   assert.deepEqual(result.attached, ["src/実験.custom#定義"]);
-  assert.ok(result.task.startsWith(input + MENTIONS_MARKER));
+  assert.ok(result.task.startsWith(input + "\n\n"));
   assert.ok(result.task.includes("定義の本文"));
   assert.ok(!result.task.includes("ignored"));
   assert.deepEqual((await attach("stale")).attached, []);
   const refused = await attachMentions(read, "w", input, async () => { throw new Error("Permission revoked"); });
   assert.deepEqual(refused.attached, []);
-  assert.ok(refused.task.startsWith(input + MENTIONS_MARKER));
+  assert.ok(refused.task.startsWith(input + "\n\n"));
 });
 
 test("after folder attachments use the available space, a long symbol remains a reference", async () => {
@@ -155,4 +166,21 @@ test("after folder attachments use the available space, a long symbol remains a 
   assert.deepEqual(result.attached, ["one/", "two/"]);
   assert.ok(result.task.includes("@long.custom#long"));
   assert.ok(!result.task.includes("definition-body"));
+});
+
+test("only the request may name workspace files, and a missing mention still carries a material receipt", async () => {
+  const words = "📖  Check @absent.ts\r\n", selection = fencedMaterialText({ source: "supplement", selection: "Open @unselected.ts" });
+  const combined = joinMaterialText(words, "\n", selection);
+  const seen: string[] = [];
+  const result = await attachMentions(async query => {
+    seen.push(query.path.join("/"));
+    return { outcome: "missing" };
+  }, "w", combined, unexpectedSymbols);
+  assert.deepEqual(seen, ["absent.ts", "absent.ts"], "file and directory checks stay on the named workspace path");
+  assert.deepEqual(result.attached, []);
+  assert.deepEqual(requestData(result.task, "workspace_mentions"), [{ path: "absent.ts", unavailable: "missing" }]);
+  const prefix = combined.text + "\n\n";
+  assert.equal(result.task.slice(0, prefix.length), prefix);
+  assert.deepEqual(result.material_notice_offsets, [words.length + 1, prefix.length]);
+  assert.equal(result.task.slice(prefix.length).split("\n")[0], MATERIALS_NOTICE.body);
 });

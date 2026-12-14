@@ -148,7 +148,7 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
 }
 
 /** The services a Manifest's `limits` may set default budgets for, and each one's fields (`PluginLimitsDeclaration`). */
-const LIMIT_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["public_feed_pull", new Set(["max_items", "max_bytes", "deadline_ms"])]]);
+const LIMIT_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["source_pull", new Set(["max_items", "max_bytes", "deadline_ms"])]]);
 
 /** The Manifest's `limits`: default budgets by service, each value a positive integer. A service or a field not listed is refused. */
 export function limitsDeclarationProblems(value: unknown): string[] {

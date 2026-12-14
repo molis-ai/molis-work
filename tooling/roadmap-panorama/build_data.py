@@ -6,8 +6,8 @@ from pathlib import Path
 
 G, R, OUT = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(G))
-from data import N, L, M1_HARD, M1_PART, FINAL, M1, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
-from roadmap import USES_COMMON, assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
+from data import N, L, M1_HARD, M1_PART, FINAL, M1, LATER_BATCHES, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER, STEP_COMMON
+from roadmap import USES_COMMON, apply_step_common, assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
 
 sha = sys.argv[4]
 review = json.loads((G/'reviewed-inputs.json').read_text())
@@ -58,6 +58,9 @@ for consumer, provider in [('117.6','116.3'), ('117.7','116.4'), ('117.9','116.4
     elif not any(edge.lstrip('~?^').rstrip('*') == provider for edge in n['deps']):
         n['deps'].append('?'+provider)
 
+# After the per-step rules above, so a header condition never hardens a reviewed partial wait.
+step_common = apply_step_common(batch, nodes, review, STEP_COMMON, set(MOVED))
+
 # Milestone aggregates and out-of-table scheduling decisions are maintained by the roadmap.
 # A deleted target never turns a dangling hard edge into a positive readiness result.
 if M1 in nodes and nodes[M1]['reviewedSource']:
@@ -66,7 +69,11 @@ if M1 in nodes and nodes[M1]['reviewedSource']:
     if new_stage_two:
         note(nodes[M1],'阶段 2 新增交付项，请核对阶段关口应等待的步骤：'+'、'.join(new_stage_two))
 if FINAL in nodes and nodes[FINAL]['reviewedSource']:
-    nodes[FINAL]['deps'] = [u for u in nodes if u != FINAL and not u.startswith(('SRV','REL')) and not (u in MOVED and nodes[u]['reviewedSource'])]
+    nodes[FINAL]['deps'] = [
+        u for u, node in nodes.items()
+        if u != FINAL and not u.startswith(('SRV','REL')) and node['b'] not in LATER_BATCHES
+        and not (u in MOVED and node['reviewedSource'])
+    ]
 for u, labels in DECISION_78_ORDER.items():
     if u not in nodes or nodes[u].get('cross'):
         continue
@@ -139,7 +146,7 @@ for b in batch.values():
     if b['_common']:
         common = clean(re.sub(r'\n\s*-\s*',' ',b['_common'])).replace('`','')
         for item in b['items']:
-            if any(part in USES_COMMON for part in independent_parts(item['_raw'])):
+            if item['anchor'] in step_common or any(part in USES_COMMON for part in independent_parts(item['_raw'])):
                 item['commonPrereq'] = common
     for key in ('_common','_common_source','_gate','stage'):
         del b[key]

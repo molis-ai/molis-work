@@ -1,8 +1,5 @@
-import readNativeMarkdown from "./native-markdown.js";
+import { methodBody } from "./native-markdown.js";
 import { BUSINESS_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-
-const methodBody = (id: string) => readNativeMarkdown("methods", id, ["en"]);
-
 
 export const TODO_ORGANIZER_ROLE = "organizer";
 
@@ -25,23 +22,23 @@ export const todoAgentManifest: AgentManifest = {
  */
 export const todoSkills: readonly PluginMethodDefinition[] = [
   {
-    skill_id: "todo-organize", name: "整理待办",
-    summary: "从用户给的材料里找出要用户推进的事，与已有待办比对，存成等用户确认的整理结果；也用于“看看有没有遗漏的待办”（读最近新来的材料，不只看已有待办）和“这封邮件影响哪些安排”。",
+    skill_id: "todo-organize", name: "Organize todos",
+    summary: "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
-    description: "用户要从邮件、文件、会议记录、网页或当前页面里找出该做的事，或问“最近有没有遗漏的待办”“这封邮件会影响哪些安排”时用；结果先交给用户确认，不直接加进待办。",
-    when_to_use: "手上有一份或一批材料，要从里面整理出待办；想查最近新来的材料里有没有漏掉的事；想知道一封邮件会改动哪些已有安排。",
-    when_not_to_use: "要推进、跟进或起草某一件已经在待办里的事（用“推进待办”）；只是想新记一条待办、看待办列表或改某条待办的状态。",
+    description: "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.",
+    when_to_use: "There is material to turn into tasks, recent incoming material to check for omissions, or an email whose effect on plans needs review.",
+    when_not_to_use: "Don’t use to advance an existing task (use Advance a todo), or simply to add, list, or update a todo.",
     applies_to: "assistant",
-    ...methodBody("todo-organize"),
+    body: methodBody("todo-organize"),
   },
   {
-    skill_id: "todo-advance", name: "推进待办",
-    summary: "用户让你推进、跟进或帮忙做一件待办时用：弄清下一步和卡在哪里，能做的先做成草稿（会自动显示在这件待办上）；状态只提议、不擅改。",
+    skill_id: "todo-advance", name: "Advance a todo",
+    summary: "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
-    description: "用户说“帮我推进这件事”“跟进一下”“这件怎么办”，或把一件待办交给助理处理时用；先弄清下一步和卡点，能做的先做成草稿，状态只提议、不擅自改。",
-    when_to_use: "已经有一件具体的待办，用户想让助理帮着往前推：起草邮件或消息、整理要问的问题、写一页说明、安排时间或提醒。",
-    when_not_to_use: "要从一批材料里找出新的待办（用“整理待办”）；只想看待办列表或直接改状态。",
+    description: "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.",
+    when_to_use: "The user has a specific todo and wants help drafting messages, preparing questions, writing a brief, or arranging time and reminders.",
+    when_not_to_use: "Don’t use to extract new tasks from material (use Organize todos), or merely to list todos or change status.",
     applies_to: "assistant",
-    ...methodBody("todo-advance"),
+    body: methodBody("todo-advance"),
   },
 ];

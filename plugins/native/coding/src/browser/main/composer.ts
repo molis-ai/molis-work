@@ -1,3 +1,5 @@
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { noticeFields } from "../../model-data.js";
 import { listArg, format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, errorMessage } from "../dom.js";
 import { refreshState } from "./configuration.js";
@@ -118,14 +120,15 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
 }
 
 /** One way to start a round, shared by the composer and by continuing from a breakpoint. */
-export async function startRound(page: Page, id: string, task: string | undefined, intent: string, modelValue: string, selection: RoundSelection, extra: Record<string, unknown> = {}) {
+export async function startRound(page: Page, id: string, input: string | MaterialText | undefined, intent: string, modelValue: string, selection: RoundSelection, extra: Record<string, unknown> = {}) {
   const { s } = page, { composerModels } = page.refs, [provider_id, model_id] = JSON.parse(modelValue) as [string, string];
+  const task = typeof input === "object" ? input.text : input;
   // A round that carries a digest waits for the model to write it first; say so rather than look stuck.
   if (id === s.current && s.lastData?.next_history?.history === "digest") status(page, uiText.text("coding.digest.writing"));
   let started: StartedRound | null;
   try {
     started = await page.refs.inputReceipts.start<StartedRound | null>(id, {
-      ...extra, task, intent, provider_id, model_id, ...composerModels.effort(), workspace_id: selection.workspace_id, skills: selection.skills,
+      ...extra, task, ...(typeof input === "object" ? noticeFields(input.material_notice_offsets) : {}), intent, provider_id, model_id, ...composerModels.effort(), workspace_id: selection.workspace_id, skills: selection.skills,
       // The naming envelope the Host takes off before Coding reads the request: resending the session's Skills names them (§2.3).
       named_skills: selection.skills,
       ...(selection.action_tools === undefined ? {} : { action_tools: selection.action_tools }),
@@ -171,7 +174,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
     const selection = currentSelection(page, id);
     if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, next.task, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
+    await startRound(page, id, next.task, intent, modelValue, selection, { ...noticeFields(next.material_notice_offsets), ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
     if (!reask) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);

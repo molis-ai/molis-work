@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceContext, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserErrors } from "./errors.js";
@@ -26,15 +26,15 @@ export class BrowserSurfaceRound {
   assertCurrent = (): void => {
     requireSynchronous(this.context.assertCurrent());
     if (!this.live) throw browserErrors.load_failed("原轮次的浏览器已释放");
-    if (!this.enabled()) throw browserErrors.load_failed("用户关掉了「允许助理使用侧栏浏览器」：不能再查看或操作这个页面。");
+    if (!this.enabled()) throw new ActionError("actions.forbidden", "用户关掉了「允许助理使用侧栏浏览器」：不能再查看或操作这个页面。");
     if (this.page.controlMode === "taken-over") throw browserErrors.load_failed("用户已接手这个页面，助理暂停操作。等用户交还后，先重新观察页面。");
     const state = this.page.snapshot();
     if (this.page.sourceKnown && !state.origin && state.url !== "") throw browserErrors.load_failed("这个页面的来源不能用于助理操作");
-    if (this.blocked(state.origin)) throw browserErrors.load_failed("用户禁止助理查看或操作这个网站。");
+    if (this.blocked(state.origin)) throw new ActionError("actions.forbidden", "用户禁止助理查看或操作这个网站。");
   };
   assertDestination(url: string): void {
     this.assertCurrent();
-    if (this.blocked(new URL(url).origin)) throw browserErrors.load_failed("用户禁止助理打开这个网站。");
+    if (this.blocked(new URL(url).origin)) throw new ActionError("actions.forbidden", "用户禁止助理打开这个网站。");
   }
 
   async ready(): Promise<void> {

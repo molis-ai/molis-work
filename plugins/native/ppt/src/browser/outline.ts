@@ -1,15 +1,16 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { DEFAULT_PAGE_SIZE } from "../pagination.js";
+import type { OutlineDocument } from "../contract.js";
+import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../pagination.js";
 import { pagePath } from "./directory.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { OutlineAttempt, Ppt, PptPage } from "./types.js";
+import type { Failure, OutlineAttempt, Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
 
-type OutlinePages = Page<{ id: string; title: string }> & { unavailable_reason: string | null };
+type OutlinePages = Page<OutlineDocument> & { unavailable_reason: string | null };
 interface OutlineReply { presentation: Ppt; slide_count: number }
 
-/** The outline dialog: pasted text or a Pages document turned into slides, locally or through the model. */
+/** The outline dialog: pasted text or a document turned into slides, locally or through the model. */
 export function installOutline(page: PptPage): void {
   const { el, s } = page;
   const box = el.outBox;
@@ -26,11 +27,18 @@ export function installOutline(page: PptPage): void {
     attempt.submit.textContent = attempt.label;
   };
 
-  const showOutlineError = (text: string) => {
+  const showOutlineError = (text: string, reply?: string) => {
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
     errorBox.hidden = !text;
     errorBox.textContent = text || "";
+    if (reply !== undefined) {
+      const original = document.createElement("span");
+      original.className = "ppt-outline-reply";
+      original.textContent = reply;
+      errorBox.append(original);
+      errorBox.scrollIntoView({ block: "nearest" });
+    }
   };
 
   const markCurrent = (selector: string, current: (button: HTMLElement) => boolean) => {
@@ -42,6 +50,8 @@ export function installOutline(page: PptPage): void {
   };
 
   let sourceRead = 0;
+  const choices = new Map<string, OutlineDocument>();
+  let lastChoice = "";
   const paintOutlineSource = async (signal = page.host.scope.signal, refresh = false) => {
     const read = ++sourceRead;
     if (!box) return;
@@ -63,7 +73,7 @@ export function installOutline(page: PptPage): void {
       pageNote.textContent = uiText.text("ppt.outline.loading");
     }
     try {
-      const documents: { id: string; title: string }[] = [];
+      const documents: OutlineDocument[] = [];
       let cursor: string | null = null, reason: string | null;
       do {
         const payload: OutlinePages = await page.request("GET", pagePath(page.api + "/outline-pages", DEFAULT_PAGE_SIZE, cursor), undefined, signal);
@@ -72,21 +82,32 @@ export function installOutline(page: PptPage): void {
         cursor = payload.next_cursor;
         reason = payload.unavailable_reason;
       } while (cursor !== null);
-      if (select && reason) {
-        select.replaceChildren();
-        delete select.dataset.loaded;
-      } else if (select) {
-        const selected = select.value;
+      if (select) {
+        // Retain the exact choice even across an empty list. Never let the browser pick a replacement.
+        lastChoice = select.value || lastChoice;
+        choices.clear();
         const options = document.createDocumentFragment();
-        for (const doc of documents) {
+        if (!reason) for (const doc of documents) {
           const option = document.createElement("option");
-          option.value = doc.id;
-          option.textContent = doc.title || uiText.text("ppt.outline.untitled-doc");
+          const key = outlineDocumentKey(doc);
+          option.value = key;
+          choices.set(key, doc);
+          const title = doc.title || uiText.text("ppt.outline.untitled-doc");
+          option.textContent = uiText.text("ppt.outline.document-source", { title, provider: doc.provider_title });
           options.append(option);
         }
+        if (lastChoice && !choices.has(lastChoice)) {
+          const missing = document.createElement("option");
+          missing.value = "";
+          missing.disabled = true;
+          missing.selected = true;
+          missing.textContent = uiText.text("ppt.outline.source-unavailable");
+          options.prepend(missing);
+        }
         select.replaceChildren(options);
-        if (documents.some(doc => doc.id === selected)) select.value = selected;
-        select.dataset.loaded = "true";
+        if (lastChoice && choices.has(lastChoice)) select.value = lastChoice;
+        if (reason) delete select.dataset.loaded;
+        else select.dataset.loaded = "true";
       }
       if (pageNote) {
         pageNote.hidden = !reason && documents.length > 0;
@@ -140,8 +161,9 @@ export function installOutline(page: PptPage): void {
     if (!box || !open || s.outline) return;
     const textarea = q<HTMLTextAreaElement>("[data-ppt-outline-text]");
     const text = (textarea?.value || "").trim();
-    const pageId = s.outlineKind === "page" ? (q<HTMLSelectElement>("[data-ppt-outline-page]")?.value || "") : "";
-    if (s.outlineKind === "page" && !pageId) { showOutlineError(uiText.text("ppt.outline.pick-first")); return; }
+    const selection = s.outlineKind === "page" ? q<HTMLSelectElement>("[data-ppt-outline-page]")?.value : undefined;
+    const chosen = selection ? choices.get(selection) : undefined;
+    if (s.outlineKind === "page" && !chosen) { showOutlineError(uiText.text("ppt.outline.pick-first")); return; }
     if (s.outlineKind === "text" && !text) { showOutlineError(uiText.text("ppt.outline.empty-text")); textarea?.focus(); return; }
     const submit = q<HTMLButtonElement>("[data-ppt-outline-submit]");
     if (!submit) return;
@@ -157,7 +179,7 @@ export function installOutline(page: PptPage): void {
       if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
       const record = page.open();
       const payload = await page.request<OutlineReply>("POST", page.api + "/" + encodeURIComponent(record.id) + (attempt.mode === "ai" ? "/outline-ai" : "/outline"),
-        { ...(pageId ? { page_id: pageId } : { text }), replace, read_version: record.version }, attempt.controller.signal);
+        { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: record.version }, attempt.controller.signal);
       if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
       // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
       s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
@@ -165,11 +187,16 @@ export function installOutline(page: PptPage): void {
       await page.loadList();
       if (s.outline !== attempt || !box.open) return;
       const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
-        && (!pageId || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === pageId);
+        && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);
       if (unchanged) { if (textarea) textarea.value = ""; endOutline(); box.close(); }
       page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
     } catch (error) {
-      if (s.outline === attempt && !attempt.controller.signal.aborted) showOutlineError(messageOf(error) || uiText.text("ppt.error.request"));
+      if (s.outline === attempt && !attempt.controller.signal.aborted) {
+        const failure = error as Failure;
+        const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
+        const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
+        showOutlineError(messageOf(error) || uiText.text("ppt.error.request"), reply);
+      }
     } finally {
       if (s.outline === attempt) endOutline();
     }

@@ -51,15 +51,15 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 
 export const riskReviewActions = {
   get: define<{ state: "ok" | "unavailable"; review: RiskReview | null }>()("get", "读风险的复查",
-    "读这条风险在 Schedule 里的复查：什么时候、开着还是暂停、上一轮的结果或没跑成的原因。没安排过时 review 为 null；项目没启用 Schedule 或调用者够不到它时 state 为 unavailable。",
+    "Read the scheduled review time, pause state and last outcome or failure. An unscheduled risk returns review=null. If Schedule is disabled or inaccessible, state is unavailable.",
     "query", object({ risk_id: id }), object({ state: { enum: ["ok", "unavailable"] }, review: nullableSchema(review) })),
   schedule: define<{ risk_id: string; review: RiskReview }>()("schedule", "安排或改期风险复查",
-    "在 Schedule 里给这条风险安排一次复查（at：带时区的具体时刻，一年以内）；已有复查时改到新时间并重新打开。focus 写这次要看什么，缺省用风险的描述。",
+    "Schedule a one-time review for a risk that is not closed. Use a future timestamp with time zone within one year. Rescheduling to a new time enables the task. The focus defaults to the risk statement or title.",
     "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: { type: "string" } }, ["risk_id", "at"]), object({ risk_id: id, review })),
   enabled: define<{ risk_id: string; review: RiskReview }>()("enabled", "暂停或恢复风险复查",
-    "暂停后到点不跑；恢复只对还没到时间的复查有效，过了时间的请重新安排。", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review })),
+    "Pauses or resumes a scheduled risk review. Past-due reviews need to be scheduled again.", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review })),
   cancel: define<{ risk_id: string; cancelled: boolean }>()("cancel", "取消风险复查",
-    "取消这条风险的复查：Schedule 永久删除该复查任务和它的对话记录、不再唤醒，删除后无法恢复。没有复查时 cancelled 为 false。", "destructive", object({ risk_id: id }),
+    "Stop future runs and permanently delete the scheduled review and its conversation history. This cannot be undone. Return cancelled=false if no review exists.", "destructive", object({ risk_id: id }),
     object({ risk_id: id, cancelled: { type: "boolean" } })),
 };
 
@@ -99,17 +99,17 @@ export function toRiskReview(task: ScheduleTask, now = Date.now()): RiskReview {
 }
 
 /**
- * After a risk is closed: its reviews are deleted, so nothing wakes about a closed risk. Runs after the close has committed; what did
- * not go through is returned for the caller to say (`review_left`), never undoing the close. A project without Schedule has none.
+ * Try to delete reviews after committing a close. The caller can see a failed deletion in `review_left`.
+ * A missing Schedule action can also mean it is inaccessible, so an omitted warning cannot prove deletion.
  */
 export function deleteRiskReviews(ports: RiskReviewPorts, riskId: string): Promise<{ task_id: string | null } | undefined> {
   // Shares the review write lock: a schedule that read the risk just before the close either goes first (then this deletes its task)
-  // or sees the close in its own risk read and refuses. Either way no review is left behind for a closed risk.
+  // or sees the close in its own risk read and refuses.
   return oneAtATime(riskId, async () => {
     let tasks: ScheduleTask[];
     try { tasks = (await ask<{ tasks: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).tasks; }
     catch (error) {
-      // No Schedule in the project: there is no review to leave behind.
+      // Unavailable includes an invisible Schedule directory. No task can be identified here.
       if (error instanceof ActionError && error.code === "risk.review_unavailable") return undefined;
       return { task_id: null };
     }

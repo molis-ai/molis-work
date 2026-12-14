@@ -269,7 +269,7 @@ const versions = (db: DatabaseSync) => ({
   data: Number((db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version),
   schema: Number((db.prepare("PRAGMA schema_version").get() as { schema_version: number }).schema_version),
 });
-const identity = (file: string) => { const s = statSync(file, { throwIfNoEntry: false }); return s ? { dev: s.dev, ino: s.ino } : undefined; };
+const identity = (file: string) => { const s = statSync(file, { throwIfNoEntry: false }); return s && s.size > 0 ? { dev: s.dev, ino: s.ino } : undefined; };
 function spaceFileIdentity(home: string): string {
   const s = statSync(join(home, "storage-space.json"), { throwIfNoEntry: false });
   return s ? `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}` : "absent";
@@ -282,10 +282,13 @@ function dropSlot(slots: HeldSlots, kind: "ro" | "rw"): void {
   closeHeld(current);
   if (!slots.ro && !slots.rw) held.delete(slots.file);
 }
-function slotFresh(file: string, homeRoot: string, current: Held): boolean {
+function sameFile(file: string, homeRoot: string, current: Held): boolean {
   if (!current.db.isOpen) return false;
   const now = identity(file);
-  if (!now || now.dev !== current.dev || now.ino !== current.ino || spaceFileIdentity(homeRoot) !== current.space) return false;
+  return !!now && now.dev === current.dev && now.ino === current.ino && spaceFileIdentity(homeRoot) === current.space;
+}
+function slotFresh(file: string, homeRoot: string, current: Held): boolean {
+  if (!sameFile(file, homeRoot, current)) return false;
   const seen = versions(current.db);
   return seen.data === current.data && seen.schema === current.schema;
 }
@@ -338,6 +341,31 @@ export function heldHomeSqlite(home: string, storeName: string, baseline: Sqlite
   const db = openBaselineHomeSqlite(home, storeName, baseline);
   try { prepare?.(db); return rememberSlot(home, storeName, "rw", db, prepare, baseline).db; }
   catch (error) { db.close(); throw error; }
+}
+
+/**
+ * A snapshot reader keys its results by the stamp, never by the connection. A data-only commit can therefore
+ * keep the read-only connection after checking ownership again. A changed file, space or schema needs a new one.
+ */
+export function readHomeSqliteSnapshot<T>(home: string, storeName: string, baseline: SqliteBaseline,
+  read: (db: DatabaseSync, stamp: string) => T, { allowUnbound }: { allowUnbound: boolean }): T | undefined {
+  const homeRoot = canonicalPath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const slots = held.get(file), entry = slots?.ro;
+  if (slots && entry && sameFile(file, homeRoot, entry) && !entry.db.isTransaction) {
+    const seen = versions(entry.db);
+    if (seen.schema === entry.schema && (allowUnbound || !entry.unbound)) {
+      if (seen.data === entry.data) return read(entry.db, entry.stamp);
+      try {
+        assertExistingHomeSpace(entry.db, file, home, allowUnbound);
+        slots.ro = { ...entry, ...seen, unbound: readDatabaseSpace(entry.db) === null, stamp: String(++nextSlotGeneration), prepared: new WeakSet() };
+      } catch (error) {
+        dropSlot(slots, "ro");
+        throw error;
+      }
+      return read(entry.db, slots.ro.stamp);
+    }
+  }
+  return withHeldHomeSqlite(home, storeName, baseline, read, { existingOnly: true, allowUnbound });
 }
 
 /** Depth of active `withHeldHomeSqlite` RW callbacks per canonical DB file so true nested callbacks share via SAVEPOINT while external `heldHomeSqlite` transactions still get an isolated connection (`B103-02`). */

@@ -12,7 +12,6 @@ import type { Fields } from "./editor.js";
 // sentence before a new Skill, the form's fields, what the form itself can tell, and whose a Skill is.
 
 type Field = keyof SkillAuthoredFields;
-export interface SkillWritingLimits { chars: number }
 
 /** A new Skill before its form: the one sentence, and where it will live. */
 export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: string }
@@ -36,19 +35,15 @@ export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields
   ...(source.when_not_to_use ? { when_not_to_use: source.when_not_to_use } : {}), ...(source.argument_hint ? { argument_hint: source.argument_hint } : {}) });
 
 /** What the form itself can tell before saving (same-name Skills are allowed, identified by unique UUID). */
-export function check(fields: Fields, limits: SkillWritingLimits): Partial<Record<Field, string>> {
+export function check(fields: Fields): Partial<Record<Field, string>> {
   const { name, description, body } = fields, errors: Partial<Record<Field, string>> = {};
   if (!name.trim()) errors.name = readText("workbench.skill-authoring.error-name");
   if (!description.trim()) errors.description = readText("workbench.skill-authoring.error-description");
   if (!body.trim()) errors.body = readText("workbench.skill-authoring.error-body");
-  else if (body.length > limits.chars) errors.body = readText("workbench.skill-authoring.error-long", { n: limits.chars });
   return errors;
 }
 
-export const countOf = (body: string, limits: SkillWritingLimits) => {
-  const lines = lineCount(body), chars = body.length;
-  return { text: readText("workbench.skill-authoring.count", { l: lines, c: chars, mc: limits.chars }), over: chars > limits.chars };
-};
+export const countOf = (body: string) => readText("workbench.skill-authoring.count", { l: lineCount(body), c: [...body].length });
 
 /** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */
 export function askingMarkup(a: Asking, inProject: boolean): string {
@@ -77,14 +72,14 @@ const toggles = (label: string, name: "applies" | "scope", current: string, item
   })}${error ? `<p class="mw-field__error" id="au-${name}-error" data-au-error="${name === "applies" ? "applies_to" : name}">${esc(error)}</p>` : ""}</div>`;
 
 /** The form: the same fields a Skill has, with the body's count. */
-export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, string>>, limits: SkillWritingLimits, disabled: boolean, scope?: SkillScope): string {
-  const count = countOf(fields.body, limits);
+export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, string>>, disabled: boolean, scope?: SkillScope): string {
+  const count = countOf(fields.body);
   return `${field(errors, "name", readText("workbench.skill-authoring.name"), readText("workbench.skill-authoring.name-hint"), control(fields, errors, "name", 0, disabled))}
     ${field(errors, "description", readText("workbench.skill-authoring.when"), readText("workbench.skill-authoring.when-hint"), control(fields, errors, "description", 3, disabled))}
     ${field(errors, "when_not_to_use", readText("workbench.skill-authoring.when-not"), readText("workbench.skill-authoring.when-not-hint"), control(fields, errors, "when_not_to_use", 2, disabled))}
     ${toggles(readText("workbench.skill-authoring.for"), "applies", fields.applies_to, [["assistant", sceneWord("assistant")], ...skillScenes(scope).map(row => [row.scene, row.name] as [string, string]), ["both", bothWord(scope)]], disabled, errors.applies_to)}
     <div class="mw-field au-field"><label class="mw-field__label" for="au-body">${esc(readText("workbench.skill-authoring.body"))}</label>${control(fields, errors, "body", 16, disabled)}${
-      renderTextCount({ hint: readText("workbench.skill-authoring.body-hint"), hintId: "au-body-hint", count: count.text, over: count.over, attrs: { "data-au-count": true } })}${errors.body ? `<p class="mw-field__error" id="au-body-error" data-au-error="body">${esc(errors.body)}</p>` : ""}</div>
+      renderTextCount({ hint: readText("workbench.skill-authoring.body-hint"), hintId: "au-body-hint", count, attrs: { "data-au-count": true } })}${errors.body ? `<p class="mw-field__error" id="au-body-error" data-au-error="body">${esc(errors.body)}</p>` : ""}</div>
     <details class="au-more"${fields.argument_hint || errors.argument_hint ? " open" : ""}><summary>${esc(readText("workbench.skill-authoring.more"))}</summary>${field(errors, "argument_hint", readText("workbench.skill-authoring.hint"), readText("workbench.skill-authoring.hint-hint"), control(fields, errors, "argument_hint", 0, disabled))}</details>`;
 }
 

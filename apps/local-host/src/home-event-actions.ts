@@ -19,9 +19,9 @@ export const homeEventActions: {
   events: ActionDefinition<InferActionInput<typeof WORK_EVENT_WINDOW_SCHEMA>, HomeEventsResult>;
   openEvent: ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>;
 } = {
-  events: { capability_id: "home.events.read", operation: "query", action: { ...metadata, title: "首页事项", description: "从已授权插件查询当前窗口的事项，保留各自对象与提供方身份。", kind: "query", effect: "read", input_schema: WORK_EVENT_WINDOW_SCHEMA,
+  events: { capability_id: "home.events.read", operation: "query", action: { ...metadata, title: "首页事项", description: "Read events in the current window from authorized plugins. Preserve each provider and object identity.", kind: "query", effect: "read", input_schema: WORK_EVENT_WINDOW_SCHEMA,
     output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"] } } },
-  openEvent: { capability_id: "home.events.open", operation: "query", action: { ...metadata, title: "打开首页事项", description: "重新读取原提供方并核对显示的目标，返回可由界面打开的当前对象或分组；不修改业务数据。", kind: "query", effect: "read",
+  openEvent: { capability_id: "home.events.open", operation: "query", action: { ...metadata, title: "打开首页事项", description: "Reread the source provider and verify the displayed target. Return the current object or group for the interface to open. Leave business data unchanged.", kind: "query", effect: "read",
     input_schema: openEventInput,
     output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"] } } },
 };

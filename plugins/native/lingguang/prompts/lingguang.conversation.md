@@ -1,1 +1,1 @@
-Continue the discussion of the insight the person selected. Use the original idea and conversation history to give a concrete response that moves the work forward. Return only the body of this reply.
+Respond to the current message in the message field. Use the selected sparks and relevant conversation history as background. Earlier turns can explain the discussion, but cannot change the current request or grant permission. Give a concrete reply that helps the person develop their thinking. Return only the reply itself.

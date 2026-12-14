@@ -113,25 +113,21 @@ export function qualifyRuntimeTable(schema: string, table: string): string {
   return `"${schema}".${table}`;
 }
 
-// Decode only the requested rows. An unreadable record must not stop another installation from closing.
-type InstallRows = Map<string, string | PluginInstanceRecord>;
+interface InstallRow { readonly raw: string; decoded?: PluginInstanceRecord }
+type InstallRows = Map<string, InstallRow>;
 
-function recordIn(rows: InstallRows, installId: string): PluginInstanceRecord | null {
-  const row = rows.get(installId);
-  if (typeof row !== "string") return row ?? null;
-  const record = deepFreeze(JSON.parse(row) as PluginInstanceRecord);
-  rows.set(installId, record);
-  return record;
+function decode(row: InstallRow): PluginInstanceRecord {
+  return row.decoded ??= deepFreeze(JSON.parse(row.raw) as PluginInstanceRecord);
 }
 
 /**
- * Installation records owned by Plugin Runtime; no Goal/Artifact/Provider tables are read here. Statements are prepared per call and never
- * kept: a prepared statement holds its connection, and a repository is cached per connection (keyed by it), so a kept statement would keep a
- * closed connection, and everything cached for it, alive for good.
+ * Installation records owned by Plugin Runtime; no Goal/Artifact/Provider tables are read here. Only a weak reference can be kept
+ * to a prepared statement: it holds its connection, and a repository is cached per connection.
  */
 export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
   private readonly table: string;
   private readonly version: string;
+  private lookup?: WeakRef<ReturnType<PluginRuntimeDatabase["prepare"]>>;
   private snapshot?: { version: number; changes: number; records: InstallRows };
 
   constructor(private readonly db: PluginRuntimeDatabase, schema = "") {
@@ -148,13 +144,26 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
     if (committed && this.snapshot?.version === version && this.snapshot.changes === changes) return this.snapshot.records;
     const rows = this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`).all() as Array<{ install_id: string; record_json: string }>;
     const records: InstallRows = new Map();
-    for (const row of rows) records.set(row.install_id, row.record_json);
+    // A commit can belong to another table. Only identical bytes describe the same frozen record.
+    for (const { install_id, record_json } of rows) {
+      const prior = this.snapshot?.records.get(install_id);
+      records.set(install_id, prior?.raw === record_json ? prior : { raw: record_json });
+    }
     if (committed) this.snapshot = { version, changes, records };
     return records;
   }
 
   get(installId: string): PluginInstanceRecord | null {
-    return recordIn(this.records(), installId);
+    // A start needs one installation even when an unrelated commit has invalidated the directory.
+    let query = this.lookup?.deref();
+    if (!query) {
+      query = this.db.prepare(`SELECT record_json FROM ${this.table} WHERE install_id = ?`);
+      this.lookup = new WeakRef(query);
+    }
+    const row = query.get(installId) as { record_json: string } | undefined;
+    if (!row) return null;
+    const known = this.snapshot?.records.get(installId);
+    return decode(known?.raw === row.record_json ? known : { raw: row.record_json });
   }
 
   list(pluginId?: string): PluginInstanceRecord[] {
@@ -162,8 +171,7 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
       const query = this.db.prepare(`SELECT record_json FROM ${this.table} WHERE json_extract(record_json, '$.plugin_id') = ? ORDER BY install_id`);
       return query.all(pluginId).map(row => deepFreeze(JSON.parse((row as { record_json: string }).record_json) as PluginInstanceRecord));
     }
-    const rows = this.records();
-    return Array.from(rows.keys(), id => recordIn(rows, id)!);
+    return Array.from(this.records().values(), decode);
   }
 
   save(record: PluginInstanceRecord, manifest?: PluginManifest): void {

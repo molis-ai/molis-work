@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,12 @@ import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
+
+// The switch outcome is the workbench's own words; read them from its dictionary rather than copying a sentence.
+const NOTHING_TO_SWITCH = "workbench.connectors-settings.nothing-was-found-using-so-there-nothing-switch";
+const ORIGINAL_STAYS = "workbench.connectors-settings.original-account-stays-keeps-working";
+const word = (locale: "zh" | "en", key: string): string =>
+  (JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages[key]!;
 
 let sharedConnectionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
 async function getConnectionsChrome(executable: string): Promise<ChromeHarness> {
@@ -36,7 +43,7 @@ const AUTHORIZATION = "44444444-4444-4444-8444-444444444444", ORPHAN = "55555555
 const gitlab = { connector_id: "gitlab", title: "GitLab", availability: "live", auth_kind: "oauth", group_id: "code", summary: "看合并请求、读流水线", capabilities: [],
   method_options: [{ kind: "oauth", support: "in_app", login_ready: true, note: "", links: [],
     oauth: { client_secret_required: true, fields: [{ key: "base_url", label: "GitLab 地址", placeholder: "https://gitlab.com" }] } }] } as const;
-const wechat = { connector_id: "wechat", title: "微信", availability: "live", auth_kind: "token", group_id: "chat", summary: "收发消息", capabilities: [],
+const wechat = { connector_id: "wechat", generation: "wechat-card-1", title: "微信", availability: "live", auth_kind: "token", group_id: "chat", summary: "收发消息", capabilities: [],
   method_options: [{ kind: "token", support: "paste", note: "", links: [] }],
   // The key is pasted in two fields, as the WeChat integration declares on its card (44C: the card, not the service id, says so).
   card: { credential: { separator: ":", fields: [{ label: "企业 ID", type: "text", placeholder: "ww…" }, { label: "Secret", type: "password" }] } } } as const;
@@ -171,7 +178,7 @@ test("ASC-73 ASC-74 ASC-77: services are rows grouped by use; an account's four 
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
   await page.wait(`${result} && !${result}.hidden && ${result}.textContent.includes('换过去 2 处')`);
   assert.match(await text(page, result), /换过去 2 处，1 处没换：.*Coding 仓库：请到它所在的项目里/);
-  assert.doesNotMatch(await text(page, result), /原来的账号留着/, "with uses left over, it does not claim all is well");
+  assert.ok(!(await text(page, result)).includes(word("zh", ORIGINAL_STAYS)), "with uses left over, it does not claim all is well");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(WORK)}'))`), true, "the account switched from stays");
   assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号");
   // After the switch every account of the service reads who uses it again, and focus is back on this account's 换账号, not in the
@@ -190,7 +197,7 @@ test("ASC-73 ASC-74 ASC-77: services are rows grouped by use; an account's four 
   answer(second, { results: [], failed: [] });
   const outcome = `document.querySelector('${row(HOME)} [data-connection-result]')`;
   await page.wait(`${outcome}?.textContent.includes('不用换')`);
-  assert.equal(await page.evaluate(`${outcome}.textContent`), "没有查到用它的地方，不用换。原来的账号留着，照常可用。");
+  assert.equal(await page.evaluate(`${outcome}.textContent`), word("zh", NOTHING_TO_SWITCH) + word("zh", ORIGINAL_STAYS));
   assert.deepEqual(exceptions, []);
 });
 
@@ -208,7 +215,8 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   await page.wait(`${result}?.textContent.includes('没能全部查到或换到')`);
   const said = await text(page, result);
   assert.match(said, /换过去 2 处，没能全部查到或换到：.*没能查：Feed 暂时没回答.*1 个用它的插件没换成/);
-  assert.doesNotMatch(said, /不用换|都换过去了|原来的账号留着/, "with places unchecked or a plugin failed, it never says all is well");
+  assert.doesNotMatch(said, /不用换|都换过去了/, "with places unchecked or a plugin failed, it never says all is well");
+  assert.ok(!said.includes(word("zh", ORIGINAL_STAYS)), "with places unchecked or a plugin failed, it never says the account keeps working");
 
   // A switch that fails (it may have timed out after the service moved some uses) reads the service's uses again.
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }], issues: [] });
@@ -357,6 +365,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   await page.click("[data-connector-auth='wechat'] button[type=submit]");
   const save = await next();
   assert.equal(save.url, "/api/settings/connectors/connections");
+  assert.equal(JSON.parse(save.body).generation, wechat.generation);
   assert.equal((JSON.parse(save.body) as { token?: string }).token, "ww-fixture-corp:fixture-only-wechat-secret");
   const keyProgress = "document.querySelector(\"[data-connector-auth='wechat'] [data-connection-progress]\")";
   assert.match(await text(page, keyProgress), /第 2 步，共 3 步：验证密钥/);
@@ -523,7 +532,7 @@ test("ASC-73 ASC-79: the page in both languages, themes and four widths: rows on
   answer(await next(), { results: [], failed: [] });
   const outcome = `document.querySelector('${row(WORK)} [data-connection-result]')`;
   await page.wait(`${outcome}?.textContent.includes('nothing to switch')`);
-  assert.equal(await page.evaluate(`${outcome}.textContent`), "Nothing was found using it, so there is nothing to switch. The original account stays and keeps working.");
+  assert.equal(await page.evaluate(`${outcome}.textContent`), `${word("en", NOTHING_TO_SWITCH)} ${word("en", ORIGINAL_STAYS)}`);
   assert.deepEqual(exceptions, []);
 });
 

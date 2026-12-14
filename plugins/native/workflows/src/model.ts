@@ -1,9 +1,8 @@
-import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
+import { BRIEF_PRESET, DEFAULT_BODY_TOKEN, usesBriefPreset, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
-import { randomBytes } from "node:crypto";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionProvider, ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
 import { compareCodeUnits, localDate } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,16 +23,33 @@ export interface WorkflowLink {
   /** Function: the fixed rule. Placeholders are listed in WORKFLOW_PAYLOAD_FIELDS. */
   readonly title_template: string;
   readonly body_template: string;
-  /** AI: what the next step needs from this one. */
+  /** AI: the person's own text. Only the untouched example selects a registered preset instead. */
   readonly instructions: string;
+  readonly preset?: typeof BRIEF_PRESET;
   /** Judgment: the exact published Choice rule that checks this step, and the results that let the content through. */
   readonly judgment?: { readonly capability_id: string; readonly provider_id: string; readonly title?: string };
   readonly pass?: readonly string[];
 }
 
+/** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
+export interface WorkflowStationInfo {
+  readonly plugin: string;
+  /** Only a currently discovered provider can point the shell at its plugin surface. */
+  readonly provider?: Pick<ActionProvider, "kind" | "provider_id" | "plugin_id" | "title_text">;
+  readonly label: string;
+  readonly icon: string;
+  readonly supported: boolean;
+  /** Why an unsupported plugin cannot join yet. */
+  readonly reason?: string;
+  /** Starting a run here can begin from an empty item instead of an existing one. */
+  readonly can_start_blank: boolean;
+  /** False for a station that only starts a run: it stands first and is never handed content. */
+  readonly receives?: boolean;
+}
+
 export interface WorkflowStation {
   readonly station_id: string;
-  /** Project plugin id of an existing plugin (feed, inbox, pages, lingguang …); `action` for a step that runs one action. */
+  /** Workflow content station id (feed, inbox, pages, lingguang …); `action` for a step that runs one action. */
   readonly plugin: string;
   readonly content?: WorkflowContentBinding;
   /** An action step: the exact registered action it runs and how its input is filled from what arrives. */
@@ -93,8 +109,8 @@ export interface WorkflowHandoff {
   readonly input: WorkflowPayload;
   /** What arrived at the next step. For AI this is what it organised; people can read it here. */
   readonly output: WorkflowPayload;
-  /** AI: the instruction it followed. Function: the rule. Manual: nothing. */
-  readonly rule?: string | Pick<WorkflowLink, "title_template" | "body_template">;
+  /** AI: the selected preset or the person’s own instructions. Function: the rule. Manual: nothing. */
+  readonly rule?: string | { readonly preset: typeof BRIEF_PRESET } | Pick<WorkflowLink, "title_template" | "body_template">;
   /** Judgment: the rule's answer; the content only went on because the answer was one of `pass`. */
   readonly verdict?: WorkflowVerdict;
 }
@@ -280,7 +296,7 @@ export function linkReadiness(link: WorkflowLink, textModel: ActionAvailability)
       ? { ready: true, reason: "" }
       : { ready: false, reason: "还没写交接规则" };
   }
-  if (!link.instructions.trim()) return { ready: false, reason: "还没写 AI 要整理成什么" };
+  if (!usesBriefPreset(link) && !link.instructions.trim()) return { ready: false, reason: "还没写 AI 要整理成什么" };
   if (!textModel.available) return { ready: false, reason: textModel.reason };
   return { ready: true, reason: "" };
 }
@@ -357,6 +373,7 @@ function parseLink(value: unknown): WorkflowLink {
     title_template: text(raw.title_template),
     body_template: text(raw.body_template),
     instructions: text(raw.instructions),
+    ...(usesBriefPreset(raw) ? { preset: BRIEF_PRESET } : {}),
     ...(judgment ? { judgment } : {}),
     ...(pass ? { pass } : {}),
   };
@@ -430,17 +447,16 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
 }
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
-  return { prompt_id: "workflows.ai-handoff", data: [
-    `上一步：${from}；下一步：${to}。`,
-    `这段交接的要求：${link.instructions.trim()}`,
-    "",
-    fencedMaterials({
+  return {
+    prompt_id: "workflows.ai-handoff",
+    data: JSON.stringify({ from, to, ...(usesBriefPreset(link) ? { preset: link.preset } : { instructions: link.instructions }) }),
+    materials: {
       title: input.title,
       ...(input.source ? { source: input.source } : {}),
       ...(input.url ? { url: input.url } : {}),
       body: input.body,
-    }, randomBytes(8).toString("hex")),
-  ].join("\n") };
+    },
+  };
 }
 
 export function startInstanceSteps(chain: WorkflowChain, first: WorkflowStepItem, at: string): WorkflowStep[] {

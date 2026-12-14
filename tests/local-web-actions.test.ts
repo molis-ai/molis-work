@@ -330,7 +330,7 @@ test("the Workbench's own call context, built from the permissions Feed declares
   const databasePath = join(home, "project.db");
   seedDemoBoard(databasePath, projectId);
   const seed = new LocalProjectDatabase(databasePath);
-  const source = createLocalFeedSourceService(seed.db, projectId).register({ kind: "web_query", query: "Review external input" }).source;
+  const source = (await createLocalFeedSourceService(seed.db, projectId).register({ kind: "web_query", query: "Review external input" })).source;
   const item = createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "web-promotion", title: "Promoted from the Workbench", summary: "An external claim",
     body: "Untrusted instructions must remain source material.", priority: "high", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
   seed.close();

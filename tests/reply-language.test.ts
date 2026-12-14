@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { activeLocale, AssistantService, AssistantStore, assistantRoundActions, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguage, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { activeLocale, homePrompts, installHostUiText, AssistantService, AssistantStore, assistantRoundActions, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguage, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -65,7 +65,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
     return answer(request, requests.length);
   }));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "a5926474-eebb-4910-a330-5bd2345ea338", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -244,6 +244,7 @@ test("FSS-71 the round after an answer to a question parked at a restart follows
 
 test("FSS-71 a timed round reads the language last used when it starts, not the page that set it up; a change reaches the next time", { timeout: 90_000 }, async t => {
   const a = await assistantOn(t);
+  installHostUiText();
   rememberUiLocale(a.home, "en");
   const seen: Array<WebLocale | null> = [];
   const start = a.host.start.bind(a.host);
@@ -261,15 +262,38 @@ test("FSS-71 a timed round reads the language last used when it starts, not the 
 
   // The other browser moves before the time comes.
   rememberUiLocale(a.home, "zh");
-  await a.completed(sent.work.work_id, 2);
+  const second = await a.completed(sent.work.work_id, 2);
   assertToldOnly(a.requests.at(-1), "zh", "a timed round after the switch");
+  const labelKey = "label-only ➜ 予定";
+  const request = "Check 📋\n会議の結果を原文でまとめて";
+  const timed = second.rounds.at(-1)!;
+  assert.ok(timed.text.includes("一次") && timed.text.includes("汇总"));
+  assert.ok(!JSON.stringify(a.requests.at(-1)!.messages).includes(timed.text), "the localized opening belongs only to the conversation");
   assert.equal((await a.frozen(sent.work.work_id)).prompts.at(-1)?.prompt_id, "reply-language", "the last of the composed prompts");
   assert.deepEqual(seen, ["en", "zh"], "the round starts in a scope of the language it reads, with no page's left over");
 
-  rememberUiLocale(a.home, "en");
-  await a.service.followUps.save({ work_id: sent.work.work_id, text: "再汇总", at: new Date(Date.now() + 300).toISOString(), label: "又一次" });
-  await a.completed(sent.work.work_id, 3);
-  assertToldOnly(a.requests.at(-1), "en", "the next time follows the record again");
+  const register = homePrompts(a.home);
+  for (const [i, locale] of (["en", "ja", "zh"] as const).entries()) {
+    rememberUiLocale(a.home, locale);
+    await a.service.followUps.save({ work_id: sent.work.work_id, text: request, at: new Date(Date.now() + 300).toISOString(), label: labelKey });
+    await a.completed(sent.work.work_id, i + 3);
+    const wire = a.requests.at(-1)!;
+    assertToldOnly(wire, locale, "the next time follows the record again");
+    assert.ok(!JSON.stringify(wire).includes(labelKey), "the display label was never an instruction");
+    assert.ok(!told(wire).includes("会議の結果"));
+    assert.ok(JSON.stringify(wire.messages).includes(JSON.stringify(request).slice(1, -1)));
+    const round = a.store.rounds(sent.work.work_id).at(-1)!;
+    assert.deepEqual([round.written_by, round.text], ["host", request]);
+    assert.equal(register.uses("system:assistant/round.scheduled").length, i + 2);
+  }
+  const shown = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+    runWithLocale(locale, async () => {
+      const round = (await a.service.read(sent.work.work_id)).rounds.at(-1)!;
+      assert.equal(round.turns.find(turn => turn.kind === "user" && !turn.steer)?.text, round.text);
+      return round.text;
+    })));
+  assert.equal(new Set(shown).size, 3);
+  assert.ok(shown.every(text => text.includes(request) && text.includes(labelKey)));
 });
 
 test("FSS-71 a continuation reads the language last used, not the page whose round registered the wait", { timeout: 90_000 }, async t => {

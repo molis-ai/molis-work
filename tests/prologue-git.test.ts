@@ -23,6 +23,13 @@ const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")
 type GitReviewPorts = Parameters<typeof createPrologueGitReviews>[0];
 type StoredDecision = NonNullable<Awaited<ReturnType<GitReviewPorts["readDecision"]>>>;
 
+async function gitRuntime(root: string, appId: string): Promise<GitReviewPorts["runtime"]> {
+  const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId, appVersion: "1.0.0" },
+    host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
+  // The SDK freezes its public ports. Inject faults on the adapter's copy, keeping the real effect ledger.
+  return Object.create(sdk, { effects: { value: { ...sdk.effects } } });
+}
+
 /** A real port implementation: decisions live on this instance, not in the reader's closure. */
 class StoredGitReviewPorts implements GitReviewPorts {
   readonly sources = reviewDecisionStorage();
@@ -77,8 +84,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
     try { await reviews?.close(); }
     finally { try { await runtime?.shutdown(); } finally { await rm(root, { recursive: true, force: true }); } }
   });
-  const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.receiver", appVersion: "1.0.0" },
-    host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
+  const sdk = await gitRuntime(root, "molis.git.receiver");
   runtime = sdk;
   const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue({ permissions: testPermissionService() }));
   reviews = createPrologueGitReviews(ports);
@@ -110,7 +116,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
 
 test("APR-07/12: unreadable new Git history later absent restores the original old decision in this process", async t => {
   const f = await restoredGitDecision(t);
-  const answers = t.mock.method(f.runtime.effects.pendings, "answer");
+  const answers = t.mock.method(f.runtime.effects, "answer");
   f.ports.sources.faults.beforeRead = () => { throw new Error("temporary source read failure"); };
   await f.refresh();
   assert.ok(f.ports.queue.receipt(f.request.review_id)?.decision_save_error);
@@ -156,8 +162,7 @@ const heldFor = (kind: string) => gitAuthority(kind);
 
 async function liveGitDecision(t: import("node:test").TestContext, authorityForReview = () => held) {
   const root = await mkdtemp(path.join(tmpdir(), "git-decision-lifecycle-"));
-  const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.lifecycle", appVersion: "1.0.0" },
-    host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
+  const sdk = await gitRuntime(root, "molis.git.lifecycle");
   const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue({ permissions: testPermissionService() })), reviews = createPrologueGitReviews(ports);
   t.after(async () => { try { await reviews.close(); await sdk.shutdown(); } finally { ports.queue.close(); await rm(root, { recursive: true, force: true }); } });
   const prepare = (operation_id: string, execute: () => Promise<void> = async () => { assert.fail("unapproved operation ran"); }) =>
@@ -432,13 +437,13 @@ test("BL-359: Git close waits for accepted recovery to save its result and rejec
   const control = { beforeEffect() {}, assertCurrent() {} };
   const recovery = ports.queue.recover(input, observe, control);
   await entered.promise;
-  const scanned = Promise.withResolvers<void>(), readRecovery = sdk.effects.readRecovery.bind(sdk.effects);
-  t.mock.method(sdk.effects, "readRecovery", async () => {
-    const report = await readRecovery(); scanned.resolve(); return report;
-  });
-  let closed = false;
-  const closing = reviews.close().then(() => { closed = true; });
+  let closed = false, closing: Promise<void>;
   try {
+    const scanned = Promise.withResolvers<void>(), readRecovery = sdk.effects.readRecovery.bind(sdk.effects);
+    t.mock.method(sdk.effects, "readRecovery", async () => {
+      const report = await readRecovery(); scanned.resolve(); return report;
+    });
+    closing = reviews.close().then(() => { closed = true; });
     await assert.rejects(ports.queue.recover(input, observe, control), /仍在处理/);
     await assert.rejects(ports.queue.inspectRecovery(request.review_id, observe), /正在关闭/);
     await scanned.promise;

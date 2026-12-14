@@ -55,7 +55,7 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
       const report = await runtime.effects.readRecovery();
       if (report.unavailable.length) throw agentErrors.review_unreadable("执行记录不可读，不能收口");
       const current = runtime.effects.get(effect.ref), dispatch = await runtime.effects.inspectDispatch(effect.ref);
-      if (!current) throw new Error("原执行记录不可读");
+      if (!current) throw agentErrors.review_unreadable("原执行记录不可读");
       if (input.action === "refresh") {
         control.assertCurrent();
         if (current.state === "reconcile-required" && dispatch.state !== "unknown") {

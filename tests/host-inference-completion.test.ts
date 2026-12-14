@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hostCompleteText, hostTextGeneration, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
+import { agentErrors } from "../horizontal/agent-host/dist/errors.js";
+import { serveNativeHttp } from "./fixtures/native-http.js";
 
 const env = () => ({ MOLIS_WORK_TEXT_API_KEY: "private-fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_MODEL: "chosen-model" });
 type Resolver = NonNullable<HostTextOptions["resolveInference"]>;
@@ -217,10 +219,28 @@ test("a dispatch the Host's own check refused says it was not sent, in the check
     /^资料来源的授权已收回；没有发给模型，材料已保留$/.test(error.message) && !/超时|模型返回/.test(error.message));
 });
 
-test("a refused dispatch that names its own code keeps it, so the person reads the reason instead of the generic sentence", async () => {
-  const refusal = Object.assign(new Error("模型凭据或配置已改变"), { code: "agent.model_credential_changed", kind: "conflict" });
-  const complete = hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw markDispatchRefusal(refusal); }) })!;
-  await assert.rejects(complete("material"), { message: "模型凭据或配置已改变；没有发给模型，材料已保留", code: "agent.model_credential_changed", kind: "conflict" });
+test("a refused credential and a failed model call leave the web exit with their code and their words", async t => {
+  const failing = (failure: () => Error) => hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw failure(); }) })!("material");
+  const calls: Record<string, () => Error> = {
+    "/credential": () => markDispatchRefusal(agentErrors.model_credential_changed("模型凭据或配置已改变")),
+    "/rejected": () => Object.assign(new Error("raw provider body"), { status: 401 }),
+    "/limited": () => Object.assign(new Error("raw provider body"), { status: 429 }),
+  };
+  const server = await serveNativeHttp(async (request, response, url) => {
+    const failure = calls[url.pathname];
+    if (!failure) return false;
+    await failing(failure).then(() => assert.fail("the call was to fail"), error => sendUnhandledWebError(response, error, request));
+    return true;
+  });
+  t.after(() => server.close());
+  for (const [path, status, code, words] of [
+    ["/credential", 409, "agent.model_credential_changed", "模型凭据或配置已改变；没有发给模型，材料已保留"],
+    ["/rejected", 403, "model_provider.key_rejected", "模型返回 401，请检查模型配置后重试"],
+    ["/limited", 429, "model_provider.rate_limited", "模型返回 429，请检查模型配置后重试"],
+  ] as const) {
+    const answer = await server.post(path, "{}");
+    assert.deepEqual([answer.status, answer.body.code, answer.body.error], [status, code, words], path);
+  }
 });
 
 test("a Home execution service held by another process is reported as such, not as a model failure", async () => {

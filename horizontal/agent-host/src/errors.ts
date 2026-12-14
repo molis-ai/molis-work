@@ -30,6 +30,9 @@ export const agentErrors = defineErrorCodes("agent", {
   input_key_reused: "invalid",
   input_not_queued: "conflict",
   input_not_origin: "invalid",
+  /** The key a model or connection call uses changed under it, or cannot be read: the person reconnects it. */
+  model_credential_changed: "conflict",
+  model_credential_unavailable: "unavailable",
   model_not_configured: "invalid",
   /** An external MCP server the person named cannot be saved, connected or used as asked: the message says why. */
   mcp_refused: "invalid",

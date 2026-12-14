@@ -3,7 +3,6 @@ import { platformPrompt, promptRequest } from "./agent-definitions/instructions.
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -19,6 +18,7 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
+import { modelProviderCheckErrors, type ModelProviderCheckReason } from "./model-provider-checks.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
@@ -57,6 +57,9 @@ export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: st
 /** `prompt_includes_cache` says how this call's protocol reports input (see `promptIncludesCache`); absent where no Host call stands behind it. */
 export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean };
 export type HostTextGenerationFailure = Error & { execution?: PrologueInferenceError["execution"]; validateResult?: () => void };
+/** The codes a model call that failed is raised with here: a caller that answers every failed call with its own code answers these too. */
+export const isModelCallFailureCode = (code: string): boolean => code.startsWith("agent.model_credential_")
+  || code === "model_provider.key_rejected" || code === "model_provider.rate_limited" || code === "model_provider.provider_failed";
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
@@ -414,13 +417,13 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   } catch (error) {
     if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
     if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
+    // A credential refused at the dispatch guard keeps its code and says the material never left.
+    if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
+      throw new ActionError(error.code, `${error.message}；没有发给模型，材料已保留`, { kind: error.kind, cause: error });
+    }
     if (error instanceof ActionError) throw error;
     if (authorityFailure && error === authorityFailure.cause) throw error;
-    // The check's own code and kind go on with its words; a raw refusal stays internal (C-02).
-    if (isDispatchRefusal(error)) {
-      const { code, kind } = error as { code?: unknown; kind?: unknown };
-      throw Object.assign(new Error(`${error.message}；没有发给模型，材料已保留`), isCodedFailure(error) ? { code, kind } : {});
-    }
+    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
     // The clock ran out before the model answered: said as that, not as a failure of the model.
     if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
     const unavailable = inferenceServiceUnavailableReason(error);
@@ -435,8 +438,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     if (error instanceof PrologueInferenceError) {
       throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category);
     }
-    // Coded so the person reads which failure it was; not an `ActionError`, so a caller that wraps a failed request still does.
-    throw Object.assign(new Error(message), { code: "model_provider.request_failed", kind: "upstream" }, typeof status === "number" ? { status } : {});
+    const reason: ModelProviderCheckReason = status === 401 || status === 403 ? "key_rejected" : status === 429 ? "rate_limited" : "provider_failed";
+    throw Object.assign(modelProviderCheckErrors[reason](message), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });

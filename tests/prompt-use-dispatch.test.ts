@@ -110,7 +110,7 @@ for (const entry of ["plugin model", "Host session suggestion"]) test(`${entry} 
 test("a draft counts at the last check before HTTP, including a failed answer, never during earlier checks", async t => {
   const f = await modelRuntimeFixture(t);
   const plugin = { plugin_id: f.probe.id, declaration: f.probe.definition };
-  const input = { purpose: "Summarize", material: "Draft material", prompt: f.probe.instruction.prompt_id, model_selection: f.selection };
+  const input = { material: "Draft material", prompt: f.probe.instruction.prompt_id, model_selection: f.selection };
   const uses = () => homePrompts(f.home).uses(`${plugin.plugin_id}/${input.prompt}`).length;
   let checks = 0, atSend = 0, refuse = -1, failed = false;
   const seen: number[] = [];

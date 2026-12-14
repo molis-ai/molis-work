@@ -23,13 +23,13 @@ test("agent.draft-text and model.complete send the same activation's instruction
     prompt_bodies: { [instruction.prompt_id]: "Other installation", private: extra.body } }, "neighbour")!;
   try {
     const draft = (prompt: string) => actions.invoke(agentHostCapabilities.draftText,
-      { purpose: "Summarize", material: "Draft material", prompt, model_selection: f.selection });
+      { material: "Draft material", prompt, model_selection: f.selection });
     await f.result();
     await draft(instruction.prompt_id);
     const systems = f.requests.map(request => request.messages.find(message => message.role === "system")?.content);
     assert.deepEqual(systems, [instruction.body, `${DRAFT_RESULT.body}\n\n${instruction.body}`]);
     const sent = f.requests[1]!.messages.find(message => message.role === "user")!.content;
-    assert.deepEqual(JSON.parse(String(sent).split("\n")[2]!), { source: "draft", purpose: "Summarize", material: "Draft material" });
+    assert.deepEqual(JSON.parse(String(sent).split("\n")[2]!), { source: "draft", material: "Draft material" });
     await assert.rejects(draft(extra.prompt_id), { code: "prompts.not_found" });
     assert.equal(f.requests.length, 2);
     assert.deepEqual(homePrompts(f.home).uses(`${id}/private`), []);
@@ -42,7 +42,7 @@ for (const shared of [false, true]) test(`drafts follow each caller across resta
   const { definition, id, instruction } = homeProbe("activation");
   const home = testPluginPlatformHome(homeDirectory), prompts = homePrompts(homeDirectory);
   const key = `${id}/${instruction.prompt_id}`, by = allowedEditor("owner");
-  const input = { purpose: "Summarize", prompt: instruction.prompt_id, material: "Draft material" };
+  const input = { prompt: instruction.prompt_id, material: "Draft material" };
   const unexpected = async () => assert.fail("expected text inference");
   const options = { homeDirectory, env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "https://model.example", MOLIS_WORK_TEXT_MODEL: "draft" },
     resolveInference: async () => ({
@@ -90,7 +90,7 @@ test("a plugin outside an action can draft a checked value or keep the model's f
   const actions = fixture.probe.contexts.filter(context => context.project_id === fixture.project.project_id).at(-1)?.services?.actions;
   assert.ok(actions);
   const draft = agentHostCapabilities.draftText;
-  const input = { purpose: "Name this session", prompt: fixture.probe.instruction.prompt_id, material: "Review the release notes", model_selection: fixture.selection };
+  const input = { prompt: fixture.probe.instruction.prompt_id, material: "Review the release notes", model_selection: fixture.selection };
   const expected = { title: "Release notes" };
   const json = JSON.stringify(expected);
   let text = json;
@@ -135,7 +135,7 @@ test("OUTT-02 draft-text keeps a cut reply and its status for plain and structur
         run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] } as const; },
       completeText: unexpected, generateImages: unexpected, evaluateTypeSafe: unexpected, probeModel: unexpected,
     }) };
-  const input = { purpose: "Summarize", prompt: probe.instruction.prompt_id, material: "Release notes" };
+  const input = { prompt: probe.instruction.prompt_id, material: "Release notes" };
   const ask = (output?: AgentDraftTextRequest["output"]) => draftText(options, { ...input, output }, { plugin: { plugin_id: probe.id, declaration: probe.definition } });
   assert.deepEqual(await ask(), { text, truncated: true, usage: null });
   const schema = { type: "object", required: ["title"], properties: { title: { type: "string" } } };
@@ -148,7 +148,7 @@ test("a Host draft checks its captured schema after the authority wait and honou
   const text = JSON.stringify(expected);
   const schema = { type: "object", properties: { subject: { type: "string" } }, required: ["subject"] };
   const name = "review_subject";
-  const input = { purpose: "Summarize", prompt: fixture.probe.instruction.prompt_id, material: "Design review", model_selection: fixture.selection, output: { schema, name } };
+  const input = { prompt: fixture.probe.instruction.prompt_id, material: "Design review", model_selection: fixture.selection, output: { schema, name } };
   const options = { homeDirectory: fixture.home }, plugin = { plugin_id: fixture.probe.id, declaration: fixture.probe.definition };
   const generate = t.mock.method(ensureSystemAgentService(fixture.host, fixture.home).inference, "completeTextResult");
   fixture.answer(async () => ({ text }));

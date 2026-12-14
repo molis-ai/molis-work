@@ -25,7 +25,7 @@ export const todoAgentManifest: AgentManifest = {
 export const todoSkills: readonly PluginMethodDefinition[] = [
   {
     skill_id: "todo-organize", name: "Organize todos",
-    summary: "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.",
+    summary: "Turns mail, files, meeting notes, web pages or current content into candidate todos, finds missed ones and says which plans a message changes. Nothing is added before the person confirms.",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
     description: "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.",
     when_to_use: "There is material to turn into tasks, recent incoming material to check for omissions, or an email whose effect on plans needs review.",
@@ -35,7 +35,7 @@ export const todoSkills: readonly PluginMethodDefinition[] = [
   },
   {
     skill_id: "todo-advance", name: "Advance a todo",
-    summary: "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.",
+    summary: "Moves one todo forward: names the next step and what blocks it, drafts the messages or notes it needs and proposes status changes for the person to apply.",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
     description: "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.",
     when_to_use: "The user has a specific todo and wants help drafting messages, preparing questions, writing a brief, or arranging time and reminders.",

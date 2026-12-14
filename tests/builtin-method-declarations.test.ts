@@ -14,7 +14,7 @@ const PLUGINS = [todoManifest, issuesManifest, pagesManifest];
 const methods = PLUGINS.flatMap(manifest => (manifest.methods ?? []).map(method => ({ plugin_id: manifest.plugin_uuid, method })));
 
 test("builtin-methods: the three built-in plugins declare their methods, each with its own id", () => {
-  assert.deepEqual(methods.map(item => item.method.skill_id).sort(), ["issues-capture", "meeting-notes", "pages-writing", "todo-advance", "todo-find-work", "todo-organize"]);
+  assert.deepEqual(methods.map(item => item.method.skill_id).sort(), ["issues-capture", "issues-naming", "meeting-notes", "pages-writing", "todo-advance", "todo-find-work", "todo-organize"]);
 });
 
 test("builtin-methods: every method says when to use it and who may pick it, within the limits", () => {

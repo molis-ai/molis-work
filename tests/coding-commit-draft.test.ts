@@ -88,7 +88,7 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
   const before = await readdir(home), refs: string[] = [];
   try {
     for (let index = 0; index < 2; index++) {
-      const result = await draftText(options, { purpose: "起草 git 提交说明".repeat(16), prompt: fixturePrompt, material: "本人写的资料\nMATERIAL_BODY" },
+      const result = await draftText(options, { prompt: fixturePrompt, material: "本人写的资料\nMATERIAL_BODY" },
         { plugin: formCaller, onProgress: event => { if (event.type === "started") refs.push(event.run_ref.id); } });
       assert.equal(result.text, reply, "the complete paid reply includes its extra explanation");
       assert.deepEqual(result.usage, { input: 120, output: 30 });
@@ -100,12 +100,12 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
       assert.match(JSON.stringify(body.messages), /MATERIAL_BODY/);
     }
     assert.deepEqual(await readdir(home), before, "no per-draft runtime or directory is created");
-    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { plugin: formCaller }), { code: "actions.input_invalid" });
+    await assert.rejects(draftText(options, { prompt: fixturePrompt, material: "" }, { plugin: formCaller }), { code: "actions.input_invalid" });
     assert.equal(bodies.length, 2);
 
     const definitions = homeAgentDefinitions(home), pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
     const plugin = { plugin_id: pluginId, declaration: coding };
-    const named = { purpose: "整理材料", prompt: "coding.commit-draft", material: "UNTRUSTED_MATERIAL" };
+    const named = { prompt: "coding.commit-draft", material: "UNTRUSTED_MATERIAL" };
     const key = `${pluginId}/${named.prompt}`;
     assert.equal(definitions.prompts.uses(key).length, 0);
     await assert.rejects(draftText(options, named), { code: "actions.host_context_missing" });
@@ -159,7 +159,7 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
     assert.ok(!frozen.includes("A later prompt edit") && !frozen.includes(replyLanguageLine(replyLanguage("zh").name)));
     const content = bodies.at(-1).messages.at(-1).content;
     const text = typeof content === "string" ? content : content.find((part: { type: string }) => part.type === "text").text;
-    assert.deepEqual(requestEnvelope(text, "draft"), { source: "draft", purpose: named.purpose, material: named.material });
+    assert.deepEqual(requestEnvelope(text, "draft"), { source: "draft", material: named.material });
     assert.deepEqual(fresh.prompts.uses(key).map(use => [use.hash, use.user_revision]), [[promptHash(CODING_COMMIT_DRAFT.body), null], [promptHash(CODING_COMMIT_DRAFT.body), null]]);
 
     await draftText({ ...options, homeDirectory: otherHome }, { ...named, prompt: "coding.history-summary" }, { plugin });

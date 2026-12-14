@@ -100,8 +100,11 @@ test("one oversized tool can be read through its last word, then the cursor cont
   });
   const first = view("fixture.first", description), last = view("fixture.last", "Read the last entry.");
   let views = [last, first];
+  let listings = 0;
   const gateway = prologueActionGateway({ operate: true, client: {
-    discover: async () => views, invoke: async () => assert.fail("browsing must not invoke any action"),
+    discover: async () => { listings++; return views; },
+    discoverOne: async ref => views.find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id),
+    invoke: async () => assert.fail("browsing must not invoke any action"),
   } }, undefined, controller.signal, undefined, undefined, undefined, results);
   const find = gateway.executors["find-capabilities"]!;
   const browse = async (args: Record<string, unknown>) => {
@@ -125,6 +128,7 @@ test("one oversized tool can be read through its last word, then the cursor cont
   assert.ok(page.next_cursor);
   views = [last];
   await assert.rejects(results.read(pointer.id, 0, 100), { code: "actions.definition_changed" });
+  assert.equal(listings, 1, "only the initial search lists the directory, even when a later page loses access");
   const next = await browse({ cursor: page.next_cursor });
   assert.deepEqual(next.capabilities.map((row: { capability_id: string }) => row.capability_id), [last.capability_id]);
   assert.equal(next.next_cursor, null);

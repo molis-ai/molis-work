@@ -3200,6 +3200,11 @@ test("assistantRoundActions discoverOne, check and validate_authority avoid full
     const writeRef = { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
     const countRef = { capability_id: count.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
 
+    const gateway = { client: actions, operate: true }, offered = new Set<string>();
+    const change = { ...writeRef, input: { text: "valid" } };
+    assert.equal(await gatewayProblem(gateway, "read-capability", { ...countRef, input: {} }), null);
+    assert.equal(await gatewayProblem(gateway, "change-capability", change, undefined, offered), null);
+    assert.equal(discoverCalls, 0, "checking a known provider and capability never lists the directory");
     const found = await actions.discoverOne!(writeRef);
     assert.equal(found?.capability_id, write.capability_id);
     assert.equal(discoverCalls, 0);
@@ -3226,6 +3231,7 @@ test("assistantRoundActions discoverOne, check and validate_authority avoid full
 
     // Revoking the action immediately blocks discoverOne, check and invoke without full scans.
     store.setActionEnabled("web-user", actionKey(writeRef), false);
+    assert.equal((await gatewayProblem(gateway, "change-capability", change, undefined, offered))?.code, "actions.unavailable");
     assert.equal(await actions.discoverOne!(writeRef), undefined);
     await assert.rejects(actions.check!(writeRef, { text: "blocked" }), { code: "assistant.action_revoked" });
     await assert.rejects(actions.invoke(writeRef, { text: "blocked" }), { code: "assistant.action_revoked" });

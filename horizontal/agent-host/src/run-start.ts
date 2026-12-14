@@ -4,7 +4,7 @@ import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-con
 import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
 import { isAgentTool } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./character-import.js";
 import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -367,14 +367,15 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
     throw agentErrors.role_execution_exceeded("所选能力超出了这个 Character 的工具范围");
   }
   const client = frozenActionClient(await grantedActions(source), validateCharacter);
-  const directory = await client.discover();
-  const tools = actionRefs.map(ref => {
-    const view = directory.find(view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id);
+  const directory = client.discoverOne ? undefined : await client.discover();
+  const tools: ActionView[] = [];
+  for (const ref of actionRefs) {
+    const view = directory ? actionViewFor(directory, ref) : await exactBoundActionView(client, ref);
     if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力或提供方已不可用，或尚未授权给内置 Agent");
     if (!view.availability.available) throw agentErrors.capability_unavailable(view.availability.reason);
     if (execution !== "workspace-write" && execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("当前执行方式只允许查询能力，请移除操作能力或更换执行方式");
-    return structuredClone(view);
-  });
+    tools.push(structuredClone(view));
+  }
   return { tools, client };
 }
 

@@ -3,6 +3,7 @@ import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptio
 import { extractNativeMaterial, type NativeMaterialOptions } from "./material-native.js";
 import { boundedMaterialText, extractMaterialText, materialErrors } from "./material-text.js";
 
+// R8 L5-16: one worker reply holds both text and page objects. startPage continues the PDF text window.
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
 const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
 function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
@@ -13,8 +14,13 @@ function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
   if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)) throw materialErrors.invalid_limits("提取超时设置无效");
   return limits;
 }
-function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
-  return runMaterialWorker("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits }, options, "PDF");
+function checkedStartPage(options: MaterialExtractionOptions): number {
+  if (options.startPage === undefined) return 1;
+  if (!Number.isSafeInteger(options.startPage) || options.startPage <= 0) throw materialErrors.invalid_limits("提取起始页码无效");
+  return options.startPage;
+}
+function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
+  return runMaterialWorker("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits, startPage }, options, "PDF");
 }
 
 async function extractOffice(source: MaterialSource, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
@@ -34,7 +40,7 @@ export function readMaterialHtml(html: string, options: Pick<MaterialExtractionO
 export function createMaterialExtractor(native: NativeMaterialOptions = {}): MaterialExtractor {
   return async (source, options = {}) => {
     options.signal?.throwIfAborted();
-    const limits = checkedLimits(options), format = materialFormatOf(source.file_name), type = format?.extractor;
+    const limits = checkedLimits(options), startPage = checkedStartPage(options), format = materialFormatOf(source.file_name), type = format?.extractor;
     if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("文件为空或超过提取容量上限");
     if (!type && !format?.office) throw materialErrors.unsupported("不支持该材料格式");
     let normalizedOptions = options;
@@ -50,7 +56,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
       : type === "html" ? await runMaterialWorker<MaterialExtraction>("material-html-worker.js",
       { kind: "extraction", bytes: new Uint8Array(source.bytes), format: format?.document, markdown: options.textFormat === "markdown", limits }, options, "HTML")
       : type === "text" || type === "data" ? extractMaterialText(source.bytes, format?.document, options.textFormat === "markdown", limits)
-      : type === "pdf" && options.pdfMode !== "ocr" ? await extractPdf(source, options, limits)
+      : type === "pdf" && options.pdfMode !== "ocr" ? await extractPdf(source, options, limits, startPage)
       : await extractNativeMaterial(source, normalizedOptions, limits, native);
     options.signal?.throwIfAborted();
     return result;

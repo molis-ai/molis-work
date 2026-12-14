@@ -24,7 +24,7 @@ import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { FIND_SYMBOL_TOOL, noSymbolServer } from "./symbol-tools.js";
 
-export type { LanguageServerSpec } from "./lsp-client.js";
+export type { LanguageServerSpec, LspRequestOptions } from "./lsp-client.js";
 export { ensureTool } from "./tool-fetcher.js";
 export type { ToolInstallSpec } from "./tool-fetcher.js";
 
@@ -182,6 +182,18 @@ async function resolveSpec(
   return { ...spec, command: tool.command };
 }
 
+function waitWithSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const aborted = () => signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException(signal.reason !== undefined ? String(signal.reason) : "The operation was aborted.", "AbortError");
+  if (signal.aborted) return Promise.reject(aborted());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(aborted());
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /** Negotiate the server features used by the symbol and write checks. */
 async function initializeServer(client: LspClient, rootPath: string, initializationOptions: unknown): Promise<ServerCapabilities> {
   const started = await client.request<{ readonly capabilities?: ServerCapabilities }>("initialize", {
@@ -272,22 +284,24 @@ export function createCodeIntelligence(input: {
     finally { if (fileOperations.get(file) === current) fileOperations.delete(file); }
   };
 
-  const clientFor = async (file: string, signal = lifetime.signal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
+  const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
       throw new CheckCauseError("no-server", `no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
     }
-    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram, signal, onInstallStarted);
-    signal.throwIfAborted();
+    const installSignal = callSignal ? AbortSignal.any([lifetime.signal, callSignal]) : lifetime.signal;
+    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram, installSignal, onInstallStarted);
+    callSignal?.throwIfAborted();
     const key = `${resolved.command}\u0000${(resolved.args ?? []).join("\u0000")}`;
-    const client = await ensureClient(key, resolved, found.spec);
+    const ensured = ensureClient(key, resolved, found.spec);
+    const client = callSignal ? await waitWithSignal(ensured, callSignal) : await ensured;
     return { client, languageId: found.languageId, name: path.basename(resolved.command), capabilities: abilities.get(client) ?? {} };
   };
 
-  const open = async (absolute: string, signal: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly text: string }> => {
+  const open = async (absolute: string, callSignal?: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly text: string }> => {
     // The server (or its absence) is decided first: a file type nobody configured gets the honest message, not a broken call.
-    const { client, languageId } = await clientFor(absolute, signal, onInstallStarted);
+    const { client, languageId } = await clientFor(absolute, callSignal, onInstallStarted);
     const text = await readFile(absolute, "utf8");
     if (text.length > MAX_TEXT_CHARS) throw new ActionError("actions.input_too_large",
       fillPrompt(toolReply(TOOL_PROMPTS.symbolSize, select), { limit: MAX_TEXT_CHARS }));
@@ -320,12 +334,12 @@ export function createCodeIntelligence(input: {
       throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
     });
     const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), select);
-    const signal = call.signal ? AbortSignal.any([lifetime.signal, call.signal]) : lifetime.signal;
+    const callSignal = call.signal;
     const collect = call.afterDispatch;
     const notice = collect ? installStartNotice() : undefined;
     // Translate the actual outcome before handing either an immediate or deferred result
     // to the SDK. A transport diagnostic or configuration value is never a tool instruction.
-    const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, signal, notice?.notify)).catch(error => {
+    const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, callSignal, notice?.notify)).catch(error => {
       call.signal?.throwIfAborted();
       if (closed) throw new Error(toolReply(TOOL_PROMPTS.symbolClosed, select), { cause: error });
       if (error instanceof ActionError) {
@@ -347,21 +361,22 @@ export function createCodeIntelligence(input: {
     return "";
   };
 
-  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, page: SymbolPageInput, signal: AbortSignal, onInstallStarted?: () => void) => {
-    signal.throwIfAborted();
-    const { client, text } = await open(absolute, signal, onInstallStarted);
+  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, page: SymbolPageInput, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
+    callSignal?.throwIfAborted();
+    const { client, text } = await open(absolute, callSignal, onInstallStarted);
+    const reqOpts = callSignal ? { signal: callSignal } : undefined;
     if (symbol === undefined) {
-      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } });
+      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } }, reqOpts);
       return symbolPage(symbols ?? [], realRoot, requested, page, select);
     }
     const position = findSymbolPosition(text, symbol);
     if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page, select);
     const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
       textDocument: { uri: fileUri(absolute) }, position,
-    });
+    }, reqOpts);
     const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
       textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
-    });
+    }, reqOpts);
     return locationPage(definitions, references, realRoot, requested, symbol, page, select);
   };
 

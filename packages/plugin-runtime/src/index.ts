@@ -2,7 +2,7 @@ import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platf
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition, freezeCatalogManifest } from "./platform-definitions.js";
-import { lifecycleGuarded } from "./lifecycle-machine.js";
+import { lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
@@ -67,7 +67,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   private readonly actionDisposers = new Map<string, () => void>(); private readonly startedAt: string;
 
   /** Guarded: every lifecycle state this Runtime writes is a declared step of `PLUGIN_LIFECYCLE_MACHINE`. */
-  private readonly repository: PluginRuntimeRepository;
+  private readonly repository: LifecycleGuardedRepository;
 
   constructor(
     repository: PluginRuntimeRepository = new MemoryPluginRuntimeRepository(),
@@ -136,27 +136,22 @@ export class PluginRuntime implements PluginRuntimeApi {
     return manifest.owner_files !== undefined && record.holds_owner_files !== true ? { ...record, holds_owner_files: true } : record;
   }
 
-  /** An already installed row that runs `manifest` as it is: it becomes the folder's owner when `manifest` declares owner files. */
-  private claimedInPlace(record: PluginInstanceRecord, manifest: PluginManifest): PluginInstanceRecord {
-    const claimed = this.claimingOwnerFiles(record, manifest);
-    if (claimed !== record) this.repository.save(claimed);
-    return claimed;
-  }
-
   install(given: PluginInstallInput): PluginLifecycleReceipt {
-    const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.inProcess, this.options.releaseIds, this.repository.get(input.definition.manifest.plugin_uuid)?.package_digest);
+    const input = { ...given, definition: platformDefinition(given.definition) };
+    const existing = this.repository.get(input.definition.manifest.plugin_uuid);
+    const owner = assertInstallIdentity(input, this.options.owners, this.options.inProcess, this.options.releaseIds, existing?.package_digest);
     assertOwnedNames(input.definition.manifest, this.options.owners);
-    const receipt = this.installRecord(input, owner);
+    const receipt = this.installRecord(input, owner, existing);
     recordInstallConsents(this.options.consents, receipt.install, owner, input.consents ?? [], this.now());
     return receipt;
   }
 
-  private installRecord(input: PluginInstallInput, owner: boolean): PluginLifecycleReceipt {
+  private installRecord(input: PluginInstallInput, owner: boolean, readCurrent?: PluginInstanceRecord | null): PluginLifecycleReceipt {
     const manifest = input.definition.manifest;
     validateManifest(manifest);
     const installId = installIdentity(manifest);
     const entrypoint = selectedEntrypoint(manifest, input.deployment);
-    const current = this.repository.get(installId);
+    const current = readCurrent !== undefined && installId === manifest.plugin_uuid ? readCurrent : this.repository.get(installId);
     if (current?.state === "uninstalled" && (current.last_error_code === UNINSTALL_PENDING || pendingOwnerFiles(current))) {
       throw pluginErrors.uninstall_cleanup_pending("上次卸载还没清理完，请先重试卸载");
     }
@@ -175,7 +170,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     if (follow) {
       this.register(input.definition);
       const moved = this.claimingOwnerFiles(followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now()), manifest);
-      this.repository.save(moved, manifest);
+      this.repository.saveFrom(current, moved, manifest);
       return this.receipt("install", moved, false);
     }
     const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
@@ -183,8 +178,8 @@ export class PluginRuntime implements PluginRuntimeApi {
     this.register(input.definition);
     if (current && current.state !== "uninstalled") {
       if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {
-        const claimed = this.claimedInPlace(current, manifest);
-        this.repository.save(claimed, manifest);
+        const claimed = this.claimingOwnerFiles(current, manifest);
+        this.repository.saveFrom(current, claimed, manifest);
         return this.receipt("install", claimed, true);
       }
       throw pluginErrors.state_invalid("已有安装不能通过重复 install 静默改变部署环境或 grant");
@@ -213,7 +208,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true)
         ? { holds_owner_files: true } : {},
     };
-    this.repository.save(record, manifest);
+    this.repository.saveFrom(current, record, manifest);
     return this.receipt("install", record, false);
   }
 
@@ -245,15 +240,16 @@ export class PluginRuntime implements PluginRuntimeApi {
       const deployment = input.deployment ?? current.deployment;
       const entrypoint = selectedEntrypoint(target, deployment);
 
-      if (current.state === "running") await this.stopOnce(input.install_id);
-      const stopped = requireInstall(this.repository, input.install_id);
+      const stopped = current.state === "running"
+        ? (await this.stopOnce(input.install_id), requireInstall(this.repository, input.install_id))
+        : current;
       input.assertCurrent?.();
       const upgraded = this.claimingOwnerFiles({
         ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }),
         package_digest: input.definition.package_digest,
       }, target);
       this.register(input.definition);
-      this.repository.save(upgraded, target);
+      this.repository.saveFrom(stopped, upgraded, target);
       const receipt = current.state === "disabled" ? this.receipt("start", upgraded, false)
         : await this.startOnce(input.install_id, { assertCurrent: input.assertCurrent });
       return { ...receipt, operation: "upgrade", replayed: false };
@@ -385,7 +381,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
       const updated = startedInstall(current, this.now());
-      this.publish(definition, updated, handle?.contribution);
+      this.publish(current, definition, updated, handle?.contribution);
       return this.receipt("start", updated, false);
     } catch (error) {
       // A stop revokes the context first and waits for the lock: a start it interrupted is cancelled, not crashed.
@@ -402,7 +398,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         last_error_code: safeErrorCode(error),
         updated_at: this.now(),
       };
-      this.repository.save(updated);
+      this.repository.saveFrom(current, updated);
       throw startRefusal(error);
     }
   }
@@ -430,7 +426,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         last_error_code: idle ? current.last_error_code : null,
         updated_at: this.now(),
       };
-      this.repository.save(updated);
+      this.repository.saveFrom(current, updated);
       return this.receipt("stop", updated, false);
     }
     // The instance stops with the definition it was started with: the record may already name another release another runtime moved to.
@@ -448,7 +444,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         last_error_code: safeErrorCode(error),
         updated_at: this.now(),
       };
-      this.repository.save(crashed);
+      this.repository.saveFrom(current, crashed);
       throw pluginErrors.executor_failed("Plugin 停止失败，已记录为 crashed");
     }
     this.contributions.delete(installId);
@@ -459,7 +455,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       last_error_code: null,
       updated_at: this.now(),
     };
-    this.repository.save(updated);
+    this.repository.saveFrom(current, updated);
     return this.receipt("stop", updated, false);
   }
 
@@ -486,7 +482,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       last_error_code: normalizeErrorCode(errorCode),
       updated_at: this.now(),
     };
-    this.repository.save(updated);
+    this.repository.saveFrom(current, updated);
     return this.receipt("crash", updated, false);
   }
 
@@ -498,18 +494,22 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
+    let stage = current;
     let startedContext: PluginStartContext | null = null;
     try {
       assertStartIdentity(definition, this.options.owners, this.options.inProcess, this.options.releaseIds, current.package_digest);
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
-      if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
+      if (releaseQuarantine) {
+        stage = { ...current, state: "crashed", updated_at: this.now() };
+        this.repository.saveFrom(current, stage);
+      }
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) {
         await this.redeem(definition, current, handle.contribution, handle.actor_id);
         startedContext = this.liveContext(installId);
       }
       const updated = startedInstall(current, this.now(), 0);
-      this.publish(definition, updated, handle?.contribution);
+      this.publish(stage, definition, updated, handle?.contribution);
       return this.receipt("recover", updated, false);
     } catch (error) {
       // Interrupted by a stop, the recovery is cancelled: no attempt is counted, and a release puts the quarantine back as it was.
@@ -517,7 +517,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.revokeContext(installId);
       // Let the activation go before anything is written: a write that fails must not leave it running.
       await stopActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor);
-      if (cancelled && releaseQuarantine) this.repository.save({ ...current, updated_at: this.now() });
+      if (cancelled && releaseQuarantine) this.repository.saveFrom(stage, { ...current, updated_at: this.now() });
       if (cancelled) throw pluginErrors.state_invalid("恢复被停用打断，没有记为崩溃");
       const quarantined = !isIdentityFailure(error) && (releaseQuarantine || recoveryCount >= maxAttempts);
       const updated = {
@@ -527,7 +527,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         last_error_code: safeErrorCode(error),
         updated_at: this.now(),
       };
-      this.repository.save(updated);
+      this.repository.saveFrom(stage, updated);
       if (isIdentityFailure(error)) throw error;
       const refusal = !quarantined && startedContext && error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code) ? error
         : (quarantined ? pluginErrors.quarantined : pluginErrors.executor_failed)(quarantined ? "Plugin 多次恢复失败，已隔离" : "Plugin 恢复失败，可以在策略上限内重试", safeVersionDetails(error));
@@ -564,7 +564,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         if (activation) await outsidePluginAction(() => this.executor.stop(activation.definition, activation.context));
       } catch (error) {
         this.revokeContext(installId);
-        this.repository.save({ ...current, state: "crashed", last_error_code: safeErrorCode(error), updated_at: this.now() });
+        this.repository.saveFrom(current, { ...current, state: "crashed", last_error_code: safeErrorCode(error), updated_at: this.now() });
         throw pluginErrors.executor_failed("Plugin 停止失败，已撤销权限并记录为 crashed，可重试卸载");
       }
     }
@@ -580,7 +580,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       updated_at: at,
       uninstalled_at: at,
     };
-    if (!replayed && !pending) this.repository.save(updated);
+    if (!replayed && !pending) this.repository.saveFrom(current, updated);
     try {
       await this.executor.uninstalled?.(updated, this.installationCleanup(updated));
       if (!restore) { options.assertCurrent?.(); await options.cleanup?.(updated); }
@@ -590,11 +590,11 @@ export class PluginRuntime implements PluginRuntimeApi {
     // The folder is gone with the data the uninstall did not keep: the installation is no longer its owner (S-64).
     const released = !updated.retain_private_data && updated.holds_owner_files === true ? withoutOwnerFiles(updated) : updated;
     if (!host) {
-      if (released !== updated) this.repository.save(released);
+      if (released !== updated) this.repository.saveFrom(updated, released);
       return this.receipt("uninstall", released, replayed);
     }
     const done = { ...released, last_error_code: null, updated_at: this.now() };
-    this.repository.save(done);
+    this.repository.saveFrom(updated, done);
     return this.receipt("uninstall", done, false);
   }
 
@@ -646,10 +646,10 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   /** No yield between admitting the services and making this start visible. */
-  private publish(definition: PluginDefinition, record: PluginInstanceRecord, contribution?: PluginContribution): void {
+  private publish(previous: PluginInstanceRecord | null, definition: PluginDefinition, record: PluginInstanceRecord, contribution?: PluginContribution): void {
     const activation = this.liveContext(record.install_id);
     if (activation) this.options.registerIntegrations?.(definition, activation);
-    this.repository.save(record, definition.manifest);
+    this.repository.saveFrom(previous, record, definition.manifest);
     if (contribution) this.contributions.set(record.install_id, contribution, definition.manifest);
   }
 

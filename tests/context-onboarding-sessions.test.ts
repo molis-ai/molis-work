@@ -33,7 +33,7 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
 function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number;
-  authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; onList?: () => void; onHistory?: () => void } = {}): BoundActionClient {
+  authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; maxPageSize?: number; onList?: (cursor: string | null) => void; onHistory?: () => void } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
@@ -43,8 +43,8 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
         return { scope_revision: options.scope?.(input.session_keys) ?? "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
       }
       if (definition.capability_id === sessionsActions.list.capability_id) {
-        options.onList?.();
-        const start = Number(input.cursor ?? 0), end = start + input.limit!;
+        options.onList?.(input.cursor ?? null);
+        const start = Number(input.cursor ?? 0), end = start + Math.min(input.limit!, options.maxPageSize ?? input.limit!);
         return { sessions: sessions.slice(start, end).map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
           title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
           attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } })),
@@ -543,4 +543,84 @@ test("the onboarding permit button sends only the person's choice and rereads th
   assert.deepEqual(requests, [
     { path: scope, body: undefined }, { path: "/projects/here/api/sessions/project-ai-read", body: { allowed: true } }, { path: scope, body: undefined },
   ]);
+});
+
+test("M3: read all filed sessions through short pages, retaining the full user message and stopping on revocation", async () => {
+  const longUserWords = "本人完整需求说明：".repeat(1_200);
+  const allSessions: Session[] = Array.from({ length: 165 }, (_, index) => ({
+    key: `sess-${String(index).padStart(3, "0")}`,
+    title: `Session ${index}`,
+    entries: [
+      entry("1", "you", "2026-10-01T09:00:00.000Z", index === 0 ? longUserWords : `Question ${index}`),
+      entry("2", "tool", "2026-10-01T09:01:00.000Z", `Answer ${index}`),
+    ],
+  }));
+  const listCalls: Array<string | null> = [], historyReads: string[] = [];
+  const read = await readOnboardingSessions(sessionsClient(allSessions, { maxPageSize: 25, onList: cursor => listCalls.push(cursor), reads: historyReads }));
+  assert.ok(!("refused" in read));
+  assert.equal(read.files.length, allSessions.length);
+  assert.deepEqual(
+    read.files.map(file => file.path),
+    allSessions.map(session => `sessions/${session.key}.md`),
+  );
+  assert.deepEqual(historyReads, allSessions.map(session => session.key));
+  assert.deepEqual(listCalls, [null, "25", "50", "75", "100", "125", "150"]);
+  assert.equal(read.notice, undefined);
+  const newestText = read.files[0]!.bytes!.toString("utf8");
+  assert.ok(newestText.includes(longUserWords), "decision 91: role === 'you' stays whole without truncation");
+
+  const revokedReads: string[] = [];
+  const revokedMidway = await readOnboardingSessions(sessionsClient(allSessions.slice(0, 55), {
+    reads: revokedReads, stopAfter: 2,
+  }));
+  assert.ok(!("refused" in revokedMidway));
+  assert.deepEqual(revokedReads, ["sess-000", "sess-001"]);
+  assert.deepEqual(revokedMidway.files.filter(file => file.bytes).map(file => file.path), revokedReads.map(key => `sessions/${key}.md`));
+  assert.equal(revokedMidway.files[2]?.reason, revokedMidway.notice);
+  assert.match(revokedMidway.notice ?? "", /外部会话的读取范围或许可已变化/);
+});
+
+test("M3: AbortSignal stops immediately while listing sessions or reading histories", async () => {
+  const allSessions: Session[] = Array.from({ length: 120 }, (_, index) => ({
+    key: `sess-${String(index).padStart(3, "0")}`,
+    title: `Session ${index}`,
+    entries: [entry("1", "you", "2026-10-01T09:00:00.000Z", `Hello ${index}`)],
+  }));
+
+  // 1) Abort during continuation paging before any history is read.
+  const listAbort = new AbortController();
+  const listCalls: Array<string | null> = [], historyReads: string[] = [];
+  await assert.rejects(
+    readOnboardingSessions(
+      sessionsClient(allSessions, {
+        maxPageSize: 40,
+        reads: historyReads,
+        onList: cursor => {
+          listCalls.push(cursor);
+          if (listCalls.length === 2) listAbort.abort();
+        },
+      }),
+      listAbort.signal,
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(listCalls.length, 2, "stops immediately on page 2 without fetching page 3");
+  assert.equal(historyReads.length, 0, "never proceeds to historyRead after abort");
+
+  // 2) Abort mid-way through historyRead after listing completes.
+  const historyAbort = new AbortController();
+  const partialHistoryReads: string[] = [];
+  await assert.rejects(
+    readOnboardingSessions(
+      sessionsClient(allSessions.slice(0, 50), {
+        reads: partialHistoryReads,
+        onHistory: () => {
+          if (partialHistoryReads.length === 4) historyAbort.abort();
+        },
+      }),
+      historyAbort.signal,
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(partialHistoryReads.length, 4, "stops immediately at the aborted historyRead before reading a fifth session");
 });

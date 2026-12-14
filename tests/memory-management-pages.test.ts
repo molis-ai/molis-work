@@ -171,3 +171,127 @@ test("non-product source metadata is not relabelled and an empty projected page 
   assert.deepEqual(result[omitted]!.total, { kind: "unknown" });
   assert.equal(!!result[omitted]!.cursor, !!seen[omitted]!.cursor);
 });
+
+test("M25: changes pushes down scope and work_id past >900 later changes without leaking unauthorized scopes or forgotten memories, and preserves memory_session live-identity intersection", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"] }), service = await f.open();
+  const targetWork = { work_id: "work-earlier", title: "Earlier Architecture Review" };
+  const inProjectA: MemoryCaller = { ...person, project_id: "project-a", work: targetWork };
+  const inProjectB: MemoryCaller = { ...person, project_id: "project-b", work: targetWork };
+
+  // 1. Authorized surviving memory in project-a under targetWork.
+  const keptA = await service.write({ ...inProjectA, operation_id: "op-kept-a" }, { scope: "project", text: "Keep Postgres migration rule in project-a" });
+  assert.ok(keptA.memory);
+
+  // 2. Forgotten memory in project-a under targetWork (removed through service.change).
+  const doomedA = await service.write({ ...inProjectA, operation_id: "op-doomed-a" }, { scope: "project", text: "DELETED_SECRET_DOOMED_A" });
+  assert.ok(doomedA.memory);
+  await service.change({ ...inProjectA, operation_id: "op-remove-doomed-a" }, {
+    action: "remove",
+    memory_id: doomedA.memory.memory_id,
+    expected_version: doomedA.memory.version,
+  });
+
+  // 3. Accepted-pending forgotten memory in project-a under targetWork (forgetting accepted before physical ledger scrub).
+  const pendingForgottenA = await service.write({ ...inProjectA, operation_id: "op-pending-forgotten-a" }, { scope: "project", text: "PENDING_FORGOTTEN_SECRET_TEXT" });
+  assert.ok(pendingForgottenA.memory);
+  f.ledger().forgetting.accept({
+    selection_mode: "exact-identities",
+    actor_id: person.actor_id,
+    operation_id: "op-accept-pending-forget",
+    scope: "project",
+    owner: "project-a",
+    memories: [{ memory_id: pendingForgottenA.memory.memory_id, version: pendingForgottenA.memory.version }],
+    candidates: [],
+    source_event_ids: [],
+  });
+
+  // 4. Unauthorized project-b memory under the exact same targetWork.work_id.
+  const secretB = await service.write({ ...inProjectB, operation_id: "op-secret-b" }, { scope: "project", text: "UNAUTHORIZED_PROJECT_B_RULE" });
+  assert.ok(secretB.memory);
+
+  // 5. Session-bound memories (one kept, one removed) in project-a under targetWork to verify caller.memory_session intersection.
+  const codingPluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const session = await f.adapter().createSession({
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: "project-a",
+    plugin_id: codingPluginId,
+    install_id: "coding",
+    workspace: "none",
+    role_id: "coding",
+    title: "Session bound to targetWork",
+  });
+  const sessionCaller: MemoryCaller = {
+    ...inProjectA,
+    session_id: session.session_id,
+    current_scene: "coding",
+    memory_session: {
+      session: { session_id: session.session_id, runtime_id: "prologue" },
+      current_scene: "coding",
+      target: { kind: "coding", id: "cs-target", project_id: "project-a", plugin_id: codingPluginId, provider_id: codingPluginId },
+    },
+  };
+  const sessionKept = await service.write(
+    { ...sessionCaller, operation_id: "op-session-kept" },
+    { scope: "project", text: "Live session-only rule", classification: { scenes: ["coding"], lifecycle: "session" } },
+  );
+  const sessionRemoved = await service.write(
+    { ...sessionCaller, operation_id: "op-session-removed" },
+    { scope: "project", text: "REMOVED_SESSION_SECRET", classification: { scenes: ["coding"], lifecycle: "session" } },
+  );
+  assert.ok(sessionKept.memory && sessionRemoved.memory);
+  await service.change(
+    { ...sessionCaller, operation_id: "op-remove-session-mem" },
+    { action: "remove", memory_id: sessionRemoved.memory.memory_id, expected_version: sessionRemoved.memory.version },
+  );
+
+  // 6. Append >900 newer memory changes from other works in project-a (exceeding the previous 200 * 4 = 800 pre-filter cap).
+  f.ledger().transaction(() => {
+    for (let i = 0; i < 940; i++) {
+      const ts = new Date(Date.UTC(2026, 11, 1, 0, 0, 0) + i * 1000).toISOString();
+      f.ledger().saveChange({
+        change_id: `later-noise-${i}`,
+        actor_id: person.actor_id,
+        owner: "project-a",
+        kind: "kept",
+        memory_id: `noise-mem-${i}`,
+        scope: "project",
+        project_id: "project-a",
+        text: `Later work memory ${i}`,
+        by: "person",
+        rule: null,
+        reason: null,
+        work: { work_id: `work-later-${i % 25}`, title: `Later Work ${i % 25}` },
+        at: ts,
+        undoable: false,
+        undo: null,
+        state: "active",
+      });
+    }
+  });
+
+  // Query targetWork changes in project-a without memory_session.
+  const changesA = await service.changes(person, { work_id: targetWork.work_id });
+  assert.ok(changesA.some(change => change.memory_id === keptA.memory!.memory_id && change.text === "Keep Postgres migration rule in project-a"),
+    "earlier work's kept memory change is still returned past >900 newer changes");
+  assert.ok(changesA.every(change => change.work?.work_id === targetWork.work_id), "only the requested work_id is returned");
+  assert.ok(changesA.every(change => change.project_id !== "project-b" && !change.text.includes("UNAUTHORIZED_PROJECT_B_RULE")),
+    "unauthorized project-b changes never leak");
+  for (const forgottenId of [doomedA.memory.memory_id, pendingForgottenA.memory.memory_id, sessionRemoved.memory.memory_id]) {
+    const rows = changesA.filter(change => change.memory_id === forgottenId);
+    assert.ok(rows.length > 0);
+    for (const row of rows) {
+      assert.equal(row.text, "", `forgotten memory ${forgottenId} text must be scrubbed`);
+      assert.equal(row.reason, null, `forgotten memory ${forgottenId} reason must be scrubbed`);
+      assert.equal(row.trigger_evidence, undefined, `forgotten memory ${forgottenId} trigger_evidence must be omitted`);
+      assert.equal(row.undoable, false, `forgotten memory ${forgottenId} must not remain undoable`);
+    }
+  }
+
+  // Query targetWork changes with caller.memory_session bound: only live canonical session identities survive intersection.
+  const boundChanges = await service.changes(sessionCaller, { work_id: targetWork.work_id });
+  assert.deepEqual(
+    boundChanges.map(change => [change.memory_id, change.text]),
+    [[sessionKept.memory.memory_id, "Live session-only rule"]],
+    "memory_session intersection keeps only live session memories and excludes removed/non-session ones",
+  );
+});

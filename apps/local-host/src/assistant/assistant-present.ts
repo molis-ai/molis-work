@@ -182,7 +182,7 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
   // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
-  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise",
+  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise", approval: "approval",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
 /** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
@@ -197,15 +197,16 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
       || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
     const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const named = titles?.get(item.target);
-    const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : item.target;
+    const isCapability = verb === "read" || verb === "change" || verb === "suggest";
+    const named = isCapability ? titles?.get(item.target) : undefined;
+    const target = isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
     // A round that is over has nothing still going on: a step it never closed is one whose outcome nobody recorded.
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
     const { detail, failure } = failedStep(item);
-    const capability = (verb === "read" || verb === "change") && item.target ? { capability_id: item.target } : {};
+    const capability = isCapability && item.target ? { capability_id: item.target } : {};
     const answer = verb === "ask" && item.state === "completed" ? answerOf(item.output) : "";
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
     return [{ call_id: item.call_id, verb, target, state, ...capability, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),

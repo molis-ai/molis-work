@@ -34,6 +34,8 @@ export interface MaterialLimits {
 export interface MaterialExtractionOptions {
   signal?: AbortSignal;
   limits?: Partial<MaterialLimits>;
+  /** 1-based first page of this PDF text-layer window (default 1). Does not apply to native OCR. */
+  startPage?: number;
   timeoutMs?: number;
   textFormat?: "text" | "markdown";
   pdfMode?: "text" | "ocr";
@@ -108,12 +110,14 @@ export interface MaterialSourceContent {
 }
 
 export type MaterialType = "text" | "data" | "html" | "pdf" | "image";
+export type MaterialAttachmentClass = "document" | "unparsed_sheet" | "unparsed_office";
 export interface MaterialFormat {
   readonly extensions: readonly string[];
   readonly extractor?: MaterialType;
   readonly mime?: string;
   readonly office?: string;
   readonly document?: MaterialDocument["format"] | "word" | "archive";
+  readonly attachment?: MaterialAttachmentClass;
   readonly linked_media?: boolean;
   readonly editable_source?: boolean;
   readonly skip_onboarding?: boolean;
@@ -263,6 +267,55 @@ export const CONVERSATION_ATTACHMENT_LIMITS = {
   /** A name as the person sees it. */
   title_chars: 200,
 } as const;
+
+/** Pure JSON-serializable format tables derived from `material-catalog.json` for browser composer attachment preflight. */
+export interface ConversationAttachmentFormats {
+  readonly mime_by_extension: Readonly<Record<string, string>>;
+  readonly shown_image_mimes: readonly ConversationAttachmentImageType[];
+  readonly image_extensions: readonly string[];
+  readonly document_extensions: readonly string[];
+  readonly document_mimes: readonly string[];
+  readonly unparsed_sheet_extensions: readonly string[];
+  readonly unparsed_office_extensions: readonly string[];
+  readonly text_extensions: readonly string[];
+  readonly accept: string;
+}
+
+const bareSuffixes = (predicate: (format: MaterialFormat) => boolean): string[] =>
+  materialFormats.filter(predicate).flatMap(format => format.extensions.map(ext => ext.slice(1).toLowerCase()));
+
+const isTextualAttachmentFormat = (format: MaterialFormat): boolean =>
+  format.extractor === "text" || format.extractor === "data" || format.extractor === "html" || format.editable_source === true;
+
+// R8 catalog projection: single source of truth shared with the Workbench composer attachment preflight script.
+export const CONVERSATION_ATTACHMENT_FORMATS: ConversationAttachmentFormats = (() => {
+  const mime_by_extension: Record<string, string> = {};
+  for (const format of materialFormats) {
+    if (!format.mime) continue;
+    for (const ext of format.extensions) mime_by_extension[ext.slice(1).toLowerCase()] = format.mime;
+  }
+  const shownImageSet = new Set<string>(CONVERSATION_ATTACHMENT_IMAGE_TYPES);
+  const transcodableImages = materialFormats.filter(format => format.extractor === "image" && !!format.mime && !shownImageSet.has(format.mime));
+  const documentFormats = materialFormats.filter(format => format.attachment === "document");
+  const acceptTokens = new Set<string>([
+    ...materialFormats.filter(isTextualAttachmentFormat).flatMap(format => format.extensions),
+    ...documentFormats.flatMap(format => [...format.extensions, ...(format.mime ? [format.mime] : [])]),
+    "text/*",
+    ...CONVERSATION_ATTACHMENT_IMAGE_TYPES,
+    ...transcodableImages.flatMap(format => [...format.extensions, ...(format.mime ? [format.mime] : [])]),
+  ]);
+  return {
+    mime_by_extension,
+    shown_image_mimes: [...CONVERSATION_ATTACHMENT_IMAGE_TYPES],
+    image_extensions: bareSuffixes(format => Boolean(format.mime?.startsWith("image/"))),
+    document_extensions: bareSuffixes(format => format.attachment === "document"),
+    document_mimes: [...new Set(documentFormats.flatMap(format => (format.mime ? [format.mime] : [])))],
+    unparsed_sheet_extensions: bareSuffixes(format => format.attachment === "unparsed_sheet"),
+    unparsed_office_extensions: bareSuffixes(format => format.attachment === "unparsed_office"),
+    text_extensions: bareSuffixes(isTextualAttachmentFormat),
+    accept: [...acceptTokens].join(","),
+  };
+})();
 
 /** How one caller reads back what it attached. */
 export interface ConversationAttachmentRequest { signal?: AbortSignal; as: "text" | "image" }

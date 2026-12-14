@@ -28,8 +28,7 @@ export class MemoryManagementPages {
   /** Changes in a bound page are selected by current canonical identities, not historical ledger text. */
   async changes(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {
     const scopes = this.ports.scopes.scopesFor(caller, filter.scope && filter.scope !== "all" ? [filter.scope] : undefined, true);
-    const owners = new Set(scopes.map(where => `${where.scope}:${where.owner}`));
-    if (!owners.size) return [];
+    if (!scopes.length) return [];
     const identities = caller.memory_session ? new Set<string>() : undefined;
     if (identities) {
       const unchanged = await this.ports.backend.withCaller(caller).observeWrites();
@@ -40,8 +39,8 @@ export class MemoryManagementPages {
     caller.signal?.throwIfAborted();
     return this.ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
       ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}),
-      include: ({ scope, owner, memory_id }) => owners.has(`${scope}:${owner}`)
-        && (!identities || (!!memory_id && identities.has(JSON.stringify([scope, owner, memory_id])))),
+      scopes,
+      include: ({ scope, owner, memory_id }) => !identities || (!!memory_id && identities.has(JSON.stringify([scope, owner, memory_id]))),
     }).map(changeView);
   }
 

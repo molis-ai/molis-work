@@ -12,7 +12,13 @@ export interface StateMachinePluginSource {
   readonly manifest?: PluginManifest;
   readonly record?: Pick<PluginInstanceRecord, "install_id" | "state">;
 }
-type ReadSources = (projectId: string | undefined, assertCurrent: () => void) => Promise<readonly StateMachinePluginSource[]>;
+/** Optional single-key lookup hint so `state_machines.get` and plugin-filtered `list` avoid scanning every installed plugin. */
+export interface StateMachineSourceFilter {
+  /** Target plugin UUID, or `""` when only platform machines can match. */
+  readonly plugin_id?: string;
+  readonly install_id?: string;
+}
+type ReadSources = (projectId: string | undefined, assertCurrent: () => void, filter?: StateMachineSourceFilter) => Promise<readonly StateMachinePluginSource[]>;
 
 const PLATFORM_ENTRIES: readonly StateMachineRegistryEntry[] = Object.freeze([Object.freeze({
   owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform", source: "platform",
@@ -46,14 +52,14 @@ export function projectStateMachines(sources: readonly StateMachinePluginSource[
  * A query reads stored Manifests only: it starts no plugin, runs no plugin code and grants nothing.
  */
 export function stateMachineActionProvider(readSources?: ReadSources): ActionProviderRegistration {
-  const read = async (caller: ActionCallContext) => {
+  const read = async (caller: ActionCallContext, filter?: StateMachineSourceFilter) => {
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.());
     };
     assertCurrent();
     // The project is the caller's own, never one named in the input (MCP and Agents get it from their connection).
-    const entries = readSources ? projectStateMachines(await readSources(caller.project_id ?? undefined, assertCurrent)) : [];
+    const entries = readSources ? projectStateMachines(await readSources(caller.project_id ?? undefined, assertCurrent, filter)) : [];
     assertCurrent();
     return entries;
   };
@@ -62,13 +68,16 @@ export function stateMachineActionProvider(readSources?: ReadSources): ActionPro
     definitions: [stateMachineActions.list, stateMachineActions.get],
     handlers: [
       bindActionHandler(stateMachineActions.list, async (input, caller): Promise<StateMachineListResult> => {
-        const all = await read(caller);
+        const all = await read(caller, input.plugin_id ? { plugin_id: input.plugin_id } : undefined);
         const entries = input.plugin_id ? all.filter(entry => entry.owner === "plugin" && entry.owner_id === input.plugin_id) : all;
         if (!readSources) return { entries, empty_reason: "no_home" };
         return entries.some(entry => entry.owner === "plugin") ? { entries } : { entries, empty_reason: "no_plugins_in_scope" };
       }),
       bindActionHandler(stateMachineActions.get, async (input, caller) => {
-        const all = await read(caller);
+        const split = input.machine_id.lastIndexOf(".");
+        const isPlatform = PLATFORM_ENTRIES.some(entry => entry.machines.some(machine => machine.machine_id === input.machine_id));
+        const owner = isPlatform || split <= 0 ? "" : input.machine_id.slice(0, split);
+        const all = await read(caller, { plugin_id: owner, ...(input.install_id ? { install_id: input.install_id } : {}) });
         const found = all.find(entry => (!input.install_id || entry.install_id === input.install_id)
           && entry.machines.some(machine => machine.machine_id === input.machine_id));
         return { entry: found ? { ...found, machines: found.machines.filter(machine => machine.machine_id === input.machine_id) } : null };

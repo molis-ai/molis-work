@@ -1,10 +1,9 @@
-import { ActionError, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isSharedRefusalTextKey, platformErrorKind, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EffectiveSetting } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionApplyInput, type BlueprintAdoptionApplyResult, type BlueprintAdoptionReadResult,
   type BlueprintAdoptionUndoInput, type BlueprintAdoptionUndoResult, type BlueprintApplyStep, type BlueprintOwnerReceipt,
-  type UndoResult, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+  type BlueprintStepError, type UndoResult, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AdoptionStore, DiscoveredSetting, SettingPlan, StepRecord } from "./store.js";
 import { previousValue, readOwnerValues, sameBinding, type SettingsAccess } from "./preview.js";
 
@@ -54,10 +53,26 @@ function verifiedStep(part_id: string, plan: SettingPlan, current?: EffectiveSet
   if (observed !== undefined) plan.applied_layer_revision = observed;
   return { part_id, state: "applied", outcome: "reused" };
 }
-function knownFailure(error: unknown) {
-  if (error instanceof ActionError && ["invalid", "conflict", "forbidden", "not_found"].includes(error.kind ?? "")) {
-    const localized = error.text_key ? tryUiText(error.text_key, error.text_args) : undefined;
-    return { code: error.code, message: localized ?? error.message };
+function stepErrorOf(error: ActionError, plan: SettingPlan, owners: readonly DiscoveredSetting[]): BlueprintStepError {
+  const diagnostic = { code: error.code, message: error.message };
+  const key = error.text_key?.trim();
+  if (!key) {
+    const kind = platformErrorKind(error.code);
+    return kind ? { ...diagnostic, text_key: ACTION_ERROR_TEXT_KEYS[kind] } : diagnostic;
+  }
+  // Decision 97: only the setting's discovered binding identifies its dictionary. Its title can be literal.
+  const owner = isSharedRefusalTextKey(key) ? "workbench"
+    : owners.find(item => item.entry.key === plan.key && sameBinding(item.binding, plan.binding))?.text_owner;
+  if (!owner || (owner !== "workbench" && (key.startsWith("workbench.") || key.startsWith("common.")))) return diagnostic;
+  return {
+    ...diagnostic, text_key: key,
+    ...(owner !== "workbench" ? { text_owner: owner } : {}),
+    ...(error.text_args ? { text_args: { ...error.text_args } } : {}),
+  };
+}
+function knownFailure(error: unknown, plan: SettingPlan, owners: readonly DiscoveredSetting[]): BlueprintStepError | undefined {
+  if (error instanceof ActionError && ["invalid", "conflict", "forbidden", "not_found"].includes(error.kind ?? platformErrorKind(error.code) ?? "")) {
+    return stepErrorOf(error, plan, owners);
   }
   return undefined;
 }
@@ -176,14 +191,15 @@ export class AdoptionExecution {
           continue;
         } catch (error) {
           assertCurrent(caller);
-          const failure = knownFailure(error);
+          const failure = knownFailure(error, plan, owners);
           result = failure ? { ...base, state: "failed", error: failure } : writing ? pending
             : {
               ...base,
               state: "failed",
               error: {
                 code: "blueprints.dependency_unmet",
-                message: tryUiText("workbench.blueprints.error.setting-temporarily-unreadable-retry") ?? "暂时读不到设置，可继续重试",
+                message: "Setting temporarily unreadable before write",
+                text_key: "workbench.blueprints.error.setting-temporarily-unreadable-retry",
               },
             };
         }
@@ -288,7 +304,7 @@ export class AdoptionExecution {
           }
         } catch (error) {
           assertCurrent(caller);
-          const failure = knownFailure(error);
+          const failure = knownFailure(error, plan, owners);
           if (error instanceof ActionError && error.kind === "conflict") {
             const originalChanged = error.details?.reason === "revision_changed" && error.details.undo_of === undoOf;
             const receiptMissing = error.details?.reason === "receipt_missing" && error.details.undo_of === undoOf;
@@ -304,7 +320,7 @@ export class AdoptionExecution {
             } else if (!originalChanged && apply.state === "pending_verification") {
               result = apply;
             } else if (!originalChanged && typeof error.details?.revision === "string" && plan.applied_layer_revision !== undefined) {
-              result = { part_id, state: "failed", error: { code: error.code, message: error.message } };
+              result = { part_id, state: "failed", error: stepErrorOf(error, plan, owners) };
             } else {
               result = { part_id, state: "skipped", reason: "revision_changed" };
             }

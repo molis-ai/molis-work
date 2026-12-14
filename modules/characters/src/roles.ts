@@ -296,22 +296,26 @@ export class CharacterRoles {
       return JSON.parse(stored.receipt) as CharacterTemplateAdoptionResult;
     }
     let role: CharacterRole;
-    if (input.selection.kind === "create") {
-      const template = (input as Extract<CharacterTemplateAdoptionInput, { selection: { kind: "create" } }>).template;
+    // Only a creation carries a template: the action service keeps no field its branch does not declare.
+    if ("template" in input) {
+      const { template } = input;
       if (!("literal" in template.title)) throw characterErrors.invalid("角色标题须先按调用方的语言取出文字");
       const draft = createOriginal({ title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null,
         ...(template.action_tools === undefined ? {} : { action_tools: template.action_tools }) });
       this.recordOrigin(draft.character_id, input.origin);
       role = input.layer === "personal" ? this.personalRole(draft.character_id)! : this.addMember(project!, draft.character_id, input.origin);
-    } else if (input.layer === "personal") {
-      const chosen = input.selection.role as PersonalCharacterRef, current = this.personalRole(chosen.character_id);
-      if (!current) throw characterErrors.not_found("找不到本人的角色");
-      role = current;
     } else {
-      const selection = input.selection.role as ProjectCharacterMemberRef;
-      const current = this.memberRole(project!, selection.member_id);
-      if (!current) throw characterErrors.not_found("本项目里没有这个角色");
-      role = current;
+      // A reuse names its layer in its reference: a personal role for the personal layer, a member for the project's.
+      const chosen = input.selection.role;
+      if (chosen.kind === "personal") {
+        const current = this.personalRole(chosen.character_id);
+        if (!current) throw characterErrors.not_found("找不到本人的角色");
+        role = current;
+      } else {
+        const current = this.memberRole(project!, chosen.member_id);
+        if (!current) throw characterErrors.not_found("本项目里没有这个角色");
+        role = current;
+      }
     }
     const receipt: CharacterTemplateAdoptionResult = { outcome: input.selection.kind === "create" ? "created" : "reused", origin: input.origin, role };
     this.db.prepare("INSERT INTO character_adoptions (owner_actor_id, scope, request_id, request_digest, receipt, created_at) VALUES (?, ?, ?, ?, ?, ?)")

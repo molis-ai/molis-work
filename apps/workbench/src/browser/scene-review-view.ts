@@ -1,6 +1,6 @@
 import type { sceneSettingValues } from "./scene-setting-values.js";
-import type { BlueprintAdoptionTarget, BlueprintApplyStep, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewChange, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
-import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { BlueprintAdoptionTarget, BlueprintApplyStep, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewChange, BlueprintPreviewPart, BlueprintStepError, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { OwnedTextRef, TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export const SCENE_WORD = {
   project: "workbench.scene.project",
@@ -127,7 +127,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
       (oldHeading === heading?.textContent ? same ?? heading : heading)?.focus();
     }
   }
-  return { words, values, frame, project, error, main, aside, bar, name, node, pageUrl, button, link, printable, titleOf, sceneContext, heading, field, chooseTarget, library, redraw };
+  return { words, say, values, frame, project, error, main, aside, bar, name, node, pageUrl, button, link, printable, titleOf, sceneContext, heading, field, chooseTarget, library, redraw };
 }
 
 interface Review {
@@ -154,8 +154,15 @@ interface Controls {
   reverse(op: "revert" | "remove"): Promise<void>;
 }
 export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, state: Review, controls: Controls) {
-  const { main, aside, bar, words, name, project, pageUrl, node, button, link, printable, titleOf, heading, field } = page;
+  const { main, aside, bar, words, say, name, project, pageUrl, node, button, link, printable, titleOf, heading, field } = page;
   const { selection, cursor, parts, applied, undone, undo, adopted, destination: targetProject } = state;
+  function failureWords(failure: BlueprintStepError): string {
+    const fallback = words("workbench.scene.step-failed");
+    if (!failure.text_key) return fallback;
+    const args: TextArg[] = Object.entries(failure.text_args ?? {}).map(([name, value]) =>
+      typeof value === "number" ? { name, kind: "number", number: value } : { name, kind: "text", text: value });
+    return say({ owner: failure.text_owner ?? "workbench", key: failure.text_key, args, fallback });
+  }
   function check(part: BlueprintPreviewPart, label: string) {
     const row = node("label"), box = node("input"); box.type = "checkbox"; box.checked = selection.has(part.part_id);
     box.disabled = state.accepted || part.decision === "skip"; row.className = "ob-label"; box.dataset.focus = part.part_id + label;
@@ -229,7 +236,7 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
         const search = new URLSearchParams({ openPlugin: "home", homePage: step.page_id, homeVersion: String(step.version), homeApproval: step.approval_request_id });
         row.append(link(words("workbench.scene.needs_approval"), "/projects/" + encodeURIComponent(targetProject) + "/?" + search));
       }
-      if (step?.state === "failed") row.append(node("p", step.error.message));
+      if (step?.state === "failed") row.append(node("p", failureWords(step.error)));
       if (step?.state === "skipped") row.append(node("p", words(SCENE_WORD[step.reason])));
       if (step?.state === "pending_verification" && step.current)
         row.append(node("p", page.words(step.current === "owner_replaced" ? "workbench.scene.pending-owner-replaced" : "workbench.scene.pending-owner-unavailable")));

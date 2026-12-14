@@ -90,7 +90,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
   const decision: StoredDecision = { status: "approved", decided_by: "original-reviewer", decided_at: new Date().toISOString(), note: "the original decision",
     reconciliation: { actor_id: "original-verifier", at: new Date().toISOString(), reason: "The original effect was checked and did not dispatch." } };
   await ports.saveDecision(effect.proposal.inputFingerprint, decision);
-  const answered = await sdk.effects.pendings.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" }, await sdk.readClock());
+  const answered = await sdk.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
   assert.equal(answered.authorized, true);
   let executions = 0;
   await assert.rejects(sdk.effects.dispatch(effect.ref, { recheck: async () => false, run: async () => { executions++; } }), { code: "POLICY_DENIED" });
@@ -385,7 +385,7 @@ test("BL-360: a Git pending closed during entry waiting cannot be approved or di
   });
   const rejected = assert.rejects(result, /等待已经结束/);
   await entered.promise;
-  await sdk.effects.pendings.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" }, await sdk.readClock());
+  await sdk.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" });
   assert.notEqual(sdk.effects.pendings.get(effect.pending.ref)?.state, "open");
   release.resolve(); await rejected;
   assert.equal(ports.queue.receipt(request.review_id)?.status, "pending");

@@ -410,11 +410,12 @@ test("subtask original requests deliver once, continue the same child and surviv
     const results = envelopes.filter((envelope: { attachments: Array<{ kind: string }> }) => envelope.attachments.some(one => one.kind === "subagent-result"));
     assert.equal(results.length, 3);
     const ordinary = await runtime.sessions.create({ title: "Ordinary sender" });
-    const noticeEnvelope = (key: string, change: Record<string, unknown> = {}) => runtime.delivery.receiveInjection({
+    // Planted through the SDK's own injection (received and accepted in one step), as any peer would send them.
+    const noticeEnvelope = async (key: string, change: Record<string, unknown> = {}) => runtime.delivery.get((await runtime.delivery.inject({
       to: parentSession.ref, from: ordinary.ref, body: "Ordinary peer text", idempotencyKey: key, ...change,
-    }, Date.now());
+    })).envelope);
     const valid = results[0]!;
-    const malformed = [
+    const malformed = await Promise.all([
       noticeEnvelope("ordinary"),
       noticeEnvelope("self-wait", { from: parentSession.ref, body: "SELF_WAIT_PROTOCOL: wait original-board original-step" }),
       noticeEnvelope("missing", { from: valid.from, body: "Old protocol has no display metadata" }),
@@ -422,7 +423,7 @@ test("subtask original requests deliver once, continue the same child and surviv
       noticeEnvelope("wrong-from", { body: valid.body, attachments: valid.attachments }),
       noticeEnvelope("wrong-to", { to: ordinary.ref, from: valid.from, body: valid.body, attachments: valid.attachments }),
       noticeEnvelope("duplicate-result", { from: valid.from, body: valid.body, attachments: [...valid.attachments, ...valid.attachments.filter((one: { kind: string }) => one.kind === "subagent-result")] }),
-    ];
+    ]);
     const originalNotice = envelopes.find((envelope: { attachments: Array<{ kind: string }> }) => envelope.attachments.some(one => one.kind === "subagent-input")); assert.ok(originalNotice);
     const displayEnvelopes = [...results, originalNotice, ...malformed];
     await runtime.delivery.flush();

@@ -80,7 +80,7 @@ async function assertTurnedAway(round: Awaited<ReturnType<typeof afterWriteRound
   assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n", "the write itself stands");
 }
 
-// The note of which checker answered is kept after both checks, on the same path (prologue-after-write.ts), so the exact reason
+// The note of which checker answered is kept after both checks, on the same path (prologue-write-checks.ts), so the exact reason
 // in the observation is also what shows that none was kept: the index it would go to is not on the package's surface to read back.
 test("S-42 a workspace taken back by the time the check is asked for is not checked: nothing is reviewed, run or kept", { timeout: 60_000 }, async t => {
   const round = await afterWriteRound(t, { checkers: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done")] });

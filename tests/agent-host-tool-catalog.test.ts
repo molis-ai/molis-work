@@ -14,14 +14,14 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // tools, and a role naming a tool outside it is not available — shown when the plugin is assembled, and refused before a round starts.
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES } = await import(requireSdk.resolve("@prologue/sdk")) as {
+const { CODING_TOOLS, SYSTEM_TOOL_NAMES } = await import(requireSdk.resolve("@prologue/sdk")) as {
   SYSTEM_TOOL_NAMES: readonly string[];
-  OFFICIAL_CODING_PACK: { readonly tools: readonly { readonly registration: { readonly name: string } }[] };
+  CODING_TOOLS: Readonly<Record<string, { readonly name: string }>>;
 };
-// The official coding pack contributes tools too (`coding.find-symbol`), provided by the round's pack rather than the SDK's
+// The SDK's coding tools are offered too (`coding.find-symbol`), bound by the round with Work's own runner rather than in the SDK's
 // system closed set; the set may name either, and nothing else.
-// Only the tool the Host actually provides an executor for: the rest of the official pack is not offered here.
-const PACK_TOOLS: readonly string[] = OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name).filter(name => name === "coding.find-symbol");
+// Only the tool the Host actually provides a runner for: the other coding tools are not offered here.
+const PACK_TOOLS: readonly string[] = Object.values(CODING_TOOLS).map(tool => tool.name).filter(name => name === "coding.find-symbol");
 
 test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists there, and each SDK tool is offered or says why not", () => {
   const sdkPackage = JSON.parse(readFileSync(new URL("../horizontal/agent-host/node_modules/@prologue/sdk/package.json", import.meta.url), "utf8")) as { version: string };

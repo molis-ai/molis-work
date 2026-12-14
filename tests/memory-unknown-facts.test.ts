@@ -7,6 +7,7 @@ import type { MemoryEvidenceInput } from "@molis-ai/molis-work-contracts/service
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a",
   consumer: "ui", person: true, current_scene: "common", purpose: "management", operation_id });
@@ -18,20 +19,17 @@ const evidence = [{ kind: "external-note", text: "A historical observation", ref
 async function historical(f: Awaited<ReturnType<typeof memoryServiceHome>>) {
   await f.close();
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
   const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
   const storageOwner = acquireStorageOwner(join(f.home, "agent-runtime"));
   let host: ReturnType<typeof createNodeHost> | undefined;
-  let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   try {
     host = createNodeHost({ storageRoot: join(f.home, "agent-runtime") });
-    runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
-    await runtime.store.commit({ kind: "memories", id: "owner.project-project-a.historical.v1", expectedVersion: 0,
+    await appStore(host, "io.molis.work").commit({ kind: "memories", id: "owner.project-project-a.historical.v1", expectedVersion: 0,
       metadata: { scope: "owner.project-project-a", rowId: "historical", version: 1, state: "active", shape: 2 },
       secureBody: new TextEncoder().encode(JSON.stringify({ id: "historical", scope: "project", owner: "project-a", version: 1, status: "active",
         text: "Historical publication convention", origin: "Imported record", tags: [], tombstoned: false,
         meta: { kind: "convention", source: "auto", classification, evidence }, createdAtMs: 0, updatedAtMs: 0 })) });
-  } finally { await runtime?.shutdown(); await host?.closeStorage(); storageOwner.release(); }
+  } finally { await host?.closeStorage(); storageOwner.release(); }
   return f.open();
 }
 

@@ -14,6 +14,7 @@ import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type Memor
 import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { testPermissionService } from "./test-permissions.js";
+import { appStore } from "./sdk-app-store.js";
 
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
@@ -117,37 +118,32 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   const seedUnclassified = async (scope: "user" | "project", ownerId: string, id: string, text: string) => {
     await close();
     const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
-    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     const seedOwner = acquireStorageOwner(join(home, "agent-runtime"));
     let host: ReturnType<typeof createNodeHost> | undefined;
-    let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
     const memoryOwner = `${scope}-${encodeURIComponent(ownerId).replaceAll("%", "_")}`;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
-      await runtime.store.commit({ kind: "memories", id: `owner.${memoryOwner}.${id}.v1`, expectedVersion: 0,
+      await appStore(host, "io.molis.work").commit({ kind: "memories", id: `owner.${memoryOwner}.${id}.v1`, expectedVersion: 0,
         metadata: { scope: `owner.${memoryOwner}`, rowId: id, version: 1, state: "active", shape: 2 },
         secureBody: new TextEncoder().encode(JSON.stringify({ id, scope, owner: ownerId, version: 1, text, origin: "别处写入", tags: [],
           status: "active", tombstoned: false, meta: {}, createdAtMs: 100, updatedAtMs: 100 })) });
-    } finally { await runtime?.shutdown(); await host?.closeStorage(); seedOwner.release(); }
+    } finally { await host?.closeStorage(); seedOwner.release(); }
     return open();
   };
   /** Every stored row of one memory, its sealed body opened, read through the runtime's own store while the Service is closed. */
   const storedBodies = async (rowId: string): Promise<string[]> => {
     await close();
     const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
-    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     const readOwner = acquireStorageOwner(join(home, "agent-runtime"));
     let host: ReturnType<typeof createNodeHost> | undefined;
-    let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
-      const rows = (await runtime.store.list({ kind: "memories" })).records.filter((record: { tombstoned?: boolean; metadata?: { rowId?: string } }) => !record.tombstoned && record.metadata?.rowId === rowId);
-      return await Promise.all(rows.map(async (record: { id: string }) => new TextDecoder().decode(await runtime!.store.readSecure({ kind: "memories", id: record.id }))));
-    } finally { await runtime?.shutdown(); await host?.closeStorage(); readOwner.release(); }
+      const store = appStore(host, "io.molis.work");
+      const rows = (await store.list({ kind: "memories" })).records.filter((record: { tombstoned?: boolean; metadata?: { rowId?: string } }) => !record.tombstoned && record.metadata?.rowId === rowId);
+      return await Promise.all(rows.map(async (record: { id: string }) => new TextDecoder().decode(await store.readSecure({ kind: "memories", id: record.id }))));
+    } finally { await host?.closeStorage(); readOwner.release(); }
   };
   return { home, open, close, seedUnclassified, storedBodies, ledger: () => ledger!, adapter: () => adapter!, memory: () => adapter!.memory!, raw: (caller = person) => backend().withCaller(caller) };
 }

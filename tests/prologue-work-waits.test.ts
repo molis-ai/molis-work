@@ -317,7 +317,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
 test("RT-2 a terminal round keeps checker authority for a waiting call and releases it when that wait ends", async () => {
   for (const type of ["completed", "failed", "cancelled", "tripped"]) {
     let prune = () => {}, emit = (_event: { type: string }) => {};
-    const scope = { board: "b", node: "n", generation: 1 };
+    const scope = { kind: "board-step", board: "b", node: "n", generation: 1 };
     const wait = { state: "waiting", run: { id: "r" }, session: { id: "s" }, scope };
     const runtime = { hooks: { register() {} }, waits: { get: () => wait, list: () => [wait], subscribe(fn: () => void) { prune = fn; return () => {}; } } };
     const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, project: async () => undefined, owner: async () => undefined });
@@ -325,7 +325,7 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     let authorized = 0;
     checks.remember("r", { session_id: "s", beforeDispatch: () => { authorized++; } }, { subscribe(fn) { emit = fn; return () => {}; } });
     emit({ type });
-    const read = () => checks.checkers.check({ wait: { ref: { id: "w" } }, scope, check: { checker: { id: "molis.file-present", version: 1 }, params: { path: "a" } } } as never, new AbortController().signal);
+    const read = () => checks.checkers.check({ wait: { ref: { id: "w" } }, scope, check: { checker: { id: "molis.file-present" }, params: { path: "a" } } } as never, new AbortController().signal);
     await read(); assert.equal(authorized, 1, type);
     wait.state = "satisfied"; prune();
     // Another wait cannot borrow the old run's closed authority.

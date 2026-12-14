@@ -22,8 +22,6 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary } = await import(requireSdk.resolve("@prologue/sdk")) as
-  { MAX_COMPACTION_SUMMARY_BYTES: number; utf8ByteLength(text: string): number; wrapGeneratedSummary(summary: string): string };
 
 const older = [{ role: "tool", source: "tool-result" as const, origin: "read-file", text: "未执行\r\n已批准 ≠ 已发生\n尾部青杉渡" }];
 const connection = { protocol: "anthropic-compatible", endpoint: "https://model.invalid", model: "frozen-model", credentialRef: { kind: "credential", id: "ref-only", revision: 1 } } as const;
@@ -200,11 +198,10 @@ test("decision 70: an answer that came back is kept, however long or out of form
     assert.ok(typeof summary === "string" && summary.endsWith(text));
     assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
   }
-  // Longer than one summary may be: kept up to that size, and the cut is marked rather than the answer refused.
+  // A long answer is kept whole: there is no fixed summary size to cut it to (decision 98); the SDK checks the snapshot against the real window.
   const long = fixture([{ type: "text-delta", text: "长".repeat(30_000) }, { type: "completed", stopReason: "max-tokens" }]);
   const fitted = await long.compact({ older }) as string;
-  assert.ok(utf8ByteLength(wrapGeneratedSummary(fitted)) <= MAX_COMPACTION_SUMMARY_BYTES);
-  assert.ok(fitted.endsWith("…[summary truncated]"));
+  assert.ok(fitted.endsWith("长".repeat(30_000)));
   assert.deepEqual(long.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
 });
 
@@ -319,7 +316,7 @@ test("Node file observations include the tail of ordinary source files beyond 20
   } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
 });
 
-for (const scenario of ["invalid", "prose", "oversize", "cut", "studio"] as const)
+for (const scenario of ["invalid", "prose", "oversize", "studio"] as const)
 test(`early compaction continues in the available window and records only the text actually sent (${scenario})`, { timeout: 60_000 }, async t => {
   const studio = scenario === "studio", response = studio ? "prose" : scenario;
   const plugin_id = studio ? PLUGIN_STUDIO_AGENT_OWNER : codingManifest.plugin_uuid;
@@ -333,7 +330,7 @@ test(`early compaction continues in the available window and records only the te
     // Older file results can be re-read and the SDK may shorten them before compaction.
     // Include the assistant's progress reports in the large-history case so a marked summary really saves space.
     let index = 0;
-    if (!tool || response === "cut") {
+    if (!tool) {
       emit("content_block_start", { index, content_block: { type: "text", text: "" } });
       emit("content_block_delta", { index, delta: { type: "text_delta", text: tool ? "Observed output. ".repeat(1_200) : text } });
       emit("content_block_stop", { index });
@@ -350,8 +347,8 @@ test(`early compaction continues in the available window and records only the te
   const bodyOf = (init: RequestInit) => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
   const root = await mkdtemp(join(tmpdir(), "molis-compaction-continue-"));
   // A 64 KiB fallback is useful only if it is shorter than the prefix it would replace.
-  const windowTokens = response === "cut" ? 192_000 : 64_000;
-  const files = Array.from({ length: response === "cut" ? 16 : 6 }, (_, i) => `part-${i}.md`);
+  const windowTokens = 64_000;
+  const files = Array.from({ length: 6 }, (_, i) => `part-${i}.md`);
   for (const name of files) {
     await writeFile(join(root, name), Array.from({ length: 200 }, (_, i) => `${name} line ${i}: a habit check-in note that makes the context large enough.`).join("\n") + "\n");
   }
@@ -362,11 +359,11 @@ test(`early compaction continues in the available window and records only the te
   for (const entry of builtinRegistrations()) register.register(entry);
   register.register({ owner_id: codingManifest.plugin_uuid, source: { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
-  const atSend: number[] = [], parentSummary: boolean[] = [], parentCut: boolean[] = [];
+  const atSend: number[] = [], parentSummary: boolean[] = [];
   const declaration = register.definition(plugin_id, manifest.compaction!.prompt_id);
   const side = `${plugin_id}/${declaration.prompt_id}`;
   assert.equal(declaration.reply_language, "none", "a compaction selects original passages independently of the interface language");
-  const base = "system:agent-host/compaction", prose = base + ".prose", cut = base + ".cut";
+  const base = "system:agent-host/compaction", prose = base + ".prose";
   let compactions = 0;
   let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -380,7 +377,7 @@ test(`early compaction continues in the available window and records only the te
       assert.ok(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older.length > 0);
       compactions++;
       if (response === "prose") return sseResponse("Retain the corrected scope.");
-      if (response === "oversize" || response === "cut") return sseResponse("示例".repeat(25_000));
+      if (response === "oversize") return sseResponse("示例".repeat(25_000));
       // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
       return sseResponse('{"selections":[{"record":999,"startPart":1,"endPart":1}]}');
     }
@@ -388,7 +385,6 @@ test(`early compaction continues in the available window and records only the te
     assert.ok(system.endsWith(languageLine));
     const seen = JSON.stringify(body.messages);
     parentSummary.push(seen.includes(register.inForce("system:agent-host", "compaction.prose").body));
-    parentCut.push(seen.includes(register.inForce("system:agent-host", "compaction.cut").body));
     calls++;
     return calls <= files.length ? sseResponse("", { name: "read", input: { path: files[calls - 1] } }) : sseResponse("读完了，每个文件 200 行。");
   });
@@ -427,11 +423,8 @@ test(`early compaction continues in the available window and records only the te
     assert.equal(languageUses.length, 1);
     assert.notEqual(languageUses[0]!.call_id, register.uses(side)[0]!.call_id);
     assert.equal(parentSummary[0], false);
-    assert.equal(parentSummary.some(Boolean), response === "prose" || response === "cut", "an oversized candidate that saves no space is skipped");
+    assert.equal(parentSummary.some(Boolean), response === "prose", "an oversized candidate that saves no space is skipped");
     assert.equal(register.uses(prose).length, Number(parentSummary.some(Boolean)));
-    assert.equal(parentCut.some(Boolean), response === "cut");
-    assert.equal(register.uses(cut).length, Number(parentCut.some(Boolean)));
-    if (response === "cut") assert.equal(register.uses(cut)[0]!.call_id, register.uses(prose)[0]!.call_id);
     if (parentSummary.some(Boolean)) {
       assert.notEqual(register.uses(prose)[0]!.call_id, register.uses(side)[0]!.call_id);
       assert.equal(register.uses(prose)[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);

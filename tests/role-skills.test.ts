@@ -9,6 +9,7 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import { SKILLS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/skills";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
@@ -74,14 +75,14 @@ test("an instruction that follows a Skill sends its body after the instructions 
 test("every Skill a built-in role carries or a built-in instruction follows is declared by its owner", async () => {
   // The platform's own methods (the Assistant's, Shelf's) are registered by their owner; a plugin's are its Manifest `methods`.
   const owners = new Map([...HOST_METHOD_OWNERS.map(owner => [owner.owner_id, owner.methods] as const),
-    ...[codingManifest, todoManifest, pagesManifest].map(manifest => [manifest.plugin_uuid, manifest.methods ?? []] as const)]
+    ...[codingManifest, issuesManifest, todoManifest, pagesManifest].map(manifest => [manifest.plugin_uuid, manifest.methods ?? []] as const)]
     .map(([id, methods]) => [id, new Set(methods.map(method => method.skill_id))]));
   const declared = (ref: SkillRef) => owners.get(ref.source.plugin_id)?.has(ref.skill_id) ?? false;
   const roles = [ASSISTANT_AGENT, codingManifest.agent!, todoManifest.agent!].flatMap(agent => agent.roles);
   const carried = roles.flatMap(role => role.skills ?? []);
   assert.ok(carried.length > 0);
   for (const ref of carried) assert.ok(declared(ref), `${ref.source.plugin_id}/${ref.skill_id}`);
-  const followed = [codingManifest, pagesManifest, todoManifest, shelfManifest].flatMap(manifest => manifest.prompts ?? []).flatMap(prompt => prompt.skills ?? []);
+  const followed = [codingManifest, issuesManifest, pagesManifest, todoManifest, shelfManifest].flatMap(manifest => manifest.prompts ?? []).flatMap(prompt => prompt.skills ?? []);
   assert.ok(followed.length > 0);
   for (const ref of followed) assert.ok(declared(ref), `${ref.source.plugin_id}/${ref.skill_id}`);
   // Every Coding role reads project materials the Assistant's way, and the builder alone carries background commands.

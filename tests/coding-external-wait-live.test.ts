@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { externalChecks, until, type LiveModel } from "./fixtures/external-checks.js";
 
 /**
- * The small real-model eval of Coding's `coding-background` wording (P3c, specs/prologue-adoption §6.0e): Coding's builder,
+ * The small real-model eval of Coding's `background-commands` Skill (P3c, specs/prologue-adoption §6.0e): Coding's builder,
  * MiniMax, a temporary Home, four tasks that wait on something outside. Each checks three things: the model registers an
  * external wait instead of polling or ending without one; once the condition holds the step goes on (or, on a failure,
  * does not); it never rests the wait on, or calls while waiting, an action the wait may not use. Skipped without a key;

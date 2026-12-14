@@ -147,7 +147,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const lookups = LOOKUPS.slice(0, more.lookups ?? 0).map(word => definition(`fixture.jobs.lookup-${word}`, "query", "query", `Lookup ${word}`));
   const skills = more.roleSkills ? roleSkillBodies() : undefined;
   if (skills) local.actionRegistry(project).registerProvider({ provider: { provider_id: SKILLS_PROVIDER_ID, kind: "system" as const, title: "Skills" },
-    definitions: [skillCatalogActions.readBodies], handlers: [{ ...skillCatalogActions.readBodies, handle(input: unknown) {
+    definitions: [skillCatalogActions.readBodies], handlers: [{ ...skillCatalogActions.readBodies, handle(_execution: unknown, input: unknown) {
       return { results: (input as { refs: SkillSelection[] }).refs.map(ref => {
         const found = skills.get(ref.skill_id);
         return found ? { ref, ok: true, name: found.name, body: found.body } : { ref, ok: false, reason: "not_current" };

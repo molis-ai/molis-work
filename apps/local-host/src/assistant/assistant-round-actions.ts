@@ -204,6 +204,12 @@ export function assistantRoundActions(
     return { caller: { ...assistantActionScope(caller, allowed), validate_authority: validateAuthority(caller, validate) }, metadata: found };
   };
   const service = () => localHost.actionClient(reference);
+  /** One `system.skills` call of this round, with the role's Skills when the Host lists them; nothing when the round is not offered it. */
+  const catalogCall = async <T>(action: ActionReference, input: unknown, roleSkills?: readonly SkillRef[]): Promise<T | undefined> => {
+    const { caller, metadata } = await contextForOne(action);
+    if (!metadata) return undefined;
+    return await service().invoke(roleSkills ? { ...caller, skill_round: { ...caller.skill_round!, assembled: roleSkills } } : caller, action, input) as T;
+  };
   // What this round was last shown, with availability: a change runs directly only if its undo is available now.
   let discovered: readonly ActionView[] = [];
   const knownViews = new Map<string, ActionView>();
@@ -242,17 +248,15 @@ export function assistantRoundActions(
     prompts: ASSISTANT_PROMPTS,
     authorizedDirectories: [],
     // The Host lists the role's Skills from here (`AgentRoundSkillCatalog.assembled`); the Assistant's own method list keeps the rest.
+    // Each call is authorized as this round's own `system.skills` calls are: a round not offered the catalog lists and reads none.
     skillCatalog: {
       get named() { return roundSkills; },
       workspaceConsumer: "assistant",
-      list: async (_consumer, refs) => (await service().invoke(base(), SKILL_LIST, { view: "model" }) as { skills: SkillCatalogEntry[] })
-        .skills.filter(entry => refs.some(ref => skillSelectionKey(ref) === skillSelectionKey(entry.ref))),
-      readBodies: async (_consumer, refs) => (await service().invoke(base(), SKILL_READ, { refs: [...refs] }) as { results: SkillBodyReadResult[] }).results,
-      assembled: async (_consumer, refs) => {
-        const caller = base(), round = { ...caller.skill_round!, assembled: refs };
-        return (await service().invoke({ ...caller, skill_round: round }, SKILL_LIST, { view: "model" }) as { skills: SkillCatalogEntry[] })
-          .skills.filter(entry => entry.assembled && entry.availability.available);
-      },
+      list: async (_consumer, refs) => ((await catalogCall<{ skills: SkillCatalogEntry[] }>(SKILL_LIST, { view: "model" }))?.skills ?? [])
+        .filter(entry => refs.some(ref => skillSelectionKey(ref) === skillSelectionKey(entry.ref))),
+      readBodies: async (_consumer, refs) => (await catalogCall<{ results: SkillBodyReadResult[] }>(SKILL_READ, { refs: [...refs] }))?.results ?? [],
+      assembled: async (_consumer, refs) => ((await catalogCall<{ skills: SkillCatalogEntry[] }>(SKILL_LIST, { view: "model" }, refs))?.skills ?? [])
+        .filter(entry => entry.assembled && entry.availability.available),
     },
     actions: async (_runtimeId, validate, session, skillRound) => {
       if (skillRound?.assembled) assembled = skillRound.assembled;

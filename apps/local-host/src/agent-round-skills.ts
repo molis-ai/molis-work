@@ -3,7 +3,7 @@ import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionNamedSkills, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 
@@ -46,11 +46,11 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
     const own = refs.filter(ref => !delegated.includes(ref));
     return [...(own.length ? [{ caller: readers.plugin, refs: own }] : []), ...(delegated.length ? [{ caller: readers.delegated!.person, refs: delegated }] : [])];
   };
-  const reading = (caller: ActionCallContext, consumer: NonNullable<ActionSkillRound["consumer"]>): ActionCallContext => {
+  const reading = (caller: ActionCallContext, consumer: NonNullable<ActionSkillRound["consumer"]>, assembled?: readonly SkillRef[]): ActionCallContext => {
     if (caller.audience === "plugin" && !caller.permissions.includes(SKILLS_READ_PERMISSION)) {
       throw new ActionError("actions.forbidden", "这个插件没有获准读技能目录（skills:read），这一轮只能用它自己的技能");
     }
-    return { ...caller, skill_round: { consumer, named: structuredClone(readers.named) },
+    return { ...caller, skill_round: { consumer, named: structuredClone(readers.named), ...(assembled ? { assembled: structuredClone(assembled) } : {}) },
       allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID })) };
   };
   const list = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
@@ -62,5 +62,7 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
       (await readers.client.invoke(reading(group.caller, consumer), list, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills))).flat(),
     readBodies: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>
       (await readers.client.invoke(reading(group.caller, consumer), read, { refs: group.refs }) as { results: SkillBodyReadResult[] }).results))).flat(),
+    assembled: async (consumer, refs) => ((await readers.client.invoke(reading(readers.plugin, consumer, refs), list, { view: "model" }) as { skills: SkillCatalogEntry[] })
+      .skills).filter(entry => entry.assembled && entry.availability.available),
   };
 }

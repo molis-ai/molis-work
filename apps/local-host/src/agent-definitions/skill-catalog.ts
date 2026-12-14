@@ -57,8 +57,12 @@ const scopeOf = (caller: ActionCallContext) => caller.project_id || "home";
  */
 const applicable = (skill: CatalogSkill, caller: ActionCallContext) => {
   const consumer = caller.skill_round?.consumer;
-  return (caller.audience === "user" && !consumer) || skill.declaration.applies_to === "both" || skill.declaration.applies_to === (consumer ?? "agent");
+  return (caller.audience === "user" && !consumer) || skill.declaration.applies_to === "both" || skill.declaration.applies_to === (consumer ?? "agent")
+    || assembled(skill, caller);
 };
+/** The round's role works with this Skill (`skill_round.assembled`): any installation of the same plugin's Skill of that id. */
+const assembled = (skill: CatalogSkill, caller: ActionCallContext) => caller.skill_round?.assembled?.some(ref =>
+  ref.skill_id === skill.ref.skill_id && ref.source.plugin_id === skill.ref.source.plugin_id) ?? false;
 
 /**
  * Whether a catalog list may show one Skill (SKP-03, SKP-10). The person's view and a round's view keep the rules above; a plugin that is
@@ -177,12 +181,17 @@ export class SkillCatalog {
     settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
     const scope = scopeOf(caller);
     const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
-    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(skillUseKey(skill.ref)), scope, input.view === "model" || caller.audience === "agent"))
+    // A Skill the round's role works with is listed for the round whatever its default state or the states asked for, unless the person
+    // turned it off; the same rule lets the round read it (`refusal`).
+    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => {
+      const setting = settings.get(skillUseKey(skill.ref)), row = entry(skill, setting, scope, input.view === "model" || caller.audience === "agent");
+      return assembled(skill, caller) && setting?.state !== "off" ? { ...row, assembled: true as const } : row;
+    })
       .map(row => {
         const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));
         return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
       })
-      .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
+      .filter(row => row.assembled || ((caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state))));
     const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
     return catalogView(caller) ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
@@ -192,9 +201,12 @@ export class SkillCatalog {
     try { skill.assertCurrent(); } catch { return "not_current"; }
     if (!skill.availability.available && !(skill.availability.reason === "native_only" && caller.skill_round?.engine === "local")) return skill.availability.reason;
     if (!applicable(skill, caller)) return "not_applicable";
+    const named = caller.skill_round?.named.some(item => isDeepStrictEqual(item, ref)) ?? false;
+    // The role's own Skill: only the person turning it off, or asking for this round without automatic Skills, closes it.
+    if (!named && assembled(skill, caller)) return setting?.state === "off" ? "off" : caller.skill_round?.auto === false ? "not_named" : undefined;
     const state = setting?.state ?? skill.default_state ?? "off";
     if (state === "off") return "off";
-    if (caller.skill_round?.named.some(named => isDeepStrictEqual(named, ref))) return undefined;
+    if (named) return undefined;
     // Not named: a `manual` Skill stays closed, and so does every `auto` one in a round the person asked to run without them.
     if (state === "manual" || caller.skill_round?.auto === false) return "not_named";
     return undefined;

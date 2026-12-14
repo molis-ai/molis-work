@@ -8,6 +8,10 @@ import { hostAssetEditPermission } from "../board-permission.js";
 import { modelRoundLocale, replyLanguage } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { systemSkillPacks } from "./system-skill-packs.js";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
 
 /** The Home's prompt register, with what the system and the running plugins ship already in it. */
 export function homePrompts(homeDirectory: string): PromptRegister {
@@ -24,9 +28,23 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  * One direct model call, resolved: the prompt as the person left it and the round's reply language as `system`, the call's data as `user`.
  * Reading the text for comparison or a cache lookup never records a use.
  */
-export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
+export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller" | "methods"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
   const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, ...call } = request;
-  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name });
+  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name, methods: refs => followedSkills(homeDirectory, refs) });
+}
+
+/**
+ * The bodies of the Skills an instruction follows, as they are now: a system pack's, or the method its owner registered. Neither the person's
+ * Skill settings nor a round's choice applies: the call names the method it runs. One that is not there refuses the call.
+ */
+function followedSkills(homeDirectory: string, refs: readonly SkillRef[]): string[] {
+  const definitions = homeAgentDefinitions(homeDirectory);
+  return refs.map(ref => {
+    const pack = systemSkillPacks().find(item => item.manifest.plugin_uuid === ref.source.plugin_id);
+    const body = pack ? pack.bodies.find(item => item.entry_id === ref.skill_id)?.body : definitions.method(ref.source.plugin_id, ref.skill_id)?.body;
+    if (!body?.trim()) throw skillErrors.read_refused(`The Skill ${ref.skill_id} this call follows is not available.`, { reason: "not_current" });
+    return stripSkillFrontmatter(body).trim();
+  });
 }
 
 /** The Host hands the notice and original data to the model in the user channel. The record identifies the notice, never the data. */

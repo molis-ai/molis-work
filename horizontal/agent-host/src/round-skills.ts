@@ -1,6 +1,6 @@
 import { ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRoundSkill, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent } from "@molis-ai/molis-work-contracts/services/skills";
 import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -21,6 +21,8 @@ export interface AgentRoundSkillCatalog {
   readonly workspaceConsumer: string;
   list(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillSelection[]): Promise<SkillCatalogEntry[]>;
   readBodies(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillSelection[]): Promise<SkillBodyReadResult[]>;
+  /** The Skills the round's role works with (`ActionSkillRound.assembled`) that the round may read now, as the round's own view lists them. */
+  assembled(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillRef[]): Promise<SkillCatalogEntry[]>;
 }
 
 /** The parts of a `SkillSelection` that name an installation: the starting plugin's own one, as the Host read it from the installation record. */

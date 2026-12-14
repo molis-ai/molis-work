@@ -2,7 +2,11 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+
+const SKILL_LIST = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
+const SKILL_READ = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -142,13 +146,15 @@ export function assistantRoundActions(
   const callId = currentCallId() ?? newCallId();
   // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
   let autoChars: number | undefined;
+  // The Skills the round's role works with, as the Agent Host froze them when the round started (`skill_round.assembled`).
+  let assembled: readonly SkillRef[] | undefined;
   const supplemented = new Set<string>();
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, page_context: pageContext?.(),
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
-      ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
+      ...(assembled?.length ? { assembled } : {}), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
   const ups = () => {
     const service = localHost.permissions?.service;
     if (!service) throw assistantErrors.authority("权限服务尚未装配，无法执行助理轮次");
@@ -235,7 +241,21 @@ export function assistantRoundActions(
     manifest: ASSISTANT_AGENT,
     prompts: ASSISTANT_PROMPTS,
     authorizedDirectories: [],
-    actions: async (_runtimeId, validate, session) => {
+    // The Host lists the role's Skills from here (`AgentRoundSkillCatalog.assembled`); the Assistant's own method list keeps the rest.
+    skillCatalog: {
+      get named() { return roundSkills; },
+      workspaceConsumer: "assistant",
+      list: async (_consumer, refs) => (await service().invoke(base(), SKILL_LIST, { view: "model" }) as { skills: SkillCatalogEntry[] })
+        .skills.filter(entry => refs.some(ref => skillSelectionKey(ref) === skillSelectionKey(entry.ref))),
+      readBodies: async (_consumer, refs) => (await service().invoke(base(), SKILL_READ, { refs: [...refs] }) as { results: SkillBodyReadResult[] }).results,
+      assembled: async (_consumer, refs) => {
+        const caller = base(), round = { ...caller.skill_round!, assembled: refs };
+        return (await service().invoke({ ...caller, skill_round: round }, SKILL_LIST, { view: "model" }) as { skills: SkillCatalogEntry[] })
+          .skills.filter(entry => entry.assembled && entry.availability.available);
+      },
+    },
+    actions: async (_runtimeId, validate, session, skillRound) => {
+      if (skillRound?.assembled) assembled = skillRound.assembled;
       const sessionId = session?.session_id ?? work.session_id ?? undefined;
       const currentContext = (signal?: AbortSignal) => context(validate, signal, sessionId);
       return {

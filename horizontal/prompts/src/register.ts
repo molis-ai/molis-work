@@ -4,6 +4,7 @@ import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
 import { type InstructionPart, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
@@ -61,6 +62,11 @@ export interface PromptRequest extends MaterialNotices {
   readonly before?: readonly string[];
   /** Values the program computes for the bodies' `{{name}}` places. */
   readonly params?: Readonly<Record<string, string | number>>;
+  /**
+   * The bodies of the Skills the instruction follows (`PromptDeclaration.skills`), in the order declared, read by the caller: this register
+   * does not know the Skill catalog. Required when the instruction declares any.
+   */
+  readonly methods?: (refs: readonly SkillRef[]) => readonly string[];
   /**
    * The calling installation's own declarations, chosen by the Host from the running definition. The register's shared view of an owner may
    * show another installation's, which are not this call's to send. Absent: the owner's registered ones.
@@ -290,10 +296,13 @@ export class PromptRegister {
         },
       };
     };
-    const instructions = parts.map(({ prompt, text }) => ({
+    // The method a button runs is the Skill an Agent reads (`PromptDeclaration.skills`): its body follows the instructions.
+    const followed = own.prompt.skills?.length ? request.methods?.(own.prompt.skills) : [];
+    if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", { key: promptKey(request.owner_id, request.prompt_id) });
+    const instructions = [...parts.map(({ prompt, text }) => ({
       body: request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
-    }));
+    })), ...followed.map(body => ({ body }))];
     const tail: InstructionPart[] = [];
     if (own.prompt.reply_language === "follow") {
       const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);

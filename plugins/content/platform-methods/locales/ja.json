@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "owner": "898df417-04b2-4430-8c2b-5173ac4ddf77",
+  "locale": "ja",
+  "messages": {
+    "platform-methods.directory.name": "プラットフォームの方法",
+    "platform-methods.directory.summary": "プラットフォームに付属する共通の進め方：プロジェクト資料の読み方、サービスの接続、スキルの書き方。使う役割が組み込み、必要なときに読みます。",
+    "platform-methods.skill.project-materials.name": "プロジェクト資料",
+    "platform-methods.skill.project-materials.description": "資料ディレクトリ、検索、見出しで段階的に絞り込み、引用する前に原文を読みます。プロジェクトに保存された事実が必要なときに使います。",
+    "platform-methods.skill.project-materials.when-to-use": "回答・引用・成果物が、この会話ではなくプロジェクトにある要件・取り決め・設計・背景に基づくとき。",
+    "platform-methods.skill.project-materials.when-not-to-use": "許可された作業フォルダ内のコードやファイル。今回貼り付けられた文章で答えられるとき。",
+    "platform-methods.skill.connecting-services.name": "サービスの接続",
+    "platform-methods.skill.connecting-services.description": "サービスの接続を再利用・新規設定・修復し、本人の設定完了をタスクボードで待ちます。未接続または未準備のサービスが必要なときに使います。",
+    "platform-methods.skill.connecting-services.when-to-use": "タスクにサービスのアカウントが必要なとき、接続がない・壊れているとき、または本人が接続を求めたとき。",
+    "platform-methods.skill.connecting-services.when-not-to-use": "必要な接続が使える状態で、その機能を呼ぶだけのとき。",
+    "platform-methods.skill.skill-authoring.name": "スキルの書き方",
+    "platform-methods.skill.skill-authoring.description": "スキルの名前、使うとき・使わないとき、事前確認・手順・結果・完了条件を書きます。スキルの下書き・修正・確認に使います。",
+    "platform-methods.skill.skill-authoring.when-to-use": "新しいスキルを書く、既存のスキルを改善する、スキルが選ばれない・守られない理由を知りたいとき。",
+    "platform-methods.skill.skill-authoring.when-not-to-use": "スキルが説明する作業そのものを行うとき。"
+  }
+}

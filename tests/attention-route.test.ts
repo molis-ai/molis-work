@@ -257,6 +257,30 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
 });
 
 /** The stream route alone over loopback: `open` reads its `changed` words as they come. */
+test("91-2: hints for a page that is not reading are not queued; once it reads it gets one reset in their place", () => {
+  const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+  const written: string[] = [];
+  let full = false;
+  Object.defineProperty(response, "writableNeedDrain", { get: () => full });
+  response.write = ((data: string) => { written.push(data); return true; }) as typeof response.write;
+  response.flushHeaders = () => {};
+  let send!: (seq: number) => void;
+  serveShellEvents(request, response, { subscribe(_cursor, listener) {
+    send = seq => listener({ seq, kind: "attention", partition_id: null }, () => true, "fixture:" + seq);
+    return () => {};
+  } }, () => true);
+  send(1);
+  full = true;
+  send(2); send(3);
+  assert.equal(written.length, 1, "nothing is written while the page's buffer is full");
+  full = false;
+  response.emit("drain");
+  assert.deepEqual(written.map(data => /^event: (.+)$/m.exec(data)?.[1]), ["attention", "reset"]);
+  assert.match(written[1]!, /^id: fixture:3$/m, "the reset takes the place of the last hint dropped");
+  send(4);
+  assert.equal(written.length, 3, "after the reset, hints flow again");
+});
+
 async function serveAttentionStream(t: TestContext, events: Parameters<typeof serveShellEvents>[2]) {
   const server = createServer((request, response) => serveShellEvents(request, response, events, () => true));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

@@ -45,7 +45,7 @@ const writable = directories.filter(item => item.access === 'read_write');
 
 ## 项目的 Agent 运行时
 
-项目的新会话、方法与 MCP 服务跑在哪个运行时：人在「项目设置 → 常规」里选（`projects.settings.runtime.select`，只有本机用户、`projects:settings`），没选就是平台运行时目录的 Home 默认（`defaultAgentRuntime`：目录顺序里第一个能开会话的）。读取与解析只有一处写法：`resolveProjectRuntime(目录, 读到的选择)`（`contracts/services/agent-host`）。选定的运行时不在目录里、或开不了会话时，新会话与项目的方法、MCP 设置被拒绝，错误说出运行时的名字并指向项目设置，不悄悄换成别的运行时；Characters 的动作目录同样为空。已建的会话仍跑在建它时的运行时上。设置页的选择器只在有一个以上运行时、或已选的运行时不可用时出现，后一种情形里可以改选或恢复默认。读取由统一权限服务判断，不必在 Manifest 里列；没有任何插件能改这个选择。存储见 `docs/system/HOME-DATA.md`。
+项目的新会话、方法与 MCP 服务跑在哪个运行时：人在「项目设置 → 常规」里选（设置项 `projects.runtime`，经 `projects.settings.write` 写入，只有本机用户、`projects:settings`），没选就是平台运行时目录的 Home 默认（`defaultAgentRuntime`：目录顺序里第一个能开会话的）。读取与解析只有一处写法：`resolveProjectRuntime(目录, 读到的选择)`（`contracts/services/agent-host`）。选定的运行时不在目录里、或开不了会话时，新会话与项目的方法、MCP 设置被拒绝，错误说出运行时的名字并指向项目设置，不悄悄换成别的运行时；Characters 的动作目录同样为空。已建的会话仍跑在建它时的运行时上。设置页的选择器只在有一个以上运行时、或已选的运行时不可用时出现，后一种情形里可以改选或恢复默认。读取由统一权限服务判断，不必在 Manifest 里列；没有任何插件能改这个选择。存储见 `docs/system/HOME-DATA.md`。
 
 ## 数据和刷新
 

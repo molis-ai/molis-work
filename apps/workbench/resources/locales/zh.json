@@ -38,8 +38,6 @@
     "workbench.capability-library.platform--agent-write-checkers-list.description": "列出当前项目每个已授权工作区的写后检查器与版本：写入文件后，由人配置的检查命令",
     "workbench.capability-library.platform--agent-write-checkers-save.title": "保存写后检查器",
     "workbench.capability-library.platform--agent-write-checkers-save.description": "替换一个已授权工作区的整份写后检查器清单；单机保存按最新状态直接生效，可选 expected_version 仅作观察信息",
-    "workbench.capability-library.platform--projects-settings-runtime-select.title": "选择项目运行时",
-    "workbench.capability-library.platform--projects-settings-runtime-select.description": "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时",
     "workbench.capability-library.plugin-install--skills-authored-draft.title": "起草一个技能",
     "workbench.capability-library.plugin-install--skills-authored-draft.description": "本人用一句话说想让技能做什么，由文字模型起草名称、什么时候用、什么时候不用、给谁用和正文，交回表单由本人改；什么都不保存。没有配置文字模型时说明去哪里配置。",
     "workbench.capability-library.plugin-install--skills-authored-remove.title": "删除自己写的技能",

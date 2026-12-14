@@ -1,6 +1,6 @@
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
+import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,8 +24,8 @@ export function pluginLibraryFile(root: string, pluginUuid: string): string {
 }
 
 export interface PartitionLibraryOpenInput {
-  /** The Home directory whose storage space the library is bound to. */
-  readonly homeDirectory: string;
+  /** The Home directory whose storage space the library is bound to, or `null` for a Home-free standalone project. */
+  readonly homeDirectory: string | null;
   readonly partitionRoot: string;
   /** The plugin whose library this is; its UUID is the file's name. */
   readonly pluginUuid: string;
@@ -61,14 +61,30 @@ function assertNotLink(file: string): void {
   if (isLink) throw new ActionError("actions.forbidden", "插件库文件不能是链接", { kind: "forbidden" });
 }
 
-/** Narrows a file to its owner through a descriptor opened without following a link, so a link swapped in never changes another file. */
+/**
+ * Narrows a file to its owner without opening or closing a file descriptor: on POSIX, closing any descriptor for an
+ * open SQLite `.db` or `-shm` inode drops every `fcntl` advisory lock held by this process on that inode (including
+ * SQLite's WAL DMS and write locks). `lstatSync` refuses symlinks without following them.
+ */
 function ownerOnly(path: string): void {
-  let descriptor: number;
-  try { descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW); }
-  catch { return; /* Absent, or a link: nothing of the partition's to narrow. */ }
-  try { if (fstatSync(descriptor).isFile()) fchmodSync(descriptor, 0o600); }
+  let stat;
+  try { stat = lstatSync(path); }
+  catch { return; /* Absent: nothing of the partition's to narrow. */ }
+  if (!stat.isFile() || (stat.mode & 0o077) === 0) return;
+  try { chmodSync(path, 0o600); }
   catch { /* Mode is best-effort on this volume. */ }
-  finally { closeSync(descriptor); }
+}
+
+/** Pre-creates a missing library file at `0600` without following links, before SQLite opens it, so SQLite creates `-wal`/`-shm` at `0600` too. */
+function precreateOwnerOnly(file: string): void {
+  try {
+    const fd = openSync(file, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+    closeSync(fd);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") return;
+    throw error;
+  }
 }
 
 /**
@@ -88,19 +104,21 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
  * Opens the library `file` under `root` (a partition, or the Home for its own `home.db`) the same way for every caller: the directory and the
  * file are checked inside `root` before and after the directory is made, and neither the file nor its `-wal`/`-shm` may be a link (C-03).
  */
-export function openLibraryFile(homeDirectory: string, root: string, file: string, initialize?: (db: DatabaseSync) => void): PartitionLibrary {
+export function openLibraryFile(homeDirectory: string | null, root: string, file: string, initialize?: (db: DatabaseSync) => void): PartitionLibrary {
   const directory = dirname(file);
   assertInsidePartition(root, directory);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   assertInsidePartition(root, file);
   for (const suffix of ["", "-wal", "-shm"]) assertNotLink(file + suffix);
+  const space = homeDirectory !== null ? ensureStorageSpace(homeDirectory) : null;
+  precreateOwnerOnly(file);
   const writer = new DatabaseSync(file);
   let reader: DatabaseSync | undefined;
   try {
     (writer as DatabaseSync & { enableDefensive?: (active: boolean) => void }).enableDefensive?.(true);
     writer.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
     // Bound before anything else is written: a file from another Home's space is refused before WAL or the caller's tables touch it.
-    bindDatabaseSpace(writer, ensureStorageSpace(homeDirectory));
+    if (space !== null) bindDatabaseSpace(writer, space);
     const currentMode = String((writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
     if (currentMode !== "wal") writer.exec("PRAGMA journal_mode = WAL;");
     writer.exec("PRAGMA synchronous = NORMAL;");

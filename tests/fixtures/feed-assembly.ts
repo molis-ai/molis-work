@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -8,9 +8,9 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { listProjectRoots, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactOperations, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
-import { bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import { LocalSqliteJournal, LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, LocalSqliteJournal, LocalSqliteStorage, openPartitionLibrary, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
   FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest,
   type FeedApplication, type FeedApplicationPorts, type FeedArtifactProducer, type FeedSourceSyncLease,
@@ -86,7 +86,13 @@ export function feedDatabaseOf(db: SqliteDatabase, projectId?: string): SqliteDa
     const partition = partitionOfDatabasePath(resolved);
     if (partition && existsSync(path.join(partition.homeDirectory, "storage-space.json"))) {
       const scope = partitionPluginScope(partition.homeDirectory, partition.partitionId, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
-      const lib = openPartitionPluginLibrary(scope, partition.homeDirectory, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE));
+      const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+      const lib = openPartitionLibrary({
+        homeDirectory: partition.homeDirectory,
+        partitionRoot: scope.root,
+        pluginUuid: scope.plugin_id,
+        initialize: sqlite => applySqliteBaseline(sqlite, scope.libraryPath(), compiled),
+      });
       try { bindPluginSyncProject(lib.writer, feedManifest, partition.partitionId); } finally { lib.close(); }
       candidate = scope.libraryPath();
     } else if (existsSync(path.join(dir, "storage-space.json"))) {
@@ -96,7 +102,14 @@ export function feedDatabaseOf(db: SqliteDatabase, projectId?: string): SqliteDa
       }
       if (pid) {
         const scope = partitionPluginScope(dir, pid, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
-        const lib = openPartitionPluginLibrary(scope, dir, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE));
+        mkdirSync(scope.root, { recursive: true });
+        const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+        const lib = openPartitionLibrary({
+          homeDirectory: dir,
+          partitionRoot: scope.root,
+          pluginUuid: scope.plugin_id,
+          initialize: sqlite => applySqliteBaseline(sqlite, scope.libraryPath(), compiled),
+        });
         try { bindPluginSyncProject(lib.writer, feedManifest, pid); } finally { lib.close(); }
         candidate = scope.libraryPath();
       }

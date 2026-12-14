@@ -15,6 +15,8 @@ import type { ProjectDeletedPort } from "./project-deleted-hooks.js";
 export interface ProjectDeletionCleanupPorts {
   removeBindings(projectId: string, actorId: string, at: string): number;
   removePanels(projectId: string): void;
+  /** Suppress catalog sync journal echo when finalizing a server-purged recycled project. */
+  suppressSyncEcho?<T>(run: () => T): T;
 }
 
 /**
@@ -82,8 +84,12 @@ export class ManagedProjectDeletion {
       this.cleanup.removePanels(project.project_id);
       if (options?.allowRecycled) {
         this.projects.recycle.clear(project.project_id);
+        const removeFacts = () => this.projects.lifecycle.removeFacts(project.project_id);
+        if (this.cleanup.suppressSyncEcho) this.cleanup.suppressSyncEcho(removeFacts);
+        else removeFacts();
+      } else {
+        this.projects.lifecycle.removeFacts(project.project_id);
       }
-      this.projects.lifecycle.removeFacts(project.project_id);
       const record: StoredProjectDeletion = {
         deletion_id: `project-deletion-${randomUUID()}`,
         actor_id: actorId,

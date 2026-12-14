@@ -4,9 +4,33 @@ use serde_json::{Value, json};
 use worker::*;
 
 pub(crate) fn event(row: &Value) -> ApiResult<Value> {
-    Ok(
-        json!({"operationId":row["operation"],"key":row["key"],"base":row["base"],"value":serde_json::from_str::<Value>(row["value"].as_str().ok_or(Failure(503,"INVALID_STORAGE"))?)?,"attachments":serde_json::from_str::<Value>(row["attachments"].as_str().ok_or(Failure(503,"INVALID_STORAGE"))?)?,"revision":row["revision"]}),
-    )
+    let value = serde_json::from_str::<Value>(
+        row["value"]
+            .as_str()
+            .ok_or(Failure(503, "INVALID_STORAGE"))?,
+    )?;
+    let attachments = serde_json::from_str::<Value>(
+        row["attachments"]
+            .as_str()
+            .ok_or(Failure(503, "INVALID_STORAGE"))?,
+    )?;
+    let mut item = json!({
+        "operationId": row["operation"],
+        "key": row["key"],
+        "base": row["base"],
+        "value": value,
+        "attachments": attachments,
+        "revision": row["revision"],
+    });
+    if item["value"].is_null()
+        && let Some(purged_at) = row
+            .get("purged_at")
+            .and_then(Value::as_i64)
+            .filter(|ts| (1..=9_007_199_254_740_991).contains(ts))
+    {
+        item["server_purged_at"] = json!(purged_at);
+    }
+    Ok(item)
 }
 
 const ITEM_BYTES: usize = 530_000;

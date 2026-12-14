@@ -27,14 +27,14 @@ pub(super) async fn current(
     namespace: &str,
     key: &str,
 ) -> ApiResult<Value> {
-    let row = db.prepare("SELECT h.revision AS head_revision,e.revision,e.operation,e.key,e.base,e.value,e.attachments
+    let row = db.prepare("SELECT h.revision AS head_revision,CASE WHEN e.value='null' THEN h.purged_at ELSE NULL END AS purged_at,e.revision,e.operation,e.key,e.base,e.value,e.attachments
          FROM sync_policy p
          LEFT JOIN sync_heads h ON h.space=p.space AND h.namespace=?2 AND h.key=?3
          LEFT JOIN sync_events e ON e.revision=h.revision AND e.space=h.space AND e.namespace=h.namespace AND e.key=h.key
          WHERE p.space=?1 AND EXISTS(SELECT 1 FROM json_each(p.namespaces) n WHERE n.value=?2)")
         .bind(&[space.into(), namespace.into(), key.into()])?
         .first::<Value>(None).await?.ok_or(Failure(403, "COLLECTION_DISABLED"))?;
-    let current = if row["head_revision"].is_null() {
+    let current = if row["head_revision"].is_null() || row["revision"].is_null() {
         Value::Null
     } else {
         event(&row)?
@@ -100,6 +100,25 @@ mod tests {
         assert_eq!(
             encode_page(&[row, json!({"value":null})]).unwrap(),
             json!({"events":[event],"more":true})
+        );
+    }
+
+    #[test]
+    fn server_purged_at_emits_only_for_purged_tombstones() {
+        let purged = json!({"operation":"op","key":"k","base":1,"value":"null","attachments":"[]","revision":2,"purged_at":1_766_000_000_000_i64});
+        assert_eq!(
+            encode_page(std::slice::from_ref(&purged)).unwrap(),
+            json!({"events":[{"operationId":"op","key":"k","base":1,"value":null,"attachments":[],"revision":2,"server_purged_at":1_766_000_000_000_i64}],"more":false})
+        );
+        let non_tombstone = json!({"operation":"op","key":"k","base":0,"value":"{\"ok\":true}","attachments":"[]","revision":1,"purged_at":1_766_000_000_000_i64});
+        assert_eq!(
+            encode_page(std::slice::from_ref(&non_tombstone)).unwrap(),
+            json!({"events":[{"operationId":"op","key":"k","base":0,"value":{"ok":true},"attachments":[],"revision":1}],"more":false})
+        );
+        let zero_ts = json!({"operation":"op","key":"k","base":1,"value":"null","attachments":"[]","revision":2,"purged_at":0});
+        assert_eq!(
+            encode_page(std::slice::from_ref(&zero_ts)).unwrap(),
+            json!({"events":[{"operationId":"op","key":"k","base":1,"value":null,"attachments":[],"revision":2}],"more":false})
         );
     }
 }

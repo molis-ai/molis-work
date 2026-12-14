@@ -666,8 +666,6 @@
     "coding.failure.credential.hint": "Check the credential again in model settings, then continue from where it stopped.",
     "coding.failure.denied": "The model service rejected the credential",
     "coding.failure.denied.hint": "Check the key and the account’s permissions in model settings, then continue from where it stopped.",
-    "coding.failure.dropped": "The connection to the model service dropped",
-    "coding.failure.dropped.hint": "Everything already done is kept; continue from where it stopped once the network is back.",
     "coding.failure.network": "Can’t reach the model service",
     "coding.failure.network.hint": "Check the network or proxy, then continue from where it stopped.",
     "coding.failure.not-authorized": "This turn’s access is no longer valid",

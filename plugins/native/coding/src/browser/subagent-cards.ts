@@ -137,7 +137,7 @@ function drawError(ports: SubagentCardPorts, node: HTMLElement, child: Child) {
     error = el("p", "", "coding-child-error");
     part(node, ".coding-child-foot").before(error);
   }
-  const explained = ports.timeline.explainFailure?.(child.error);
+  const explained = ports.timeline.explainFailure?.(child);
   error.replaceChildren();
   if (explained) error.append(el("strong", explained.title), document.createTextNode(uiText.text("coding.timeline.colon") + explained.hint), el("span", child.error, "coding-child-error-code"));
   else error.textContent = child.error;

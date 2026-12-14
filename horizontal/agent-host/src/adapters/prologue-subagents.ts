@@ -161,6 +161,8 @@ async function projectSubagentView(
       ...(attemptSummaries.length > 1 ? { prior_attempts: attemptSummaries.slice(0, -1) } : {}),
     },
     ...(provenance.errors?.[child.run.id] || latestStream.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latestStream.stop_reason } : {}),
+    ...(latestStream.error_code ? { error_code: latestStream.error_code } : {}),
+    ...(latestStream.stop_category ? { stop_category: latestStream.stop_category } : {}),
   };
   return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
 }

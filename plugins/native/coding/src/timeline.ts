@@ -257,7 +257,7 @@ export function createCodingTimeline(
   options?: { readonly canCommitDraft?: boolean },
 ) {
   const canCommitDraft = options?.canCommitDraft ?? true;
-  const { KIND, FAILURES, toolHint: hintFor, named, tally } = words;
+  const { KIND, explainFailure: explainStructuredFailure, toolHint: hintFor, named, tally } = words;
   const kindOf = (item: TimelineActivity) => KIND[item.name] ?? named(item.name);
   /**
    * A board-report that fails with TASKBOARD_CONFLICT is a version-conflict retry, not a real failure, when a later
@@ -388,13 +388,12 @@ export function createCodingTimeline(
     return seconds < 60 ? uiText.text("coding.timeline.seconds", { seconds }) : seconds < 3600 ? uiText.text("coding.timeline.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }) : uiText.text("coding.timeline.hours", { hours: Math.floor(seconds / 3600), minutes: Math.floor(seconds / 60) % 60 });
   };
   /**
-   * A failure explained in the user's words, with what to do next. The original code stays visible so the
-   * explanation never replaces the fact it explains.
+   * A failure explained in the user's words from its structured `error_code` and `stop_category` fields, with what to do next.
+   * The original reason stays visible below so the explanation never replaces the fact it explains.
    */
-  const explainFailure = (reason: string, errorCode?: string) => {
-    if (errorCode === "EFFECT_NOT_AUTHORIZED") return { title: uiText.text("coding.failure.not-authorized"), hint: uiText.text("coding.failure.not-authorized.hint") };
-    const match = FAILURES.find(([pattern]) => pattern.test(reason));
-    return match ? match[3]() : null;
+  const explainFailure = (input: { readonly error_code?: string; readonly stop_category?: string }) => {
+    const matched = explainStructuredFailure(input);
+    return matched ? { title: matched.title, hint: matched.hint } : null;
   };
   const LIVE_TEXT: Record<string, string> = {
     starting: "coding.phase.starting", running: "coding.live.running", compacting: "coding.phase.compacting", pausing: "coding.live.pausing", paused: "coding.live.paused",
@@ -444,9 +443,9 @@ export function createCodingTimeline(
     const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escapeHtml)].filter(Boolean);
     // A plain stop or cancel only restates the title, whatever words its reason has: the category says which it was.
     const stated = (run.stop_reason ?? "").trim(), restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
-    const explained = run.phase === "failed" && stated ? explainFailure(stated, run.error_code) : null;
-    const reason = tone !== "done" && stated && !restates
-      ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}<br><small>${escapeHtml(stated)}</small></p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
+    const explained = run.phase === "failed" && !restates ? explainFailure(run) : null;
+    const reason = tone !== "done" && !restates && (explained || stated)
+      ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}${stated ? `<br><small>${escapeHtml(stated)}</small>` : ""}</p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
       : "";
     // Only the newest unfinished round can be picked up again; an interrupted one is checked first.
     const resume = !latest ? (planOpen && left ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.continue-plan"))}</button>` : "") : run.phase === "reconcile-required"

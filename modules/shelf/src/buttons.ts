@@ -111,7 +111,12 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
   {
     recipe: "redact",
     skill: { source, skill_id: "redact" },
-    instructions: [{ prompt_id: "shelf.redact", reply_language: "none" }],
+    // One instruction per scope: the model gets only the scope the person chose, never the other two to pick from.
+    instructions: [
+      { prompt_id: "shelf.redact.contact", reply_language: "none", options: ["contact"], title: { key: "shelf.recipe.redact.choice.contact" } },
+      { prompt_id: "shelf.redact.ids", reply_language: "none", options: ["ids"], title: { key: "shelf.recipe.redact.choice.ids" } },
+      { prompt_id: "shelf.redact.all", reply_language: "none", options: ["all"], title: { key: "shelf.recipe.redact.choice.all" } },
+    ],
     label: { key: "shelf.recipe.redact.title" },
     short_title: { key: "shelf.recipe.redact.short-title" },
     blurb: { key: "shelf.recipe.redact.description" },

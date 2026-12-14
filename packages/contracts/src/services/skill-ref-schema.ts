@@ -6,7 +6,7 @@ const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 
 export const skillRefSchema = object({
   source: object({ kind: { const: "plugin" }, plugin_id: id }),
-  skill_id: id,
+  skill_id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,199}$" },
 });
 
 export const skillSelectionSchema = object({

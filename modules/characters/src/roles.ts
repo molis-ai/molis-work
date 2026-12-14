@@ -303,8 +303,7 @@ export class CharacterRoles {
     if (input.selection.kind === "create") {
       const template = (input as Extract<CharacterTemplateAdoptionInput, { selection: { kind: "create" } }>).template;
       if (!("literal" in template.title)) throw characterErrors.invalid("角色标题须先按调用方的语言取出文字");
-      // A template names a Skill by its pack and id; the Character keeps it as a role names one.
-      const skills = (template.skills ?? []).map(({ pack, skill_id }) => ({ source: { kind: "plugin" as const, plugin_id: pack }, skill_id }));
+      const skills = template.skills ?? [];
       const draft = createOriginal({ title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null,
         ...(template.action_tools === undefined ? {} : { action_tools: template.action_tools }), ...(skills.length ? { skills } : {}) });
       this.recordOrigin(draft.character_id, input.origin);

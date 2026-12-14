@@ -259,7 +259,7 @@ flowchart TB
 
 ### 3.11 创作台、角色与技能（接 114）
 
-114 已经定了：创作台对用户只露一个创作助理，设计、前端、后端、QA、迁移五个成员是子代理，每个成员由一个平台 Character 定义，含提示词、技能、可用工具和模型；Advanced Settings 能按角色分别改。现有 Character 合同（`packages/contracts/src/modules/characters.ts:106-111`）已经有 `instructions`、`host_tools`、`action_tools`、`skills: [{ pack, skill_id }]`，正好接得上。
+114 已经定了：创作台对用户只露一个创作助理，设计、前端、后端、QA、迁移五个成员是子代理，每个成员由一个平台 Character 定义，含提示词、技能、可用工具和模型；Advanced Settings 能按角色分别改。Character 与角色模板合同（`packages/contracts/src/modules/characters.ts`）有 `instructions`、`host_tools`、`action_tools` 和 `skills`；`skills` 与插件角色一样写成 `SkillRef`（`{ source, skill_id }`，2026-12-14 用户定统一），正好接得上。
 
 - **规范按成员拆成技能。** 把 `skills/molis-plugin-dev`、`skills/molis-design-ui`、`skills/molis-prologue-ai` 重组成随系统自带的技能包（英文单份，见 3.12），每个成员的 Character 用 `skills` 引用自己那几份，需要时经技能目录按需读取。建议的对应关系（114-1 定稿）：
 

@@ -136,7 +136,8 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
     for (const option of choices) {
       const source = recipe === "extract_structure" && (option === "quotes" || option === "json");
       const follows = recipe === "combine" || recipe === "summarize" || recipe === "extract_structure" && !source;
-      const id = source ? "shelf.extract-structure.source" : `shelf.${method}`;
+      // Each redaction scope is its own instruction, so only the chosen scope is sent.
+      const id = source ? "shelf.extract-structure.source" : recipe === "redact" ? `shelf.redact.${option}` : `shelf.${method}`;
       const instruction = shipped(id);
       const count = f.requests.length;
       f.answer(() => option === "json" ? '{"amount":120000}' : "# 交付正文\n\n材料来自 source。");
@@ -150,6 +151,7 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
       assert.ok(sent.startsWith(expected.join("\n\n")), `${recipe}/${option}`);
       for (const part of [shipped("shelf.preamble"), instruction, body]) assert.equal(sent.split(part).length, 2);
       assert.equal(sent.split(reply).length - 1, Number(follows));
+      if (recipe === "redact") for (const other of choices.filter(scope => scope !== option)) assert.ok(!sent.includes(shipped(`shelf.redact.${other}`)), `${option} sends no other scope`);
       const receipt = register.uses(`${SHELF_PLUGIN_ID}/${id}`)[0]!;
       assert.ok(receipt.call_id);
       assert.equal(register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`)

@@ -108,6 +108,16 @@ test("G1 guardrail: a platform file that names a plugin and is not listed fails 
   assert.deepEqual(platformPluginNameProblems(tree({}), isSource), [], "a plugin naming itself in its own code is not counted");
 });
 
+test("G1 guardrail: a platform dictionary word that names a plugin by its display name in that language fails; a generic word or another language does not", () => {
+  const words = (messages: Record<string, string>) => JSON.stringify({ owner: "workbench", messages });
+  const demo = { "plugins/native/demo/locales/en.json": words({ "demo.directory.name": "Demo Studio" }), "plugins/native/demo/locales/zh.json": words({ "demo.directory.name": "演示台" }) };
+  const problems = platformPluginNameProblems(tree({ ...demo,
+    "apps/workbench/resources/locales/en.json": words({ "workbench.a": "Continue in Demo Studio", "workbench.b": "A demo studio session", "workbench.c": "演示台" }),
+    "apps/workbench/resources/locales/zh.json": words({ "workbench.a": "到演示台继续", "workbench.b": "Demo Studio" }) }), isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]),
+    ["apps/workbench/resources/locales/en.json names a plugin 1 time", "apps/workbench/resources/locales/zh.json names a plugin 1 time"]);
+});
+
 test("G1 guardrail: a listed place passes at its exact count and fails when it names the plugin more often", () => {
   const named = { "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo';\n" };
   assert.deepEqual(platformPluginNameProblems(tree({ ...named, [PLATFORM_PLUGIN_NAMES_FILE]: listed({ "packages/alpha/src/named.ts": { count: 1 } }) }), isSource), []);

@@ -1,0 +1,33 @@
+{
+  "format_version": 1,
+  "owner": "01da6d45-4b91-43af-9bec-03af83c9e55a",
+  "locale": "ja",
+  "messages": {
+    "material-recipes.directory.name": "資料の加工",
+    "material-recipes.directory.summary": "資料の要約、情報の抽出、翻訳、機密情報のマスキング、形式の変換、複数の資料の統合を行います。",
+    "material-recipes.skill.summarize.name": "資料を要約",
+    "material-recipes.skill.summarize.description": "指定した長さに合わせて、1 段落、数段落、節ごとの詳しい要約、またはアウトラインにまとめます。",
+    "material-recipes.skill.summarize.when-to-use": "資料の結論や根拠、全体像をすばやく把握したいとき。",
+    "material-recipes.skill.summarize.when-not-to-use": "全文の翻訳、形式の変換、原文の引用が必要なとき。",
+    "material-recipes.skill.extract-structure.name": "情報を抽出",
+    "material-recipes.skill.extract-structure.description": "要点、タスク、引用とデータを抜き出すか、事実を JSON オブジェクトにまとめます。",
+    "material-recipes.skill.extract-structure.when-to-use": "資料から特定の種類の情報を取り出したいとき。",
+    "material-recipes.skill.extract-structure.when-not-to-use": "文章での要約や文書全体の形式変換が必要なとき。",
+    "material-recipes.skill.translate.name": "資料を翻訳",
+    "material-recipes.skill.translate.description": "原文の言語を自動で判別し、構成をできる限り保って簡体字中国語、英語、日本語、韓国語に翻訳します。",
+    "material-recipes.skill.translate.when-to-use": "対応する言語に原文を翻訳したいとき。",
+    "material-recipes.skill.translate.when-not-to-use": "形式の変換だけが必要なときや、翻訳先の言語が対象外のとき。",
+    "material-recipes.skill.redact.name": "機密情報をマスキング",
+    "material-recipes.skill.redact.description": "連絡先、金額、身分証の番号など、指定した範囲の情報を伏せた Markdown のコピーを作成します。",
+    "material-recipes.skill.redact.when-to-use": "指定した機密情報を伏せたコピーが必要なとき。",
+    "material-recipes.skill.redact.when-not-to-use": "モデルに送る前に端末上で機密情報を伏せる必要があるとき。",
+    "material-recipes.skill.to-markdown.name": "Markdown に変換",
+    "material-recipes.skill.to-markdown.description": "元の構成を保つ、本文だけを残す、目次を付ける、のいずれかを選んで編集可能な Markdown に変換します。",
+    "material-recipes.skill.to-markdown.when-to-use": "指定したレイアウトの Markdown で原文を使いたいとき。",
+    "material-recipes.skill.to-markdown.when-not-to-use": "内容の要約、翻訳、書き換えが必要なとき。",
+    "material-recipes.skill.combine.name": "複数の資料を統合",
+    "material-recipes.skill.combine.description": "重複をまとめ、重要な詳細を残し、食い違う記述は出典を添えて並べます。1 ページの概要か全文書を作成できます。",
+    "material-recipes.skill.combine.when-to-use": "複数の資料から 1 つの文書を作成したいとき。",
+    "material-recipes.skill.combine.when-not-to-use": "資料が 1 つだけのときや、資料ごとに成果物が必要なとき。"
+  }
+}

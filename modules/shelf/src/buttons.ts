@@ -1,0 +1,173 @@
+import type { PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { ShelfItemKind, ShelfRecipeAvailability, ShelfRecipeId } from "./contract.js";
+import { plugin_uuid } from "./material-recipes.js";
+
+interface ButtonInstruction {
+  readonly prompt_id: string;
+  readonly reply_language: PromptReplyLanguage;
+  readonly options?: readonly string[];
+  readonly title?: { readonly key: string };
+}
+
+export type ShelfButton = Omit<ShelfRecipeAvailability<{ readonly key: string }>, "available" | "reason" | "recipe" | "requires_agent"> & (
+  | { recipe: Exclude<ShelfRecipeId, "extract_text" | "shortcut">; requires_agent: true; skill: SkillRef; instructions: readonly ButtonInstruction[] }
+  | { recipe: "extract_text"; requires_agent: false; skill: null; instructions: readonly [] }
+);
+
+const source = { kind: "plugin", plugin_id: plugin_uuid } as const;
+const TEXT: readonly ShelfItemKind[] = ["markdown", "text"];
+
+/** Default bar order. Display words are Shelf locale keys. */
+export const SHELF_BUTTONS: readonly ShelfButton[] = [
+  {
+    recipe: "summarize",
+    skill: { source, skill_id: "summarize" },
+    instructions: [{ prompt_id: "shelf.summarize", reply_language: "follow" }],
+    label: { key: "shelf.recipe.summarize.title" },
+    short_title: { key: "shelf.recipe.summarize.short-title" },
+    blurb: { key: "shelf.recipe.summarize.description" },
+    tone: "slate",
+    accepts: ["pdf", "image", ...TEXT, "url", "website", "folder"],
+    output_file: "summary.md",
+    needs_network: true,
+    requires_agent: true,
+    minimum_count: 1,
+    choice_label: { key: "shelf.recipe.summarize.choice-label" },
+    choices: [
+      { id: "short", title: { key: "shelf.recipe.summarize.choice.short" } },
+      { id: "medium", title: { key: "shelf.recipe.summarize.choice.medium" } },
+      { id: "long", title: { key: "shelf.recipe.summarize.choice.long" } },
+      { id: "outline", title: { key: "shelf.recipe.summarize.choice.outline" } },
+    ],
+    default_choice: "medium",
+  },
+  {
+    recipe: "extract_structure",
+    skill: { source, skill_id: "extract-structure" },
+    instructions: [
+      { prompt_id: "shelf.extract-structure", reply_language: "follow", options: ["points", "todos"], title: { key: "shelf.recipe.extract-structure.notes" } },
+      { prompt_id: "shelf.extract-structure.source", reply_language: "none", options: ["quotes", "json"], title: { key: "shelf.recipe.extract-structure.source" } },
+    ],
+    label: { key: "shelf.recipe.extract-structure.title" },
+    short_title: { key: "shelf.recipe.extract-structure.short-title" },
+    blurb: { key: "shelf.recipe.extract-structure.description" },
+    tone: "blue",
+    accepts: ["pdf", "image", ...TEXT, "website"],
+    output_file: "extracted.json",
+    needs_network: true,
+    requires_agent: true,
+    minimum_count: 1,
+    choice_label: { key: "shelf.recipe.extract-structure.choice-label" },
+    choices: [
+      { id: "points", title: { key: "shelf.recipe.extract-structure.choice.points" } },
+      { id: "todos", title: { key: "shelf.recipe.extract-structure.choice.todos" } },
+      { id: "quotes", title: { key: "shelf.recipe.extract-structure.choice.quotes" } },
+      { id: "json", title: { key: "shelf.recipe.extract-structure.choice.json" } },
+    ],
+    default_choice: "json",
+  },
+  {
+    recipe: "extract_text",
+    skill: null,
+    instructions: [],
+    label: { key: "shelf.recipe.extract-text.title" },
+    short_title: { key: "shelf.recipe.extract-text.short-title" },
+    blurb: { key: "shelf.recipe.extract-text.description" },
+    tone: "clay",
+    accepts: ["pdf", "image"],
+    output_file: "pdf.md",
+    needs_network: false,
+    requires_agent: false,
+    minimum_count: 1,
+    choice_label: { key: "shelf.recipe.extract-text.choice-label" },
+    choice_hint: { key: "shelf.recipe.extract-text.choice-hint" },
+    choices: [{ id: "auto", title: { key: "shelf.recipe.extract-text.choice.auto" } }],
+    default_choice: "auto",
+  },
+  {
+    recipe: "translate",
+    skill: { source, skill_id: "translate" },
+    instructions: [{ prompt_id: "shelf.translate", reply_language: "none" }],
+    label: { key: "shelf.recipe.translate.title" },
+    short_title: { key: "shelf.recipe.translate.short-title" },
+    blurb: { key: "shelf.recipe.translate.description" },
+    tone: "blue",
+    accepts: [...TEXT, "pdf", "website"],
+    output_file: "translated.md",
+    needs_network: true,
+    requires_agent: true,
+    minimum_count: 1,
+    choice_label: { key: "shelf.recipe.translate.choice-label" },
+    choice_hint: { key: "shelf.recipe.translate.choice-hint" },
+    choices: [
+      { id: "zh", title: { key: "shelf.recipe.translate.choice.zh" } },
+      { id: "en", title: { key: "shelf.recipe.translate.choice.en" } },
+      { id: "ja", title: { key: "shelf.recipe.translate.choice.ja" } },
+      { id: "ko", title: { key: "shelf.recipe.translate.choice.ko" } },
+    ],
+    default_choice: "zh",
+  },
+  {
+    recipe: "redact",
+    skill: { source, skill_id: "redact" },
+    instructions: [{ prompt_id: "shelf.redact", reply_language: "none" }],
+    label: { key: "shelf.recipe.redact.title" },
+    short_title: { key: "shelf.recipe.redact.short-title" },
+    blurb: { key: "shelf.recipe.redact.description" },
+    tone: "clay",
+    accepts: [...TEXT, "pdf", "website"],
+    output_file: "redacted.md",
+    needs_network: true,
+    requires_agent: true,
+    minimum_count: 1,
+    choice_label: { key: "shelf.recipe.redact.choice-label" },
+    choices: [
+      { id: "contact", title: { key: "shelf.recipe.redact.choice.contact" } },
+      { id: "ids", title: { key: "shelf.recipe.redact.choice.ids" } },
+      { id: "all", title: { key: "shelf.recipe.redact.choice.all" } },
+    ],
+    default_choice: "all",
+  },
+  {
+    recipe: "to_markdown",
+    skill: { source, skill_id: "to-markdown" },
+    instructions: [{ prompt_id: "shelf.to-markdown", reply_language: "none" }],
+    label: { key: "shelf.recipe.to-markdown.title" },
+    short_title: { key: "shelf.recipe.to-markdown.short-title" },
+    blurb: { key: "shelf.recipe.to-markdown.description" },
+    tone: "plum",
+    accepts: ["pdf", "image", "url", ...TEXT, "website"],
+    output_file: "converted.md",
+    needs_network: true,
+    requires_agent: true,
+    minimum_count: 1,
+    choice_label: { key: "shelf.recipe.to-markdown.choice-label" },
+    choices: [
+      { id: "structure", title: { key: "shelf.recipe.to-markdown.choice.structure" } },
+      { id: "body", title: { key: "shelf.recipe.to-markdown.choice.body" } },
+      { id: "toc", title: { key: "shelf.recipe.to-markdown.choice.toc" } },
+    ],
+    default_choice: "structure",
+  },
+  {
+    recipe: "combine",
+    skill: { source, skill_id: "combine" },
+    instructions: [{ prompt_id: "shelf.combine", reply_language: "follow" }],
+    label: { key: "shelf.recipe.combine.title" },
+    short_title: { key: "shelf.recipe.combine.short-title" },
+    blurb: { key: "shelf.recipe.combine.description" },
+    tone: "ochre",
+    accepts: ["pdf", "image", ...TEXT, "url", "website", "folder", "file"],
+    output_file: "brief.md",
+    needs_network: true,
+    requires_agent: true,
+    minimum_count: 2,
+    choice_label: { key: "shelf.recipe.combine.choice-label" },
+    choices: [
+      { id: "page", title: { key: "shelf.recipe.combine.choice.page" } },
+      { id: "full", title: { key: "shelf.recipe.combine.choice.full" } },
+    ],
+    default_choice: "full",
+  },
+];

@@ -30,7 +30,7 @@ import { ShelfCopies } from "./copies.js";
 import { isStaleJob } from "./job-registry.js";
 import { noAi } from "./job-steps.js";
 import { ShelfJobs } from "./jobs.js";
-import { recipeAvailability, SHELF_RECIPES } from "./recipes.js";
+import { SHELF_BUTTONS } from "./buttons.js";
 import { ShelfDevicePreferences, shelfPreferenceSnapshot } from "./device-preferences.js";
 import { normalizeShelfSettings } from "./settings.js";
 
@@ -41,9 +41,10 @@ import { initializeShelfFiles } from "./shelve.js";
 export { initializeShelfFiles };
 
 function recipeTable(ai: ShelfAiStatus): readonly ShelfRecipeAvailability[] {
-  return SHELF_RECIPES.map((spec) => recipeAvailability(spec.recipe, {
-    available: spec.requires_agent ? ai.available : true,
-    reason: spec.requires_agent && !ai.available ? ai.reason : null,
+  return SHELF_BUTTONS.map(({ skill: _skill, instructions: _instructions, ...button }) => ({
+    ...button,
+    available: !button.requires_agent || ai.available,
+    reason: button.requires_agent && !ai.available ? ai.reason : null,
   }));
 }
 

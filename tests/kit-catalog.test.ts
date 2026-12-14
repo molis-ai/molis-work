@@ -168,7 +168,7 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
     "a platform source's name and place");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · Summarize")),
+  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · Summarize")),
     "Shelf recipe prompt place translates key and recipe arg in English");
   assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · Quick actions")),
     "Shelf shortcut prompt place translates in English");
@@ -178,7 +178,7 @@ test("an English reader sees where each prompt is used and each platform source'
 
   const jaKit = await h.kit({ ...h.person, locale: "ja" });
   const jaPrompts = jaKit.entries.filter(row => row.kind === "prompt");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · ファイルを要約")),
+  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · ファイルを要約")),
     "Shelf recipe prompt place translates key and recipe arg in Japanese");
   assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · クイックアクション")),
     "Shelf shortcut prompt place translates in Japanese");

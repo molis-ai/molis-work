@@ -5,6 +5,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | `design-accessibility/` | 设计与无障碍（BL-165）：`accessibility-review`、`design-critique`、`design-handoff`、`design-system`、`ux-copy` 五个 Skill |
+| `material-recipes/` | 材料处理。置物架按钮和 Agent 共用总结、提取信息、翻译、脱敏、转为 Markdown、合成文档六个 Skill，随系统自带，默认手动使用。 |
 | `planning-methods/` | 规划与拆解（第 41 批）：按工作类型、领域、行业、附加约束分的 37 个拆解方法，给个人助理用。**随系统自带**（见下） |
 | `plugin-development/` | 插件开发，涵盖开发选路、Manifest、SDK、外部服务、插件视图、文字与外观、示例和界面设计。8 个 Skill 随系统自带，默认手动使用。 |
 

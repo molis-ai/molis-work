@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
+import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -317,7 +317,10 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
   checkScanOwner("ppt", f => f === "plugins/native/ppt/src/ui.ts" || f.startsWith("plugins/native/ppt/src/browser/"));
   checkScanOwner("schedule", f => ["plugins/native/schedule/src/ui.ts", "plugins/native/schedule/src/operation-ui.ts"].includes(f) || f.startsWith("plugins/native/schedule/src/browser/"));
-  checkScanOwner("shelf", f => ["modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/recipe-text.ts"].includes(f) || f.startsWith("modules/shelf/src/surface/browser/"));
+  checkScanOwner("shelf", f => ["modules/shelf/src/surface/ui.ts", "modules/shelf/src/buttons.ts"].includes(f) || f.startsWith("modules/shelf/src/surface/browser/"), {
+    extraKeys: SHELF_BUTTONS.flatMap(button => [button.label, button.short_title, button.blurb, button.choice_label,
+      ...(button.choice_hint ? [button.choice_hint] : []), ...button.choices.map(choice => choice.title)].map(ref => ref.key)),
+  });
   checkScanOwner("workflows", f => f === "plugins/native/workflows/src/ui.ts" || f.startsWith("plugins/native/workflows/src/browser/"), {
     allowDynamic: call => ["plugins/native/workflows/src/browser/link.ts", "plugins/native/workflows/src/browser/step.ts"].includes(call.file)
       && readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("uiText.text(TOKEN_LABELS[") === true,
@@ -407,7 +410,7 @@ test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bu
   // Shelf recipes, hotkeys, settings bridge, and no @xterm deps
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-occupied"), HOTKEY_OCCUPIED);
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-recording"), HOTKEY_RECORDING);
-  assert.ok(SHELF_RECIPES.length > 0);
+  assert.ok(SHELF_BUTTONS.length > 0);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/u);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-settings/u);
   const shelfPkg = JSON.parse(readFileSync("modules/shelf/package.json", "utf8")) as { dependencies?: Record<string, string>; "molis-work"?: { extraDependencies?: Record<string, string> } };

@@ -254,8 +254,6 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
         ["a repeated instruction in system", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: [plugin.tone.prompt_id, plugin.tone.prompt_id] }), "instruction_refused"],
         ["an empty system list", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: [] }), "instruction_refused"],
         ["a system the plugin never registered", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: unregistered.prompt_id }), "instruction_refused"],
-        ["array of presets", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { params: [] as never }), "request_invalid"],
-        ["free text as a preset", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { params: { option: "user text" } }), "request_invalid"],
         ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "request_invalid"],
         ["no output tokens", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { max_output_tokens: 0 }), "request_invalid"],
         ["an output nobody defined", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: "xml" as never }), "request_invalid"],

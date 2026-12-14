@@ -199,6 +199,10 @@ export interface AgentRetryWait {
 export interface AgentRunSkillRead {
   ref: import("./agent-definitions.js").SkillSelection;
   name: string;
+  /** The tool call that read it. */
+  call_id: string;
+  /** The round's catalog handle it was read by (`s1`…`sN`, numbered in catalog order); absent when the call named the Skill itself. */
+  handle?: string;
 }
 
 export interface AgentRunView {

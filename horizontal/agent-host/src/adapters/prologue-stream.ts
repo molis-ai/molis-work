@@ -21,7 +21,7 @@ import type {
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { skillReadCapability, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
+import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 
 /**
@@ -168,7 +168,7 @@ export interface PrologueStreamState {
   /** What the round suggested, each as its own suggest tool recorded it in its result (never the model's account of it). */
   offers: AgentRunOffer[];
   /** The catalog reads still under way, by call id, and the Skill bodies the round's reads returned (the catalog's own answers). */
-  skill_read_calls: Map<string, string>;
+  skill_read_calls: Map<string, { capability: string; handles: readonly (string | undefined)[] }>;
   skill_read_pages?: SkillReadPages;
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
@@ -373,7 +373,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
   state.material_reads?.start(call.id, call.name, call.input);
   const capability = skillReadCapability(call.name, call.input);
-  if (capability) state.skill_read_calls.set(call.id, capability);
+  if (capability) state.skill_read_calls.set(call.id, { capability, handles: skillReadHandles(call.name, call.input) });
   state.activity.push({
     call_id: call.id,
     name: call.name,
@@ -399,7 +399,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const skill = state.skill_read_calls.get(event.callId);
   if (skill) {
     state.skill_read_calls.delete(event.callId);
-    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill, event.callId, event.text, state.skill_read_pages);
+    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill.capability, event.callId, event.text, skill.handles, state.skill_read_pages);
   }
   const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};

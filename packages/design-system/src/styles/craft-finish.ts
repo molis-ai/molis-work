@@ -1222,8 +1222,8 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   .prompt-role-focus { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; background: var(--nav-hover); font-size: 13px; }
   .prompt-role-focus p { margin: 4px 0 0; color: var(--muted); }
   .prompt-row-hint { display: flex; min-width: 0; }
-  .prompt-row-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .prompt-row-state { flex: none; white-space: pre; }
+  .prompt-row-where { flex-shrink: 100; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prompt-row-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
   .prompt-editor { display: grid; gap: 8px; }
   .prompt-editor-text { width: 100%; line-height: 1.6; }
   .prompt-editor-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

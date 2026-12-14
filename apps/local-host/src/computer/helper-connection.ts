@@ -70,6 +70,8 @@ function described(error: { readonly code: string; readonly message: string }): 
 export class HelperConnection {
   private server: net.Server | null = null;
   private socket: net.Socket | null = null;
+  private readonly pending = new Set<net.Socket>();
+  private hello: { resolve(status: HelperStatus): void; reject(error: Error): void } | null = null;
   private socketPath = "";
   private token = "";
   private starting: Promise<HelperStatus> | null = null;
@@ -128,14 +130,8 @@ export class HelperConnection {
 
   private async start(): Promise<HelperStatus> {
     await this.listen();
-    const timeoutMs = this.options.startTimeoutMs ?? 15_000;
-    const hello = new Promise<HelperStatus>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.problemCode = "computer.start_failed";
-        reject(markHelper(computerErrors.start_failed("电脑助手没有按时启动。")));
-      }, timeoutMs);
-      this.onHello = status => { clearTimeout(timer); resolve(status); };
-    });
+    if (this.closed) throw markHelper(computerErrors.closed("电脑助手已关闭"));
+    this.token = randomBytes(24).toString("hex");
     const selfPids = defaultSelfPids();
     const args = ["--socket", this.socketPath, "--token", this.token, ...(selfPids.length ? ["--self-pids", selfPids.join(",")] : [])];
     const launch = this.options.launch ?? ((appPath: string, launchArgs: readonly string[]) => {
@@ -150,30 +146,49 @@ export class HelperConnection {
       child.on("error", () => undefined);
       child.unref();
     });
-    launch(this.options.appPath!, args);
-    const status = await hello;
-    this.problemCode = null;
-    return status;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const status = await new Promise<HelperStatus>((resolve, reject) => {
+        this.hello = { resolve, reject };
+        timer = setTimeout(() => {
+          this.problemCode = "computer.start_failed";
+          reject(markHelper(computerErrors.start_failed("电脑助手没有按时启动。")));
+        }, this.options.startTimeoutMs ?? 15_000);
+        launch(this.options.appPath!, args);
+      });
+      this.problemCode = null;
+      return status;
+    } finally {
+      clearTimeout(timer);
+      this.hello = null;
+      for (const socket of this.pending) socket.destroy();
+      this.pending.clear();
+    }
   }
-
-  private onHello: ((status: HelperStatus) => void) | null = null;
 
   private async listen(): Promise<void> {
     if (this.server) return;
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "molis-computer-"));
-    fs.chmodSync(directory, 0o700);
-    this.socketPath = path.join(directory, "helper.sock");
-    this.token = randomBytes(24).toString("hex");
-    this.server = net.createServer(socket => this.accept(socket));
-    await new Promise<void>((resolve, reject) => {
-      this.server!.once("error", reject);
-      this.server!.listen(this.socketPath, () => { this.server!.off("error", reject); resolve(); });
-    });
+    try {
+      fs.chmodSync(directory, 0o700);
+      const socketPath = path.join(directory, "helper.sock");
+      const server = net.createServer(socket => this.accept(socket));
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(socketPath, () => { server.off("error", reject); resolve(); });
+      });
+      this.socketPath = socketPath;
+      this.server = server;
+    } catch (error) {
+      fs.rmSync(directory, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   private accept(socket: net.Socket): void {
     // One helper at a time, and only the one that knows the token gets past its first line.
-    if (this.socket && !this.socket.destroyed) { socket.destroy(); return; }
+    if (this.closed || !this.hello || this.ready) { socket.destroy(); return; }
+    this.pending.add(socket);
     socket.setEncoding("utf8");
     let buffer = "";
     let trusted = false;
@@ -185,20 +200,22 @@ export class HelperConnection {
         let message: Record<string, unknown>;
         try { message = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
         if (!trusted) {
+          if (this.closed || !this.hello || !this.pending.delete(socket)) { socket.destroy(); return; }
           const token = typeof message.token === "string" ? Buffer.from(message.token) : Buffer.alloc(0);
           const expected = Buffer.from(this.token);
           if (message.event !== "hello" || token.length !== expected.length || !timingSafeEqual(token, expected)) { socket.destroy(); return; }
           trusted = true; this.epoch++;
           this.socket = socket;
           this.last = message.status as HelperStatus;
-          this.onHello?.(this.last);
-          this.onHello = null;
+          this.hello.resolve(this.last);
+          this.hello = null;
           continue;
         }
         this.receive(message);
       }
     });
     socket.on("close", () => {
+      this.pending.delete(socket);
       if (this.socket !== socket) return;
       this.socket = null;
       this.rejectOutstanding();
@@ -267,9 +284,11 @@ export class HelperConnection {
   /** Stops the helper (it exits when its socket closes) and removes the socket. */
   async close(): Promise<void> {
     this.closed = true;
+    this.hello?.reject(markHelper(computerErrors.closed("电脑助手已关闭")));
     this.socket?.destroy();
     this.socket = null;
     this.rejectOutstanding();
+    await this.starting?.catch(() => undefined);
     await new Promise<void>(resolve => this.server ? this.server.close(() => resolve()) : resolve());
     this.server = null;
     if (this.socketPath) fs.rmSync(path.dirname(this.socketPath), { recursive: true, force: true });

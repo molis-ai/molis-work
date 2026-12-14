@@ -156,7 +156,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     here = read.state === 'known' ? new Set(read.value.plugins) : undefined;
     switchedOff = new Set(read.state === 'known' ? read.value.disabled : []);
   };
-  await readHere();
   // Every installed package runs as its own (package, partition) instance inside the unified `PartitionPluginHost.assembly` (P0-1 / host-01):
   // its running state is that instance's, read there while open; `platform` is the management-only handle over the Home's one install table.
   const partitionHost = () => existingPartitionPluginHost(homeDirectory);
@@ -299,10 +298,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       await lifecycleContext.forget(pluginId, installId);
     }
   };
-  live.add(reloading);
   const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: canonicalHomePath(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition,
-    heldOffHere: record => switchedOff.has(record.plugin_id) });
+    closed: lifecycleContext.closed, heldOffHere: record => switchedOff.has(record.plugin_id) });
   try {
+    await readHere();
+    live.add(reloading);
     await recovery.open();
     const refreshPublicActions = async () => {
       await readHere();
@@ -472,6 +472,7 @@ function installedPackageRecovery(ctx: {
   scope: SurfaceInstallationRef['scope'];
   homeKey: string;
   projectId: string;
+  closed(): boolean;
   recordFor(pluginId: string): PluginInstanceRecord | undefined;
   records(): PluginInstanceRecord[];
   releaseFor(pluginId: string): InstalledRelease | undefined;
@@ -488,6 +489,7 @@ function installedPackageRecovery(ctx: {
     const restoreKey = JSON.stringify([ctx.homeKey, ctx.projectId, record.plugin_id]);
     const run = async (): Promise<void> => {
       assertCurrent?.();
+      if (ctx.closed()) return;
       const release = ctx.releaseFor(record.plugin_id);
       if (!release) {
         if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装插件的发布记录');
@@ -496,6 +498,7 @@ function installedPackageRecovery(ctx: {
       const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
       ctx.registerPrompts(release, heldOff(record) || switchedOffHere ? 'disabled' : 'enabled');
       const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
+      if (ctx.closed()) return;
       if (heldOff(record) || switchedOffHere) {
         const restored = ctx.definition(release);
         platform.runtime.register(restored);
@@ -520,6 +523,8 @@ function installedPackageRecovery(ctx: {
       const definition = ctx.definition(release);
       const report = await platform.start([{ definition, grants: record.grants }], control);
       assertCurrent?.();
+      // A close can revoke this start. Enabling it again would undo the close on a detached platform.
+      if (ctx.closed()) return;
       const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
       if (revoked) platform.runtime.register(definition);
       const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');

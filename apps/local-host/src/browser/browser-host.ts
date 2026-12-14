@@ -39,6 +39,7 @@ export class BrowserHost {
   readonly search: BrowserSearch;
   private running: Promise<Running> | null = null;
   private current: Running | null = null;
+  private stopping?: Promise<void>;
   private readonly pages = new Map<string, BrowserPage>();
   private readonly profile: string;
   private readonly downloadDir: string;
@@ -71,6 +72,8 @@ export class BrowserHost {
 
   /** The running browser, started if needed. Failures become the page's problem, in the person's words. */
   async browser(): Promise<Running> {
+    // A replacement must not take the profile while the old process is still exiting.
+    if (this.stopping && !this.closed) await this.stopping;
     if (this.closed) throw browserErrors.start_failed("浏览器服务已经关闭");
     if (this.current && !this.current.cdp.closed) return this.current;
     this.running ??= this.launch().then(running => {
@@ -99,14 +102,17 @@ export class BrowserHost {
 
   forbiddenOrigins(): readonly string[] { return this.options.forbiddenOrigins?.() ?? []; }
 
-  private async stopProcess(): Promise<void> {
-    const running = this.current ?? await this.running?.catch(() => null) ?? null;
-    this.running = null; this.current = null;
-    if (!running) return;
-    // Asked to quit, the browser first writes its cookies and site data (so sign-ins last); a signal can cut that short.
-    await Promise.race([running.cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
-    running.cdp.close();
-    await terminate(running.child, 5_000);
+  private stopProcess(): Promise<void> {
+    if (this.stopping) return this.stopping;
+    if (!this.running) return Promise.resolve();
+    return this.stopping = this.running.then(async running => {
+      if (this.current !== running) return;
+      this.running = null; this.current = null;
+      // Asked to quit, the browser first writes its cookies and site data (so sign-ins last); a signal can cut that short.
+      await Promise.race([running.cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
+      running.cdp.close();
+      await terminate(running.child, 5_000);
+    }, () => undefined).finally(() => { this.stopping = undefined; });
   }
 
   private async launch(): Promise<Running> {
@@ -134,7 +140,10 @@ export class BrowserHost {
       "about:blank",
     // A program the platform names and starts itself: the person's environment without the Host's own variables (S-103).
     ], { stdio: ["ignore", "ignore", "pipe"], env: hostChildEnvironment(process.env) });
-    if (child.pid !== undefined) fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 });
+    if (child.pid !== undefined) {
+      try { fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 }); }
+      catch (error) { await terminate(child); throw error; }
+    }
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";
       const timer = setTimeout(() => fail(browserErrors.start_failed("浏览器启动超时，请重试")), this.options.launchTimeoutMs ?? 20_000);

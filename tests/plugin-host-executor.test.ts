@@ -310,3 +310,26 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     assert.equal(await executor.invokeOwnedAction({ ...expected, installation_generation: replacement.installation_generation }, reference, {}, control), 2);
   } finally { await runtime.stop(installed.install_id); dispose(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("a plugin whose own start returned is stopped when the rest of that start is refused", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-executor-start-refused-"));
+  const file = join(directory, "board.db");
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "user",
+    artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(),
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+  }), { owners: ISOLATED_OWNERS });
+  const base = localSourceFixture();
+  let stops = 0;
+  // The executor refuses a contribution that hands over `sync` itself, after the plugin's own start ran: nothing above holds that start.
+  const definition: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context), sync: [] }; }, async stop() { stops += 1; } };
+  try {
+    const installId = runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(p => p.permission) }).install.install_id;
+    await assert.rejects(runtime.start(installId), { code: "plugin.executor_failed" });
+    assert.equal(stops, 1, "the start that returned is stopped once");
+    assert.equal(runtime.get(installId).state, "crashed");
+  } finally {
+    store.close(); rmSync(directory, { recursive: true, force: true });
+  }
+});

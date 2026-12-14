@@ -211,8 +211,8 @@ test("ISSUE-52 ISSUE-53 Issues registers the naming instruction and the Assistan
   assert.equal("version" in method!, false, "Skills are versionless");
   for (const tool of method!.tools ?? []) assert.ok(!method!.body.includes(tool), tool);
   assert.ok(method!.body.includes(issuesActions.create.capability_id));
-  // One text for the naming rules: the instruction follows the naming method and the recording method points to it instead of repeating
-  // its sections. The naming method holds none of the recording tools.
+  // One text for the complete naming rules: the instruction follows the naming method; the recording method keeps a minimum of its own
+  // and points to it instead of repeating its sections. The naming method holds none of the recording tools.
   const naming = issuesSkills.find(skill => skill.skill_id === "issues-naming")!;
   assert.deepEqual(definition.manifest.prompts?.[0]?.skills, [{ source: { kind: "plugin", plugin_id: ISSUES_PLUGIN_ID }, skill_id: "issues-naming" }]);
   assert.ok(method!.body.includes(naming.skill_id));

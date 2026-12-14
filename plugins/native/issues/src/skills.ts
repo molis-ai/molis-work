@@ -4,8 +4,9 @@ import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/plat
 /**
  * How the Assistant records and manages a person's Issues in a conversation, and how any Issue is named (ISSUE-52, ISSUE-53).
  * Only Issue's own rules are here; the page names its captures itself, following `issues-naming`, and never asks the
- * Assistant. The recording method points to the same naming method instead of repeating it. Which tool reaches an action,
- * and what happens when one is refused, is the gateway's to say.
+ * Assistant. The recording method states only a minimum of one sentence each for evidence, title and type (built-in methods
+ * start off and are opened one by one) and points to that method for the complete rules. Which tool reaches an action, and
+ * what happens when one is refused, is the gateway's to say.
  */
 export const issuesSkills: readonly PluginMethodDefinition[] = [{
   skill_id: "issues-capture", name: "Record and manage personal issues",

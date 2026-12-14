@@ -2,13 +2,19 @@
 
 以[交付行](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-2)、[需求](spec.md)和[已落地合同](contract-127-1.md)为准。这里只记录实施边界与证据。
 
+## 主线交付与验收
+
+[实施 PR #3135](https://github.com/molis-ai/molis-work/pull/3135) 将 2a、2b 各插件和 2c 一起合入 [main 的 `7861789f2b`](https://github.com/molis-ai/molis-work/commit/7861789f2b0d58b82fb8edae397f64ac3dbbf5de)。主线文件树与受检提交 `d917ed2086` 相同。[PR CI](https://github.com/molis-ai/molis-work/actions/runs/49167550275)、[Full 的 14 个分片及 Sync Worker](https://github.com/molis-ai/molis-work/actions/runs/49167566663)和[合并队列](https://github.com/molis-ai/molis-work/actions/runs/49198342071)通过。Full 中 `coding-changeset-http` 首次超时，重试通过。两份真模型测试整份跳过。
+
+本地补测中，macOS 的 `security-invariants-computer-gesture` 仍有一处回车事件换行比较失败。原生输入实现与该断言相对合入前的主线均未改动。真实电脑操控、模型自主选择策略的效果和一骏试用见[验收记录](../backlog/BL-b127-2-acceptance.md)。
+
 ## 开工对账
 
 - 复查点 `dc81bfbf43`（#3064），首轮同步到 `737275347d`，后续复查以 `e613075dfe`（#3179）为准。#3131 只合入认领文字。#3135 从认领草稿接续为实现 PR。按 2026-12-13 本次授权，分开开发和验证后合成一批送测，保留每个插件的证据。此例外只适用于本次交付。开放草稿不解除依赖。未动主检出、真实 Home、vendor、上游与 CI 配置。
 - #3064 已有 `horizontal/prompts` 登记、正文指纹、改写与权限、Manifest 声明和语言策略。逐次核对实际消费，继续沿用同一套改写和登记。#2951 已承接第一个 Prompt 保存限制，项目上手长笔记已有 113 A2-b 的保留与重试路径。
 - 平台按决定 86 走 Mode L。2a 管 Skill 文件到轮次、角色正文、工作策略和语言。2c 管余下模型文字、组合、用量与登记校验。#3111 与并行 127-4 的界面改动保留，平台不承担全站界面治理。#3119 的 Pages 和讨论修复照保留。
 - 2b 按单插件分别开发、核验。111-1 已合入 #3062、#3075、#3092。91-0c 已合入 #3152。按上面的前置复核，Pages、Feed 与 Inbox 文稿入口已解除前置，仍逐个核验。91-4 未见已接手 Coding 剩余提示词的交付，归 2b(Coding)。2a 改到这些插件仅为统一方法合同和点名的正文。旧建插件设计师已退役，现役入口在 plugin-studio 的 builder 与 reviewer。Goals 只走划选步骤建议。
-- 交接顺序按各批依赖表。只有 2a、2c 实际合入才解除对本批核心的等待。91-2、62-1A 的其他前置仍有效。没有用登记测试代替请求、行为或本人验收。
+- 2a、2c 合入后，下游对本批核心的等待已解除。91-2、62-1A 的其他前置仍有效。没有用登记测试代替请求、行为或本人验收。
 
 ## 2a 交接
 

@@ -287,9 +287,7 @@ function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCa
     const matches = state.activity.filter(activity => activity.call_id === callId);
     const activity = matches.length === 1 ? matches[0] : undefined;
     if (activity?.state !== "started") continue;
-    activity.state = "failed";
-    activity.summary = `${activity.name} · ${AWAITING_APPROVAL_ENDED}`;
-    activity.ended_by = "round-ended";
+    replaceActivity(state.activity, activity, { state: "failed", summary: `${activity.name} · ${AWAITING_APPROVAL_ENDED}`, ended_by: "round-ended" });
   }
 }
 
@@ -300,10 +298,7 @@ export function closeInterruptedPrologueStream(state: PrologueStreamState, readC
   closeSleep(state);
   closeAwaitingApproval(state, readCall);
   for (const activity of state.activity) {
-    if (activity.state === "started") {
-      activity.state = "unknown";
-      activity.summary = "运行已中断，未保存此活动的结束结果；请结合核对事实判断。";
-    }
+    if (activity.state === "started") replaceActivity(state.activity, activity, { state: "unknown", summary: "运行已中断，未保存此活动的结束结果；请结合核对事实判断。" });
   }
   state.usage.unavailable_reason = "interrupted";
 }
@@ -313,7 +308,7 @@ function closeSleep(state: PrologueStreamState): void {
   if (state.sleeping_until === undefined) return;
   delete state.sleeping_until;
   const asleep = state.activity.find(item => item.name === "sleep-wait" && item.state === "started");
-  if (asleep) Object.assign(asleep, { state: "completed", summary: "这一轮在等待中结束" });
+  if (asleep) replaceActivity(state.activity, asleep, { state: "completed", summary: "这一轮在等待中结束" });
 }
 
 const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
@@ -454,14 +449,21 @@ export interface ToolFailureRecords {
 
 /** Put the Host's recorded refusals on the failed steps they belong to (one step per call id; an ambiguous id is left alone). */
 export function applyToolFailures(activity: AgentToolActivity[], records: ToolFailureRecords): void {
-  for (const item of activity) {
+  for (const item of [...activity]) {
     if (item.state !== "failed" || activity.filter(other => other.call_id === item.call_id).length !== 1) continue;
-    if (Object.hasOwn(records.codes, item.call_id)) item.error_code = records.codes[item.call_id]!;
-    if (!Object.hasOwn(records.reasons, item.call_id)) continue;
-    const reason = records.reasons[item.call_id];
-    if (reason) item.failure_reason = reason;
-    else delete item.failure_reason;
+    const coded = Object.hasOwn(records.codes, item.call_id), reasoned = Object.hasOwn(records.reasons, item.call_id);
+    if (!coded && !reasoned) continue;
+    const { failure_reason: _reason, ...rest } = item, reason = reasoned ? records.reasons[item.call_id] : item.failure_reason;
+    activity[activity.indexOf(item)] = { ...rest, ...(coded ? { error_code: records.codes[item.call_id]! } : {}), ...(reason ? { failure_reason: reason } : {}) };
   }
+}
+
+/**
+ * Steps and turns are never changed in place: a change is a new entry in the same position. A published view shares the entries it
+ * was built from, so a later change can never reach into a view a listener already holds.
+ */
+export function replaceActivity(activity: AgentToolActivity[], item: AgentToolActivity, change: Partial<AgentToolActivity>): void {
+  activity[activity.indexOf(item)] = { ...item, ...change };
 }
 
 /** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */
@@ -518,14 +520,14 @@ function applyAgentControl(state: PrologueStreamState, event: PrologueEvent, at:
     closeStreaming(state);
     const until = new Date(control.untilMs).toISOString();
     state.sleeping_until = until;
-    if (asleep >= 0) Object.assign(state.activity[asleep]!, { target: until, at });
+    if (asleep >= 0) replaceActivity(state.activity, state.activity[asleep]!, { target: until, at });
     else state.activity.push({ call_id: `sleep-${state.next_sequence}`, name: "sleep-wait", target: until, state: "started",
       summary: "按自己的安排等一会儿，到点自动接着做", at, sequence: state.next_sequence++ });
     return true;
   }
   if (state.sleeping_until === undefined) return false;
   delete state.sleeping_until;
-  if (asleep >= 0) Object.assign(state.activity[asleep]!, { state: "completed", summary: "等待结束，接着做", at });
+  if (asleep >= 0) replaceActivity(state.activity, state.activity[asleep]!, { state: "completed", summary: "等待结束，接着做", at });
   return true;
 }
 
@@ -691,7 +693,7 @@ function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, 
   const message = succeeded
     ? `已整理较早上下文${Number.isSafeInteger(replaced) ? `（替换 ${replaced} 条模型可见记录）` : ""}；当前要求与保留原文继续生效，原始会话未删除。`
     : skipped ? "整理结果未缩短上下文，原上下文继续保留。" : event.type === "compaction-cancelled" ? "上下文整理已取消，原上下文未被替换。" : "上下文整理失败，原上下文未被替换；窗口还放得下就接着用它，放不下这一轮会停下。";
-  if (activity) Object.assign(activity, { state: succeeded || skipped ? "completed" : "failed", summary: message, output: message, at });
+  if (activity) replaceActivity(state.activity, activity, { state: succeeded || skipped ? "completed" : "failed", summary: message, output: message, at });
   state.phase = "running";
   // A failed compaction is not the round's end: the round goes on while its history fits, and says so if it stops.
   if (event.type === "compaction-cancelled") {
@@ -748,7 +750,26 @@ function applyUnknown(state: PrologueStreamState): boolean {
 }
 
 /** Every event the stream reads, by type; anything else is an unknown frame. */
+/**
+ * A child Agent this round started, and how it ended: one step per child, named by the role it runs as. The child's own work stays in
+ * its own session; a cancelled child is a failed step with the runtime's `CANCELLED` code.
+ */
+function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
+  const child = event as Extract<ModelEvent, { type: "subagent-started" | "subagent-ended" }>;
+  const call_id = `subagent-${child.ref.id}`, step = state.activity.find(item => item.call_id === call_id);
+  if (child.type === "subagent-started") {
+    if (step) return false;
+    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", state: "started", summary: "subagent", at, sequence: state.next_sequence++ });
+    return true;
+  }
+  if (step?.state !== "started") return false;
+  replaceActivity(state.activity, step, { state: child.state === "completed" ? "completed" : "failed", ...(child.state === "cancelled" ? { error_code: "CANCELLED" } : {}), at });
+  return true;
+}
+
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  "subagent-started": applySubagent,
+  "subagent-ended": applySubagent,
   prompt: applyPrompt,
   "reasoning-delta": applyReasoningDelta,
   "text-delta": applyTextDelta,
@@ -810,13 +831,14 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
   return {
     ...rest,
     ...(state.error_code ? { error_code: state.error_code } : {}),
+    // Entries are never changed in place (see `replaceActivity`), so a view shares them; only the lists themselves are copied.
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
-      ? { submitted_result: structuredClone(state.submission.input) } : {}),
-    ...(state.memory_recalled ? { memory_recalled: structuredClone(state.memory_recalled) } : {}),
-    ...(state.todo?.length ? { todo: state.todo.map(item => ({ ...item })) } : {}),
-    ...(state.turn_changes.length ? { turn_changes: structuredClone(state.turn_changes) } : {}),
-    ...(state.offers.length ? { offers: structuredClone(state.offers) } : {}),
-    ...(state.skill_reads.length ? { skill_reads: structuredClone(state.skill_reads) } : {}),
+      ? { submitted_result: state.submission.input } : {}),
+    ...(state.memory_recalled ? { memory_recalled: state.memory_recalled } : {}),
+    ...(state.todo?.length ? { todo: [...state.todo] } : {}),
+    ...(state.turn_changes.length ? { turn_changes: [...state.turn_changes] } : {}),
+    ...(state.offers.length ? { offers: [...state.offers] } : {}),
+    ...(state.skill_reads.length ? { skill_reads: [...state.skill_reads] } : {}),
     ...(state.sleeping_until !== undefined && !ended ? { sleeping_until: state.sleeping_until } : {}),
     ...(state.retry_wait && !ended ? { retry_wait: { ...state.retry_wait } } : {}),
     ...(state.model_now || requested ? { model_switch: {

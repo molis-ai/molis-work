@@ -26,9 +26,10 @@ export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef,
     const finish = () => { if (finished) return; finished = true; clearTimeout(timer); clearTimeout(gather); stop?.(); signal?.removeEventListener("abort", cancel);
       const view = latest;
       if (!view) { reject(agentErrors.run_unknown("等待超时，运行时尚未提供这一轮的状态")); return; }
+      // The answer leaves through an action: the caller gets its own copy of the shared, frozen published view.
       const version = runViewVersion(view);
-      if (!view.awaiting_input.length) { resolve({ version, view }); return; }
-      adapter.read(run).then(next => resolve({ version, view: next }), () => resolve({ version, view })); };
+      if (!view.awaiting_input.length) { resolve({ version, view: structuredClone(view) }); return; }
+      adapter.read(run).then(next => resolve({ version, view: next }), () => resolve({ version, view: structuredClone(view) })); };
     const timer = setTimeout(finish, timeoutMs), cancel = () => { if (finished) return; finished = true; clearTimeout(timer); clearTimeout(gather); stop?.(); reject(signal!.reason); };
     try {
       stop = adapter.observe(run, view => { latest = view; if (runViewVersion(view) !== since && !gather) gather = setTimeout(finish, 40); });

@@ -8,6 +8,8 @@ import test from "node:test";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { completeContentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder, stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
+import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
+import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
@@ -87,6 +89,55 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
     }
 
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
+    await t.test("Shelf buttons and a named Agent read the same six material recipes", async () => {
+      const directory = join(root, "plugins/content/material-recipes");
+      const { pluginId } = await readBundledPackOptions(directory);
+      const skills = await ours("en", pluginId);
+      const refs = skills.map(skill => skill.ref);
+      const ids = ["combine", "extract-structure", "redact", "summarize", "to-markdown", "translate"];
+      assert.deepEqual(refs.map(item => item.skill_id).sort(), ids);
+      assert.ok(skills.every(skill => skill.state === "manual" && skill.applies_to === "both"));
+      for (const locale of ["zh", "en", "ja"]) {
+        const { messages } = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));
+        const entries = await ours(locale, pluginId);
+        assert.equal(entries.length, ids.length);
+        for (const entry of entries) {
+          const prefix = "material-recipes.skill." + entry.ref.skill_id;
+          assert.equal(entry.pack.title, messages["material-recipes.directory.name"]);
+          assert.deepEqual([entry.name, entry.description, entry.when_to_use, entry.when_not_to_use],
+            [messages[prefix + ".name"], messages[prefix + ".description"], messages[prefix + ".when-to-use"], messages[prefix + ".when-not-to-use"]]);
+        }
+      }
+      const { manifest, prompt_bodies } = createShelfPart();
+      assert.deepEqual(SHELF_BUTTONS.filter(button => button.requires_agent).map(button => button.skill.skill_id).sort(), ids);
+      assert.equal(SHELF_BUTTONS.length, ids.length + 1);
+      for (const button of SHELF_BUTTONS) {
+        if (button.recipe === "extract_text") {
+          assert.equal(button.skill, null);
+          assert.deepEqual(button.instructions, []);
+          assert.equal(button.needs_network, false);
+          continue;
+        }
+        const skill = refs.find(item => item.skill_id === button.skill.skill_id);
+        assert.ok(skill);
+        assert.deepEqual(button.skill, { source: skill.source, skill_id: skill.skill_id });
+        assert.ok(button.choices.some(choice => choice.id === button.default_choice));
+        for (const { id } of button.choices) {
+          const selected = button.instructions.filter(entry => !entry.options || entry.options.includes(id));
+          assert.equal(selected.length, 1, `${button.recipe}/${id}`);
+          const prompt = manifest.prompts!.find(entry => entry.prompt_id === selected[0]!.prompt_id);
+          assert.ok(prompt && prompt_bodies![prompt.prompt_id]?.trim());
+          assert.deepEqual(prompt.skills, [button.skill]);
+          assert.equal(prompt.class, "editable");
+        }
+      }
+      const named = { ...agent, skill_round: { ...agent.skill_round, named: refs } };
+      const { results } = await client.invoke(named, ref(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] };
+      assert.deepEqual(results.map(result => result.ref), refs);
+      for (const result of results) {
+        assert.equal(text(result), readFileSync(join(directory, "skills", result.ref.skill_id, "SKILL.md"), "utf8"));
+      }
+    });
     await t.test("the assistant reads the eight declared plugin development chapters by name, without maintainer or Prologue material", async () => {
       const directory = join(root, "plugins/content/plugin-development");
       const { pluginId } = await readBundledPackOptions(directory);

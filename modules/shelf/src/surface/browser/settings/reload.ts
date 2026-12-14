@@ -1,6 +1,4 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { SHELF_RECIPES } from "../../../recipes.js";
-import { shelfRecipeText } from "../../recipe-text.js";
 import { refreshSettings } from "./save.js";
 import type { SettingsPage } from "./types.js";
 
@@ -10,12 +8,14 @@ const shortcutIdFromSlot = (slot: string): string | null => slot.startsWith("sho
 function buildActionList(page: SettingsPage, list: HTMLElement): void {
   const settings = page.settings;
   if (!settings) return;
+  // Built-in rows already have their localized titles, including hidden buttons.
+  const titles = new Map(Array.from(list.querySelectorAll<HTMLElement>("[data-shelf-action-slot]"),
+    row => [row.dataset.shelfActionSlot, row.querySelector(".shelf-action-name")!.textContent]));
   const rows: HTMLLIElement[] = [];
   for (const slot of settings.action_order) {
     const shortcutId = shortcutIdFromSlot(slot);
     const action = shortcutId ? settings.shortcuts.find((entry) => entry.id === shortcutId) : undefined;
-    const recipe = SHELF_RECIPES.find((entry) => entry.recipe === slot);
-    const title = action?.name ?? (recipe && shelfRecipeText(uiText.text, recipe.recipe, "title", recipe.label));
+    const title = shortcutId ? action?.name : titles.get(slot);
     if (title === undefined) continue;
     const hidden = settings.hidden_actions.includes(slot);
     const li = document.createElement("li");

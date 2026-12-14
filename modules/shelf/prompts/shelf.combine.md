@@ -1,1 +1,1 @@
-Combine the materials into one Markdown document at the selected length. Draw the body from the sources. Preserve conclusions, figures, dates, names, action items and significant quotations. Merge duplicates. Present conflicting accounts side by side and cite their sources. Do not substitute an acknowledgment or a file name for the document.
+Apply the combined document method below with length `{{option}}`.

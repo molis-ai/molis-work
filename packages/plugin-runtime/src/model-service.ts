@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPromptCall, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -43,6 +44,7 @@ export interface PluginModelDispatch extends MaterialNotices {
   readonly onText?: (delta: string) => void;
   /** Ordered, verified instruction IDs, copied before waiting for authority. */
   readonly system?: readonly string[];
+  readonly params?: PluginModelRequest["params"];
   /** The plugin's own schema, copied before the first wait: the Host asks the model for it and checks the answer against it. */
   readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
@@ -208,6 +210,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
           onText(delta);
         } } : {}),
         ...(checked.system.length ? { system: checked.system } : {}),
+        ...(checked.params ? { params: checked.params } : {}),
         ...(typeof checked.output === "object" ? { structured: checked.output } : {}) };
       let answer: Awaited<ReturnType<PluginModelPort["complete"]>>;
       try { answer = await port.complete(manifest.plugin_uuid, call, dispatch); }
@@ -271,6 +274,12 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   if (request.system !== undefined && (!system.length || system.some(id => !own(id)) || new Set([...system, prompt.prompt_id]).size !== system.length + 1)) {
     throw pluginModelErrors.model_instruction_refused("System instructions must each name a different instruction declared in this Manifest");
   }
+  if (request.params !== undefined && !isRecord(request.params)) throw pluginModelErrors.model_request_invalid("Instruction parameters must be an object");
+  const params = request.params && { ...request.params };
+  if (params && Object.entries(params).some(([key, value]) => !/^[a-z][a-z0-9_]*$/u.test(key)
+    || !(Number.isFinite(value) || typeof value === "string" && /^[a-z0-9][a-z0-9_-]*$/u.test(value)))) {
+    throw pluginModelErrors.model_request_invalid("Instruction parameters must be preset identifiers or numbers");
+  }
   const output = schemaOutput(request.output ?? "text");
   const text_materials = copyTextMaterials(request.text_materials);
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
@@ -278,7 +287,7 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
-  return { output, system, text_materials, retain_for_retry: request.retain_for_retry === true, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+  return { output, system, params, text_materials, retain_for_retry: request.retain_for_retry === true, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
 }
 
 function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {

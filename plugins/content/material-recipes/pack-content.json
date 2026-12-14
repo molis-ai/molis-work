@@ -1,0 +1,24 @@
+{
+  "plugin_uuid": "01da6d45-4b91-43af-9bec-03af83c9e55a",
+  "name": "材料处理",
+  "summary": "总结、提取信息、翻译、脱敏、转换格式或整合多份材料。",
+  "publisher_id": "molis-work",
+  "name_text": {
+    "key": "material-recipes.directory.name"
+  },
+  "summary_text": {
+    "key": "material-recipes.directory.summary"
+  },
+  "locales": {
+    "default": "zh",
+    "text_prefix": "material-recipes",
+    "available": [
+      "zh",
+      "en",
+      "ja"
+    ]
+  },
+  "system": {
+    "default_state": "manual"
+  }
+}

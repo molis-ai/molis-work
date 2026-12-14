@@ -2,15 +2,23 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, materialFormatOf, type MaterialExt
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelClient, PluginModelFailure, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelClient, PluginModelFailure, PluginModelImage, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfExecutionControl, ShelfMaterialPorts, ShelfModelSelection } from "../contract.js";
-import { finalizeShelfRecipeResult, isShelfFailure, resolvedChoiceId, shelfErrors, type ShelfFailure } from "../index.js";
-import { SHELF_COMBINE, SHELF_PREAMBLE, shelfPromptId } from "./prompts.js";
+import { isShelfFailure, SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "../index.js";
+import { SHELF_PREAMBLE } from "./prompts.js";
 
 const unavailable = () => shelfErrors.no_model("请在设置中配置 AI 模型，再为置物架选择可用模型");
 const originalImageTypes: readonly string[] = CONVERSATION_ATTACHMENT_IMAGE_TYPES;
 const MAX_IMAGES = 50;
+
+/** Extraction keeps coverage on the item so the file contains just the checked object or the complete paid reply. */
+function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "json_invalid" | "text">, coverage: readonly string[]): string {
+  if (result.json_invalid) return result.text;
+  if (result.value !== undefined) return JSON.stringify(result.value, null, 2);
+  const text = result.text;
+  return coverage.length ? `${text}\n\n---\n材料覆盖说明：\n${coverage.map(note => `- ${note}`).join("\n")}\n` : text;
+}
 
 /** Recipes run on the Host's model service; the frozen copies are read through Shelf's own files, never a real path. */
 export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialPorts): ShelfAiPorts {
@@ -29,12 +37,14 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     const { text, images, coverage } = await prepareSources(input, materials, control, check);
     await check();
     const notes = coverage.map(item => `${item.source}：${item.status}，${item.processed_pages}/${item.total_pages} 页；${item.issues.join("；")}`);
-    const optionId = resolvedChoiceId(input.recipe, input.option_id);
-    // The shortcut still owns its whole legacy instruction until 119-3 retires it.
-    const system = input.recipe === "shortcut" ? undefined : input.recipe === "combine" ? [SHELF_PREAMBLE, SHELF_COMBINE] : SHELF_PREAMBLE;
+    // Job planning resolves the chosen preset before staging the copies.
+    const optionId = input.option_id ?? "";
+    const prompt_id = input.recipe === "shortcut" ? "shelf.shortcut"
+      : SHELF_BUTTONS.find(button => button.recipe === input.recipe)!.instructions
+        .find(row => !row.options || row.options.includes(optionId))!.prompt_id;
     const evidence = { recipe: input.recipe, option: optionId,
       ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage };
-    const call = { prompt_id: shelfPromptId(input.recipe, optionId), data: "", materials: evidence };
+    const call = { prompt_id, data: "", materials: evidence };
     if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
     // The extracted fields depend on the materials. Only the top-level object is fixed.
     const output = input.recipe === "extract_structure" && optionId === "json"
@@ -42,8 +52,8 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       : "text";
     let execution: BoundedInferenceReceipt | undefined;
     try {
-      const result = await model.complete(call, { ...(system ? { system } : {}), selection: input.selection,
-        signal: control.signal, images, output });
+      const result = await model.complete(call, { ...(input.recipe === "shortcut" ? {} : { system: SHELF_PREAMBLE, params: { option: optionId } }),
+        selection: input.selection, signal: control.signal, images, output });
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();

@@ -6,6 +6,7 @@
  * secret store and is named here by an opaque reference, so a provider list can
  * be read, rendered and logged without ever touching the credential.
  */
+import { defineErrorCodes, type ActionErrorKind } from "../platform/action-errors.js";
 
 /** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
 // R8: protocol catalog. These identifiers are shared by settings, plugins, persisted records and inference.
@@ -192,14 +193,23 @@ export interface ModelProviderHealth {
   last_check?: ModelProviderCheck;
 }
 
+/**
+ * Why a model call or a provider check failed for the provider's reason: a closed set, raised as `model_provider.<reason>` with that kind.
+ * A model call gets its reason where the runtime's error comes in (agent-host `PrologueInferenceError`); the words for people are
+ * `MODEL_REFUSAL_KEYS` (`platform/actions`). `rate_limited` covers an exhausted account as well. `check_failed` is only a check's.
+ */
+export const MODEL_PROVIDER_REASONS = {
+  key_rejected: "forbidden", rate_limited: "rate_limited", request_refused: "invalid", provider_failed: "upstream",
+  unreachable: "unavailable", keyless_remote: "invalid", timed_out: "timeout", response_invalid: "upstream",
+  context_overflow: "too_large", content_refused: "upstream", output_truncated: "upstream", check_failed: "internal",
+} as const satisfies Readonly<Record<string, ActionErrorKind>>;
+export const modelProviderCheckErrors = defineErrorCodes("model_provider", MODEL_PROVIDER_REASONS);
+export type ModelProviderCheckReason = keyof typeof MODEL_PROVIDER_REASONS;
+
 export interface ModelProviderCheck {
   at: string;
   outcome: "connected" | "failed";
-  /**
-   * A stable reason when it failed: one of the `model_provider.*` codes the Host declares (`key_rejected`, `rate_limited`, `request_refused`,
-   * `provider_failed`, `unreachable`, `timed_out`, `response_invalid`, `check_failed`). `rate_limited` covers an exhausted account as well
-   * while the model path reports the status only.
-   */
+  /** A stable reason when it failed: `model_provider.<reason>` of `MODEL_PROVIDER_REASONS`. */
   code?: string;
   /** Set when the service asked to wait (rate limit). */
   retry_at?: string;

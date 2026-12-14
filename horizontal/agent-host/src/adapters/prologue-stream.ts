@@ -99,12 +99,13 @@ export function classifyPrologueStopReason(reason: string): AgentStopCategory | 
   if (/\bRESOURCE_CAPACITY_FULL\b/u.test(trimmed)) return "room-full";
   if (/^MEMORY_SCOPE_DENIED(?:\b|:)/u.test(trimmed)) return "memory-permission";
   if (/too many tool turns|AGENT_BUDGET_EXCEEDED.*turn|maxTurns|of its \d+ turns/iu.test(trimmed)) return "turn-limit";
-  if (/MODEL_CONTEXT_OVERFLOW|CONTEXT_BUDGET_EXCEEDED|context.?length.?exceeded|maximum context length|prompt is too long/iu.test(trimmed)) return "context-overflow";
+  if (/MODEL_CONTEXT_OVERFLOW|CONTEXT_BUDGET_EXCEEDED|context-overflow|context.?length.?exceeded|maximum context length|prompt is too long/iu.test(trimmed)) return "context-overflow";
   if (/MODEL_BUDGET_EXCEEDED|AGENT_BUDGET_EXCEEDED|of its \d+ tokens|token/iu.test(trimmed) && /budget|limit|exceed|of its \d+ tokens/iu.test(trimmed)) return "budget";
   if (/wall.?clock|duration|timed.?out|ETIMEDOUT|MODEL_TIMEOUT/iu.test(trimmed)) return "time-limit";
   if (/MODEL_AUTH|invalid.?api.?key|unauthori[sz]ed/iu.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b(?:401|403)\b/u.test(trimmed)) || /\b(?:401|403)\b.*(?:auth|key|forbidden|unauthori[sz]ed)/iu.test(trimmed)) return "auth";
   if (/MODEL_RATE_LIMITED|429|529|rate.?limit|overloaded|too many requests/iu.test(trimmed)) return "rate-limit";
   if (/MODEL_UNAVAILABLE|service.?unavailable|bad.?gateway/iu.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b50[0234]\b/u.test(trimmed)) || /\b50[0234]\b.*(?:unavailable|bad gateway|service|server|internal)/iu.test(trimmed)) return "service-unavailable";
+  if (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b(?:400|404|422)\b/u.test(trimmed)) return "request-refused";
   if (/MODEL_NETWORK_FAILED|ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|ENETUNREACH|fetch failed/iu.test(trimmed)) return "network";
   if (/MODEL_REFUSED|content.?filter|safety.?refus|refused by model/iu.test(trimmed)) return "refused";
   if (/MODEL_OUTPUT_TRUNCATED|output.?truncated|max_tokens/iu.test(trimmed)) return "output-truncated";
@@ -734,6 +735,7 @@ function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: stri
   const reason = failed.error ? `${failed.error.code}: ${failed.error.safeMessage}` : failed.why!;
   const provider = failed.error?.providerReason;
   const category = provider === "auth-invalid" ? "auth" : provider === "context-overflow" ? "context-overflow"
+    : provider === "quota-exceeded" ? "rate-limit" : provider === "model-not-found" || provider === "param-unsupported" ? "request-refused"
     : classifyPrologueStopReason(reason) ?? undefined;
   return endRound(state, "failed", reason, readCall, category);
 }

@@ -419,9 +419,9 @@ test("decision 90: the onboarding classifier uses structured failures before pro
   assert.equal(classifyContextModelFailure({ statusCode: 402, message: "Authentication is required to check billing" }), "rate_limit");
   assert.equal(classifyContextModelFailure({ code: "agent.inference.empty", get message() { return assert.fail("a code is already available"); } }), "invalid_output");
   assert.equal(classifyContextModelFailure({ code: "ECONNRESET", message: "The last request said invalid API key" }), "connection");
-  assert.equal(classifyContextModelFailure({ code: "MODEL_TIMEOUT" }), "timeout");
-  assert.equal(classifyContextModelFailure({ code: "MODEL_HOST_NOT_FOUND" }), "connection");
-  assert.equal(classifyContextModelFailure({ code: "MODEL_CONNECTION_REFUSED" }), "connection");
+  assert.equal(classifyContextModelFailure({ code: "model_provider.timed_out" }), "timeout");
+  assert.equal(classifyContextModelFailure({ code: "model_provider.unreachable" }), "connection");
+  assert.equal(classifyContextModelFailure({ code: "model_provider.key_rejected" }), "auth");
   assert.equal(classifyContextModelFailure({ name: "AbortError", message: "Quota lookup interrupted" }), "timeout");
   assert.equal(classifyContextModelFailure({ status: 503, message: "The last request said invalid API key" }), "unknown");
   assert.equal(classifyContextModelFailure(new Error("The server replied: invalid API key")), "auth");

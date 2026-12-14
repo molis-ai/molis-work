@@ -25,27 +25,26 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   if (status === 429 || status === 402) return "rate_limit";
   const code = typeof rec?.code === "string" ? rec.code : undefined;
   switch (code) {
-    case "MODEL_AUTH":
+    case "model_provider.key_rejected":
+    case "model_provider.keyless_remote":
     case "invalid_api_key": return "auth";
-    case "MODEL_RATE_LIMITED":
+    case "model_provider.rate_limited":
     case "rate_limit_exceeded":
     case "insufficient_quota": return "rate_limit";
+    case "model_provider.response_invalid":
     case "agent.inference.empty": return "invalid_output";
     case "actions.timeout":
-    case "MODEL_TIMEOUT":
+    case "model_provider.timed_out":
     case "ETIMEDOUT":
     case "UND_ERR_HEADERS_TIMEOUT": return "timeout";
-    case "MODEL_NETWORK_FAILED":
-    case "MODEL_HOST_NOT_FOUND":
-    case "MODEL_CONNECTION_REFUSED":
+    case "model_provider.unreachable":
     case "ECONNREFUSED":
     case "ENOTFOUND":
     case "ECONNRESET":
     case "EAI_AGAIN":
     case "ENETUNREACH": return "connection";
     case "onboarding.context.notes_not_shorter":
-    case "MODEL_CONTEXT_OVERFLOW":
-    case "CONTEXT_BUDGET_EXCEEDED":
+    case "model_provider.context_overflow":
     case "context_length_exceeded": return "context_limit";
   }
   if (rec?.name === "AbortError" || rec?.name === "TimeoutError") return "timeout";

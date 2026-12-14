@@ -17,6 +17,7 @@ test("runtime stop reasons keep their distinct next steps in each page language"
     ["MODEL_AUTH_FAILED: 401 invalid api key", "auth"],
     ["MODEL_HTTP_ERROR: 529 overloaded", "rate-limit"],
     ["MODEL_HTTP_ERROR: 503 Service Unavailable", "service-unavailable"],
+    ["MODEL_HTTP_ERROR: The model provider rejected the request (404).", "request-refused"],
     ["MODEL_CONTEXT_OVERFLOW: context length exceeded", "context-overflow"],
     ["MODEL_REFUSED: safety", "refused"],
     ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
@@ -33,7 +34,7 @@ test("runtime stop reasons keep their distinct next steps in each page language"
       for (const [reason, key] of cases) assert.equal(stopInWords(reason), text("workbench.assistant-stop." + key), reason);
       assert.equal(stopInWords("too many tool turns", undefined, 17), text("workbench.assistant-stop.turn-limit", { count: 17 }));
       assert.equal(stopInWords("MODEL_NETWORK_FAILED: fetch failed", "guardrail"), text("workbench.assistant-stop.guardrail"));
-      assert.notEqual(stopInWords(cases[6][0]), stopInWords("MODEL_TIMEOUT: timed out"));
+      assert.notEqual(stopInWords("EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown."), stopInWords("MODEL_TIMEOUT: timed out"));
     });
   }
 });

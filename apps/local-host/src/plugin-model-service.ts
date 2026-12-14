@@ -123,8 +123,11 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
+          // The provider's reason travels with the plugin's code, in words any owner may name, so they pass the plugin's own door.
+          const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
           const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
-            empty ? { reason: error.code } : undefined);
+            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined,
+            provider?.text_key ? { key: provider.text_key } : undefined);
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;

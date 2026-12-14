@@ -90,6 +90,7 @@ const SIMPLE_STOP_KEYS = {
   auth: "workbench.assistant-stop.auth",
   "rate-limit": "workbench.assistant-stop.rate-limit",
   "service-unavailable": "workbench.assistant-stop.service-unavailable",
+  "request-refused": "workbench.assistant-stop.request-refused",
   network: "workbench.assistant-stop.network",
   refused: "workbench.assistant-stop.refused",
   "output-truncated": "workbench.assistant-stop.output-truncated",

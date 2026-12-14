@@ -79,6 +79,10 @@ const COMMON_ERROR_KEYS = [
   "common.error.model-refused",
   "common.error.model-output-truncated",
   "common.error.model-failed",
+  "common.error.model-request-refused",
+  "common.error.model-keyless-remote",
+  "common.error.model-timed-out",
+  "common.error.model-output-limit",
 ] as const;
 
 export type CommonErrorKey = (typeof COMMON_ERROR_KEYS)[number];

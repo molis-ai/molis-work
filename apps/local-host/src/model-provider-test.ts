@@ -27,10 +27,9 @@ export async function testConfiguredModel(selection: ResolvedModelSelection, opt
   } catch (error) {
     // The check reads a failure by its code and status (`model-provider-checks.ts`): a probe's comes first, as a Run's stop reason did.
     // The check's own clock running out is a timeout too, whatever words the runtime put on it.
-    const code = error instanceof PrologueInferenceError ? error.code
-      : error instanceof Error && error.name === "TimeoutError" ? "MODEL_TIMEOUT" : "agent.inference.failed";
     const message = error instanceof Error ? error.message : readErrorWord("common.error.model-failed");
-    throw new PrologueInferenceError(code, selection.api_key ? message.replaceAll(selection.api_key, REDACTED_CREDENTIAL_MARKER) : message,
-      error instanceof PrologueInferenceError ? error.status : undefined);
+    const said = selection.api_key ? message.replaceAll(selection.api_key, REDACTED_CREDENTIAL_MARKER) : message;
+    if (error instanceof PrologueInferenceError) throw error.saying(said);
+    throw new PrologueInferenceError(error instanceof Error && error.name === "TimeoutError" ? "MODEL_TIMEOUT" : "agent.inference.failed", said);
   }
 }

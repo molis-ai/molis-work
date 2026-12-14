@@ -717,8 +717,8 @@ for (const phase of ["prepare", "cancel", "cancel-unresolved"] as const) m_surfa
   t.after(() => m_surface_close_rm(root, { recursive: true, force: true }));
   const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./fixtures/surface-close-unknown.mjs", import.meta.url)), root, phase],
     { timeout: 20_000, maxBuffer: 512 * 1024 });
-  m_surface_close_assert.deepEqual(JSON.parse(stdout), { state: phase === "cancel-unresolved" ? "failed" : "stopped", lost: 1, inputs: 0, unsubscribed: 1,
-    ownerRetained: phase !== "cancel", confirmedCancellations: phase === "cancel" ? 1 : 0 });
+  // No close of the original process succeeds while a commit's result is unknown; restart below settles the same disk record.
+  m_surface_close_assert.deepEqual(JSON.parse(stdout), { state: "stopped", lost: 1, inputs: 0, unsubscribed: 1, ownerRetained: true, confirmedCancellations: 0 });
   const requireSdk = m_surface_close_createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const sdk: { createNodeHost(input: { storageRoot: string }): { storage: {
     list(input: { kind: string }): Promise<{ records: Array<{ id: string }> }>;
